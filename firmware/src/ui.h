@@ -28,5 +28,7 @@ void ui_set_connected_host(uint8_t channel, const String &host);
 const String &ui_connected_host(uint8_t channel);
 void ui_remove_channel(uint8_t channel);
 
+int ui_battery_percent();
+const char *ui_battery_power();
 bool ui_font_ok();
 bool ui_landscape();

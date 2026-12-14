@@ -8,7 +8,16 @@ image=AgentReminder-AI-Passport-full.bin
 application=AgentReminder-AI-Passport-app.bin
 python=${PASSPORT_PYTHON:-python3}
 
+if [[ -n "${PASSPORT_WANLI_500_PROFILE:-}" ]]; then
+  echo "Cell-specific firmware is for a single device. Unset PASSPORT_WANLI_500_PROFILE to package public images." >&2
+  exit 1
+fi
+
 "${PLATFORMIO:-pio}" run -d "$root" -e folotoy-passport
+grep -qxF 'static constexpr const uint8_t *passportCell = nullptr;' "$build/generated/passport_cell.inc" || {
+  echo "Expected a build without a cell profile." >&2
+  exit 1
+}
 mkdir -p "$out"
 stage="$(mktemp -d "$out/.passport.XXXXXXXX")"
 trap 'rm -r -- "$stage"' EXIT

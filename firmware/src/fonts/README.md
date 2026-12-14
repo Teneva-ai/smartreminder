@@ -43,3 +43,21 @@ and exposes the result as `font_ok` in the device handshake.
 font, using 24 px and 1 bpp for the Passport's smaller application partition.
 Generate it with the 35 px command above using `--size 24 --bpp 1` and
 `agentreminder_passport_24` as the font name and output basename.
+
+PlatformIO runs `scripts/pack_font.py` before compilation. It converts the
+checked-in glyphs to byte-aligned rows, compresses independent blocks with
+zlib and writes the index under the build directory. Both boards pack their
+1 bpp, 24 px font in groups of 32. Waveshare also decodes the original
+35 px LVGL RLE data at build time and packs eight 2 bpp glyphs per block,
+preserving all four opacity levels and the original character mappings.
+The two Waveshare fonts share a ROM inflater and one 2,448-byte row buffer.
+They also share a 204 KiB PSRAM cache of 128 expanded glyphs on the S3.
+If allocation fails or a glyph exceeds a slot, the ROM decoder still
+renders it normally. Passport does not allocate this cache.
+
+After building, run `python3 firmware/test/passport_font.py` for Passport
+and `python3 firmware/test/passport_font.py esp32s3` for Waveshare to check
+the 24 px fonts and label widths. Run `sh firmware/test/waveshare_font.sh`
+with a host C compiler and zlib to compare the packed rendering callbacks
+against LVGL's original decoder for both Waveshare fonts. This test uses
+host zlib in place of the S3 ROM inflater and runs with and without PSRAM.

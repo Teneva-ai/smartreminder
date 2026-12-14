@@ -222,3 +222,233 @@ hooks' trust. Hook entries retain their order and definitions across routine
 upgrades. An update checks previously configured Codex hooks and prompts
 for review when Codex reports a new or changed definition. Codex stores the
 review decision.
+
+### ADR-0013: Use Wi-Fi and USB on AI Passport
+
+- Date: 2026-12-14
+- Status: Accepted
+
+USB confirmation syncs current macOS Wi-Fi and Keychain credentials. Passport
+omits BLE: Wi-Fi plus BLE and the existing font exceeded the preserved 3 MiB
+app partition (3,389,852 bytes). Wi-Fi plus USB fits at about 2.7 MB, closes
+Bluetooth and retains the partition layout. Waveshare keeps Bluetooth.
+Battery-life improvements require measurement.
+
+Use the USB enrollment key for authenticated AES-GCM TCP with a Wi-Fi-specific
+key derivation label and unique hostname per device. Prefer Wi-Fi for cards,
+keep USB for setup/recovery, and persist credentials only on the device.
+Failed reads do not undo USB pairing. macOS uses normal Location and Keychain
+permission flows. See [protocol](protocol.md) and the Passport release guide.
+
+### ADR-0014: Reuse the Mac-accepted PEAP server certificate and pin its leaf
+
+- Date: 2026-12-14
+- Status: Accepted
+
+The target company network uses PEAP with MSCHAPv2 and server-certificate
+trust. Support that observed method first. The Mac's current authenticated
+session supplies a trusted CA and leaf fingerprint; Keychain supplies the
+network-specific account, with a native secure-input fallback. Send the
+configuration only over USB and retain credentials only in device NVS.
+
+Require both normal CA-chain verification and a matching server leaf pin.
+The IDF 4.4 adapter needs a narrowly scoped link wrapper to install that
+verification callback. Retain date checks using a host-provided clock anchor.
+Do not export client private keys, guess EAP methods or disable trust checks.
+Document cold-boot clock limitations and require USB resync after a legitimate
+certificate rotation. See the enterprise provisioning section in protocol.md.
+
+### ADR-0015: Provide an owner-authenticated Wi-Fi settings window
+
+- Date: 2026-12-14
+- Status: Accepted
+
+The bell exposes Wi-Fi settings as a fallback when automatic setup cannot read
+credentials or the board needs a different 2.4 GHz access point. Target a selected
+registered USB device and preserve ordinary approval handling during setup.
+Use a native secure password field; retain only the target SSID as a UI preference.
+Keep CA and server-pin requirements for enterprise networks. Show association
+and authenticated service connectivity separately.
+
+Prefer an IP learned over enrolled USB and persist it only after the encrypted
+peer identity is verified. Bound DNS/handshake attempts and isolate socket
+callbacks so old errors cannot tear down a replacement connection.
+
+## 2026-12-14: Connected devices finish Wi-Fi setup
+
+Authenticated device-to-service connectivity is the completion signal. A missing
+Mac login session must not restart setup for a working device. After completion,
+stop credential discovery and retain a reconnecting state across temporary loss;
+only explicit configuration editing restarts discovery. During new enterprise
+setup, obtain trust from the Mac's authenticated session after the user confirms
+system login/trust. Keep credential caching bounded and in memory, with public
+network/trust metadata stored separately.
+
+## 2026-12-14: Automatic network discovery follows current association
+
+Saved device settings are metadata for the same explicitly selected SSID, not
+an automatic target. Observe SSID/band changes through the native menu timer,
+clear stale form credentials, and reject responses from the previous network
+generation. Check band compatibility before reading secrets. Keep background
+Keychain reads noninteractive and bound all native reads independently of the
+main run loop; show unsupported-band and timeout separately from permissions.
+
+## 2026-12-14: USB attachment is the setup trigger
+
+An enrolled device should not require another enrollment ceremony after a network
+change. Treat each USB Link as one fresh network setup attempt; keep unknown-device
+consent and a manual retry path. A 2.4 GHz Mac association allows automatic sync;
+other bands require a single explicit network choice before attempting to sync.
+Deduplicate attempts on one attachment and reject stale results after unplugging.
+Do not share a pending read across different USB attachment generations.
+
+## 2026-12-15: Verify open networks and recover existing USB sessions
+
+A missing password and a previously saved empty password do not establish that
+a network is open. Require a current scan and keep Keychain prompts out of
+background polling. Record USB acknowledgement separately from Wi-Fi readiness.
+Refresh the device's USB host label through the existing hello handshake. On a
+missed deadline, allow one probe before discarding an otherwise intact port.
+
+## 2026-12-15: Keep a healthy Passport session through USB discovery
+
+The board already listens on TCP 47322. Reprovisioning restarts its Wi-Fi
+interface. Check the current network and a recent authenticated session
+before requesting Keychain access again. Keep manual provisioning available.
+Show Done only after service authentication. During recovery, Close has no
+Return shortcut and the daemon keeps retrying independently of the window.
+
+## 2026-12-15: Prefer Bluetooth LE on dual-radio Passport
+
+Firmware 0.3.24 and host 0.5.27 supersede the Wi-Fi-only decision for
+Passport. Reuse the USB enrollment key and retain the distinct BLE and Wi-Fi
+session derivations. Always authenticate the board before moving cards off
+USB. Select one transport per Passport, in order of BLE, Wi-Fi, USB.
+Waveshare retains its existing delivery policy.
+
+Allow eight seconds for BLE before starting backup Wi-Fi. Allow two seconds
+of authenticated BLE before stopping an active Wi-Fi interface. Suppress
+TCP retries while BLE is ready. A missing Wi-Fi password is optional during
+BLE setup, so automatic discovery remains silent and the bell offers backup
+configuration. Use the board's USB capabilities to migrate old enrollments.
+
+Keep the 3 MiB factory partition and the entire 24 px glyph set. Compress
+byte-aligned glyph rows in independent blocks of 32 and decode using the
+ESP32-C3 ROM inflater. Keeping one decoded block bounds the RAM requirement.
+
+## 2026-12-15: Offer backup Wi-Fi during Passport pairing
+
+Use the first USB confirmation or a manual pairing request to offer one
+skippable Wi-Fi step if automatic discovery cannot finish. Keep subsequent
+USB discovery silent for Bluetooth-capable Passports. Bind the optional
+form to the paired device so another attached board cannot receive its
+settings. Bluetooth can connect while the user completes or skips the form.
+
+## 2026-12-15: Keep consent scoped to explicit pairing and signing identity
+
+The macOS Location service logged different stored and incoming designated
+requirements during the 0.5.26 to 0.5.28 upgrade. Both builds used ad hoc
+signatures. Local developers can explicitly select a signing certificate
+fingerprint. Verify the previous app against the selected certificate before
+reuse and fail the upgrade if signing fails. Never choose a developer's
+identity just because it is present in the keychain.
+
+Manual pairing can join the existing USB confirmation, initiate Bluetooth
+and Location consent and retry a missing Keychain credential once per SSID.
+Automatic reattachment stays noninteractive for dual-radio Passports.
+
+## 2026-12-15: Enable Done only after the service confirms setup
+
+Use the default Done button for an authenticated Wi-Fi connection or
+an authenticated Bluetooth connection with a saved Wi-Fi backup.
+Keep Done disabled while saving, awaiting confirmation or reconnecting.
+Opening the same window again requires a fresh status response. Skip is
+available during optional enrollment before saving. The title bar close
+control remains available and does not interrupt background retries.
+
+## 2026-12-15: Keep BLE discovery and authentication responsive
+
+The previous firmware requested a 60–90 ms interval with peripheral latency
+at connection time. Its six-second timeout included discovery, even though
+the Mac allowed ten seconds to subscribe. Defer that request until after
+authentication. Use a short burst of fast advertising, then switch to a
+longer interval from [Apple QA1931](https://developer.apple.com/library/archive/qa/qa1931/_index.html).
+Keep the existing Wi-Fi fallback timer independent of untrusted connections.
+
+An interrupted, previously authenticated Mac helper waited 15 seconds
+before restarting. Retry it on the next poll. Retain backoff if the next
+launch fails so a broken helper cannot create a tight restart loop.
+
+## 2026-12-15: Keep the approved Passport beep at both volume levels
+
+Use one waveform for alerts and manual previews. Loud preserves the
+0.3.28 PCM samples. Soft divides each signed sample by two. A long
+press advances one level and previews audible settings independently
+of the notification cooldown. Reuse the existing NVS sound byte so
+0 stays muted, 1 stays loud and 2 selects soft. Waveshare retains
+its two-state control.
+
+## 2026-12-15 — Verify Passport pairing before USB sync
+
+A Passport holds one enrollment key. A Mac can retain the right board ID
+and a stale key after the user pairs on another Mac. Verify the current
+key with a fresh USB challenge before reusing a pairing. A mismatch needs
+one device confirmation per attachment. Allow manual retries. Verify the
+newly saved key before updating the Mac and starting Wi-Fi setup. Discard
+the previous local network cache and address for this board only. Keep the
+device's saved access point available until the owner supplies a replacement.
+See [Passport USB pairing verification](protocol.md#passport-usb-pairing-verification).
+
+## 2026-12-15 — Share authenticated wireless transport across both boards
+
+Waveshare 0.3.31 adopts the same USB key check, encrypted Wi-Fi session,
+enterprise certificate checks and BLE-first radio timing as Passport. Keep
+the Waveshare pins, amplifier power sequence, touch controls and existing
+NVS layout. Read a legacy personal network only when the atomic Wi-Fi
+profile is absent. The menu distinguishes both boards even when offline
+using the Waveshare identifier saved after verification.
+
+The first S3 build exceeded the 6 MiB application slot. Compress the
+existing 24 px metadata glyphs in independently decodable blocks, as
+Passport does for its body font. Preserve the 35 px body font and the
+original partition table. Compare all decoded glyphs to the source.
+
+## 2026-12-15 — Pack the Waveshare 35 px font without changing the display
+
+The 0.3.31 image left 52,384 bytes in the application slot. Its 35 px
+bitmap and glyph descriptors alone used 4,204,802 bytes. Keep the 6 MiB
+slot and full 2 bpp character set. Repack the font at build time, sharing
+the existing S3 ROM inflater with the metadata font. Blocks of eight
+glyphs keep a cache miss below 2.5 KiB of output. Larger blocks saved
+less than 100 KiB extra at 16 glyphs while nearly doubling that buffer.
+Compare both fonts with LVGL before packaging a new image.
+
+## 2026-12-15 — Cache rendered characters on Waveshare
+
+The single decompressed block works for small labels but thrashes when
+the same CJK lines are drawn in consecutive strips. On S3, reuse up to
+128 expanded glyphs in a 204 KiB PSRAM ring. Key entries by descriptor
+address to distinguish the two fonts. Retain the uncached path for
+allocation failures and oversized glyphs. The C3 has no such cache.
+
+## 2026-12-15 — Separate charge direction from USB host presence
+
+Waveshare reads AXP2101 STATUS2 and shows a bolt only while the PMIC
+reports charging. Passport shows a USB symbol for an attached USB host.
+The Passport BSP exposes no equivalent charging signal. A standalone
+charger may have no host. Percentage and voltage alone cannot prove
+the direction of current.
+
+Wake a sleeping CW2017 and wait for valid voltage and SOC. Preserve
+populated profiles. For a device with a blank gauge and a confirmed
+choice of the [FoloToy Wanli 500 mAh profile](https://github.com/FoloToy/ai-passport/blob/main/assets/battery/wanli-500mah-profile2-xil40x-20261020.txt),
+set `PASSPORT_WANLI_500_PROFILE` to the local vendor text file for that
+build only. The build checks its SHA-256. The firmware verifies all 80
+bytes before setting the update flag and restarting the gauge. A
+conflicting nonzero byte prevents initialization. Normal builds supply
+no profile. Follow [FoloToy's hardware guide](https://github.com/FoloToy/ai-passport/blob/main/docs/hardware-design/AI_HARDWARE_DEVELOPMENT_GUIDE.md)
+when selecting a cell model. Do not infer it from voltage or capacity.
+
+The public Passport packaging script rejects a profile override and
+checks the generated header before copying binaries. Use a separate
+PlatformIO build for a confirmed cell-specific setup.

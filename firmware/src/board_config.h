@@ -3,6 +3,7 @@
 // https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-2.16
 #include <Arduino.h>
 #include <Wire.h>
+#include "battery.h"
 #include <databus/Arduino_ESP32QSPI.h>
 #include <display/Arduino_CO5300.h>
 #include <touch/TouchDrvCST92xx.h>
@@ -46,6 +47,15 @@ class BoardDisplay {
     return Wire.endTransmission() == 0;
   }
 public:
+  BatteryPower batteryPower() const { return waveBatteryPower(readPmic(0x01)); }
+
+  int batteryPercent() const {
+    // AXP2101 STATUS1 bit 3 indicates a connected battery. Read only.
+    const int status = readPmic(0x00);
+    if (status < 0 || !(status & 0x08)) return -1;
+    return waveBatteryPercent(status, readPmic(0xA4));
+  }
+
   void init() {
     touch.setPins(TP_RST, TP_INT);
     touchReady = touch.begin(Wire, CST92XX_SLAVE_ADDRESS, TP_SDA, TP_SCL);

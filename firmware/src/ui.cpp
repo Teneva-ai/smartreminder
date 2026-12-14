@@ -85,13 +85,18 @@ static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
 }
 
 #ifndef AGENTREMINDER_PASSPORT
+static void wake();
 static void touch_cb(lv_indev_t *, lv_indev_data_t *data) {
+  static bool wakeOnly;
   uint16_t x, y;
   if (lcd.getTouch(&x, &y)) {
+    if (!dimAt) wakeOnly = true;
+    wake();
+    // Consume the entire first contact, including release, after display sleep.
+    if (wakeOnly) { data->state = LV_INDEV_STATE_RELEASED; return; }
     data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_PRESSED;
-    lcd.setBrightness(200); dimAt = millis() + 60000;
     readingScrollAt = millis() + 5500;
-  } else data->state = LV_INDEV_STATE_RELEASED;
+  } else { wakeOnly = false; data->state = LV_INDEV_STATE_RELEASED; }
 }
 #endif
 
@@ -99,7 +104,7 @@ static constexpr uint8_t awakeBrightness = 220;
 
 static void wake() {
   lcd.setBrightness(awakeBrightness);
-  dimAt = millis() + 60000;
+  dimAt = millis() + 30000;
 }
 
 // Approval text scrolls after a pause. Waveshare touch input defers auto-scroll.
@@ -148,9 +153,60 @@ static lv_obj_t *horizontalRow(lv_obj_t *parent) {
   return row;
 }
 
+static lv_obj_t *batteryLabel;
+static int batteryPercent = -1;
+static BatteryPower power = BatteryPower::unknown;
+static uint32_t nextBatteryPoll, nextPowerPoll;
+
+int ui_battery_percent() { return batteryPercent; }
+const char *ui_battery_power() {
+  if (power == BatteryPower::charging) return "charging";
+  if (power == BatteryPower::usbHost) return "usb-host";
+  return nullptr;
+}
+
+static void updateBatteryLabel() {
+  if (!batteryLabel) return;
+  if (batteryPercent < 0) {
+    lv_obj_add_flag(batteryLabel, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  const char *icon = batteryPercent >= 90 ? LV_SYMBOL_BATTERY_FULL :
+                     batteryPercent >= 65 ? LV_SYMBOL_BATTERY_3 :
+                     batteryPercent >= 40 ? LV_SYMBOL_BATTERY_2 :
+                     batteryPercent >= 15 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
+  const char *hint = power == BatteryPower::charging ? LV_SYMBOL_CHARGE " " :
+                     power == BatteryPower::usbHost ? LV_SYMBOL_USB " " : "";
+  lv_label_set_text_fmt(batteryLabel, "%s%s %d%%", hint, icon, batteryPercent);
+  const uint32_t color = power == BatteryPower::charging ? 0x64DEAD :
+                         batteryPercent <= 15 ? 0xFF936E : 0xD5D5D5;
+  lv_obj_set_style_text_color(batteryLabel, lv_color_hex(color), 0);
+  lv_obj_remove_flag(batteryLabel, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void addBatteryLabel(lv_obj_t *parent) {
+  batteryLabel = lv_label_create(parent);
+  lv_obj_set_style_text_font(batteryLabel, &lv_font_montserrat_16, 0);
+  updateBatteryLabel();
+}
+
+static void pollBattery(uint32_t now) {
+  if (!dimAt || int32_t(now - nextPowerPoll) < 0) return;
+  const int previous = batteryPercent;
+  const auto previousPower = power;
+  if (int32_t(now - nextBatteryPoll) >= 0) {
+    batteryPercent = lcd.batteryPercent();
+    // First SOC calculation can take several seconds after a cold boot.
+    nextBatteryPoll = now + (batteryPercent >= 0 ? 30000 : now < 6000 ? 1000 : 10000);
+  }
+  power = batteryPercent < 0 ? BatteryPower::unknown : lcd.batteryPower();
+  nextPowerPoll = now + 1000;
+  if (previous != batteryPercent || previousPower != power) updateBatteryLabel();
+}
+
 static lv_obj_t *timedMetadata(lv_obj_t *parent, const String &text, const String &time,
                                lv_color_t color, const char *status = nullptr) {
-  if (time.isEmpty() && !status) return metaLabel(parent, text, color);
+  if (compactScreen && time.isEmpty() && !status) return metaLabel(parent, text, color);
   auto *row = horizontalRow(parent);
   auto *leading = metaLabel(row, text, color);
   lv_obj_set_width(leading, 0);
@@ -161,23 +217,32 @@ static lv_obj_t *timedMetadata(lv_obj_t *parent, const String &text, const Strin
     if (compactScreen) lv_obj_set_style_text_font(timestamp, &lv_font_montserrat_16, 0);
   }
   if (status) lv_obj_set_width(metaLabel(row, status, color), LV_SIZE_CONTENT);
-  if (compactScreen) {
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  }
+  if (!compactScreen) addBatteryLabel(row);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   return leading;
 }
 
 static void cardMetadata(lv_obj_t *parent, const Item &item) {
   if (item.host.isEmpty()) return;
   auto color = lv_color_hex(0xC5C5C5);
-  auto *host = metaLabel(parent, "主机 " + item.host, color);
+  auto *hostRow = compactScreen ? horizontalRow(parent) : parent;
+  auto *host = metaLabel(hostRow, "主机 " + item.host, color);
+  if (compactScreen) {
+    lv_obj_set_width(host, 0);
+    lv_obj_set_flex_grow(host, 1);
+    lv_obj_set_flex_align(hostRow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    addBatteryLabel(hostRow);
+  }
   auto *project = metaLabel(parent, "项目 " + item.project, color);
   lv_label_set_long_mode(host, LV_LABEL_LONG_SCROLL_CIRCULAR);
   lv_label_set_long_mode(project, LV_LABEL_LONG_SCROLL_CIRCULAR);
 }
 
 static const char *soundText() {
-  return notification_sound_enabled() ? "提示音：开" : "提示音：关";
+  const auto level = notification_sound_level();
+  if (level == SoundLevel::loud) return "音量：大声";
+  if (level == SoundLevel::soft) return "音量：小声";
+  return "音量：静音";
 }
 
 static void moveNote(int step) {
@@ -253,7 +318,7 @@ static void waveButton(lv_obj_t *parent, const char *text, uint32_t color, lv_ev
 }
 
 static void waveRotate(lv_event_t *) { rotateRequested = true; }
-static void waveMute(lv_event_t *) { toggleSound(millis()); }
+static void waveVolume(lv_event_t *) { toggleSound(millis()); }
 static void waveDismiss(lv_event_t *) { dismissNote(); }
 static void wavePrevious(lv_event_t *) { moveNote(-1); }
 static void waveNext(lv_event_t *) { moveNote(1); }
@@ -263,8 +328,8 @@ static void waveScroll(lv_event_t *e);
 static void waveSettings(lv_obj_t *row) {
   if (rotatedPixels) waveButton(row, "方向", 0x363636, waveRotate, nullptr, true, 42);
   const bool idle = row == lv_obj_get_child(content, 0);
-  const char *caption = idle ? (notification_sound_enabled() ? "静音" : "开声音") : soundText();
-  waveButton(row, caption, 0x363636, waveMute, nullptr, true, 42);
+  const char *caption = idle ? "音量" : soundText();
+  waveButton(row, caption, 0x363636, waveVolume, nullptr, true, 42);
 }
 #else
 static lv_obj_t *passportCardBody() {
@@ -335,51 +400,52 @@ static void passportKeyCue(PassportKey key, const char *text, uint32_t color, bo
 
 /* ---------------- screens ---------------- */
 
+static void linkRow(lv_obj_t *body, const String &host) {
+  auto *row = horizontalRow(body);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  // Keep all three labels in place, even when backup Wi-Fi goes to sleep.
+  for (const auto &link : connections) {
+    auto *state = metaLabel(row, link.name, lv_color_hex(link.active ? 0x64DEAD : 0x919191));
+    lv_obj_set_style_text_align(state, LV_TEXT_ALIGN_CENTER, 0);
+    if (!compactScreen || ui_landscape()) {
+      lv_obj_set_width(state, 0);
+      lv_obj_set_flex_grow(state, 1);
+      lv_obj_set_style_pad_ver(state, 10, 0);
+      lv_obj_set_style_radius(state, 8, 0);
+      lv_obj_set_style_bg_opa(state, LV_OPA_COVER, 0);
+      lv_obj_set_style_bg_color(state, lv_color_hex(0x242424), 0);
+    } else {
+      lv_obj_set_width(state, LV_SIZE_CONTENT);
+    }
+  }
+  for (const auto &link : connections) {
+    if (!link.active || link.host == host) continue;
+    auto *other = metaLabel(body, String(link.name) + " · " + link.host, lv_color_hex(0xD5D5D5));
+    lv_label_set_long_mode(other, LV_LABEL_LONG_SCROLL_CIRCULAR);
+  }
+}
+
 static void buildWideIdle(lv_obj_t *body, const String &host) {
   lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_top(body, 8, 0);
   lv_obj_set_style_pad_row(body, 9, 0);
-  auto *title = label(body, host.isEmpty() ? String("未连接主机") : host, lv_color_white());
 #ifdef AGENTREMINDER_PASSPORT
+  auto *title = label(body, host.isEmpty() ? String("AI Passport") : host, lv_color_white());
   lv_obj_set_style_text_font(title, &passportHostFont, 0);
+#else
+  auto *title = label(body, host.isEmpty() ? String("Waveshare ESP32-S3") : host, lv_color_white());
 #endif
   lv_obj_set_style_pad_hor(title, 8, 0);
   lv_label_set_long_mode(title, LV_LABEL_LONG_SCROLL_CIRCULAR);
 
-  auto *links = horizontalRow(body);
-  for (const auto &connection : connections) {
-    if (connection.channel != CH_BLE && connection.channel != CH_USB) continue;
-    auto *tile = lv_obj_create(links);
-    lv_obj_remove_style_all(tile);
-    lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(tile, 0, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(tile, 1);
-    lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_ver(tile, 10, 0);
-    lv_obj_set_style_pad_hor(tile, 5, 0);
-    lv_obj_set_style_pad_row(tile, 3, 0);
-    lv_obj_set_style_radius(tile, 8, 0);
-    lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(tile, lv_color_hex(0x242424), 0);
-
-    const String text = String(connection.name) + (connection.active ? "已连接" : "未连接");
-    auto *state = metaLabel(tile, text, lv_color_hex(connection.active ? 0x64DEAD : 0xB5B5B5));
-    lv_obj_set_style_text_align(state, LV_TEXT_ALIGN_CENTER, 0);
-    if (connection.active && connection.host != host) {
-      auto *otherHost = metaLabel(tile, connection.host, lv_color_hex(0xD5D5D5));
-      lv_obj_set_style_text_align(otherHost, LV_TEXT_ALIGN_CENTER, 0);
-      lv_label_set_long_mode(otherHost, LV_LABEL_LONG_SCROLL_CIRCULAR);
-    }
-  }
-
-#ifndef AGENTREMINDER_PASSPORT
-  for (const auto &connection : connections) {
-    if (connection.channel != CH_WIFI || !connection.active) continue;
-    auto *state = metaLabel(body, "Wi-Fi已连接 · " + connection.host, lv_color_hex(0x64DEAD));
-    lv_label_set_long_mode(state, LV_LABEL_LONG_SCROLL_CIRCULAR);
-  }
-#endif
-  auto *sound = metaLabel(body, soundText(), lv_color_hex(0xD5D5D5));
+  linkRow(body, host);
+  auto *status = horizontalRow(body);
+  lv_obj_set_flex_align(status, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  auto *sound = metaLabel(status, soundText(), lv_color_hex(0xD5D5D5));
+  lv_obj_set_width(sound, 0);
+  lv_obj_set_flex_grow(sound, 1);
+  addBatteryLabel(status);
   lv_obj_set_style_pad_left(sound, 8, 0);
   lv_obj_set_style_text_align(sound, LV_TEXT_ALIGN_LEFT, 0);
 }
@@ -395,28 +461,23 @@ static void buildIdle() {
   if (lcd.landscape()) {
     buildWideIdle(body, host);
     passportKeyCue(PassportKey::middle, "横竖屏", 0x363636);
-    passportKeyCue(PassportKey::bottom, "提示音", 0x363636);
+    passportKeyCue(PassportKey::bottom, "音量", 0x363636);
     return;
   }
 
   lv_obj_set_flex_align(body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  auto *title = label(body, host.isEmpty() ? String("未连接主机") : host, lv_color_white());
+  auto *title = label(body, host.isEmpty() ? String("AI Passport") : host, lv_color_white());
   lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_style_margin_bottom(title, 12, 0);
-  for (const auto &connection : connections) {
-    if (!connection.active && connection.channel != CH_BLE) continue;
-    String text = String(connection.name) + (connection.active ? "已连接" : "未连接");
-    if (connection.active && connection.host != host) text += " · " + connection.host;
-    auto *state = metaLabel(body, text, lv_color_hex(connection.active ? 0x64DEAD : 0xB5B5B5));
-    lv_obj_set_style_text_align(state, LV_TEXT_ALIGN_CENTER, 0);
-  }
+  linkRow(body, host);
   auto *sound = metaLabel(body, soundText(), lv_color_hex(0xD5D5D5));
   lv_obj_set_style_margin_top(sound, 8, 0);
   lv_obj_set_style_text_align(sound, LV_TEXT_ALIGN_CENTER, 0);
+  addBatteryLabel(body);
   auto *hint = metaLabel(body, "长按切换", lv_color_hex(0xB5B5B5));
   lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
   passportKeyCue(PassportKey::middle, "横竖屏", 0x363636);
-  passportKeyCue(PassportKey::bottom, "提示音", 0x363636);
+  passportKeyCue(PassportKey::bottom, "音量", 0x363636);
 #else
   const auto frame = waveFrame();
   waveSettings(frame.actions);
@@ -566,6 +627,7 @@ static void rebuild(bool force = false) {
   rightKey.reset(digitalRead(BUTTON_ALLOW_PIN) == LOW, millis());
 #endif
   displayedApprovalId = approvals.empty() ? String() : approvals.front().id;
+  batteryLabel = nullptr;
   lv_obj_clean(content);
   lv_obj_set_flex_align(content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   if (approvals.empty() && notes.empty()) {
@@ -681,6 +743,7 @@ void ui_init() {
   lv_obj_set_style_pad_row(content, compactScreen ? 4 : 8, 0);
   lv_obj_set_style_pad_column(content, 8, 0);
   lv_obj_add_flag(content, LV_OBJ_FLAG_SCROLLABLE);
+  pollBattery(millis());
   rebuild();
 }
 
@@ -757,10 +820,13 @@ static void pollPassportKeys(uint32_t now) {
   if (displayedApprovalId != head) return;
   const PassportKeyEvent event = passportKeys.poll(lcd.readKeyMillivolts(), now);
   if (event.key == PassportKey::released) return;
+  const bool wasDark = !dimAt;
   wake();
+  // The first tap in the dark only wakes the display, never dismisses a card.
+  if (wasDark && !event.held) return;
   if (event.held) {
     if (event.key == PassportKey::middle) togglePassportOrientation();
-    else if (event.key == PassportKey::bottom && approvals.empty()) toggleSound(now);
+    else if (event.key == PassportKey::bottom && !event.repeat && approvals.empty()) toggleSound(now);
     else if (event.key == PassportKey::top) scrollReading(-54, now, !event.repeat);
     return;
   }
@@ -787,7 +853,9 @@ static void pollWaveKeys(uint32_t now) {
   const auto left = leftKey.poll(digitalRead(BUTTON_DENY_PIN) == LOW, now);
   const auto right = rightKey.poll(digitalRead(BUTTON_ALLOW_PIN) == LOW, now);
   if (!center && left == KeyGesture::none && right == KeyGesture::none) return;
+  const bool wasDark = !dimAt;
   wake();
+  if (wasDark && left != KeyGesture::hold && right != KeyGesture::hold) return;
 
   if (approvals.empty()) {
     if (right == KeyGesture::hold) toggleSound(now);
@@ -833,8 +901,15 @@ void ui_loop() {
     lv_obj_delete(soundStatusToast);
     soundStatusToast = nullptr;
   }
+#ifdef AGENTREMINDER_PASSPORT
+  if (!dimAt && approvals.empty()) return;
+#endif
+  pollBattery(now);
   if (dirty) rebuild();
-  if (dimAt && millis() > dimAt && approvals.empty()) { lcd.setBrightness(30); dimAt = 0; }
+  if (dimAt && int32_t(now - dimAt) >= 0 && approvals.empty()) {
+    lcd.setBrightness(0);
+    dimAt = 0;
+  }
   lv_timer_handler();
   updateReadingScroll(now);
 }
@@ -896,7 +971,9 @@ void ui_set_connected_host(uint8_t channel, const String &host) {
     if (!connection.active || connection.host != name) {
       connection.active = true;
       connection.host = name;
-      if (approvals.empty() && notes.empty()) { wake(); dirty = true; }
+      if (approvals.empty() && notes.empty()) {
+        dirty = true;
+      }
     }
     break;
   }
@@ -914,7 +991,9 @@ void ui_remove_channel(uint8_t channel) {
     if (connection.channel == channel && connection.active) {
       connection.active = false;
       connection.host = "";
-      if (approvals.empty() && notes.empty()) { wake(); dirty = true; }
+      if (approvals.empty() && notes.empty()) {
+        dirty = true;
+      }
     }
   }
   for (auto &approval : approvals) approval.channels &= ~channel;

@@ -7,3 +7,9 @@ void ble_poll();
 void ble_send(const String &line);
 bool ble_save_key(const char *hex);
 bool ble_paired();
+
+bool ble_copy_key(uint8_t (&out)[32]);
+String ble_usb_proof(const char *challenge);
+bool ble_active();
+bool ble_modem_sleep();
+bool ble_enabled();
