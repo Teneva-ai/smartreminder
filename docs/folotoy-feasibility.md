@@ -19,3 +19,5 @@
 - [FoloToy 自建服务 MQTT 接口](https://docs.folotoy.com/docs/integrations/mqtt/)
 
 FoloToy 把侧边绿灯标为充电指示灯。公开引脚表和 BSP 没有列出绿灯的 GPIO 或控制接口，尚未找到可核对这条电路的公开原理图。[充电指示灯说明](https://ai-passport.folotoy.cn/guides/getting-started/) · [引脚与板级接口](https://github.com/FoloToy/ai-passport/blob/main/docs/hardware-design/AI_HARDWARE_DEVELOPMENT_GUIDE.md)
+
+FoloToy 的[产品规格](https://github.com/FoloToy/ai-passport/blob/main/docs/hardware-design/specifications.md)和[板级引脚定义](https://github.com/FoloToy/ai-passport/blob/main/components/bsp/include/bsp_pins.h)均未列出振动马达或触觉驱动接口。当前固件使用亮屏和扬声器提醒，不驱动未确认用途的引脚。

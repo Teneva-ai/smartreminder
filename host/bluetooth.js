@@ -20,8 +20,8 @@ function frame(payload) {
   return Buffer.concat([header, payload]);
 }
 
-function cipherStream(root, direction, hostNonce, deviceNonce) {
-  const key = crypto.createHmac('sha256', root).update(`agentreminder-ble-v1:${direction}:`)
+function cipherStream(root, direction, hostNonce, deviceNonce, transport = 'ble') {
+  const key = crypto.createHmac('sha256', root).update(`agentreminder-${transport}-v1:${direction}:`)
     .update(hostNonce).update(deviceNonce).digest();
   let counter = 0n;
   const nextNonce = () => {
@@ -43,7 +43,8 @@ function cipherStream(root, direction, hostNonce, deviceNonce) {
 }
 
 class Session {
-  constructor(key, write, onChallenge, onMessage) {
+  constructor(key, write, onChallenge, onMessage, transport = 'ble') {
+    this.transport = transport;
     this.key = Buffer.from(key, 'hex');
     this.write = write;
     this.onChallenge = onChallenge;
@@ -69,12 +70,20 @@ class Session {
       this.input = this.input.subarray(size + 2);
       if (this.rx) this.onMessage(this.rx.open(payload));
       else {
-        this.tx = cipherStream(this.key, 'c2d', this.hostNonce, payload);
-        this.rx = cipherStream(this.key, 'd2c', this.hostNonce, payload);
+        this.tx = cipherStream(this.key, 'c2d', this.hostNonce, payload, this.transport);
+        this.rx = cipherStream(this.key, 'd2c', this.hostNonce, payload, this.transport);
         this.onChallenge();
       }
     }
   }
+}
+
+function retryDelay(state, wasReady) {
+  if (['bluetooth-permission', 'bluetooth-unavailable'].includes(state)) return 15000;
+  // A previously authenticated link can retry on the next hub tick. If that
+  // launch fails before authentication, restore the normal failure backoff.
+  if (wasReady) return 0;
+  return state === 'helper-failed' ? 15000 : 1000;
 }
 
 function bluetoothDevice(id, key, hub, Link, log) {
@@ -123,7 +132,7 @@ function bluetoothDevice(id, key, hub, Link, log) {
       }
       stop();
       active = null;
-      retryAt = Date.now() + (['bluetooth-permission', 'bluetooth-unavailable', 'helper-failed'].includes(state) ? 15000 : 1000);
+      retryAt = Date.now() + retryDelay(state, link?.ready);
     });
   };
   return { key, tick, stop: () => active?.stop(), status: () => state };
@@ -138,12 +147,12 @@ function startBluetooth(hub, Link, log) {
   const tick = () => {
     const pairings = hub.pairings();
     for (const [id, device] of devices) {
-      if (pairings.get(id)?.key === device.key) continue;
+      if (pairings.get(id)?.key === device.key && pairings.get(id)?.bluetooth !== false) continue;
       device.stop();
       devices.delete(id);
     }
     for (const { id, key } of pairings.values()) {
-      if (!key || !/^[0-9a-f]{12}$/i.test(id)) continue;
+      if (!key || pairings.get(id).bluetooth === false || !/^[0-9a-f]{12}$/i.test(id)) continue;
       if (!devices.has(id)) devices.set(id, bluetoothDevice(id, key, hub, Link, log));
       devices.get(id).tick();
     }
@@ -161,4 +170,4 @@ function startBluetooth(hub, Link, log) {
   };
 }
 
-module.exports = { available, startBluetooth, Session, cipherStream, frame };
+module.exports = { available, startBluetooth, Session, cipherStream, frame, retryDelay };

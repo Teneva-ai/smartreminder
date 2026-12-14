@@ -6,12 +6,27 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: pause } = require('node:timers/promises');
-const { Session, cipherStream, frame } = require('../bluetooth');
+const { Session, cipherStream, frame, retryDelay } = require('../bluetooth');
 process.env.AGENTREMINDER_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agentreminder-ble-'));
 const { Hub, Link } = require('../agentreminder');
 
 const id = 'A0123456789F';
 const key = 'aa'.repeat(32);
+
+test('BLE retries a lost session on the next tick but backs off failed launches and handshakes', () => {
+  for (const state of ['disconnected', 'helper-failed', 'bluetooth-off', 'write-failed', 'read-failed']) {
+    assert.equal(retryDelay(state, true), 0);
+  }
+  assert.equal(retryDelay('helper-failed', undefined), 15000);
+  assert.equal(retryDelay('helper-failed', false), 15000);
+  for (const state of ['authentication-failed', 'authentication-timeout', 'gatt-timeout', 'disconnected']) {
+    assert.equal(retryDelay(state, false), 1000);
+  }
+  for (const state of ['bluetooth-permission', 'bluetooth-unavailable']) {
+    assert.equal(retryDelay(state, true), 15000);
+    assert.equal(retryDelay(state, false), 15000);
+  }
+});
 
 test('BLE framing handles split messages; fresh directional keys reject replay and tampering', () => {
   const written = [], received = [];

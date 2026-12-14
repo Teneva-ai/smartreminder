@@ -160,7 +160,7 @@ else
   done
 fi
 # Fetch runtime modules only when the selected revision uses them.
-for module in tailnet workbuddy codex-hooks; do
+for module in tailnet workbuddy codex-hooks wifi; do
   if grep -Fq "require('./$module')" "$stage/host/agentreminder.js"; then
     file="host/$module.js"
     if [[ -n ${sha:-} ]]; then
@@ -225,26 +225,65 @@ if "$menu_bar"; then
       exit 1
     fi
   fi
+  # An ad hoc signature identifies a single build. Only reuse a developer
+  # identity explicitly chosen for this app and verified against its leaf.
+  signing_identity=${AGENTREMINDER_SIGN_IDENTITY:-}
+  if [[ -z "$signing_identity" && -f "$menu_path/Contents/Resources/Installation.json" ]]; then
+    signing_identity=$(node -e 'process.stdout.write(require(process.argv[1]).signingIdentity || "")' \
+      "$menu_path/Contents/Resources/Installation.json")
+    if [[ -n "$signing_identity" ]]; then
+      [[ "$signing_identity" =~ ^[0-9a-fA-F]{40}$ ]] || exit 2
+      codesign --verify --strict -R="certificate leaf = H\"$signing_identity\"" "$menu_path"
+    fi
+  fi
+  if [[ -n "$signing_identity" && ! "$signing_identity" =~ ^[0-9a-fA-F]{40}$ ]]; then
+    say '请用完整的 40 位代码签名证书指纹指定身份。' 'Specify a full 40-digit code signing certificate fingerprint.' >&2
+    exit 2
+  fi
   menu_contents="$stage/$menu_app/Contents"
   mkdir -p "$menu_contents/MacOS" "$menu_contents/Resources"
   cp "$stage/menu-bar/Info.plist" "$menu_contents/Info.plist"
+  if grep -Fq 'AgentReminderLocalizedPrivacy' "$stage/menu-bar/Info.plist"; then
+    for privacy_language in en zh-Hans; do
+      privacy_file="host/menu-bar/$privacy_language.lproj/InfoPlist.strings"
+      mkdir -p "$menu_contents/Resources/$privacy_language.lproj"
+      if [[ -n $sha ]]; then
+        github_get "contents/$privacy_file?ref=$sha" application/vnd.github.raw+json > "$menu_contents/Resources/$privacy_language.lproj/InfoPlist.strings"
+      else
+        cp "$source_dir/$privacy_file" "$menu_contents/Resources/$privacy_language.lproj/InfoPlist.strings"
+      fi
+    done
+  fi
+  menu_sources=("$stage/menu-bar/Main.swift")
+  if grep -Fq 'WifiSettingsController' "$stage/menu-bar/Main.swift"; then
+    if [[ -n $sha ]]; then
+      github_get "contents/host/menu-bar/WiFiSettings.swift?ref=$sha" application/vnd.github.raw+json > "$stage/menu-bar/WiFiSettings.swift"
+    else
+      cp "$source_dir/host/menu-bar/WiFiSettings.swift" "$stage/menu-bar/WiFiSettings.swift"
+    fi
+    menu_sources+=("$stage/menu-bar/WiFiSettings.swift")
+  fi
   xcrun swiftc -O -parse-as-library -target "$(uname -m)-apple-macos13" -module-cache-path "$stage/swift-cache" \
-    "$stage/menu-bar/Main.swift" -o "$menu_contents/MacOS/AgentReminder"
+    "${menu_sources[@]}" -o "$menu_contents/MacOS/AgentReminder"
   installed_revision="$sha"
   if [[ -z "$installed_revision" && -e "$source_dir/.git" ]] &&
      checkout_changes="$(git -C "$source_dir" status --porcelain 2>/dev/null)" &&
      [[ -z "$checkout_changes" ]]; then
     installed_revision="$(git -C "$source_dir" rev-parse HEAD 2>/dev/null || true)"
   fi
-  node - "$(cd "$install_dir" && pwd -P)" "$lang" "$(command -v node)" "$(command -v python3)" "$installed_revision" > "$menu_contents/Resources/Installation.json" <<'JS'
+  node - "$(cd "$install_dir" && pwd -P)" "$lang" "$(command -v node)" "$(command -v python3)" "$installed_revision" "$signing_identity" > "$menu_contents/Resources/Installation.json" <<'JS'
 const path = require('node:path');
-const [installDir, language, node, python, revision] = process.argv.slice(2);
+const [installDir, language, node, python, revision, signingIdentity] = process.argv.slice(2);
 console.log(JSON.stringify({
   node: path.resolve(node), python: path.resolve(python), statePath: path.resolve(installDir, '..'), language,
+  ...(signingIdentity ? { signingIdentity } : {}),
   ...(/^[a-f0-9]{40}$/.test(revision) ? { revision } : {}),
 }));
 JS
-  codesign --sign - "$stage/$menu_app"
+  codesign --sign "${signing_identity:--}" "$stage/$menu_app"
+  if [[ -n "$signing_identity" ]]; then
+    codesign --verify --strict -R="certificate leaf = H\"$signing_identity\"" "$stage/$menu_app"
+  fi
   codesign --verify --strict "$stage/$menu_app"
 fi
 unset github_token

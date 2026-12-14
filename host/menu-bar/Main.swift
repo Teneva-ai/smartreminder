@@ -1,6 +1,10 @@
 import AppKit
 import ServiceManagement
 import UniformTypeIdentifiers
+import CoreWLAN
+import CoreLocation
+import CoreBluetooth
+import CryptoKit
 
 private struct Installation: Decodable {
     let node: String
@@ -107,7 +111,24 @@ private struct Card: Decodable {
     }
 }
 
+private struct WifiSetupNotice: Decodable {
+    let id: String
+    let deviceId: String
+    let enrollment: Bool?
+}
+private struct PassportStatus: Decodable {
+    let id: String
+    let transport: String
+    let usb: Bool
+    let bluetooth: Bool
+    let bluetoothState: String
+    let wifiSaved: Bool
+    let needsPairing: Bool?
+}
+
 private struct Inbox: Decodable {
+    let wifiSetupNotice: WifiSetupNotice?
+    let passports: [PassportStatus]?
     let notifications: [Card]
     let unread: Int
     let approvals: [Card]
@@ -131,7 +152,13 @@ private struct SleepPrevention: Decodable {
     let active: Bool
 }
 
+private struct WifiSync: Decodable {
+    let ok: Bool
+    let error: String?
+}
+
 private struct Pairing: Decodable {
+    let wifi: WifiSync?
     let deviceId: String?
     let bluetoothPaired: Bool?
     let error: String?
@@ -208,6 +235,71 @@ private struct FirmwareUpdate {
     }
 }
 
+// Keep the normal menu-bar-only behavior when no user-facing window is open.
+// Count modal panels separately so a nested alert cannot hide the settings icon.
+@MainActor
+private enum DialogDock {
+    private static var modalDepth = 0
+    private static weak var settings: NSWindow?
+
+    private static let bellIcon: NSImage = {
+        let image = NSImage(size: NSSize(width: 512, height: 512))
+        image.lockFocus()
+        NSColor(calibratedRed: 0.21, green: 0.30, blue: 0.77, alpha: 1).setFill()
+        NSBezierPath(roundedRect: NSRect(x: 30, y: 30, width: 452, height: 452),
+                     xRadius: 108, yRadius: 108).fill()
+        let symbol = NSImage(systemSymbolName: "bell.fill", accessibilityDescription: "AgentReminder")?
+            .withSymbolConfiguration(.init(paletteColors: [.white]))
+        symbol?.draw(in: NSRect(x: 122, y: 112, width: 268, height: 288))
+        image.unlockFocus()
+        return image
+    }()
+
+    static func update(presenting: Bool = false) {
+        let visible = presenting || WifiSetupPresentation.showDock(modal: modalDepth > 0,
+            visible: settings?.isVisible == true, minimized: settings?.isMiniaturized == true)
+        let policy: NSApplication.ActivationPolicy = visible ? .regular : .accessory
+        if NSApp.activationPolicy() != policy {
+            if visible { NSApp.applicationIconImage = bellIcon }
+            NSApp.setActivationPolicy(policy)
+        }
+        if presenting { NSApp.activate(ignoringOtherApps: true) }
+    }
+
+    static func present(_ window: NSWindow) {
+        settings = window
+        update(presenting: true)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    static func closed() {
+        settings = nil
+        DispatchQueue.main.async { update() }
+    }
+
+    @discardableResult
+    static func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        modalDepth += 1
+        update(presenting: true)
+        defer {
+            modalDepth -= 1
+            DispatchQueue.main.async { update() }
+        }
+        return alert.runModal()
+    }
+
+    static func run(_ panel: NSOpenPanel) -> NSApplication.ModalResponse {
+        modalDepth += 1
+        update(presenting: true)
+        defer {
+            modalDepth -= 1
+            DispatchQueue.main.async { update() }
+        }
+        return panel.runModal()
+    }
+}
+
 @MainActor
 private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let installation: Installation
@@ -221,6 +313,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var serviceNeedsStartup = true
     private var lastStart = Date.distantPast
     private var pairing = false
+    private var wifiSettings: WifiSettingsController?
+    private var observedWifiSignature: String?
+    private let wifiLocationManager = CLLocationManager()
+    private var shownWifiSetupNotice: String?
     private var setupUsb = ProcessInfo.processInfo.arguments.contains("--setup-usb")
     private var configuringCodex = false
     private var changingSleepPrevention = false
@@ -326,6 +422,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             RunLoop.main.add(timer, forMode: .common)
             RunLoop.main.add(timer, forMode: .modalPanel)
         }
+        if ProcessInfo.processInfo.arguments.contains("--wifi-setup") { showWifiSettings() }
     }
 
     private func request<T: Decodable>(
@@ -355,6 +452,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refresh() {
+        // A window can be ordered out without receiving windowWillClose.
+        DialogDock.update()
+        // Read association only: no active scan or Keychain lookup in the menu timer.
+        if let radio = CWWiFiClient.shared().interface(), let ssid = radio.ssid(), !ssid.isEmpty {
+            let signature = ssid + "\0" + String(radio.wlanChannel()?.channelBand.rawValue ?? 0)
+            if let previous = observedWifiSignature, previous != signature { wifiSettings?.macNetworkChanged() }
+            observedWifiSignature = signature
+        }
+
         if !FileManager.default.fileExists(atPath: installation.host.path) {
             NSApp.terminate(nil)
             return
@@ -365,6 +471,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defer { refreshing = false }
             do {
                 inbox = try await request("inbox")
+                if let notice = inbox?.wifiSetupNotice, notice.id != shownWifiSetupNotice, firmwareUpdate == nil {
+                    shownWifiSetupNotice = notice.id
+                    let board = inbox?.passports?.first { $0.id == notice.deviceId }
+                    if !pairing, WifiSetupPresentation.shouldPresent(bluetooth: board?.bluetooth == true,
+                            enrollment: notice.enrollment == true, attached: board?.usb ?? (notice.enrollment != true)),
+                       wifiSettings?.window?.isVisible != true, wifiSettings?.window?.isMiniaturized != true {
+                        presentWifiSettings(deviceID: notice.deviceId, optionalBackup: board?.bluetooth == true)
+                    }
+                }
                 promptForCodexHookReview()
                 if serviceNeedsStartup || inbox?.canManageIntegrations == nil || inbox?.canInitializeTailnet == nil {
                     startService()
@@ -391,7 +506,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let process = Process()
         let executable = URL(fileURLWithPath: installation.node)
         process.executableURL = executable
-        process.arguments = [installation.host.path, setupUsb ? "setup-usb" : "menu-start"]
+        var arguments = [installation.host.path, setupUsb ? "setup-usb" : "menu-start"]
+        if serviceNeedsStartup && ProcessInfo.processInfo.arguments.contains("--replace-existing") {
+            arguments.append("--replace-existing")
+        }
+        process.arguments = arguments
         process.environment = installation.processEnvironment
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -486,6 +605,48 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task { redraw() }
     }
 
+    private func addPassportStatus(_ board: PassportStatus) {
+        if board.needsPairing == true {
+            menu.addItem(action("Passport " + board.id.suffix(4) + label("  ·  需要重新配对", "  ·  Pair again"), enabled: false))
+            menu.addItem(action(label("请在设备上确认，或点「配对设备并同步 Wi-Fi…」重试",
+                                      "Confirm on the device or retry from Pair device and sync Wi-Fi…"), enabled: false))
+            return
+        }
+        let route: String
+        switch board.transport {
+        case "ble": route = label("低功耗蓝牙", "Bluetooth LE")
+        case "wifi": route = board.bluetooth ? label("备用 Wi-Fi", "Backup Wi-Fi") : "Wi-Fi"
+        case "usb": route = "USB"
+        default: route = label("离线", "Offline")
+        }
+        let usb = board.usb && board.transport != "usb" ? label("  ·  USB 已接入", "  ·  USB attached") : ""
+        let backup = board.bluetooth && board.wifiSaved && board.transport != "wifi"
+            ? label("  ·  备用 Wi-Fi 已保存", "  ·  Backup Wi-Fi saved") : ""
+        let row = action("Passport " + board.id.suffix(4) + "    " + route + usb + backup, enabled: false)
+        let icon = board.transport == "offline" ? "circle.dashed" : "checkmark.circle.fill"
+        row.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+        menu.addItem(row)
+        guard board.bluetooth && board.transport != "ble" else { return }
+        if board.bluetoothState == "bluetooth-permission" || board.bluetoothState == "bluetooth-off" {
+            let permission = board.bluetoothState == "bluetooth-permission"
+            let entry = action(permission ? label("允许蓝牙访问…", "Allow Bluetooth access…") : label("打开蓝牙设置…", "Open Bluetooth settings…"), #selector(openBluetoothSettings(_:)))
+            entry.representedObject = permission
+            menu.addItem(entry)
+        } else if board.transport == "usb" {
+            let unavailable = ["unavailable", "helper-failed", "bluetooth-unavailable"].contains(board.bluetoothState)
+            let hint = unavailable
+                ? label("蓝牙暂不可用，正在使用 USB", "Bluetooth unavailable. Using USB.")
+                : label("正在连接蓝牙，请暂时保留 USB", "Connecting Bluetooth. Keep USB attached.")
+            menu.addItem(action(hint, enabled: false))
+        }
+    }
+
+    @objc private func openBluetoothSettings(_ sender: NSMenuItem) {
+        let permission = sender.representedObject as? Bool == true
+        let section = permission ? "com.apple.preference.security?Privacy_Bluetooth" : "com.apple.BluetoothSettings"
+        if let url = URL(string: "x-apple.systempreferences:" + section) { NSWorkspace.shared.open(url) }
+    }
+
     private func redraw() {
         if let inbox {
             item.button?.title = label("通知 \(inbox.unread) · 审批 \(inbox.approvals.count)",
@@ -515,6 +676,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let inbox {
             menu.addItem(action(label("已连接 \(inbox.devices) 台设备", "\(inbox.devices) connected devices"), enabled: false))
+            for board in inbox.passports ?? [] { addPassportStatus(board) }
             addCards(inbox.notifications, title: label("通知（\(inbox.unread) 未读）", "Notifications (\(inbox.unread) unread)"),
                      notifications: true)
             addCards(inbox.approvals, title: label("待审批（\(inbox.approvals.count)）", "Pending approvals (\(inbox.approvals.count))"))
@@ -529,10 +691,19 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         addFirmwareMenu()
         if pairing {
-            menu.addItem(action(label("请连接 USB 并在设备上确认", "Connect by USB and confirm on the device"), enabled: false))
+            menu.addItem(action(label("请接入 USB，按设备提示确认配对", "Connect by USB and confirm on the device"), enabled: false))
         } else {
-            menu.addItem(action(label("配对新设备…", "Pair a new device…"), #selector(pair), enabled: inbox != nil && firmwareUpdate == nil))
+            menu.addItem(action(label("配对设备并同步 Wi-Fi…", "Pair device and sync Wi-Fi…"), #selector(pair), enabled: inbox != nil && firmwareUpdate == nil))
         }
+        let boards = inbox?.passports ?? []
+        let backup = !boards.isEmpty && boards.allSatisfy { $0.bluetooth }
+        let wifiTitle: String
+        if backup {
+            wifiTitle = boards.allSatisfy { $0.wifiSaved }
+                ? label("备用 Wi-Fi 设置…", "Backup Wi-Fi settings…")
+                : label("设置备用 Wi-Fi（可选）…", "Set up backup Wi-Fi (optional)…")
+        } else { wifiTitle = label("Wi-Fi 设置…", "Wi-Fi settings…") }
+        menu.addItem(action(wifiTitle, #selector(showWifiSettings), enabled: firmwareUpdate == nil))
         menu.addItem(action(label("发送测试通知", "Send test notification"), #selector(sendTest),
                             enabled: inbox?.canSendTest == true && firmwareUpdate == nil))
         addTailnetMenu()
@@ -662,8 +833,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 alert.addButton(withTitle: label("稍后", "Later"))
                 alert.addButton(withTitle: label("安装更新", "Install update"))
                 alert.addButton(withTitle: label("查看安装说明", "View installation instructions"))
-                NSApp.activate(ignoringOtherApps: true)
-                let response = alert.runModal()
+
+                let response = DialogDock.run(alert)
                 if response == .alertSecondButtonReturn {
                     await installUpdate(revision: revision)
                 } else if response == .alertThirdButtonReturn,
@@ -800,8 +971,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         field.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         field.sizeToFit()
         alert.accessoryView = field
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertSecondButtonReturn { _ = copyTailnetKey(key) }
+
+        if DialogDock.run(alert) == .alertSecondButtonReturn { _ = copyTailnetKey(key) }
     }
 
     private func copyTailnetKey(_ key: String) -> Bool {
@@ -817,8 +988,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                       "Generate and save a shared key on the first Mac. Use it to join from the other Macs.")
         alert.addButton(withTitle: label("取消", "Cancel"))
         alert.addButton(withTitle: label("初始化", "Initialize"))
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
+
+        guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
         configureTailnet(.create)
     }
 
@@ -833,8 +1004,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.addButton(withTitle: label("取消", "Cancel"))
         alert.addButton(withTitle: label("加入", "Join"))
         alert.window.initialFirstResponder = input
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
+
+        guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
         configureTailnet(.join, key: input.stringValue)
     }
 
@@ -1133,8 +1304,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         picker.allowedContentTypes = [.applicationBundle]
         picker.message = label("选择包含 Codex 的桌面应用。", "Choose the desktop app that contains Codex.")
         picker.directoryURL = installation.codexApp?.deletingLastPathComponent()
-        NSApp.activate(ignoringOtherApps: true)
-        guard picker.runModal() == .OK, let app = picker.url else { return }
+
+        guard DialogDock.run(picker) == .OK, let app = picker.url else { return }
         guard installation.supportsCodexApp(app) else {
             showAlert(label("无法使用此应用", "This app is unsupported"),
                       label("请选择包含 Codex CLI 的 OpenAI 桌面应用。", "Choose an OpenAI desktop app with the bundled Codex CLI."))
@@ -1172,8 +1343,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                 "The setting takes effect when ChatGPT reopens. Reopen it later from the Dock, or restart now. Quitting may interrupt running tasks.")
                 restart.addButton(withTitle: label("稍后重开", "Reopen Later"))
                 restart.addButton(withTitle: label("现在重启", "Restart Now"))
-                NSApp.activate(ignoringOtherApps: true)
-                if restart.runModal() == .alertSecondButtonReturn { try await restartCodex(app: app) }
+
+                if DialogDock.run(restart) == .alertSecondButtonReturn { try await restartCodex(app: app) }
             } catch {
                 showAlert(label("无法完成 Codex 设置", "Could not complete Codex setup"), error.localizedDescription)
             }
@@ -1229,8 +1400,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             decisions.append("skip")
         }
         activeApproval = (card.id, alert)
-        NSApp.activate(ignoringOtherApps: true)
-        let response = alert.runModal()
+
+        let response = DialogDock.run(alert)
         activeApproval = nil
         let index = response.rawValue - NSApplication.ModalResponse.alertSecondButtonReturn.rawValue
         guard decisions.indices.contains(index) else { return }
@@ -1323,8 +1494,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         confirm.alertStyle = .warning
         confirm.addButton(withTitle: label("取消", "Cancel"))
         confirm.addButton(withTitle: label("开始刷写", "Start flashing"))
-        NSApp.activate(ignoringOtherApps: true)
-        guard confirm.runModal() == .alertSecondButtonReturn else { return }
+
+        guard DialogDock.run(confirm) == .alertSecondButtonReturn else { return }
         runFirmwareUpdate(board)
     }
 
@@ -1370,10 +1541,60 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         redraw()
         if code == 0 {
             showAlert(label("固件刷写完成", "Firmware flashed"),
-                      label("\(update.board.name) 正在重启。首次安装请保持 USB 连接，从铃铛菜单选择「配对新设备…」。",
-                            "\(update.board.name) is restarting. For a first installation, keep USB connected and choose Pair a new device… in the bell menu."))
+                      label("\(update.board.name) 正在重启。首次安装请保持 USB 连接，按设备提示确认配对。",
+                            "\(update.board.name) is restarting. For a first installation, keep USB connected and confirm pairing on the device."))
         } else {
             showAlert(label("固件更新失败", "Firmware update failed"), details)
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let modal = sender.modalWindow {
+            modal.makeKeyAndOrderFront(nil)
+        } else if let window = wifiSettings?.window, window.isVisible || window.isMiniaturized {
+            DialogDock.present(window)
+        } else {
+            showWifiSettings()
+        }
+        return false
+    }
+
+    @objc private func showWifiSettings() { presentWifiSettings() }
+
+    private func presentWifiSettings(deviceID: String? = nil, optionalBackup: Bool = false, manualPairing: Bool = false) {
+        if wifiSettings == nil, let helper = Bundle.main.executableURL {
+            wifiSettings = WifiSettingsController(endpoint: installation.endpoint,
+                tokenFile: installation.stateDirectory.appendingPathComponent("menu-setup.token"),
+                helper: helper, language: installation.language)
+        }
+        if let deviceID { wifiSettings?.selectDevice(deviceID, optionalBackup: optionalBackup, manualPairing: manualPairing) }
+        wifiSettings?.onClose = { DialogDock.closed() }
+        if let window = wifiSettings?.window { DialogDock.present(window) }
+        wifiSettings?.showWindow(nil)
+
+        // Request in the visible app, not only in a background helper. macOS may
+        // defer the latter when the app's authorization has not been established.
+        if wifiLocationManager.authorizationStatus == .notDetermined {
+            wifiLocationManager.requestWhenInUseAuthorization()
+        } else if manualPairing && wifiLocationManager.authorizationStatus == .denied {
+            wifiSettings?.openLocationSettings()
+        }
+    }
+
+    private func checkPairingBluetooth() async {
+        // The daemon owns BLE discovery. Only request consent in the foreground
+        // if macOS has not resolved it for this app yet. Never start a second scan.
+        if CBManager.authorization == .notDetermined {
+            let manager = CBCentralManager(delegate: nil, queue: .main,
+                options: [CBCentralManagerOptionShowPowerAlertKey: false])
+            for _ in 0..<120 where CBManager.authorization == .notDetermined {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            withExtendedLifetime(manager) {}
+        }
+        if CBManager.authorization == .denied,
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
+            NSWorkspace.shared.open(url)
         }
     }
 
@@ -1386,14 +1607,30 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             do {
                 var result: Pairing?
                 for _ in 0..<30 {
-                    let reply: Pairing = try await request("pair", method: "POST", body: Data("{}".utf8), timeout: 70)
+                    let reply: Pairing = try await request("pair", method: "POST", body: Data("{}".utf8), timeout: 250)
                     result = reply
                     guard reply.error == "no-usb" else { break }
                     try await Task.sleep(nanoseconds: 500_000_000)
                 }
                 if let result, let id = result.deviceId {
-                    let text = result.bluetoothPaired == true
-                        ? label("蓝牙已配对。连接稳定后可拔掉 USB。", "Bluetooth paired. Unplug USB after it connects.") : id
+                    if result.bluetoothPaired == true { await checkPairingBluetooth() }
+                    if result.bluetoothPaired == true && result.wifi != nil && result.wifi?.error != "wifi-unsupported" {
+                        if result.wifi?.ok == false && result.wifi?.error != "device-disconnected" {
+                            presentWifiSettings(deviceID: id, optionalBackup: true, manualPairing: true)
+                        }
+                        return
+                    }
+                    let text: String
+                    if result.wifi?.ok == true {
+                        text = label("Wi-Fi 已同步。请等设备显示 Wi-Fi 已连接后拔掉 USB。",
+                                     "Wi-Fi settings saved. Wait for Wi-Fi to connect before unplugging USB.")
+                    } else if let wifi = result.wifi, wifi.error != "wifi-unsupported" {
+                        presentWifiSettings(deviceID: id, manualPairing: true)
+                        return
+                    } else {
+                        text = result.bluetoothPaired == true
+                            ? label("蓝牙已配对。连接稳定后可拔掉 USB。", "Bluetooth paired. Unplug USB after it connects.") : id
+                    }
                     showAlert(label("配对完成", "Device paired"), text)
                 } else { showPairingError(result?.error) }
             } catch { showPairingError(nil) }
@@ -1408,8 +1645,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                             "Connect a device with AgentReminder firmware using a USB data cable. For first-time setup, choose Install or update firmware… in the bell menu first.")
         case "multiple-usb":
             message = label("检测到多台可配对设备，请只保留本次要配对的一台。", "Connect only the device you want to pair.")
+        case "pairing-in-progress":
+            message = label("已有配对正在进行，请在设备上确认。", "Pairing is already in progress. Confirm on the device.")
         case "approval-pending":
             message = label("请先处理当前审批，再配对新设备。", "Resolve the pending approvals before pairing.")
+        case "bluetooth-pairing-not-saved":
+            message = label("未能验证设备保存的新配对。请保持 USB 连接并重新配对。", "Could not verify the new pairing. Keep USB connected and pair again.")
         case "timeout", "deny":
             message = label("请在设备屏幕上确认配对后重试。", "Try again and confirm the pairing prompt on the device.")
         default:
@@ -1422,8 +1663,189 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+        DialogDock.run(alert)
+    }
+}
+
+// Optional read-only macOS EAP session API. Missing/changed API fails closed.
+private func enterpriseSession(_ interface: String, authenticated: Bool = true) -> [String: Any]? {
+    guard let handle = dlopen("/System/Library/PrivateFrameworks/EAP8021X.framework/EAP8021X", RTLD_LAZY) else { return nil }
+    defer { dlclose(handle) }
+    typealias CopyStatus = @convention(c) (UnsafePointer<CChar>, UnsafeMutablePointer<Int32>, UnsafeMutablePointer<Unmanaged<CFDictionary>?>) -> Int32
+    guard let symbol = dlsym(handle, "EAPOLControlCopyStateAndStatus") else { return nil }
+    let copy = unsafeBitCast(symbol, to: CopyStatus.self)
+    var state: Int32 = 0
+    var result: Unmanaged<CFDictionary>?
+    guard copy(interface, &state, &result) == 0, let value = result?.takeRetainedValue() as? [String: Any] else { return nil }
+    if authenticated && (state != 2 || value["ClientStatus"] as? Int != 0 || value["SupplicantState"] as? Int != 4) { return nil }
+    return value
+}
+
+@MainActor
+private func enterpriseCredentials(_ interface: CWInterface, ssid: String, allowPrompt: Bool = true, allowMissing: Bool = false) -> [String: Any] {
+    guard let name = interface.interfaceName, let bytes = ssid.data(using: .utf8) else { return ["ssid": ssid, "auth": "wpa2-enterprise", "phase": "login-required"] }
+    let snapshot = interface.ssid() == ssid ? enterpriseSession(name, authenticated: false) : nil
+    let session = interface.ssid() == ssid ? enterpriseSession(name) : nil
+    let extra = session?["AdditionalProperties"] as? [String: Any]
+    let supported = session?["EAPType"] as? Int == 25 && extra?["InnerEAPType"] as? Int == 26
+    if session != nil && !supported { return ["ssid": ssid, "auth": "wpa2-enterprise", "phase": "unsupported-auth"] }
+    let chain = extra?["TLSServerCertificateChain"] as? [Data]
+    var username: NSString?
+    var password: NSString?
+    for domain: CWKeychainDomain in [.user, .system] {
+        let status = CWKeychainFindWiFiEAPUsernameAndPassword(domain, bytes, &username, &password)
+        if status == errSecUserCanceled || status == errSecAuthFailed { break }
+        if status == errSecSuccess, username != nil, password != nil { break }
+    }
+    var account = username as String? ?? ""
+    var secret = password as String? ?? ""
+    guard let chain, chain.count >= 2, let leaf = chain.first, let root = chain.last,
+          SecCertificateCreateWithData(nil, leaf as CFData) != nil,
+          SecCertificateCreateWithData(nil, root as CFData) != nil else {
+        let code = snapshot?["ClientStatus"] as? Int ?? 0
+        let waiting = session != nil || [6, 10, 11, 14].contains(code)
+        let phase = [12, 13].contains(code) ? "certificate-invalid" : waiting ? "certificate-pending" : "login-required"
+        if allowMissing {
+            return ["ssid": ssid, "auth": "wpa2-enterprise", "phase": phase, "trustVerified": false,
+                "eap": ["method": "peap-mschapv2", "username": account, "identity": account, "password": secret]]
+        }
+        return ["error": waiting ? "wifi-server-certificate-pending" : "wifi-login-required"]
+    }
+    if allowPrompt && (account.isEmpty || secret.isEmpty) {
+        let alert = NSAlert()
+        alert.messageText = "公司 Wi-Fi 配网 / Enterprise Wi-Fi setup"
+        alert.informativeText = "系统未提供此网络的账号密码。请输入用于 \(ssid) 的 Wi-Fi 账号密码；仅通过 USB 同步到已配对的 Passport，不保存到主机配置。\nEnter the Wi-Fi account for this network. It is sent only over USB to the paired Passport."
+        alert.addButton(withTitle: "同步 / Sync")
+        alert.addButton(withTitle: "取消 / Cancel")
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 68))
+        let user = NSTextField(frame: NSRect(x: 0, y: 38, width: 340, height: 24))
+        user.placeholderString = "Wi-Fi 用户名 / Username"; user.stringValue = account
+        let pass = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
+        pass.placeholderString = "Wi-Fi 密码 / Password"
+        view.addSubview(user); view.addSubview(pass); alert.accessoryView = view
+
+        guard DialogDock.run(alert) == .alertFirstButtonReturn else { return ["error": "wifi-user-cancelled"] }
+        account = user.stringValue; secret = pass.stringValue
+    }
+    guard allowMissing || (!account.isEmpty && !secret.isEmpty) else { return ["error": "wifi-enterprise-credentials-unavailable"] }
+    // Recheck the association before returning credentials for this network.
+    guard interface.ssid() == ssid, let current = enterpriseSession(name),
+          let currentExtra = current["AdditionalProperties"] as? [String: Any],
+          (currentExtra["TLSServerCertificateChain"] as? [Data])?.first == leaf else { return ["error": "wifi-network-changed"] }
+    let pem = "-----BEGIN CERTIFICATE-----\n" + root.base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed]) + "\n-----END CERTIFICATE-----\n"
+    let pin = SHA256.hash(data: leaf).map { String(format: "%02x", $0) }.joined()
+    return ["ssid": ssid, "auth": "wpa2-enterprise", "trustVerified": true, "eap": ["method": "peap-mschapv2", "identity": account,
+        "username": account, "password": secret, "caPem": pem, "serverSha256": pin],
+        "unixTime": Int(Date().timeIntervalSince1970)]
+}
+
+private func wifiFamily(_ ssid: String) -> String {
+    ssid.lowercased().replacingOccurrences(of: "[-_ .]*(?:2\\.?4|5|6)g(?:hz)?$", with: "", options: .regularExpression)
+}
+
+@MainActor
+private final class WifiNetworkProbe: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private func output(_ value: [String: Any]) -> Never {
+        guard let data = try? JSONSerialization.data(withJSONObject: value) else { exit(2) }
+        FileHandle.standardOutput.write(data); exit(0)
+    }
+    func run() -> Never {
+        // CoreWLAN/Keychain can block inside macOS. This independent watchdog also
+        // covers synchronous calls so callers always receive a bounded result.
+        let allowKeychain = ProcessInfo.processInfo.arguments.contains("--wifi-allow-keychain")
+        DispatchQueue.global().asyncAfter(deadline: .now() + (allowKeychain ? 115 : 25)) {
+            FileHandle.standardOutput.write(Data("{\"phase\":\"read-timeout\"}".utf8)); exit(0)
+        }
+        let profile = ProcessInfo.processInfo.arguments.contains("--wifi-form-profile")
+        if profile && !allowKeychain { SecKeychainSetUserInteractionAllowed(false) }
+        manager.delegate = self
+        // A new helper may briefly see .notDetermined before locationd returns
+        // an existing grant. Profile reads may wait for it but must never prompt.
+        if !profile && manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
+        let deadline = Date().addingTimeInterval(profile ? 2 : 12)
+        while Date() < deadline {
+            switch manager.authorizationStatus {
+            case .authorizedAlways, .authorizedWhenInUse:
+                guard let interface = CWWiFiClient.shared().interface(), interface.powerOn() else { output(["phase": "wifi-unavailable"]) }
+                let args = ProcessInfo.processInfo.arguments
+                let index = args.firstIndex(of: "--wifi-target")
+                let requested = index.flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+                let current = interface.ssid() ?? ""
+                if args.contains("--wifi-ssid") { output(["ssid": current]) }
+                if args.contains("--wifi-state") { output(["ssid": current, "channel": interface.wlanChannel()?.channelNumber ?? 0]) }
+                let networks = (try? interface.scanForNetworks(withSSID: nil, includeHidden: true)) ?? []
+                let available = networks.filter { $0.wlanChannel?.channelBand == .band2GHz && $0.ssid?.isEmpty == false }
+                let list: [[String: Any]] = available.map { network in
+                    ["name": network.ssid ?? "", "channel": network.wlanChannel?.channelNumber ?? 0,
+                     "enterprise": network.supportsSecurity(.wpa2Enterprise) || network.supportsSecurity(.wpaEnterprise) || network.supportsSecurity(.wpa3Enterprise)]
+                }
+                let currentChannel = interface.wlanChannel()?.channelNumber ?? 0
+                var radio: [String: Any] = ["currentSSID": current, "currentChannel": currentChannel, "currentBand": interface.wlanChannel()?.channelBand.rawValue ?? 0, "networks": list]
+                if args.contains("--wifi-radio") { radio["country"] = interface.countryCode() ?? ""; output(radio) }
+                let target = requested?.isEmpty == false ? requested! : current
+                if (requested == nil || requested == ""), !current.isEmpty,
+                   interface.wlanChannel()?.channelBand != .band2GHz {
+                    radio["ssid"] = ""
+                    radio["phase"] = available.contains(where: { $0.ssid == current }) ? "choose-network" : "unsupported-band"
+                    radio["error"] = "wifi-select-24ghz"
+                    output(radio)
+                }
+                guard !target.isEmpty, target.utf8.count <= 32, !target.contains("\0") else {
+                    output(["phase": "choose-network", "networks": list])
+                }
+                let selected = available.first { $0.ssid == target }
+                if selected == nil {
+                    let observedHighBand = networks.contains { $0.ssid == target && $0.wlanChannel?.channelBand != .band2GHz }
+                    let highBand = observedHighBand || (target == current && interface.wlanChannel()?.channelBand != .band2GHz && currentChannel > 0)
+                    radio["ssid"] = target
+                    radio["phase"] = highBand ? "unsupported-band" : "network-not-found"
+                    radio["error"] = highBand ? "wifi-unsupported-band" : "wifi-network-not-found"
+                    output(radio)
+                }
+                let sameFamily = !current.isEmpty && wifiFamily(current) == wifiFamily(target)
+                let currentEnterprise = [.wpaEnterprise, .wpa2Enterprise, .enterprise, .wpa3Enterprise].contains(interface.security())
+                let enterprise = selected.map { $0.supportsSecurity(.wpa2Enterprise) || $0.supportsSecurity(.wpaEnterprise) || $0.supportsSecurity(.wpa3Enterprise) } ?? (sameFamily && currentEnterprise)
+                var result: [String: Any]
+                if enterprise {
+                    let source = sameFamily && currentEnterprise ? current : target
+                    result = enterpriseCredentials(interface, ssid: source, allowPrompt: !args.contains("--wifi-form-profile"), allowMissing: args.contains("--wifi-form-profile"))
+                    if let error = result["error"] as? String {
+                        result["auth"] = "wpa2-enterprise"
+                        result["phase"] = error == "wifi-network-changed" ? "login-required" : "permissions-required"
+                    }
+                    result["ssid"] = target
+                } else {
+                    var password: NSString?
+                    let open = selected?.supportsSecurity(.none) == true
+                    if !open {
+                        for domain: CWKeychainDomain in [.user, .system] {
+                            let status = CWKeychainFindWiFiPassword(domain, Data(target.utf8), &password)
+                            if status == errSecSuccess || status == errSecUserCanceled || status == errSecAuthFailed { break }
+                        }
+                    }
+                    result = ["ssid": target, "pass": password as String? ?? "", "passwordKnown": password != nil || open,
+                              "security": open ? "open" : "personal"]
+                    if password == nil && !open && !args.contains("--wifi-form-profile") { result["error"] = "wifi-password-unavailable" }
+                }
+                // Successful scans need the same association fields as failures.
+                // Never return credentials for a network left during the scan.
+                let latest = interface.ssid() ?? ""
+                if latest != current {
+                    output(["currentSSID": latest, "phase": "choose-network", "error": "wifi-network-changed"])
+                }
+                result["currentSSID"] = latest
+                result["currentChannel"] = currentChannel
+                result["networks"] = list
+                if selected == nil { result["phase"] = "network-not-found" }
+                if let country = interface.countryCode(), country.count == 2, country.allSatisfy({ $0.isASCII && $0.isUppercase }) { result["country"] = country }
+                output(result)
+            case .denied, .restricted: output(["phase": "permissions-required"])
+            default: break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        output(["phase": "permissions-required"])
     }
 }
 
@@ -1431,12 +1853,17 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 private struct AgentReminderApp {
     @MainActor static func main() {
         let app = NSApplication.shared
+        if ProcessInfo.processInfo.arguments.contains("--wifi-state") || ProcessInfo.processInfo.arguments.contains("--wifi-ssid") || ProcessInfo.processInfo.arguments.contains("--wifi-credentials") || ProcessInfo.processInfo.arguments.contains("--wifi-radio") || ProcessInfo.processInfo.arguments.contains("--wifi-form-profile") {
+            app.setActivationPolicy(.accessory)
+            let probe = WifiNetworkProbe()
+            withExtendedLifetime(probe) { probe.run() }
+        }
         guard let config = Bundle.main.url(forResource: "Installation", withExtension: "json"),
               let data = try? Data(contentsOf: config),
               let installation = try? JSONDecoder().decode(Installation.self, from: data) else {
             let error = NSAlert()
             error.messageText = "AgentReminder installation is incomplete."
-            error.runModal()
+            DialogDock.run(error)
             exit(1)
         }
         if ProcessInfo.processInfo.arguments.contains("--unregister-login") {

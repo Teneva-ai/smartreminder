@@ -20,7 +20,9 @@ function fixture(t) {
   const state = path.join(home, '.agentreminder');
   const codex = path.join(home, '.codex-custom');
   fs.mkdirSync(state);
-  return { home, state, codex, env: { ...process.env, HOME: home, CODEX_HOME: codex, AGENTREMINDER_HOME: state } };
+  const env = { ...process.env, HOME: home, CODEX_HOME: codex, AGENTREMINDER_HOME: state };
+  delete env.AGENTREMINDER_SIGN_IDENTITY;
+  return { home, state, codex, env };
 }
 
 async function listen(server) {
@@ -216,6 +218,43 @@ test('installer stages firmware, and its uninstaller removes only managed files 
   await run('bash', ['uninstall.sh'], { cwd: root, env });
 });
 
+test('menu replacement hands off the local Wi-Fi daemon even on the same version, only when idle', async t => {
+  const { state, env } = fixture(t);
+  const host = path.join(root, 'host/agentreminder.js');
+  const cli = (...args) => run(process.execPath, [host, ...args], { env });
+  const status = { version: (await cli('version')).stdout.trim(), pid: process.pid, pending: [] };
+  const notifications = [{ id: 'retained', title: 'Inbox' }];
+  let handoffs = 0, stopped = false;
+  const server = http.createServer((req, res) => {
+    if (req.url === '/shutdown') {
+      handoffs++; stopped = true;
+      return res.end(JSON.stringify({ ok: true }));
+    }
+    if (req.url === '/inbox') return res.end(JSON.stringify({ notifications }));
+    res.end(JSON.stringify(stopped ? null : status));
+    stopped = false;
+  });
+  t.after(() => server.close());
+  const httpPort = await listen(server);
+  const id = 'AABBCCDDEEFF';
+  fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({ httpPort,
+    pairedDevices: [{ id, key: 'ab'.repeat(32), wifiHost: 'agentreminder-aabbccddeeff.local' }] }));
+  fs.writeFileSync(path.join(state, 'daemon.pid'), String(process.pid));
+  const replace = () => cli('menu-start', '--replace-existing');
+  await cli('menu-start');
+  status.pending = [{ id: 'waiting' }];
+  await assert.rejects(replace);
+  status.pending = [];
+  const lock = path.join(state, 'firmware-update.pid');
+  fs.writeFileSync(lock, String(process.pid));
+  await assert.rejects(replace);
+  fs.unlinkSync(lock);
+  assert.equal(handoffs, 0);
+  await replace();
+  assert.equal(handoffs, 1);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, 'inbox-upgrade.json'))), notifications);
+});
+
 test('uninstall leaves an SSH-forwarded daemon alone', async t => {
   const { state, env } = fixture(t);
   const seen = [];
@@ -353,6 +392,11 @@ test('macOS installs and launches the menu bar app by default', { skip: process.
   assert(fs.existsSync(path.join(app, 'flash.sh')));
   assert(fs.existsSync(path.join(app, 'firmware/release/waveshare-amoled-2.16/firmware.bin')));
   const originalBundle = fs.statSync(bundle).ino;
+  assert.equal(JSON.parse(fs.readFileSync(path.join(bundle, 'Contents/Resources/Installation.json'))).signingIdentity, undefined);
+  await assert.rejects(run('bash', ['install.sh', '--skip-hooks', '--no-pair', '--lang', 'en'], {
+    cwd: root, env: { ...env, AGENTREMINDER_SIGN_IDENTITY: 'ambiguous name' },
+  }), /certificate fingerprint/);
+  assert.equal(fs.statSync(bundle).ino, originalBundle);
   await assert.rejects(run('bash', ['install.sh', '--skip-hooks', '--no-pair', '--no-autostart', '--lang', 'en'], {
     cwd: root, env: { ...env, OPEN_STATUS: '1' },
   }), /previous app was restored/);
@@ -412,6 +456,16 @@ if (endpoint === 'commits/' + revision) {
   const fetched = fs.readFileSync(requests, 'utf8').trimEnd().split('\n');
   assert.equal(fetched[0], 'commits/' + revision);
   assert(fetched.includes('contents/host/menu-bar/Main.swift'));
+  assert(fetched.includes('contents/host/menu-bar/WiFiSettings.swift'));
+  assert(fetched.includes('contents/host/wifi.js'));
+  assert.deepEqual(fs.readFileSync(path.join(state, 'app', 'host/wifi.js')),
+    fs.readFileSync(path.join(root, 'host/wifi.js')));
+  for (const locale of ['en', 'zh-Hans']) {
+    const resource = locale + '.lproj/InfoPlist.strings';
+    assert(fetched.includes('contents/host/menu-bar/' + resource));
+    assert.deepEqual(fs.readFileSync(path.join(bundle, 'Contents/Resources', resource)),
+      fs.readFileSync(path.join(root, 'host/menu-bar', resource)));
+  }
   assert(fetched.includes('contents/host/workbuddy.js'));
   assert(fetched.includes('contents/firmware/release/waveshare-amoled-2.16/firmware.bin'));
   assert(fetched.includes('contents/firmware/release/folotoy-ai-passport/AgentReminder-AI-Passport-app.bin'));
@@ -421,6 +475,7 @@ if (endpoint === 'commits/' + revision) {
   assert(path.isAbsolute(installation.node));
   assert(path.isAbsolute(installation.python));
   assert.equal(installation.revision, revision);
+  assert.equal(installation.signingIdentity, undefined);
 });
 
 test('Codex CLI and other hook agents can be configured and paused independently from the menu', { timeout: 15000 }, async t => {

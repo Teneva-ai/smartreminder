@@ -43,3 +43,10 @@ and exposes the result as `font_ok` in the device handshake.
 font, using 24 px and 1 bpp for the Passport's smaller application partition.
 Generate it with the 35 px command above using `--size 24 --bpp 1` and
 `agentreminder_passport_24` as the font name and output basename.
+
+For Passport, PlatformIO runs `scripts/pack_font.py` before compilation.
+It converts the checked-in glyphs to byte-aligned rows in blocks of 32,
+compresses each block with zlib and writes the index under the build directory.
+The C3 ROM inflater decodes one block at a time for LVGL. After building,
+run `python3 firmware/test/passport_font.py` from the repository root to
+compare every glyph and metric against the source.

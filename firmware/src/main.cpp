@@ -10,6 +10,7 @@
 #include <vector>
 #include "ui.h"
 #include "ble_transport.h"
+#include "wifi_transport.h"
 #include "notification_sound.h"
 
 #ifdef AGENTREMINDER_PASSPORT
@@ -25,7 +26,7 @@ extern "C" esp_err_t __wrap_nvs_flash_init(void) {
 }
 
 static constexpr size_t usbRxBuffer = 4096;
-static constexpr char fwVersion[] = "0.3.21";
+static constexpr char fwVersion[] = "0.3.30";
 #else
 static constexpr size_t usbRxBuffer = 16384;
 static constexpr char fwVersion[] = "0.3.17";
@@ -59,6 +60,9 @@ static void sendOn(uint8_t ch, JsonDocument &doc) {
   if ((ch & CH_WIFI) && client && client.connected()) client.print(s);
 #endif
   if (ch & CH_BLE) ble_send(s);
+#ifdef AGENTREMINDER_PASSPORT
+  if (ch & CH_WIFI) wifi_send(s);
+#endif
 }
 
 static void clearPairing() { pairingId = ""; pairingKey = ""; }
@@ -86,6 +90,14 @@ void sendDecision(const Item &it, const char *decision) {
     if (!strcmp(decision, "allow")) {
       const bool saved = ble_save_key(pairingKey.c_str());
       d["ble_paired"] = saved;
+#ifdef AGENTREMINDER_PASSPORT
+      if (saved) {
+        wifi_pairing_changed();
+        String challenge = pairingId;
+        challenge.replace("-", "");
+        d["pairProof"] = ble_usb_proof(challenge.c_str());
+      }
+#endif
       if (!saved) d["decision"] = "skip";
     }
     clearPairing();
@@ -131,13 +143,32 @@ static void handle(const String &line, uint8_t ch) {
     r["orientation"] = ui_landscape() ? "landscape" : "portrait";
 #ifdef AGENTREMINDER_PASSPORT
     r["board"] = "folotoy-passport";
+    if (ch == CH_USB) {
+      r["usbPairVersion"] = 1;
+      const char *nonce = m["pairNonce"] | "";
+      if (strlen(nonce) == 32 && strspn(nonce, "0123456789abcdef") == 32) {
+        r["pairNonce"] = nonce;
+        if (ble_paired()) r["pairProof"] = ble_usb_proof(nonce);
+      }
+    }
+    r["soundLevel"] = soundLevelName(notification_sound_level());
+    r["bleModemSleep"] = ble_modem_sleep();
+    r["wifi"] = 1; r["wifiEnterprise"] = true; r["bluetooth_enabled"] = ble_enabled();
+    wifi_status(r["wifiStatus"].to<JsonObject>());
+    const String ip = wifi_ip();
+    if (ip.length()) r["ip"] = ip;
 #else
     if (WiFi.status() == WL_CONNECTED) r["ip"] = WiFi.localIP().toString();
 #endif
     sendOn(ch, r);
     sendDismissals(dismissalLinks & ch);
   } else if (!strcmp(t, "ping")) {
-    JsonDocument r; r["t"] = "pong"; r["ts"] = m["ts"]; sendOn(ch, r);
+    JsonDocument r; r["t"] = "pong"; r["ts"] = m["ts"];
+#ifdef AGENTREMINDER_PASSPORT
+    wifi_set_time((m["ts"] | uint64_t(0)) / 1000ULL);
+    wifi_status(r["wifiStatus"].to<JsonObject>());
+#endif
+    sendOn(ch, r);
   } else if (!strcmp(t, "dismiss")) {
     const auto ids = m["ids"].as<JsonArrayConst>();
     if (!(dismissalLinks & ch) || ids.size() > NOTIFICATION_DISMISSAL_LIMIT) return;
@@ -171,7 +202,7 @@ static void handle(const String &line, uint8_t ch) {
       if (it.id.isEmpty() || strlen(candidate) != 64 || strspn(candidate, "0123456789abcdef") != 64) return;
       if (pairingId.length()) ui_remove(pairingId);
       pairingId = it.id; pairingKey = candidate; pairingAt = millis();
-      it.title = "配对这台电脑";
+      it.title = ble_paired() ? "重新配对这台电脑" : "配对这台电脑";
       it.timeoutMs = 60000;
     } else if (it.agent != "setup") {
       it.host = m["host"] | "";
@@ -192,7 +223,12 @@ static void handle(const String &line, uint8_t ch) {
       clearPairing();
     }
     ui_remove(id);
-#ifndef AGENTREMINDER_PASSPORT
+#ifdef AGENTREMINDER_PASSPORT
+  } else if (!strcmp(t, "wifi") && ch == CH_USB) {
+    const bool saved = wifi_configure(m.as<JsonObjectConst>());
+    JsonDocument r; r["t"] = "wifi-result"; r["id"] = m["id"]; r["ok"] = saved;
+    sendOn(CH_USB, r);
+#else
   } else if (!strcmp(t, "wifi") && ch == CH_USB) {
     prefs.begin("ar", false);
     prefs.putString("ssid", m["ssid"] | ""); prefs.putString("pass", m["pass"] | "");
@@ -213,6 +249,9 @@ static void pump(Stream &s, String &buf, uint8_t ch) {
 }
 
 void setup() {
+#ifdef AGENTREMINDER_PASSPORT
+  setCpuFrequencyMhz(80);
+#endif
   Serial.setRxBufferSize(usbRxBuffer);
   Serial.begin(115200);
   ui_init();
@@ -220,7 +259,11 @@ void setup() {
     dismissalLinks &= ~CH_BLE;
     ui_remove_channel(CH_BLE);
   });
-#ifndef AGENTREMINDER_PASSPORT
+#ifdef AGENTREMINDER_PASSPORT
+  wifi_init(deviceId(), [](const String &line) { handle(line, CH_WIFI); }, [] {
+    dismissalLinks &= ~CH_WIFI; ui_remove_channel(CH_WIFI);
+  });
+#else
   startWifi();
 #endif
 }
@@ -236,6 +279,9 @@ void loop() {
   }
   if (pairingId.length() && millis() - pairingAt >= 60000UL) clearPairing();
   ble_poll();
+#ifdef AGENTREMINDER_PASSPORT
+  wifi_poll();
+#endif
 
 #ifndef AGENTREMINDER_PASSPORT
   const bool wifiUp = WiFi.status() == WL_CONNECTED;

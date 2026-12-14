@@ -99,7 +99,11 @@ static constexpr uint8_t awakeBrightness = 220;
 
 static void wake() {
   lcd.setBrightness(awakeBrightness);
+#ifdef AGENTREMINDER_PASSPORT
+  dimAt = millis() + 30000;
+#else
   dimAt = millis() + 60000;
+#endif
 }
 
 // Approval text scrolls after a pause. Waveshare touch input defers auto-scroll.
@@ -177,7 +181,14 @@ static void cardMetadata(lv_obj_t *parent, const Item &item) {
 }
 
 static const char *soundText() {
+#ifdef AGENTREMINDER_PASSPORT
+  const auto level = notification_sound_level();
+  if (level == SoundLevel::loud) return "音量：大声";
+  if (level == SoundLevel::soft) return "音量：小声";
+  return "音量：静音";
+#else
   return notification_sound_enabled() ? "提示音：开" : "提示音：关";
+#endif
 }
 
 static void moveNote(int step) {
@@ -335,17 +346,50 @@ static void passportKeyCue(PassportKey key, const char *text, uint32_t color, bo
 
 /* ---------------- screens ---------------- */
 
+#ifdef AGENTREMINDER_PASSPORT
+static void passportLinkRow(lv_obj_t *body, const String &host) {
+  auto *row = horizontalRow(body);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  // Keep all three labels in place, even when backup Wi-Fi goes to sleep.
+  for (const auto &link : connections) {
+    auto *state = metaLabel(row, link.name, lv_color_hex(link.active ? 0x64DEAD : 0x919191));
+    lv_obj_set_style_text_align(state, LV_TEXT_ALIGN_CENTER, 0);
+    if (lcd.landscape()) {
+      lv_obj_set_width(state, 0);
+      lv_obj_set_flex_grow(state, 1);
+      lv_obj_set_style_pad_ver(state, 10, 0);
+      lv_obj_set_style_radius(state, 8, 0);
+      lv_obj_set_style_bg_opa(state, LV_OPA_COVER, 0);
+      lv_obj_set_style_bg_color(state, lv_color_hex(0x242424), 0);
+    } else {
+      lv_obj_set_width(state, LV_SIZE_CONTENT);
+    }
+  }
+  for (const auto &link : connections) {
+    if (!link.active || link.host == host) continue;
+    auto *other = metaLabel(body, String(link.name) + " · " + link.host, lv_color_hex(0xD5D5D5));
+    lv_label_set_long_mode(other, LV_LABEL_LONG_SCROLL_CIRCULAR);
+  }
+}
+#endif
+
 static void buildWideIdle(lv_obj_t *body, const String &host) {
   lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_top(body, 8, 0);
   lv_obj_set_style_pad_row(body, 9, 0);
-  auto *title = label(body, host.isEmpty() ? String("未连接主机") : host, lv_color_white());
 #ifdef AGENTREMINDER_PASSPORT
+  auto *title = label(body, host.isEmpty() ? String("AI Passport") : host, lv_color_white());
   lv_obj_set_style_text_font(title, &passportHostFont, 0);
+#else
+  auto *title = label(body, host.isEmpty() ? String("未连接主机") : host, lv_color_white());
 #endif
   lv_obj_set_style_pad_hor(title, 8, 0);
   lv_label_set_long_mode(title, LV_LABEL_LONG_SCROLL_CIRCULAR);
 
+#ifdef AGENTREMINDER_PASSPORT
+  passportLinkRow(body, host);
+#else
   auto *links = horizontalRow(body);
   for (const auto &connection : connections) {
     if (connection.channel != CH_BLE && connection.channel != CH_USB) continue;
@@ -372,7 +416,6 @@ static void buildWideIdle(lv_obj_t *body, const String &host) {
     }
   }
 
-#ifndef AGENTREMINDER_PASSPORT
   for (const auto &connection : connections) {
     if (connection.channel != CH_WIFI || !connection.active) continue;
     auto *state = metaLabel(body, "Wi-Fi已连接 · " + connection.host, lv_color_hex(0x64DEAD));
@@ -395,28 +438,22 @@ static void buildIdle() {
   if (lcd.landscape()) {
     buildWideIdle(body, host);
     passportKeyCue(PassportKey::middle, "横竖屏", 0x363636);
-    passportKeyCue(PassportKey::bottom, "提示音", 0x363636);
+    passportKeyCue(PassportKey::bottom, "音量", 0x363636);
     return;
   }
 
   lv_obj_set_flex_align(body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  auto *title = label(body, host.isEmpty() ? String("未连接主机") : host, lv_color_white());
+  auto *title = label(body, host.isEmpty() ? String("AI Passport") : host, lv_color_white());
   lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_style_margin_bottom(title, 12, 0);
-  for (const auto &connection : connections) {
-    if (!connection.active && connection.channel != CH_BLE) continue;
-    String text = String(connection.name) + (connection.active ? "已连接" : "未连接");
-    if (connection.active && connection.host != host) text += " · " + connection.host;
-    auto *state = metaLabel(body, text, lv_color_hex(connection.active ? 0x64DEAD : 0xB5B5B5));
-    lv_obj_set_style_text_align(state, LV_TEXT_ALIGN_CENTER, 0);
-  }
+  passportLinkRow(body, host);
   auto *sound = metaLabel(body, soundText(), lv_color_hex(0xD5D5D5));
   lv_obj_set_style_margin_top(sound, 8, 0);
   lv_obj_set_style_text_align(sound, LV_TEXT_ALIGN_CENTER, 0);
   auto *hint = metaLabel(body, "长按切换", lv_color_hex(0xB5B5B5));
   lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
   passportKeyCue(PassportKey::middle, "横竖屏", 0x363636);
-  passportKeyCue(PassportKey::bottom, "提示音", 0x363636);
+  passportKeyCue(PassportKey::bottom, "音量", 0x363636);
 #else
   const auto frame = waveFrame();
   waveSettings(frame.actions);
@@ -757,10 +794,13 @@ static void pollPassportKeys(uint32_t now) {
   if (displayedApprovalId != head) return;
   const PassportKeyEvent event = passportKeys.poll(lcd.readKeyMillivolts(), now);
   if (event.key == PassportKey::released) return;
+  const bool wasDark = !dimAt;
   wake();
+  // The first tap in the dark only wakes the display, never dismisses a card.
+  if (wasDark && !event.held) return;
   if (event.held) {
     if (event.key == PassportKey::middle) togglePassportOrientation();
-    else if (event.key == PassportKey::bottom && approvals.empty()) toggleSound(now);
+    else if (event.key == PassportKey::bottom && !event.repeat && approvals.empty()) toggleSound(now);
     else if (event.key == PassportKey::top) scrollReading(-54, now, !event.repeat);
     return;
   }
@@ -833,8 +873,18 @@ void ui_loop() {
     lv_obj_delete(soundStatusToast);
     soundStatusToast = nullptr;
   }
+#ifdef AGENTREMINDER_PASSPORT
+  if (!dimAt && approvals.empty()) return;
+#endif
   if (dirty) rebuild();
-  if (dimAt && millis() > dimAt && approvals.empty()) { lcd.setBrightness(30); dimAt = 0; }
+  if (dimAt && int32_t(now - dimAt) >= 0 && approvals.empty()) {
+#ifdef AGENTREMINDER_PASSPORT
+    lcd.setBrightness(0);
+#else
+    lcd.setBrightness(30);
+#endif
+    dimAt = 0;
+  }
   lv_timer_handler();
   updateReadingScroll(now);
 }
@@ -896,7 +946,12 @@ void ui_set_connected_host(uint8_t channel, const String &host) {
     if (!connection.active || connection.host != name) {
       connection.active = true;
       connection.host = name;
-      if (approvals.empty() && notes.empty()) { wake(); dirty = true; }
+      if (approvals.empty() && notes.empty()) {
+#ifndef AGENTREMINDER_PASSPORT
+        wake();
+#endif
+        dirty = true;
+      }
     }
     break;
   }
@@ -914,7 +969,12 @@ void ui_remove_channel(uint8_t channel) {
     if (connection.channel == channel && connection.active) {
       connection.active = false;
       connection.host = "";
-      if (approvals.empty() && notes.empty()) { wake(); dirty = true; }
+      if (approvals.empty() && notes.empty()) {
+#ifndef AGENTREMINDER_PASSPORT
+        wake();
+#endif
+        dirty = true;
+      }
     }
   }
   for (auto &approval : approvals) approval.channels &= ~channel;
