@@ -40,6 +40,14 @@ struct PairingKeychain {
 }
 
 struct WifiSetupPresentation {
+    static func boardName(_ model: String?, english: Bool) -> String? {
+        switch model {
+        case "waveshare-amoled-2.16": return english ? "Waveshare" : "微雪"
+        case "folotoy-passport": return "AI Passport"
+        default: return nil
+        }
+    }
+
     static func showDock(modal: Bool, visible: Bool, minimized: Bool) -> Bool {
         modal || visible || minimized
     }
@@ -110,6 +118,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     private var pendingConnect: Date?
     private var usbIds: Set<String> = []
     private var ids: [String] = []
+    private var boardNames: [String: String] = [:]
     private var requestedDeviceID: String?
     private var pairingDeviceID: String?
     private var keychain = PairingKeychain()
@@ -208,8 +217,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         headerLabel = title
         title.font = .systemFont(ofSize: 21, weight: .semibold)
         let description = NSTextField(wrappingLabelWithString: text(
-            "用 USB 连接已配对的 Passport。设备可连接与电脑不同的 2.4 GHz 接入点。",
-            "Connect a paired Passport by USB. The board can use a different 2.4 GHz access point from this Mac."))
+            "用 USB 连接已配对的设备。设备可连接与电脑不同的 2.4 GHz 接入点。",
+            "Connect a paired device by USB. The board can use a different 2.4 GHz access point from this Mac."))
         descriptionLabel = description
         network.isEditable = true; network.completes = true; network.delegate = self
         network.placeholderString = text("选择或输入 Wi-Fi 名称", "Choose or enter the Wi-Fi name")
@@ -360,7 +369,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             descriptionLabel?.stringValue = text("蓝牙已连接。仅在蓝牙断开时使用 Wi-Fi。", "Bluetooth connected. Wi-Fi is used when Bluetooth disconnects.")
         }
         if let id = pairingDeviceID {
-            headerLabel?.stringValue = text("Passport 已配对", "Passport paired")
+            headerLabel?.stringValue = text("设备已配对", "Device paired")
             descriptionLabel?.stringValue = text("为设备 " + id.suffix(4) + " 设置备用 Wi-Fi（可选）。优先使用蓝牙，也可以跳过，稍后从铃铛菜单设置。",
                                                   "Set up optional backup Wi-Fi for " + id.suffix(4) + ". Bluetooth takes priority. You can skip this and use the bell menu later.")
         }
@@ -468,7 +477,9 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             usbIds = Set(usb.compactMap { ($0["info"] as? [String: Any])?["id"] as? String })
             var seen: Set<String> = []
             let selected = (usb + devices).filter { item in
-                guard let info = item["info"] as? [String: Any], info["board"] as? String == "folotoy-passport", let id = info["id"] as? String else { return false }
+                guard let info = item["info"] as? [String: Any], let id = info["id"] as? String,
+                      let name = WifiSetupPresentation.boardName(info["board"] as? String, english: english) else { return false }
+                boardNames[id] = name
                 if let pairingDeviceID, id != pairingDeviceID { return false }
                 return seen.insert(id).inserted
             }
@@ -476,9 +487,9 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             if let previous, hasConnected, !editingConfiguration, !newIds.contains(previous) { newIds.append(previous) }
             if ids != newIds {
                 ids = newIds; device.removeAllItems()
-                if ids.isEmpty { device.addItem(withTitle: text("请连接已配对的 Passport", "Connect a paired Passport")) }
+                if ids.isEmpty { device.addItem(withTitle: text("请连接已配对的设备", "Connect a paired device")) }
                 else {
-                    device.addItems(withTitles: ids.map { "AI Passport · " + $0.suffix(4) })
+                    device.addItems(withTitles: ids.map { (boardNames[$0] ?? "") + " · " + $0.suffix(4) })
                     if let previous, let index = ids.firstIndex(of: previous) { device.selectItem(at: index) }
                 }
             }
@@ -507,7 +518,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                 }
                 saveButton.isEnabled = false
                 status.textColor = .secondaryLabelColor
-                status.stringValue = text("请先在设备上确认重新配对。", "Confirm pairing on your Passport first.")
+                status.stringValue = text("请先在设备上确认重新配对。", "Confirm pairing on your device first.")
                 feedback.stringValue = text("若设备没有提示，请从铃铛菜单重新配对。", "If you see no prompt, pair again from the bell menu.")
                 return
             }
@@ -613,7 +624,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                 network.removeAllItems(); network.addItems(withObjectValues: names)
                 network.stringValue = current
                 if let ssid = result["currentSSID"] as? String, (result["currentBand"] as? Int ?? 0) > 1, !names.contains(ssid) {
-                    feedback.stringValue = text("当前 Mac 网络仅检测到 5/6 GHz。Passport 只支持 2.4 GHz，请开启路由器或热点的 2.4 GHz，或选择其他接入点。", "The Mac network was detected only on 5/6 GHz. Passport requires 2.4 GHz. Enable it on the router/hotspot or choose another access point.")
+                    feedback.stringValue = text("当前 Mac 网络仅检测到 5/6 GHz。设备只支持 2.4 GHz，请开启路由器或热点的 2.4 GHz，或选择其他接入点。", "The Mac network was detected only on 5/6 GHz. This device requires 2.4 GHz. Enable it on the router/hotspot or choose another access point.")
                     return
                 }
                 feedback.stringValue = text("找到 \(names.count) 个 2.4 GHz 网络，也可手动输入名称。", "Found \(names.count) 2.4 GHz networks. You can also enter a name.")
@@ -781,7 +792,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                     case "pair-first": feedback.stringValue = text("请先从铃铛菜单重新配对。", "Pair again from the bell menu first.")
                     case "paired-usb-required": feedback.stringValue = text("请连接选中的已配对设备。", "Connect the selected paired device by USB.")
                     case "wifi-setup-busy": feedback.stringValue = text("设备正在配对或刷机，请完成后再保存 Wi-Fi。", "The device is pairing or flashing. Finish that operation before saving Wi-Fi.")
-                    case "wifi-firmware-update-required": feedback.stringValue = text("请先更新 Passport 固件以支持企业 Wi-Fi。", "Update Passport firmware for enterprise Wi-Fi first.")
+                    case "wifi-firmware-update-required": feedback.stringValue = text("请先更新设备固件以支持企业 Wi-Fi。", "Update the device firmware for enterprise Wi-Fi first.")
                     default: feedback.stringValue = text("配置未保存，请检查输入、USB 和设备固件。", "Settings were not saved. Check the fields, USB and firmware.")
                     }
                 }

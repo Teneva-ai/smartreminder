@@ -5,16 +5,12 @@
 enum class SoundLevel : uint8_t { muted = 0, loud = 1, soft = 2 };
 
 inline SoundLevel savedSoundLevel(uint8_t value) {
-#ifdef AGENTREMINDER_PASSPORT
   if (value == 2) return SoundLevel::soft;
-#endif
   return value == 1 ? SoundLevel::loud : SoundLevel::muted;
 }
 
 inline SoundLevel nextSoundLevel(SoundLevel level) {
-#ifdef AGENTREMINDER_PASSPORT
   if (level == SoundLevel::loud) return SoundLevel::soft;
-#endif
   return level == SoundLevel::muted ? SoundLevel::loud : SoundLevel::muted;
 }
 

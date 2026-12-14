@@ -29,7 +29,8 @@ const workbuddy = require('./workbuddy');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.5.32';
+const VERSION = '0.5.34';
+const WAVE_BOARD = 'waveshare-amoled-2.16';
 const UNKNOWN_CONVERSATION = '未命名对话';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
 const CONFIG_PATH = path.join(HOME_DIR, 'config.json');
@@ -71,6 +72,7 @@ function registeredDevices(cfg) {
     if (!validDeviceId(id)) return;
     devices.set(id, { id, key: /^[0-9a-f]{64}$/.test(key || '') ? key : null,
       ...(device.wifiHost === `agentreminder-${id.toLowerCase()}.local` ? { wifiHost: device.wifiHost } : {}),
+      ...(device.board === WAVE_BOARD ? { board: WAVE_BOARD } : {}),
       ...(device.bluetooth === false ? { bluetooth: false } : {}),
       ...(net.isIPv4(device.wifiAddress || '') ? { wifiAddress: device.wifiAddress } : {}),
       ...(device.wifiSetup && typeof device.wifiSetup.ssid === 'string' ? { wifiSetup: device.wifiSetup } : {}) });
@@ -85,7 +87,7 @@ function registeredDevices(cfg) {
 // 0.3.22/23 stored bluetooth:false for all Wi-Fi boards. A new USB
 // handshake tells us which firmware is actually installed, in either direction.
 function passportPairing(device, info) {
-  return { ...device, wifiHost: `agentreminder-${device.id.toLowerCase()}.local`, bluetooth: info.ble === 1 };
+  return { ...device, ...(info.board === WAVE_BOARD ? { board: WAVE_BOARD } : {}), wifiHost: `agentreminder-${device.id.toLowerCase()}.local`, bluetooth: info.ble === 1 };
 }
 
 function validUsbProof(key, id, nonce, proof) {
@@ -200,6 +202,18 @@ class Hub {
   }
   connectedLinks() { return [...this.links].filter(l => l.ready); }
   pairings() { return registeredDevices(this.cfg); }
+  wirelessPairings() {
+    const devices = this.pairings();
+    const links = this.connectedLinks();
+    // A verified mismatch makes repeated radio handshakes futile. Keep the
+    // enrollment for USB retry, and never evict an authenticated wireless peer.
+    for (const link of links) {
+      if (link.kind !== 'usb' || link.info.usbPairVersion !== 1 || link.info.usbPairVerified !== false) continue;
+      const id = link.info.id;
+      if (!links.some(other => other.pairedDeviceId === id)) devices.delete(id);
+    }
+    return devices;
+  }
   usbPaired(link, device = this.pairings().get(link.info?.id)) {
     return link.kind === 'usb' && link.ready && !link.closed && !!device?.key &&
       link.info.id === device.id && link.verifiedKey === device.key;
@@ -215,7 +229,7 @@ class Hub {
       if (link.kind === 'ble' || (link.kind === 'wifi' && link.pairedDeviceId)) return !!pairing && link.pairedDeviceId === pairing.id;
       return !paired.size || (link.kind === 'usb' && !!pairing);
     });
-    // Keep Waveshare delivery unchanged. A Passport receives one copy,
+    // Both dual-radio boards receive one copy per device,
     // and only an authenticated wireless connection can displace USB.
     const best = new Map();
     const priority = { ble: 3, wifi: 2, usb: 1 };
@@ -230,10 +244,12 @@ class Hub {
   passportStatus(bluetoothStates = []) {
     const ready = this.readyLinks();
     const connected = this.connectedLinks();
-    return [...this.pairings().values()].filter(device => device.wifiHost).map(device => {
+    return [...this.pairings().values()].filter(device => device.wifiHost || connected.some(link =>
+      link.kind === 'usb' && link.info.id === device.id && link.info.wifi === 1)).map(device => {
       const active = ready.find(link => link.info.id === device.id);
       const usb = connected.find(link => link.kind === 'usb' && link.info.id === device.id);
-      return { id: device.id, transport: active?.kind || 'offline', usb: !!usb,
+      const wave = device.board === WAVE_BOARD || usb?.info.board === WAVE_BOARD;
+      return { id: device.id, ...(wave ? { board: WAVE_BOARD } : {}), transport: active?.kind || 'offline', usb: !!usb,
         ...(usb && !this.usbPaired(usb, device)
           ? { needsPairing: true } : {}),
         bluetooth: device.bluetooth !== false,
@@ -761,7 +777,7 @@ function runDaemon() {
   function syncCapabilities(link, device) {
     if (!link.info.ble_paired || !device.key || !/^[0-9A-Fa-f]{12}$/.test(device.id)) return device;
     const updated = passportPairing(device, link.info);
-    if (updated.wifiHost === device.wifiHost && updated.bluetooth === (device.bluetooth !== false)) return device;
+    if (updated.board === device.board && updated.wifiHost === device.wifiHost && updated.bluetooth === (device.bluetooth !== false)) return device;
     cfg.pairedDevices = savePairingConfig({}, updated).pairedDevices;
     ble.tick();
     pairedWifi.tick();
@@ -930,11 +946,19 @@ function runDaemon() {
       }
       if (req.url === '/inbox/test') {
         const english = body.lang === 'en';
-        const delivered = hub.notify({ agent: 'test', kind: 'test', project: 'AgentReminder',
+        const info = { agent: 'test', kind: 'test', project: 'AgentReminder',
           sessionId: 'agentreminder-menu-test', conversation: english ? 'Connection test' : '连接测试',
           title: english ? 'Test notification' : '测试通知',
-          detail: english ? 'AgentReminder received your test notification.' : 'AgentReminder 已收到测试通知。' });
-        return reply(200, { delivered });
+          detail: english ? 'AgentReminder received your test notification.' : 'AgentReminder 已收到测试通知。' };
+        // A single-board sound check must never replay on the other board.
+        if (body.deviceId !== undefined) {
+          if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
+          const target = hub.readyLinks().find(link => link.info.id === body.deviceId);
+          if (!target) return reply(409, { error: 'device-disconnected' });
+          hub.sendNotification(target, hub.notificationCard(info));
+          return reply(200, { delivered: 1, transport: target.kind });
+        }
+        return reply(200, { delivered: hub.notify(info) });
       }
       if (req.url === '/tailnet/setup') {
         if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });

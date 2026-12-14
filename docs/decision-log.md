@@ -398,3 +398,17 @@ newly saved key before updating the Mac and starting Wi-Fi setup. Discard
 the previous local network cache and address for this board only. Keep the
 device's saved access point available until the owner supplies a replacement.
 See [Passport USB pairing verification](protocol.md#passport-usb-pairing-verification).
+
+## 2026-12-15 — Share authenticated wireless transport across both boards
+
+Waveshare 0.3.31 adopts the same USB key check, encrypted Wi-Fi session,
+enterprise certificate checks and BLE-first radio timing as Passport. Keep
+the Waveshare pins, amplifier power sequence, touch controls and existing
+NVS layout. Read a legacy personal network only when the atomic Wi-Fi
+profile is absent. The menu distinguishes both boards even when offline
+using the Waveshare identifier saved after verification.
+
+The first S3 build exceeded the 6 MiB application slot. Compress the
+existing 24 px metadata glyphs in independently decodable blocks, as
+Passport does for its body font. Preserve the 35 px body font and the
+original partition table. Compare all decoded glyphs to the source.

@@ -1,11 +1,14 @@
-"""Verify every glyph in the built Passport font against the checked-in LVGL data."""
+"""Verify every glyph in the built 24 px font against the checked-in LVGL data."""
 from pathlib import Path
 import re
+import sys
 import zlib
 
 root = Path(__file__).resolve().parents[1]
-source = (root / "src/fonts/agentreminder_passport_24.c").read_text()
-packed = (root / ".pio/build/folotoy-passport/generated/passport_font.inc").read_text()
+board = sys.argv[1] if len(sys.argv) > 1 else 'folotoy-passport'
+font, size = {'folotoy-passport': ('passport', 21703), 'esp32s3': ('meta', 4233)}[board]
+source = (root / f"src/fonts/agentreminder_{font}_24.c").read_text()
+packed = (root / f".pio/build/{board}/generated/{font}_font.inc").read_text()
 source_bits = source.split("glyph_bitmap[] = {")[1].split("};")[0]
 bitmap = bytes(int(x, 16) for x in re.findall(r"0x([a-f0-9]+)", source_bits, re.I))
 codes = [int(x, 16) for x in re.findall(r"/\* U\+([0-9A-F]+)", source_bits, re.I)]
@@ -21,7 +24,7 @@ blocks = list(array("offsets"))
 compressed = bytes(array("compressed"))
 glyphs = [tuple(map(int, line[1:-2].split(","))) for line in packed.splitlines() if line.startswith("{")]
 count = int(re.search(r"GLYPHS_PER_BLOCK (\d+)", packed).group(1))
-assert len(codes) == len(descriptors) == len(glyphs) == 21703
+assert len(codes) == len(descriptors) == len(glyphs) == size
 assert blocks[-1] == len(compressed)
 for i, (code, offset, advance, width, height, x, y) in enumerate(glyphs):
     if i % count == 0:
@@ -44,9 +47,15 @@ labels = ["蓝牙", "USB", "Wi-Fi"]
 widths = [sum(advances[ord(char)] for char in text) for text in labels]
 assert sum(widths) + 2 * 8 <= 240 - 2 * 8 - 38 - 8
 assert max(widths) <= (320 - 2 * 8 - 2 * 8) // 3
-print("Passport connection row fits in portrait and landscape", widths)
+print(board, "connection row fits both orientations", widths)
+if board == 'esp32s3':
+    # fontMeta falls back to Waveshare's 35 px CJK font for full-width punctuation.
+    fallback = (root / 'src/fonts/agentreminder_cjk_35.c').read_text()
+    assert 'U+FF1A ' in fallback
+    advances[ord('：')] = 35
 for label in ("音量：大声", "音量：小声", "音量：静音"):
     width = sum(advances[ord(char)] for char in label)
     assert width <= 178
-    assert width <= sum(advances[ord(char)] for char in "提示音：开")
+    if board == "folotoy-passport":
+        assert width <= sum(advances[ord(char)] for char in "提示音：开")
     print(label, width, "px")

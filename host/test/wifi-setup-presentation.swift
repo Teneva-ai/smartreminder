@@ -2,6 +2,10 @@ import AppKit
 @main
 struct WifiSetupPresentationTest {
     @MainActor static func main() {
+        precondition(WifiSetupPresentation.boardName("waveshare-amoled-2.16", english: false) == "微雪")
+        precondition(WifiSetupPresentation.boardName("waveshare-amoled-2.16", english: true) == "Waveshare")
+        precondition(WifiSetupPresentation.boardName("folotoy-passport", english: true) == "AI Passport")
+        precondition(WifiSetupPresentation.boardName(nil, english: false) == nil)
         precondition(!WifiSetupPresentation.showDock(modal: false, visible: false, minimized: false))
         precondition(WifiSetupPresentation.showDock(modal: true, visible: false, minimized: false))
         precondition(WifiSetupPresentation.showDock(modal: false, visible: true, minimized: false))

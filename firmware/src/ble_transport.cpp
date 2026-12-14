@@ -1,7 +1,5 @@
 #include "ble_transport.h"
-#ifdef AGENTREMINDER_PASSPORT
 #include "passport_ble.h"
-#endif
 #include <BLEDevice.h>
 #include <BLE2902.h>
 #include <esp_bt.h>
@@ -16,13 +14,13 @@ namespace {
 constexpr size_t nonceSize = 16, tagSize = 16, keySize = 32, maxMessage = 16384;
 #ifdef AGENTREMINDER_PASSPORT
 constexpr unsigned queueDepth = 16;
+#else
+constexpr unsigned queueDepth = 32;
+#endif
 bool modemSleep;
 PassportBleTiming timing;
 esp_bd_addr_t peerAddress;
 std::atomic<bool> advertisingStopped{false};
-#else
-constexpr unsigned queueDepth = 32;
-#endif
 constexpr uint16_t noConnection = UINT16_MAX;
 const char *rxUuid = "B623A0C1-5E48-46D3-BA39-000000000000";
 const char *txUuid = "B623A0C2-5E48-46D3-BA39-000000000000";
@@ -52,9 +50,7 @@ void enqueue(Event &event) {
 class ServerEvents : public BLEServerCallbacks {
   void onConnect(BLEServer *, esp_ble_gatts_cb_param_t *p) override {
     Event event{connected, p->connect.conn_id, 0, {}};
-#ifdef AGENTREMINDER_PASSPORT
     memcpy(event.bytes, p->connect.remote_bda, sizeof(peerAddress));
-#endif
     enqueue(event);
   }
   void onDisconnect(BLEServer *, esp_ble_gatts_cb_param_t *p) override {
@@ -89,46 +85,38 @@ void disconnectLink() {
 }
 
 void startAdvertising() {
-#ifdef AGENTREMINDER_PASSPORT
   auto *advertising = BLEDevice::getAdvertising();
   advertising->setMinInterval(timing.interval());
   advertising->setMaxInterval(timing.interval());
-#endif
   BLEDevice::startAdvertising();
 }
 
 void advertise() {
   if (!server || !paired || connection != noConnection) return;
-#ifdef AGENTREMINDER_PASSPORT
   advertisingStopped = false;
   timing.advertise(millis());
-#endif
   startAdvertising();
 }
 
 void start() {
   if (server) return;
-#ifdef AGENTREMINDER_PASSPORT
   // Arduino's default controller config disables modem sleep. Initialize
-  // before BLEDevice::init so btStart uses the configured C3 controller.
+  // before BLEDevice::init so btStart uses the configured controller.
   if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_IDLE) {
     esp_bt_controller_config_t cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
     cfg.sleep_mode = ESP_BT_SLEEP_MODE_1;
     cfg.sleep_clock = ESP_BT_SLEEP_CLOCK_MAIN_XTAL;
     if (esp_bt_controller_init(&cfg) != ESP_OK) return;
   }
-#endif
   events = xQueueCreate(queueDepth, sizeof(Event));
   if (!events) return;
   BLEDevice::init("AgentReminder");
-#ifdef AGENTREMINDER_PASSPORT
   if (esp_bluedroid_get_status() != ESP_BLUEDROID_STATUS_ENABLED) {
     vQueueDelete(events);
     events = nullptr;
     return;
   }
   modemSleep = esp_bt_sleep_enable() == ESP_OK;
-#endif
   BLEDevice::setCustomGattsHandler([](esp_gatts_cb_event_t event, esp_gatt_if_t iface, esp_ble_gatts_cb_param_t *) {
     if (event == ESP_GATTS_REG_EVT) gattInterface = iface;
   });
@@ -147,13 +135,11 @@ void start() {
   advertisement.setCompleteServices(BLEUUID(uuid.c_str()));
   BLEDevice::getAdvertising()->setAdvertisementData(advertisement);
   BLEDevice::getAdvertising()->setScanResponse(false);
-#ifdef AGENTREMINDER_PASSPORT
   BLEDevice::setPower(ESP_PWR_LVL_N0);
   BLEDevice::setPower(ESP_PWR_LVL_N0, ESP_BLE_PWR_TYPE_ADV);
   BLEDevice::setCustomGapHandler([](esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *) {
     if (event == ESP_GAP_BLE_ADV_STOP_COMPLETE_EVT) advertisingStopped = true;
   });
-#endif
   advertise();
 }
 
@@ -185,9 +171,7 @@ void readFrame(const uint8_t *bytes, size_t size) {
     esp_fill_random(challenge, sizeof(challenge));
     encrypted = derive("c2d", bytes, challenge, rxKey) && derive("d2c", bytes, challenge, txKey);
     if (!encrypted) { disconnectLink(); return; }
-#ifdef AGENTREMINDER_PASSPORT
     lastPacket = millis();
-#endif
     queueFrame(challenge, sizeof(challenge));
     return;
   }
@@ -203,9 +187,7 @@ void readFrame(const uint8_t *bytes, size_t size) {
   mbedtls_gcm_free(&ctx);
   if (result) { disconnectLink(); return; }
   ++received;
-#ifdef AGENTREMINDER_PASSPORT
   if (!authenticated) timing.authenticated(millis());
-#endif
   authenticated = true;
   lastPacket = millis();
   receiveMessage(String(reinterpret_cast<const char *>(plain.data())));
@@ -254,9 +236,7 @@ void ble_poll() {
       if (connection != noConnection) { server->disconnect(event.connection); continue; }
       reset();
       connection = event.connection;
-#ifdef AGENTREMINDER_PASSPORT
       memcpy(peerAddress, event.bytes, sizeof(peerAddress));
-#endif
       lastPacket = millis();
     } else if (event.type == disconnected && event.connection == connection) {
       connection = noConnection;
@@ -275,7 +255,6 @@ void ble_poll() {
     }
   }
   if (queueOverflow.exchange(false)) disconnectLink();
-#ifdef AGENTREMINDER_PASSPORT
   if (connection == noConnection) {
     // GAP stops asynchronously. A concurrent connection takes precedence.
     if (timing.slowDown(millis())) BLEDevice::stopAdvertising();
@@ -288,10 +267,6 @@ void ble_poll() {
   if (authenticated && timing.enterIdle(millis())) {
     server->updateConnParams(peerAddress, 48, 72, 3, 500);
   }
-#else
-  if (connection == noConnection || closing) return;
-  if (millis() - lastPacket > (authenticated ? 40000UL : 6000UL)) { disconnectLink(); return; }
-#endif
   if (outputOffset < output.size()) {
     const size_t mtu = server->getPeerMTU(connection);
     const size_t length = std::min(output.size() - outputOffset, mtu > 23 ? mtu - 3 : 20);
@@ -320,7 +295,6 @@ void ble_send(const String &line) {
   queueFrame(encryptedLine.data(), encryptedLine.size());
 }
 
-#ifdef AGENTREMINDER_PASSPORT
 String ble_usb_proof(const char *challenge) {
   if (!paired || !challenge || strlen(challenge) != 32 ||
       strspn(challenge, "0123456789abcdef") != 32) return "";
@@ -344,5 +318,4 @@ bool ble_copy_key(uint8_t (&out)[32]) {
 }
 bool ble_active() { return authenticated && !closing; }
 bool ble_modem_sleep() { return modemSleep; }
-#endif
 bool ble_enabled() { return true; }

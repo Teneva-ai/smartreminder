@@ -145,7 +145,7 @@ function startBluetooth(hub, Link, log) {
   }
   const devices = new Map();
   const tick = () => {
-    const pairings = hub.pairings();
+    const pairings = hub.wirelessPairings();
     for (const [id, device] of devices) {
       if (pairings.get(id)?.key === device.key && pairings.get(id)?.bluetooth !== false) continue;
       device.stop();

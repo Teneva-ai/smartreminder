@@ -116,7 +116,8 @@ private struct WifiSetupNotice: Decodable {
     let deviceId: String
     let enrollment: Bool?
 }
-private struct PassportStatus: Decodable {
+private struct WirelessBoardStatus: Decodable {
+    let board: String?
     let id: String
     let transport: String
     let usb: Bool
@@ -128,7 +129,7 @@ private struct PassportStatus: Decodable {
 
 private struct Inbox: Decodable {
     let wifiSetupNotice: WifiSetupNotice?
-    let passports: [PassportStatus]?
+    let passports: [WirelessBoardStatus]?
     let notifications: [Card]
     let unread: Int
     let approvals: [Card]
@@ -605,9 +606,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task { redraw() }
     }
 
-    private func addPassportStatus(_ board: PassportStatus) {
+    private func addWirelessBoardStatus(_ board: WirelessBoardStatus) {
+        let model = board.board == FirmwareBoard.waveshare.rawValue ? label("微雪", "Waveshare") : "Passport"
         if board.needsPairing == true {
-            menu.addItem(action("Passport " + board.id.suffix(4) + label("  ·  需要重新配对", "  ·  Pair again"), enabled: false))
+            menu.addItem(action(model + " " + board.id.suffix(4) + label("  ·  需要重新配对", "  ·  Pair again"), enabled: false))
             menu.addItem(action(label("请在设备上确认，或点「配对设备并同步 Wi-Fi…」重试",
                                       "Confirm on the device or retry from Pair device and sync Wi-Fi…"), enabled: false))
             return
@@ -622,7 +624,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let usb = board.usb && board.transport != "usb" ? label("  ·  USB 已接入", "  ·  USB attached") : ""
         let backup = board.bluetooth && board.wifiSaved && board.transport != "wifi"
             ? label("  ·  备用 Wi-Fi 已保存", "  ·  Backup Wi-Fi saved") : ""
-        let row = action("Passport " + board.id.suffix(4) + "    " + route + usb + backup, enabled: false)
+        let row = action(model + " " + board.id.suffix(4) + "    " + route + usb + backup, enabled: false)
         let icon = board.transport == "offline" ? "circle.dashed" : "checkmark.circle.fill"
         row.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
         menu.addItem(row)
@@ -676,7 +678,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let inbox {
             menu.addItem(action(label("已连接 \(inbox.devices) 台设备", "\(inbox.devices) connected devices"), enabled: false))
-            for board in inbox.passports ?? [] { addPassportStatus(board) }
+            for board in inbox.passports ?? [] { addWirelessBoardStatus(board) }
             addCards(inbox.notifications, title: label("通知（\(inbox.unread) 未读）", "Notifications (\(inbox.unread) unread)"),
                      notifications: true)
             addCards(inbox.approvals, title: label("待审批（\(inbox.approvals.count)）", "Pending approvals (\(inbox.approvals.count))"))
@@ -1714,7 +1716,7 @@ private func enterpriseCredentials(_ interface: CWInterface, ssid: String, allow
     if allowPrompt && (account.isEmpty || secret.isEmpty) {
         let alert = NSAlert()
         alert.messageText = "公司 Wi-Fi 配网 / Enterprise Wi-Fi setup"
-        alert.informativeText = "系统未提供此网络的账号密码。请输入用于 \(ssid) 的 Wi-Fi 账号密码；仅通过 USB 同步到已配对的 Passport，不保存到主机配置。\nEnter the Wi-Fi account for this network. It is sent only over USB to the paired Passport."
+        alert.informativeText = "系统未提供此网络的账号密码。请输入用于 \(ssid) 的 Wi-Fi 账号密码；仅通过 USB 同步到已配对的设备，不保存到主机配置。\nEnter the Wi-Fi account for this network. It is sent only over USB to the paired device."
         alert.addButton(withTitle: "同步 / Sync")
         alert.addButton(withTitle: "取消 / Cancel")
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 68))

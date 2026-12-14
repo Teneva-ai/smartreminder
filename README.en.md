@@ -35,17 +35,17 @@ After setup, click the **AgentReminder bell** in the menu bar. The installer put
 
 Local builds use ad hoc signing by default, so macOS may ask for Location access again after updates. To opt into stable signing, set `AGENTREMINDER_SIGN_IDENTITY` to the full 40-digit SHA-1 fingerprint of a code signing certificate when installing. The installer verifies and reuses that identity for subsequent updates and stops if signing fails. Changing identities may require fresh consent.
 
-**AI Passport prefers Bluetooth LE** with firmware 0.3.30 and host 0.5.32. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
+**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.31, Passport 0.3.30 and host 0.5.34. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
-**Switching computers** — Connect Passport to the new Mac over USB. Check the computer name on the device and press the middle button to replace the previous pairing. Switching back also requires confirmation. Decline or wait 60 seconds to keep the current pairing. To retry on the same connection, use **Pair device and sync Wi-Fi…** in the bell menu. Reconnecting to the paired Mac needs no confirmation.
+**Switching computers** — Connect the board to the new Mac over USB. Check the computer name on the device. To replace the previous pairing, press the right button on Waveshare or the middle button on Passport. Switching back also requires confirmation. Decline or wait 60 seconds to keep the current pairing. To retry on the same connection, use **Pair device and sync Wi-Fi…** in the bell menu. Reconnecting to the paired Mac needs no confirmation.
 
 **Pair once and grant access as needed.** Choose Pair device and sync Wi-Fi… and respond to the separate macOS Bluetooth and Location prompts. If credentials are missing, pairing can request Keychain access once per network. Restore denied permissions in System Settings. First-time enterprise login still requires you to confirm server trust. When only the bell is visible, the app stays out of the Dock.
 
 **Pairing includes optional backup Wi-Fi.** On first confirmation or manual pairing, the service tries to sync the current 2.4 GHz network. If you need to choose a network or fill in missing details, one window opens. Choose Skip to use Bluetooth alone.
 
-After two seconds of authenticated Bluetooth, Passport shuts down Wi-Fi. After eight seconds without Bluetooth, it tries the saved 2.4 GHz network. USB carries cards while both wireless links are unavailable. Reconnect USB after changing networks to try a silent 2.4 GHz sync. Use backup Wi-Fi settings in the bell menu to choose another access point or fill in missing details.
+After two seconds of authenticated Bluetooth, the board shuts down Wi-Fi. After eight seconds without Bluetooth, it tries the saved 2.4 GHz network. USB carries cards while both wireless links are unavailable. Reconnect USB after changing networks to try a silent 2.4 GHz sync. Use backup Wi-Fi settings in the bell menu to choose another access point or fill in missing details.
 
-To move a board to a new Mac, connect it by USB and pair from the bell on the new Mac. The board keeps its latest pairing; Passport syncs the new Mac’s Wi-Fi. Adding a board preserves that Mac's other enrollments.
+You can connect both boards to one Mac. Check the model and last four digits of the board ID in the bell menu before setting up backup Wi-Fi. Both boards support personal networks and PEAP/MSCHAPv2 enterprise networks.
 
 ### 3. Connect your agent
 
@@ -111,7 +111,7 @@ Connect only one board when flashing. When the Waveshare USB port is missing, ho
 
 On AI Passport, hold the bottom button for half a second on the idle or notification screen to cycle through Loud, Soft and Mute. Both audible levels preview the same double beep. The setting survives a restart.
 
-On Waveshare, the idle screen shows the host, Bluetooth, and USB status. In the notification view, press left for the preceding card, center to clear, and right for the next card. Touch controls do the same. On the idle or notification screen, hold right to toggle sound or hold left to rotate. Both settings survive a restart. On an approval, hold left to scroll or hold right to rotate. Short presses deny on left, hand back on center, and approve on right. Button positions refer to USB facing down. [Waveshare firmware guide](firmware/release/waveshare-amoled-2.16/README.md) · [Passport controls](firmware/release/folotoy-ai-passport/README.md)
+On Waveshare, Bluetooth, USB and Wi-Fi labels turn green when connected and gray otherwise. With no approvals pending, the display goes dark after 30 seconds. The first tap or short press wakes the screen. In the notification view, press left for the preceding card, center to clear, and right for the next card. Touch controls do the same. On the idle or notification screen, tap the volume button or hold right to cycle through Loud, Soft and Mute. Both audible levels preview the same double beep. Hold left to rotate. Both settings survive a restart. On an approval, hold left to scroll or hold right to rotate. Short presses deny on left, hand back on center, and approve on right. Button positions refer to USB facing down. [Waveshare firmware guide](firmware/release/waveshare-amoled-2.16/README.md) · [Passport controls](firmware/release/folotoy-ai-passport/README.md)
 
 ## Update or uninstall
 

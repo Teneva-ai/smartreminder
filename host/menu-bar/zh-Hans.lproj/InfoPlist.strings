@@ -1,3 +1,3 @@
-"NSLocationUsageDescription" = "macOS 要求获得定位权限才能读取 Wi-Fi 名称和扫描接入点。AgentReminder 仅将此权限用于 Passport 配网，不获取位置坐标。";
-"NSLocationWhenInUseUsageDescription" = "macOS 要求获得定位权限才能读取 Wi-Fi 名称和扫描接入点。AgentReminder 仅将此权限用于 Passport 配网，不获取位置坐标。";
+"NSLocationUsageDescription" = "macOS 要求获得定位权限才能读取 Wi-Fi 名称和扫描接入点。AgentReminder 仅将此权限用于设备配网，不获取位置坐标。";
+"NSLocationWhenInUseUsageDescription" = "macOS 要求获得定位权限才能读取 Wi-Fi 名称和扫描接入点。AgentReminder 仅将此权限用于设备配网，不获取位置坐标。";
 "NSBluetoothAlwaysUsageDescription" = "AgentReminder 使用蓝牙向已配对且支持蓝牙的设备发送通知和审批。";

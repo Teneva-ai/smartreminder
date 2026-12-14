@@ -116,7 +116,7 @@ function provision(link, credentials, timeout = 12000) {
 function startPairedWifi(hub, Link, log, connectSocket = options => net.connect(options), options = {}) {
   const connections = new Map();
   function tick() {
-    const paired = hub.pairings();
+    const paired = hub.wirelessPairings();
     // Stop dialing a sleeping backup radio. A dropped BLE session is
     // detected on the next tick, even without a USB connection.
     const sleeping = new Set(hub.readyLinks().filter(link => link.kind === 'ble')
@@ -127,7 +127,10 @@ function startPairedWifi(hub, Link, log, connectSocket = options => net.connect(
     };
     for (const [id, active] of connections) {
       const device = paired.get(id);
-      if (!sleeping.has(id) && device?.wifiHost && preferred(device) === active.target && device.key === active.key) continue;
+      // The first authenticated hello can save an IP while this socket was
+      // opened via mDNS. Use the new address only when reconnecting.
+      if (!sleeping.has(id) && device?.wifiHost && device.key === active.key &&
+          (active.connected() || preferred(device) === active.target)) continue;
       active.stop();
       connections.delete(id);
     }
@@ -137,7 +140,8 @@ function startPairedWifi(hub, Link, log, connectSocket = options => net.connect(
       const target = preferred(device);
       const endpoints = [...new Set([target, device.wifiHost])];
       let attempt = 0, failures = 0;
-      const active = { target, host: target, key: device.key, stop() {
+      const active = { target, host: target, key: device.key,
+        connected: () => currentLink?.ready && !currentLink.closed, stop() {
         stopped = true; clearTimeout(timer); clearTimeout(deadline); currentLink?.close(); socket?.destroy();
       } };
       connections.set(device.id, active);

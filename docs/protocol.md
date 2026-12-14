@@ -4,9 +4,9 @@ Every application message is one JSON object per line (NDJSON, UTF-8, `\n`). USB
 
 - **USB**: ESP32-S3 and ESP32-C3 native USB CDC (`/dev/cu.usbmodem*`). The host scans it automatically.
 - **Bluetooth LE**: macOS CoreBluetooth central and an ESP32 GATT peripheral. The installer includes a universal macOS helper. The host stays connected when USB is present so unplugging does not interrupt an approval.
-- **Wi-Fi**: the device runs a TCP server on port `47322`. Waveshare retains legacy mDNS `agentreminder.local`; Passport uses a unique hostname and encrypted session (see below). The host connects as a client.
+- **Wi-Fi**: the device runs a TCP server on port `47322`. Both boards use a unique hostname and encrypted session (see below). The host connects as a client.
 
-Waveshare retains USB and enrolled Bluetooth by default, with legacy Wi-Fi explicitly configured. Current Passport firmware prefers authenticated Bluetooth LE, then authenticated Wi-Fi, then USB. The older Wi-Fi-only versions are described below for compatibility.
+Waveshare 0.3.31 and Passport 0.3.30 prefer authenticated Bluetooth LE, then authenticated Wi-Fi, then USB. The older Wi-Fi-only versions are described below for compatibility.
 
 The host ignores any line that is not JSON, such as boot logs. A link only counts as a device once it has answered `hello` with `"app":"agentreminder"`.
 
@@ -22,19 +22,21 @@ The host ignores any line that is not JSON, such as boot logs. A link only count
 | `notify` | `id, agent, host, project, sessionId, conversation, kind(done/input/idle/info), title, detail, ts, receivedTime?, sequence?` | Notification |
 | `dismiss` | `ids` | Dismisses the listed notification UUIDs. Supported hosts and boards advertise `notificationDismissals: true` in `hello`. The host acknowledges a device dismissal with the same frame. |
 | `ble-pair` | `id, conversation, key` | USB-only setup. Device shows its pairing approval. On allow it saves the new 32-byte hex key in NVS before replying `decision` with `ble_paired:true`. |
-| `wifi` | `id?, ssid, pass, bluetooth?` | USB-only provisioning; Passport atomically stores SSID/password in one NVS value and responds with `wifi-result`. On dual-radio firmware this leaves Bluetooth enabled. |
+| `wifi` | `id?, ssid, pass, bluetooth?` | USB-only provisioning; the device atomically stores SSID/password in one NVS value and responds with `wifi-result`. On dual-radio firmware this leaves Bluetooth enabled. |
 
 ## Device → host
 
 | t | Fields | Meaning |
 |---|---|---|
-| `hello` | `app:"agentreminder", fw, id, link, ip?, ble?, ble_paired?, board?, sound?, soundLevel?, orientation?, usbPairVersion?, pairNonce?, pairProof?` | Handshake reply. `ble:1` indicates USB enrollment support. Firmware that supports chimes reports its sound setting. Both boards report screen orientation. AI Passport also reports `board:"folotoy-passport"`. |
+| `hello` | `app:"agentreminder", fw, id, link, ip?, ble?, ble_paired?, board?, sound?, soundLevel?, orientation?, usbPairVersion?, pairNonce?, pairProof?` | Handshake reply. `ble:1` indicates USB enrollment support. Firmware that supports chimes reports its sound setting. Both boards report screen orientation. The board identifier is `folotoy-passport` or `waveshare-amoled-2.16`. |
 | `wifi-result` | `id, ok` | USB-only acknowledgement matching the provisioning ID. Success means settings saved, not association completed. |
-| `pong` | `ts, wifiStatus?` | Heartbeat reply. Passport refreshes its backup network status here. |
+| `pong` | `ts, wifiStatus?` | Heartbeat reply. The board refreshes its backup network status here. |
 | `decision` | `id, decision(allow/deny/skip), ble_paired?, pairProof?` | User choice. `skip` = hand it back to the agent's own terminal prompt |
 | `log` | `msg` | Debug output, written to the daemon log |
 
 ## Passport USB pairing verification
+
+Waveshare 0.3.31 implements the same protocol. Host 0.5.33 persists the Waveshare board identifier so the menu can distinguish both models even when offline.
 
 Host 0.5.32 sends a fresh 16-byte random challenge as lowercase hexadecimal
 in `pairNonce` on USB attachment and each heartbeat hello. Passport 0.3.30
@@ -63,7 +65,7 @@ The write and notify characteristics use `B623A0C1-5E48-46D3-BA39-000000000000` 
 
 Each frame starts with a two-byte big-endian payload length. The host and device send a fresh 16-byte random nonce in that order. All subsequent frames carry AES-256-GCM ciphertext followed by a 16-byte tag, with a separate key and sequence in each direction. Derive each key with HMAC-SHA256 using the USB enrollment key and the concatenation of `agentreminder-ble-v1:<c2d or d2c>:` (ASCII), the host nonce and the device nonce. The 12-byte GCM nonce is four zero bytes followed by the big-endian 64-bit sequence, starting at zero. The first encrypted exchange is the regular `hello`. The host verifies the board ID before it accepts approvals from this link. The daemon's pairing configuration is stored with mode `0600`.
 
-## Passport transport selection
+## Dual-radio transport selection
 
 Passport 0.3.24 reports `ble:1`, `wifi:1` and `bleModemSleep`. The latter
 reports whether the controller accepted the modem sleep request. The host
@@ -76,13 +78,17 @@ Passport 0.3.29 includes the current `soundLevel` in `hello` as `loud`,
 audible levels. The device controls the setting locally. A handshake
 reports a snapshot, so a later button press can change the level.
 
-For each Passport the host chooses one route in descending priority order
+For each dual-radio device the host chooses one route in descending priority order
 of authenticated BLE, authenticated Wi-Fi and enrolled USB. USB remains
 available for provisioning. The device waits eight seconds for BLE on boot
 or after BLE loss and turns off Wi-Fi after two seconds of stable BLE.
 The host suspends TCP dialing while BLE is authenticated. The board reports
 `wifiStatus.configured` and `wifiStatus.standby` separately from association.
 The authenticated menu inbox lists per-board transport and USB presence.
+Host 0.5.34 keeps an authenticated session open when the discovered IP is
+persisted. While a v1 USB handshake reports a mismatched key, pause new
+wireless attempts for just that device. A confirmed replacement or USB
+detach ends the pause. Existing authenticated sessions survive discovery.
 On dual-radio boards, a missing backup opens optional setup only after a
 new USB pairing approval (a menu notice with `enrollment: true`) or an
 explicit menu pairing request (the `/pair` response). Ordinary USB
@@ -102,15 +108,15 @@ Host 0.5.31 retries an interrupted authenticated BLE link on its next
 one-second poll. Failed handshakes keep their retry delay. A helper
 that fails to start or lacks permission waits 15 seconds before retrying.
 
-## Passport Wi-Fi session
+## Encrypted Wi-Fi session
 
 Legacy Passport 0.3.22 advertises `wifi:1, ble:0, bluetooth_enabled:false` in `hello`, along with its board ID. `ble_paired` remains the legacy acknowledgement that the shared enrollment key was saved. USB confirmation uses the existing `ble-pair` message even though the BLE stack is omitted.
 
 The TCP server uses port 47322 and unique mDNS name `agentreminder-<lowercase device ID>.local`. It uses the same framing, nonce exchange and AES-256-GCM construction as Bluetooth, with HMAC labels `agentreminder-wifi-v1:<c2d or d2c>:`. The host verifies the encrypted board ID and rejects plaintext links for enrolled devices. New clients cannot evict an active service; unauthenticated clients expire after six seconds. Wi-Fi uses modem sleep and reconnects automatically. Each board accepts one service connection at a time.
 
-`pairedDevices` stores ID/key, `wifiHost`, optional `wifiAddress` and `bluetooth:false` for Wi-Fi-only firmware. The daemon starts those Wi-Fi connections without the legacy global `wifi.enabled` setting. Wi-Fi takes priority over USB for ordinary cards. USB remains the direct target for enrollment and credentials. A device IP learned over enrolled USB is preferred, and the peer address is persisted only after its encrypted identity is verified. Reconnect can fall back to mDNS; connection deadlines also bound stalled DNS lookups. Socket callbacks are isolated per attempt so a late error cannot close its replacement. Wi-Fi loss resends pending approvals to available USB; reconnect replays approvals and unread notifications. Waveshare retains its legacy plaintext NDJSON Wi-Fi configuration and Bluetooth behavior.
+`pairedDevices` stores ID/key, `wifiHost`, optional `wifiAddress` and `bluetooth:false` for Wi-Fi-only firmware. The daemon starts those Wi-Fi connections without the legacy global `wifi.enabled` setting. Wi-Fi takes priority over USB for ordinary cards. USB remains the direct target for enrollment and credentials. A device IP learned over enrolled USB is preferred, and the peer address is persisted only after its encrypted identity is verified. Reconnect can fall back to mDNS; connection deadlines also bound stalled DNS lookups. Socket callbacks are isolated per attempt so a late error cannot close its replacement. Wi-Fi loss resends pending approvals to available USB; reconnect replays approvals and unread notifications. Waveshare 0.3.31 can still read the prior `ar/ssid` and `ar/pass` if no new profile exists. The board only serves authenticated Wi-Fi sessions. Legacy plaintext connections are for older firmware.
 
-The menu app uses Location permission for CoreWLAN discovery. Automatic USB sync on dual-radio Passport uses `--wifi-form-profile` without a Keychain prompt. The visible pairing form can request one interactive lookup per SSID. Older helpers support `--wifi-credentials` or `--wifi-ssid`. The legacy CLI path uses `networksetup` and `security`. A blank personal-network password requires a fresh scan confirming an open network. Passport requires 2.4 GHz and LAN reachability. Captive portals and client isolation are unsupported.
+The menu app uses Location permission for CoreWLAN discovery. Automatic USB sync on both dual-radio devices uses `--wifi-form-profile` without a Keychain prompt. The visible pairing form can request one interactive lookup per SSID. Older helpers support `--wifi-credentials` or `--wifi-ssid`. The legacy CLI path uses `networksetup` and `security`. A blank personal-network password requires a fresh scan confirming an open network. Passport requires 2.4 GHz and LAN reachability. Captive portals and client isolation are unsupported.
 
 ### PEAP/MSCHAPv2 enterprise provisioning (Passport 0.3.23 / host 0.5.16)
 
@@ -130,7 +136,7 @@ The host supplies a UTC clock anchor over USB. The device retains its latest kno
 - `GET /inbox` → local menu bar view with unread count, recent notifications, active non-pairing approvals and the number of connected devices. The in-memory inbox keeps the latest notification per host, project and conversation, up to 100 groups. Each row includes its receipt time. The inbox requires a loopback Host header.
 - The menu sends the owner-only setup token and its PID in `X-AgentReminder-Menu-Pid` with `GET /inbox`. While that process is alive, new approvals can wait without a connected board. Setup-token authentication also enables approval actions in the response.
 - `POST /inbox/decision {id, decision: "allow"|"deny"|"skip"}` → responds to one active non-pairing card. Requires a loopback request and the owner-only setup token. Returns `{ok:false}` if the card was settled elsewhere or the requested action is unavailable. Display-only interactions accept only `skip`.
-- `POST /inbox/test {lang: "zh"|"en"}` → delivers a sample card to the local menu and its connected devices. Uses the loopback inbox guard and omits Tailnet fan-out.
+- `POST /inbox/test {lang: "zh"|"en"}` → delivers a sample card to the local menu and its connected devices. Uses the loopback inbox guard and omits Tailnet fan-out. Host 0.5.33 accepts an optional `deviceId` with the owner setup token for a one-off test sent only to the selected active board, without storing it for replay.
 - `POST /inbox/read {ids: [...]}` → marks the listed notifications read. Reads do not settle approvals or affect boards.
 - `POST /inbox/clear {notifications: [...], approvals: [...]}` → dismisses the listed notifications across connected devices and Tailnet peers and hands the listed pending approvals back to their originating clients. The app sends the IDs it displayed, so cards arriving after that snapshot stay in the inbox.
 - `POST /agent-integrations {agent:"codex"|"claude"|"dsh"|"workbuddy", enabled}` → changes forwarding for one local agent. Enabling installs its managed hooks when missing and returns `installedHooks: true` in that case. Disabling preserves hook files and leaves pending requests intact. The Codex switch applies to terminal hooks and the desktop proxy manages approvals independently. Uses the owner-only menu setup token.
@@ -159,7 +165,7 @@ The AgentReminder permission hook exits early only in this launcher mode.
 
 An active menu keeps ordinary requests pending after the last compatible device disconnects. With no available local receiver, the daemon hands those requests back. USB pairing always requires its target board. Device heartbeats expire after 40 seconds without a response. Approval IDs are UUIDs. Reconnects replay outstanding approvals with their remaining timeout. The device also expires stale approval cards locally if a cancellation cannot arrive.
 
-After an enrolled Bluetooth or Passport Wi-Fi board completes its handshake, the host also
+After an enrolled Bluetooth or authenticated Wi-Fi board completes its handshake, the host also
 replays up to the 20 latest unread notifications from its grouped inbox,
 oldest first, using their original IDs and receipt times. It paces writes and
 checks unread state again before each send so clearing or reading a card
@@ -213,7 +219,7 @@ its unacknowledged dismissals when it reconnects.
 
 ## macOS Wi-Fi settings fallback
 
-Host 0.5.18 adds Bell → Wi-Fi settings. The window selects an enrolled Passport
+Host 0.5.18 adds Bell → Wi-Fi settings. The window selects an enrolled board
 connected over USB and a separate 2.4 GHz SSID; the Mac can stay on its existing
 network. It supports personal Wi-Fi and PEAP/MSCHAPv2, secure password entry,
 current-Mac trust/account reads, and manual CA/pin input. A network change clears

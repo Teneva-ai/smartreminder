@@ -9,8 +9,8 @@
   <key>CFBundleName</key><string>AgentReminder</string>
   <key>CFBundleExecutable</key><string>AgentReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>33</string>
-  <key>CFBundleShortVersionString</key><string>0.5.32</string>
+  <key>CFBundleVersion</key><string>35</string>
+  <key>CFBundleShortVersionString</key><string>0.5.34</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>AgentReminderSupportsLoginItem</key><true/>
@@ -18,9 +18,9 @@
   <key>AgentReminderSupportsWifi</key><true/>
   <key>AgentReminderSupportsEnterpriseWifi</key><true/>
   <key>NSLocationUsageDescription</key>
-  <string>macOS requires Location permission to read Wi-Fi names and scan access points. AgentReminder uses it for Passport Wi-Fi setup and does not request location coordinates.</string>
+  <string>macOS requires Location permission to read Wi-Fi names and scan access points. AgentReminder uses it for device Wi-Fi setup and does not request location coordinates.</string>
   <key>NSLocationWhenInUseUsageDescription</key>
-  <string>macOS requires Location permission to read Wi-Fi names and scan access points. AgentReminder uses it for Passport Wi-Fi setup and does not request location coordinates.</string>
+  <string>macOS requires Location permission to read Wi-Fi names and scan access points. AgentReminder uses it for device Wi-Fi setup and does not request location coordinates.</string>
   <key>NSBluetoothAlwaysUsageDescription</key>
   <string>AgentReminder uses Bluetooth to send notifications and approvals to your paired devices.</string>
 </dict>

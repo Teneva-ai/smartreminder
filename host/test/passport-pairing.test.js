@@ -9,7 +9,8 @@ const path = require('node:path');
 const net = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 
-test('Passport A → B → A: confirm replacement once, verify the new key before Wi-Fi, then reattach silently',
+for (const model of ['folotoy-passport', 'waveshare-amoled-2.16']) {
+test(model + ' A → B → A: confirm replacement once, verify the new key before Wi-Fi, then reattach silently',
   { timeout: 18000 }, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'passport-swap-'));
   const id = 'AABBCCDDEEFF', key = 'ab'.repeat(32), other = { id: '112233445566', key: 'cd'.repeat(32) };
@@ -51,7 +52,7 @@ test('Passport A → B → A: confirm replacement once, verify the new key befor
     base = 'http://127.0.0.1:' + cfg(name).httpPort;
     child = spawn(process.execPath, ['--require', path.resolve(__dirname, 'fixtures/passport-usb.cjs'),
       path.resolve(__dirname, '../agentreminder.js'), 'daemon'], { stdio: ['ignore', 'ignore', 'inherit'],
-      env: { ...process.env, HOME: home, AGENTREMINDER_HOME: home, AGENTREMINDER_TEST_BOARD: root } });
+      env: { ...process.env, HOME: home, AGENTREMINDER_HOME: home, AGENTREMINDER_TEST_MODEL: model, AGENTREMINDER_TEST_BOARD: root } });
     for (let n = 0; n < 120; n++) {
       if (events().includes(expected) && !(await status()).pending.length) break;
       await delay(30);
@@ -99,4 +100,10 @@ test('Passport A → B → A: confirm replacement once, verify the new key befor
   assert(!/pairNonce|pairProof/.test(JSON.stringify(current)));
   assert.deepEqual(events(), ['Test24', 'wifi']);
   assert.equal(read('key'), paired.key);
+  assert.equal(current.usbDevices[0].info.board, model);
+  if (model === 'waveshare-amoled-2.16') assert.equal(paired.board, model);
+  assert.equal((await post('/inbox/test', { deviceId: other.id })).status, 409);
+  assert.deepEqual(await (await post('/inbox/test', { deviceId: id })).json(), { delivered: 1, transport: 'usb' });
+  assert.deepEqual(events(), ['Test24', 'wifi', 'notify']);
 });
+}

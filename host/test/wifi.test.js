@@ -77,6 +77,24 @@ test('a USB challenge is single-use and a changed Passport key revokes delivery'
   assert(!sent.some(msg => msg.t === 'wifi'));
 });
 
+test('a stale Waveshare USB enrollment pauses only that board’s wireless retries until verified', t => {
+  const second = '112233445566';
+  const hub = new Hub({ pairedDevices: [{ id, key }, { id: second, key }] });
+  const sent = [];
+  const link = new Link('usb', id, line => sent.push(JSON.parse(line)), () => {}, hub);
+  t.after(() => link.close());
+  hub.add(link);
+  const model = 'waveshare-amoled-2.16';
+  hub.onMessage(link, { ...usbHello(sent[0].pairNonce, 'cd'.repeat(32)), board: model });
+  assert.deepEqual([...hub.wirelessPairings().keys()], [second]);
+  assert.equal(hub.passportStatus()[0].board, model);
+  assert.equal(hub.passportStatus()[0].needsPairing, true);
+  assert.equal(hub.pairings().get(id).key, key);
+  hub.heartbeat();
+  hub.onMessage(link, { ...usbHello(sent.at(-2).pairNonce), board: model });
+  assert.equal(hub.wirelessPairings().get(id).key, key);
+});
+
 test('legacy paired flag alone cannot sync Wi-Fi, and an expired approval cannot enroll a board', async t => {
   const hub = new Hub({ pairedDevices: [{ id, key, wifiHost: 'agentreminder-aabbccddeeff.local' }] });
   const link = new Link('usb', id, () => {}, () => {}, hub);
@@ -254,6 +272,10 @@ test('paired Wi-Fi manager connects encrypted TCP to the registered board and de
   t.after(() => { manager.stop(); for (const socket of sockets) socket.destroy(); server.close(); });
   for (let n = 0; !hub.readyLinks().length && n < 100; ++n) await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(hub.readyLinks()[0]?.kind, 'wifi');
+  const active = hub.readyLinks()[0];
+  hub.cfg.pairedDevices[0].wifiAddress = active.name;
+  manager.tick();
+  assert.equal(hub.readyLinks()[0], active, 'learning the IP must not restart a healthy mDNS session');
   assert.equal((await hub.requestApproval({ title: 'encrypted manager test' }, 1000).promise).decision, 'allow');
   assert(received.some(message => message.t === 'approval'));
   assert(received.every(message => !message.key && !message.pass));

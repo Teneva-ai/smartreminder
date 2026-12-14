@@ -50,8 +50,9 @@ if __name__ == '__main__':
     pack(Path(sys.argv[1]), Path(sys.argv[2]))
 elif 'Import' in globals():
     Import('env')
-    source = Path(env.subst('$PROJECT_DIR')) / 'src/fonts/agentreminder_passport_24.c'
-    target = Path(env.subst('$BUILD_DIR')) / 'generated/passport_font.inc'
+    name = 'passport' if env.subst('$PIOENV') == 'folotoy-passport' else 'meta'
+    source = Path(env.subst('$PROJECT_DIR')) / f'src/fonts/agentreminder_{name}_24.c'
+    target = Path(env.subst('$BUILD_DIR')) / f'generated/{name}_font.inc'
     script = source.parents[2] / 'scripts/pack_font.py'
     if not target.exists() or target.stat().st_mtime < max(source.stat().st_mtime, script.stat().st_mtime):
         pack(source, target)

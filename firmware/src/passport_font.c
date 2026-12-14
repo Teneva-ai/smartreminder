@@ -1,13 +1,22 @@
-#ifdef AGENTREMINDER_PASSPORT
 #include <lvgl.h>
+#ifdef AGENTREMINDER_PASSPORT
 #include <esp32c3/rom/miniz.h>
+#else
+#include <esp32s3/rom/miniz.h>
+#endif
 
 typedef struct {
     uint16_t code, offset, advance;
     uint8_t width, height;
     int8_t x, y;
 } Glyph;
+#ifdef AGENTREMINDER_PASSPORT
 #include "passport_font.inc"
+#define PACKED_FONT agentreminder_passport_24
+#else
+#include "meta_font.inc"
+#define PACKED_FONT agentreminder_meta_24
+#endif
 
 static bool describe(const lv_font_t *font, lv_font_glyph_dsc_t *out, uint32_t code, uint32_t next) {
     const bool tab = code == '\t';
@@ -61,8 +70,7 @@ static const void *bitmap(lv_font_glyph_dsc_t *dsc, lv_draw_buf_t *buf) {
     return buf;
 }
 
-const lv_font_t agentreminder_passport_24 = {
+const lv_font_t PACKED_FONT = {
     .get_glyph_dsc = describe, .get_glyph_bitmap = bitmap,
     .line_height = 45, .base_line = 13, .underline_position = -3, .underline_thickness = 1
 };
-#endif

@@ -19,7 +19,7 @@ bluetooth.startBluetooth = (hub, Link) => {
     const reply = data => queueMicrotask(() => link.feed(JSON.stringify(data) + '\n'));
     if (m.t === 'hello') {
       const key = fs.readFileSync(root + '/key', 'utf8');
-      reply({ t: 'hello', app: 'agentreminder', id, board: 'folotoy-passport', wifi: 1, ble: 1,
+      reply({ t: 'hello', app: 'agentreminder', id, board: process.env.AGENTREMINDER_TEST_MODEL, wifi: 1, ble: 1,
         ble_paired: true, usbPairVersion: 1, pairNonce: m.pairNonce, pairProof: proof(key, m.pairNonce) });
     } else if (m.t === 'ble-pair') {
       record(m.reason);
@@ -28,6 +28,8 @@ bluetooth.startBluetooth = (hub, Link) => {
       if (decision === 'allow') fs.writeFileSync(root + '/key', m.key);
       reply({ t: 'decision', id: m.id, decision: 'allow', ble_paired: true,
         pairProof: decision === 'allow' ? proof(m.key, m.id.replaceAll('-', '')) : '0'.repeat(64) });
+    } else if (m.t === 'notify') {
+      record('notify');
     } else if (m.t === 'wifi') {
       record('wifi');
       reply({ t: 'wifi-result', id: m.id, ok: true });

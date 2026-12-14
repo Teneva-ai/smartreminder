@@ -85,13 +85,18 @@ static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
 }
 
 #ifndef AGENTREMINDER_PASSPORT
+static void wake();
 static void touch_cb(lv_indev_t *, lv_indev_data_t *data) {
+  static bool wakeOnly;
   uint16_t x, y;
   if (lcd.getTouch(&x, &y)) {
+    if (!dimAt) wakeOnly = true;
+    wake();
+    // Consume the entire first contact, including release, after display sleep.
+    if (wakeOnly) { data->state = LV_INDEV_STATE_RELEASED; return; }
     data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_PRESSED;
-    lcd.setBrightness(200); dimAt = millis() + 60000;
     readingScrollAt = millis() + 5500;
-  } else data->state = LV_INDEV_STATE_RELEASED;
+  } else { wakeOnly = false; data->state = LV_INDEV_STATE_RELEASED; }
 }
 #endif
 
@@ -99,11 +104,7 @@ static constexpr uint8_t awakeBrightness = 220;
 
 static void wake() {
   lcd.setBrightness(awakeBrightness);
-#ifdef AGENTREMINDER_PASSPORT
   dimAt = millis() + 30000;
-#else
-  dimAt = millis() + 60000;
-#endif
 }
 
 // Approval text scrolls after a pause. Waveshare touch input defers auto-scroll.
@@ -181,14 +182,10 @@ static void cardMetadata(lv_obj_t *parent, const Item &item) {
 }
 
 static const char *soundText() {
-#ifdef AGENTREMINDER_PASSPORT
   const auto level = notification_sound_level();
   if (level == SoundLevel::loud) return "音量：大声";
   if (level == SoundLevel::soft) return "音量：小声";
   return "音量：静音";
-#else
-  return notification_sound_enabled() ? "提示音：开" : "提示音：关";
-#endif
 }
 
 static void moveNote(int step) {
@@ -264,7 +261,7 @@ static void waveButton(lv_obj_t *parent, const char *text, uint32_t color, lv_ev
 }
 
 static void waveRotate(lv_event_t *) { rotateRequested = true; }
-static void waveMute(lv_event_t *) { toggleSound(millis()); }
+static void waveVolume(lv_event_t *) { toggleSound(millis()); }
 static void waveDismiss(lv_event_t *) { dismissNote(); }
 static void wavePrevious(lv_event_t *) { moveNote(-1); }
 static void waveNext(lv_event_t *) { moveNote(1); }
@@ -274,8 +271,8 @@ static void waveScroll(lv_event_t *e);
 static void waveSettings(lv_obj_t *row) {
   if (rotatedPixels) waveButton(row, "方向", 0x363636, waveRotate, nullptr, true, 42);
   const bool idle = row == lv_obj_get_child(content, 0);
-  const char *caption = idle ? (notification_sound_enabled() ? "静音" : "开声音") : soundText();
-  waveButton(row, caption, 0x363636, waveMute, nullptr, true, 42);
+  const char *caption = idle ? "音量" : soundText();
+  waveButton(row, caption, 0x363636, waveVolume, nullptr, true, 42);
 }
 #else
 static lv_obj_t *passportCardBody() {
@@ -346,8 +343,7 @@ static void passportKeyCue(PassportKey key, const char *text, uint32_t color, bo
 
 /* ---------------- screens ---------------- */
 
-#ifdef AGENTREMINDER_PASSPORT
-static void passportLinkRow(lv_obj_t *body, const String &host) {
+static void linkRow(lv_obj_t *body, const String &host) {
   auto *row = horizontalRow(body);
   lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -355,7 +351,7 @@ static void passportLinkRow(lv_obj_t *body, const String &host) {
   for (const auto &link : connections) {
     auto *state = metaLabel(row, link.name, lv_color_hex(link.active ? 0x64DEAD : 0x919191));
     lv_obj_set_style_text_align(state, LV_TEXT_ALIGN_CENTER, 0);
-    if (lcd.landscape()) {
+    if (!compactScreen || ui_landscape()) {
       lv_obj_set_width(state, 0);
       lv_obj_set_flex_grow(state, 1);
       lv_obj_set_style_pad_ver(state, 10, 0);
@@ -372,7 +368,6 @@ static void passportLinkRow(lv_obj_t *body, const String &host) {
     lv_label_set_long_mode(other, LV_LABEL_LONG_SCROLL_CIRCULAR);
   }
 }
-#endif
 
 static void buildWideIdle(lv_obj_t *body, const String &host) {
   lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -382,46 +377,12 @@ static void buildWideIdle(lv_obj_t *body, const String &host) {
   auto *title = label(body, host.isEmpty() ? String("AI Passport") : host, lv_color_white());
   lv_obj_set_style_text_font(title, &passportHostFont, 0);
 #else
-  auto *title = label(body, host.isEmpty() ? String("未连接主机") : host, lv_color_white());
+  auto *title = label(body, host.isEmpty() ? String("Waveshare ESP32-S3") : host, lv_color_white());
 #endif
   lv_obj_set_style_pad_hor(title, 8, 0);
   lv_label_set_long_mode(title, LV_LABEL_LONG_SCROLL_CIRCULAR);
 
-#ifdef AGENTREMINDER_PASSPORT
-  passportLinkRow(body, host);
-#else
-  auto *links = horizontalRow(body);
-  for (const auto &connection : connections) {
-    if (connection.channel != CH_BLE && connection.channel != CH_USB) continue;
-    auto *tile = lv_obj_create(links);
-    lv_obj_remove_style_all(tile);
-    lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(tile, 0, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(tile, 1);
-    lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_ver(tile, 10, 0);
-    lv_obj_set_style_pad_hor(tile, 5, 0);
-    lv_obj_set_style_pad_row(tile, 3, 0);
-    lv_obj_set_style_radius(tile, 8, 0);
-    lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(tile, lv_color_hex(0x242424), 0);
-
-    const String text = String(connection.name) + (connection.active ? "已连接" : "未连接");
-    auto *state = metaLabel(tile, text, lv_color_hex(connection.active ? 0x64DEAD : 0xB5B5B5));
-    lv_obj_set_style_text_align(state, LV_TEXT_ALIGN_CENTER, 0);
-    if (connection.active && connection.host != host) {
-      auto *otherHost = metaLabel(tile, connection.host, lv_color_hex(0xD5D5D5));
-      lv_obj_set_style_text_align(otherHost, LV_TEXT_ALIGN_CENTER, 0);
-      lv_label_set_long_mode(otherHost, LV_LABEL_LONG_SCROLL_CIRCULAR);
-    }
-  }
-
-  for (const auto &connection : connections) {
-    if (connection.channel != CH_WIFI || !connection.active) continue;
-    auto *state = metaLabel(body, "Wi-Fi已连接 · " + connection.host, lv_color_hex(0x64DEAD));
-    lv_label_set_long_mode(state, LV_LABEL_LONG_SCROLL_CIRCULAR);
-  }
-#endif
+  linkRow(body, host);
   auto *sound = metaLabel(body, soundText(), lv_color_hex(0xD5D5D5));
   lv_obj_set_style_pad_left(sound, 8, 0);
   lv_obj_set_style_text_align(sound, LV_TEXT_ALIGN_LEFT, 0);
@@ -446,7 +407,7 @@ static void buildIdle() {
   auto *title = label(body, host.isEmpty() ? String("AI Passport") : host, lv_color_white());
   lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_style_margin_bottom(title, 12, 0);
-  passportLinkRow(body, host);
+  linkRow(body, host);
   auto *sound = metaLabel(body, soundText(), lv_color_hex(0xD5D5D5));
   lv_obj_set_style_margin_top(sound, 8, 0);
   lv_obj_set_style_text_align(sound, LV_TEXT_ALIGN_CENTER, 0);
@@ -827,7 +788,9 @@ static void pollWaveKeys(uint32_t now) {
   const auto left = leftKey.poll(digitalRead(BUTTON_DENY_PIN) == LOW, now);
   const auto right = rightKey.poll(digitalRead(BUTTON_ALLOW_PIN) == LOW, now);
   if (!center && left == KeyGesture::none && right == KeyGesture::none) return;
+  const bool wasDark = !dimAt;
   wake();
+  if (wasDark && left != KeyGesture::hold && right != KeyGesture::hold) return;
 
   if (approvals.empty()) {
     if (right == KeyGesture::hold) toggleSound(now);
@@ -878,11 +841,7 @@ void ui_loop() {
 #endif
   if (dirty) rebuild();
   if (dimAt && int32_t(now - dimAt) >= 0 && approvals.empty()) {
-#ifdef AGENTREMINDER_PASSPORT
     lcd.setBrightness(0);
-#else
-    lcd.setBrightness(30);
-#endif
     dimAt = 0;
   }
   lv_timer_handler();
@@ -947,9 +906,6 @@ void ui_set_connected_host(uint8_t channel, const String &host) {
       connection.active = true;
       connection.host = name;
       if (approvals.empty() && notes.empty()) {
-#ifndef AGENTREMINDER_PASSPORT
-        wake();
-#endif
         dirty = true;
       }
     }
@@ -970,9 +926,6 @@ void ui_remove_channel(uint8_t channel) {
       connection.active = false;
       connection.host = "";
       if (approvals.empty() && notes.empty()) {
-#ifndef AGENTREMINDER_PASSPORT
-        wake();
-#endif
         dirty = true;
       }
     }

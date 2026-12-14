@@ -520,3 +520,37 @@ BLE and retained its soft sound level and Wi-Fi standby configuration.
 After a heartbeat the menu still showed BLE with USB attached, with no
 pending setup. Both local enrollment keys and network metadata matched
 the backup. The real Passport stayed paired to the same Mac throughout.
+
+## 2026-12-15 — Waveshare 0.3.31 and Mac 0.5.33
+
+Waveshare now uses the verified USB pairing flow, authenticated BLE
+with controller sleep and delayed Wi-Fi fallback. The Wi-Fi backup
+supports personal networks and PEAP/MSCHAPv2. The menu identifies the
+board model alongside the last four ID digits. Touch or hold the right
+key to cycle volume. Loud and soft use the same double beep. The first
+tap after display sleep only wakes the screen.
+
+Both firmware targets built. All 101 host tests, the AppKit checks,
+hardware key and radio timing tests, and stereo waveform tests passed.
+Verified 4,233 Waveshare metadata glyphs and 21,703 Passport glyphs.
+The S3 image leaves 52,384 bytes in its application slot. The signed
+Mac update preserved both enrollment records. On a 16 MB S3, verified
+the chip ID and partition layout, backed up the old 6 MiB app slot and
+wrote only the application at 0x10000. The image hash and partition
+table verified. The board reported font and BLE modem sleep success.
+The new USB check detected a stale enrollment on this computer.
+
+After physical confirmation the S3 verified its new pairing and connected
+over BLE. The user distinguished both notes of a targeted test. Serial
+diagnostics recorded two PCM bursts on loud and on the soft preview.
+The Mac supplied the current 2.4 GHz personal network over USB. An initial
+live failover revealed that learning an IP from an authenticated mDNS
+connection caused the manager to unnecessarily close that same socket.
+
+Mac 0.5.34 keeps that socket and pauses futile wireless retries during
+a confirmed USB mismatch. All 102 host tests passed. The signed upgrade
+retained both pairings and networks. In a second test with only the S3 BLE
+helper interrupted, encrypted Wi-Fi took over after 13.2 seconds, stayed
+online across a heartbeat, and yielded to BLE when the helper resumed.
+USB reported Wi-Fi standby again. The Passport stayed online during the
+test. S3 enterprise association and battery runtime still need field tests.

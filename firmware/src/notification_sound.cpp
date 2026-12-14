@@ -13,13 +13,12 @@ constexpr auto audioPort = I2S_NUM_0;
 constexpr size_t blockFrames = 128;
 #ifdef AGENTREMINDER_PASSPORT
 constexpr i2s_pin_config_t audioPins{6, 5, 3, 2, I2S_PIN_NO_CHANGE};
-constexpr uint8_t volume = 0xB2;
 #else
 // Waveshare Touch AMOLED 2.16 audio pins: MCLK, BCLK, LRCK, DAC data.
 constexpr i2s_pin_config_t audioPins{42, 9, 45, 8, I2S_PIN_NO_CHANGE};
 constexpr int ampEnablePin = 46;  // Active-high PA_CTRL
-constexpr uint8_t volume = 0xD0;
 #endif
+constexpr uint8_t volume = 0xB2;
 constexpr uint8_t codecAddress = 0x18;
 constexpr uint8_t dacMute = 0x31;
 constexpr uint8_t dacVolume = 0x32;
@@ -185,10 +184,8 @@ bool notification_sound_enabled() { return level.load() != SoundLevel::muted; }
 bool notification_sound_toggle() {
   const auto next = nextSoundLevel(level.load());
   level.store(next);
-#ifdef AGENTREMINDER_PASSPORT
   // An explicit preview must not suppress or be suppressed by incoming cards.
   if (next != SoundLevel::muted) queueCue();
-#endif
   nvs_handle_t prefs;
   if (nvs_open("ar", NVS_READWRITE, &prefs) != ESP_OK) return false;
   const bool saved = nvs_set_u8(prefs, preference, static_cast<uint8_t>(next)) == ESP_OK && nvs_commit(prefs) == ESP_OK;

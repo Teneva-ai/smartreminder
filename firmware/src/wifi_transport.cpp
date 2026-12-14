@@ -1,5 +1,4 @@
 #include "wifi_transport.h"
-#ifdef AGENTREMINDER_PASSPORT
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
@@ -98,10 +97,18 @@ void connectWifi() {
   Preferences prefs;
   if (!prefs.begin("ar", true)) return;
   const String saved = prefs.getString("wifi-config", "");
+  JsonDocument config;
+#ifndef AGENTREMINDER_PASSPORT
+  // Older Waveshare builds stored the personal network in two NVS entries.
+  // Keep these intact for rollback. A new atomic profile takes precedence.
+  if (!prefs.isKey("wifi-config")) {
+    config["ssid"] = prefs.getString("ssid", "");
+    config["pass"] = prefs.getString("pass", "");
+  }
+#endif
   savedClock = prefs.getULong64("wifi-clock", 0);
   prefs.end();
-  JsonDocument config;
-  if (deserializeJson(config, saved)) return;
+  if (config.isNull() && deserializeJson(config, saved)) return;
   const String ssid = config["ssid"] | "", pass = config["pass"] | "";
   if (ssid.isEmpty()) return;
   WiFi.persistent(false); // Keep credentials in the app namespace only.
@@ -127,6 +134,9 @@ void wifi_init(const String &id, WifiMessage receive, void (*disconnected)()) {
   Preferences prefs;
   if (prefs.begin("ar", true)) {
     configured = prefs.isKey("wifi-config");
+#ifndef AGENTREMINDER_PASSPORT
+    if (!configured) configured = !prefs.getString("ssid", "").isEmpty();
+#endif
     savedClock = prefs.getULong64("wifi-clock", 0);
     prefs.end();
   }
@@ -259,4 +269,3 @@ void wifi_send(const String &line) {
   if (result) { closeLink(); return; }
   ++sent; queueFrame(bytes.data(), bytes.size());
 }
-#endif

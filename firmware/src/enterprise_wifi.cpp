@@ -1,5 +1,4 @@
 #include "enterprise_wifi.h"
-#ifdef AGENTREMINDER_PASSPORT
 #include <WiFi.h>
 #include <esp_wpa2.h>
 #include <mbedtls/ssl.h>
@@ -105,4 +104,3 @@ bool enterprise_begin(JsonObjectConst config) {
   WiFi.begin(config["ssid"].as<const char *>());
   return true;
 }
-#endif

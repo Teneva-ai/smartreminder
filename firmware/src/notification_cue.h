@@ -8,7 +8,6 @@
 class NotificationCue {
 public:
   static constexpr uint32_t sampleRate = 16000;
-#ifdef AGENTREMINDER_PASSPORT
   static constexpr int peakAmplitude = 29500;
   static constexpr int frequency = 1175;
   // Keep I2S running after unmute and through both beeps. Each phase
@@ -20,17 +19,6 @@ public:
   static constexpr size_t attackFrames = sampleRate * 4 / 1000;
   // Sustain each beep instead of fading from the very first sample.
   static constexpr size_t releaseFrames = sampleRate * 36 / 1000;
-#else
-  static constexpr int peakAmplitude = 1500;
-  static constexpr int frequency = 784;
-  // Give the Waveshare DAC time to settle after unmuting.
-  static constexpr size_t leadFrames = sampleRate * 70 / 1000;
-  static constexpr size_t toneFrames = sampleRate * 30 / 1000;
-  static constexpr size_t gapFrames = sampleRate * 120 / 1000;
-  static constexpr size_t trailFrames = 0;
-  static constexpr size_t attackFrames = sampleRate * 5 / 1000;
-  static constexpr size_t releaseFrames = sampleRate * 10 / 1000;
-#endif
   static constexpr size_t secondStart = leadFrames + toneFrames + gapFrames;
   static constexpr size_t frames = secondStart + toneFrames + trailFrames;
 

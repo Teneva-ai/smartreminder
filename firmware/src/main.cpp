@@ -1,10 +1,5 @@
 // AgentReminder firmware: USB CDC, BLE, and optional Wi-Fi transport for the same cards.
 #include <Arduino.h>
-#ifndef AGENTREMINDER_PASSPORT
-#include <WiFi.h>
-#include <ESPmDNS.h>
-#include <Preferences.h>
-#endif
 #include <ArduinoJson.h>
 #include <algorithm>
 #include <vector>
@@ -13,11 +8,9 @@
 #include "wifi_transport.h"
 #include "notification_sound.h"
 
-#ifdef AGENTREMINDER_PASSPORT
 #include <nvs_flash.h>
 
-// Arduino reformats default NVS on two initialization errors. A Passport may
-// still need that data for the previous play, so keep it and leave BLE unpaired.
+// Preserve pairing and other NVS data if Arduino cannot open the partition.
 extern "C" esp_err_t __real_nvs_flash_init(void);
 extern "C" esp_err_t __wrap_nvs_flash_init(void) {
   const esp_err_t error = __real_nvs_flash_init();
@@ -25,19 +18,12 @@ extern "C" esp_err_t __wrap_nvs_flash_init(void) {
   return error;
 }
 
+#ifdef AGENTREMINDER_PASSPORT
 static constexpr size_t usbRxBuffer = 4096;
 static constexpr char fwVersion[] = "0.3.30";
 #else
 static constexpr size_t usbRxBuffer = 16384;
-static constexpr char fwVersion[] = "0.3.17";
-static constexpr uint16_t tcpPort = 47322;
-static WiFiServer server(tcpPort);
-static WiFiClient client;
-static Preferences prefs;
-static String tcpBuf;
-static uint32_t lastWifiPacket;
-static bool wifiActive;
-static bool mdnsUp;
+static constexpr char fwVersion[] = "0.3.31";
 #endif
 
 static String usbBuf;
@@ -56,13 +42,8 @@ static String deviceId() {
 static void sendOn(uint8_t ch, JsonDocument &doc) {
   String s; serializeJson(doc, s); s += '\n';
   if ((ch & CH_USB)) Serial.print(s);
-#ifndef AGENTREMINDER_PASSPORT
-  if ((ch & CH_WIFI) && client && client.connected()) client.print(s);
-#endif
   if (ch & CH_BLE) ble_send(s);
-#ifdef AGENTREMINDER_PASSPORT
   if (ch & CH_WIFI) wifi_send(s);
-#endif
 }
 
 static void clearPairing() { pairingId = ""; pairingKey = ""; }
@@ -90,14 +71,12 @@ void sendDecision(const Item &it, const char *decision) {
     if (!strcmp(decision, "allow")) {
       const bool saved = ble_save_key(pairingKey.c_str());
       d["ble_paired"] = saved;
-#ifdef AGENTREMINDER_PASSPORT
       if (saved) {
         wifi_pairing_changed();
         String challenge = pairingId;
         challenge.replace("-", "");
         d["pairProof"] = ble_usb_proof(challenge.c_str());
       }
-#endif
       if (!saved) d["decision"] = "skip";
     }
     clearPairing();
@@ -105,28 +84,11 @@ void sendDecision(const Item &it, const char *decision) {
   sendOn(it.channels, d);
 }
 
-#ifndef AGENTREMINDER_PASSPORT
-static constexpr char hostname[] = "agentreminder";
-static void startWifi() {
-  prefs.begin("ar", true);
-  String ssid = prefs.getString("ssid", ""), pass = prefs.getString("pass", "");
-  prefs.end();
-  if (!ssid.length()) return;
-  WiFi.mode(WIFI_STA);
-  WiFi.setHostname(hostname);
-  WiFi.setSleep(false);              // lower latency for button presses
-  WiFi.begin(ssid.c_str(), pass.c_str());
-}
-#endif
-
 static void handle(const String &line, uint8_t ch) {
   JsonDocument m;
   if (deserializeJson(m, line)) return;
   const char *t = m["t"] | "";
   if (ch == CH_USB) { lastUsbPacket = millis(); usbActive = true; }
-#ifndef AGENTREMINDER_PASSPORT
-  if (ch == CH_WIFI) { lastWifiPacket = millis(); wifiActive = true; }
-#endif
 
   if (!strcmp(t, "hello")) {
     ui_set_connected_host(ch, m["host"] | "");
@@ -143,6 +105,9 @@ static void handle(const String &line, uint8_t ch) {
     r["orientation"] = ui_landscape() ? "landscape" : "portrait";
 #ifdef AGENTREMINDER_PASSPORT
     r["board"] = "folotoy-passport";
+#else
+    r["board"] = "waveshare-amoled-2.16";
+#endif
     if (ch == CH_USB) {
       r["usbPairVersion"] = 1;
       const char *nonce = m["pairNonce"] | "";
@@ -157,17 +122,12 @@ static void handle(const String &line, uint8_t ch) {
     wifi_status(r["wifiStatus"].to<JsonObject>());
     const String ip = wifi_ip();
     if (ip.length()) r["ip"] = ip;
-#else
-    if (WiFi.status() == WL_CONNECTED) r["ip"] = WiFi.localIP().toString();
-#endif
     sendOn(ch, r);
     sendDismissals(dismissalLinks & ch);
   } else if (!strcmp(t, "ping")) {
     JsonDocument r; r["t"] = "pong"; r["ts"] = m["ts"];
-#ifdef AGENTREMINDER_PASSPORT
     wifi_set_time((m["ts"] | uint64_t(0)) / 1000ULL);
     wifi_status(r["wifiStatus"].to<JsonObject>());
-#endif
     sendOn(ch, r);
   } else if (!strcmp(t, "dismiss")) {
     const auto ids = m["ids"].as<JsonArrayConst>();
@@ -223,20 +183,10 @@ static void handle(const String &line, uint8_t ch) {
       clearPairing();
     }
     ui_remove(id);
-#ifdef AGENTREMINDER_PASSPORT
   } else if (!strcmp(t, "wifi") && ch == CH_USB) {
     const bool saved = wifi_configure(m.as<JsonObjectConst>());
     JsonDocument r; r["t"] = "wifi-result"; r["id"] = m["id"]; r["ok"] = saved;
     sendOn(CH_USB, r);
-#else
-  } else if (!strcmp(t, "wifi") && ch == CH_USB) {
-    prefs.begin("ar", false);
-    prefs.putString("ssid", m["ssid"] | ""); prefs.putString("pass", m["pass"] | "");
-    prefs.end();
-    WiFi.disconnect(true); mdnsUp = false;
-    startWifi();
-    JsonDocument r; r["t"] = "log"; r["msg"] = "wifi saved, connecting"; sendOn(ch, r);
-#endif
   }
 }
 
@@ -259,13 +209,9 @@ void setup() {
     dismissalLinks &= ~CH_BLE;
     ui_remove_channel(CH_BLE);
   });
-#ifdef AGENTREMINDER_PASSPORT
   wifi_init(deviceId(), [](const String &line) { handle(line, CH_WIFI); }, [] {
     dismissalLinks &= ~CH_WIFI; ui_remove_channel(CH_WIFI);
   });
-#else
-  startWifi();
-#endif
 }
 
 void loop() {
@@ -279,36 +225,7 @@ void loop() {
   }
   if (pairingId.length() && millis() - pairingAt >= 60000UL) clearPairing();
   ble_poll();
-#ifdef AGENTREMINDER_PASSPORT
   wifi_poll();
-#endif
-
-#ifndef AGENTREMINDER_PASSPORT
-  const bool wifiUp = WiFi.status() == WL_CONNECTED;
-  if (wifiActive && (!wifiUp || !client.connected() || millis() - lastWifiPacket > 40000UL)) {
-    wifiActive = false;
-    dismissalLinks &= ~CH_WIFI;
-    client.stop();
-    tcpBuf = "";
-    ui_remove_channel(CH_WIFI);
-  }
-  if (wifiUp && !mdnsUp) {
-    mdnsUp = MDNS.begin(hostname);
-    if (mdnsUp) MDNS.addService("agentreminder", "tcp", tcpPort);
-    server.begin(); server.setNoDelay(true);
-  }
-  if (wifiUp) {
-    WiFiClient nc = server.available();
-    if (nc) {
-      if (client) client.stop();
-      dismissalLinks &= ~CH_WIFI;
-      if (wifiActive) ui_remove_channel(CH_WIFI);
-      wifiActive = false;
-      client = nc; client.setNoDelay(true); tcpBuf = "";
-    }
-    if (client && client.connected()) pump(client, tcpBuf, CH_WIFI);
-  }
-#endif
 
   ui_loop();
   delay(5);
