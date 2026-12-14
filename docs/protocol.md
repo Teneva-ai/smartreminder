@@ -34,6 +34,14 @@ The host ignores any line that is not JSON, such as boot logs. A link only count
 | `decision` | `id, decision(allow/deny/skip), ble_paired?, pairProof?` | User choice. `skip` = hand it back to the agent's own terminal prompt |
 | `log` | `msg` | Debug output, written to the daemon log |
 
+Both `hello` and `pong` may include `batteryPercent` (integer 0–100)
+and `batteryPower`. A missing percentage means unavailable or still
+initializing. `charging` indicates confirmed charging on Waveshare.
+`usb-host` on Passport indicates host presence only. The device samples
+while awake, so sleeping devices can return their last measurement.
+Host 0.5.35 refreshes both fields on each accepted handshake or
+heartbeat. Missing or invalid readings clear the cached values.
+
 ## Passport USB pairing verification
 
 Waveshare 0.3.31 implements the same protocol. Host 0.5.33 persists the Waveshare board identifier so the menu can distinguish both models even when offline.

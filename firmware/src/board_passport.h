@@ -2,6 +2,9 @@
 
 #include <Arduino.h>
 #include <SPI.h>
+#include "passport_wire.h"
+#include "passport_gauge.h"
+#include "passport_cell.inc"
 #include <driver/adc.h>
 #include <esp_adc_cal.h>
 
@@ -34,7 +37,34 @@ class BoardDisplay {
     SPI.endTransaction();
   }
 
+  struct GaugeBus {
+    static constexpr uint8_t address = 0x63;
+    int read(uint8_t reg, uint8_t count = 1) {
+      Wire.beginTransmission(address);
+      Wire.write(reg);
+      if (Wire.endTransmission(false) != 0 || Wire.requestFrom(address, count) != count) return -1;
+      const int high = Wire.read();
+      return count == 1 ? high : (high << 8) | Wire.read();
+    }
+    int readPair(uint8_t reg) { return read(reg, 2); }
+    bool write(uint8_t reg, uint8_t value) {
+      Wire.beginTransmission(address);
+      Wire.write(reg);
+      Wire.write(value);
+      return Wire.endTransmission() == 0;
+    }
+    void wait(unsigned ms) { delay(ms); }
+  };
+  PassportGauge<GaugeBus> gauge;
+
 public:
+  int batteryPercent() {
+    return passportWireReady() ? gauge.sample(passportCell) : -1;
+  }
+  BatteryPower batteryPower() const {
+    return Serial.isPlugged() ? BatteryPower::usbHost : BatteryPower::unknown;
+  }
+
   int width() const { return landscapeMode ? 320 : 240; }
   int height() const { return landscapeMode ? 240 : 320; }
   bool landscape() const { return landscapeMode; }

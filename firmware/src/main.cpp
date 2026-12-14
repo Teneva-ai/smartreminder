@@ -20,10 +20,10 @@ extern "C" esp_err_t __wrap_nvs_flash_init(void) {
 
 #ifdef AGENTREMINDER_PASSPORT
 static constexpr size_t usbRxBuffer = 4096;
-static constexpr char fwVersion[] = "0.3.30";
+static constexpr char fwVersion[] = "0.3.33";
 #else
 static constexpr size_t usbRxBuffer = 16384;
-static constexpr char fwVersion[] = "0.3.31";
+static constexpr char fwVersion[] = "0.3.34";
 #endif
 
 static String usbBuf;
@@ -119,6 +119,8 @@ static void handle(const String &line, uint8_t ch) {
     r["soundLevel"] = soundLevelName(notification_sound_level());
     r["bleModemSleep"] = ble_modem_sleep();
     r["wifi"] = 1; r["wifiEnterprise"] = true; r["bluetooth_enabled"] = ble_enabled();
+    if (ui_battery_percent() >= 0) r["batteryPercent"] = ui_battery_percent();
+    if (const char *power = ui_battery_power()) r["batteryPower"] = power;
     wifi_status(r["wifiStatus"].to<JsonObject>());
     const String ip = wifi_ip();
     if (ip.length()) r["ip"] = ip;
@@ -127,6 +129,8 @@ static void handle(const String &line, uint8_t ch) {
   } else if (!strcmp(t, "ping")) {
     JsonDocument r; r["t"] = "pong"; r["ts"] = m["ts"];
     wifi_set_time((m["ts"] | uint64_t(0)) / 1000ULL);
+    if (ui_battery_percent() >= 0) r["batteryPercent"] = ui_battery_percent();
+    if (const char *power = ui_battery_power()) r["batteryPower"] = power;
     wifi_status(r["wifiStatus"].to<JsonObject>());
     sendOn(ch, r);
   } else if (!strcmp(t, "dismiss")) {

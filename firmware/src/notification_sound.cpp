@@ -7,6 +7,9 @@
 #include <atomic>
 #include <driver/i2s.h>
 #include <nvs.h>
+#ifdef AGENTREMINDER_PASSPORT
+#include "passport_wire.h"
+#endif
 
 namespace {
 constexpr auto audioPort = I2S_NUM_0;
@@ -107,20 +110,10 @@ bool playCue(SoundLevel selected, unsigned &bursts) {
 void runAudio(void *) {
   // Synthesis can outlast a DMA buffer on the C3. Prepare the cue once before starting I2S.
   cue.prepare();
-#ifdef AGENTREMINDER_PASSPORT
-  bool wireReady = false;
-#endif
   for (;;) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     const auto selected = level.load();
     if (selected == SoundLevel::muted) continue;
-#ifdef AGENTREMINDER_PASSPORT
-    if (!wireReady) wireReady = Wire.begin(10, 7, 100000);
-    if (!wireReady) {
-      Serial.println("{\"t\":\"log\",\"msg\":\"Notification sound I2C unavailable\"}");
-      continue;
-    }
-#endif
     // Waveshare already uses Wire for touch and the PMIC.
     i2s_config_t config{};
     config.mode = i2s_mode_t(I2S_MODE_MASTER | I2S_MODE_TX);
@@ -154,6 +147,12 @@ void runAudio(void *) {
 }
 
 bool queueCue() {
+#ifdef AGENTREMINDER_PASSPORT
+  if (!passportWireReady()) {
+    Serial.println("{\"t\":\"log\",\"msg\":\"Notification sound I2C unavailable\"}");
+    return false;
+  }
+#endif
   if (!worker && xTaskCreate(runAudio, "ar-sound", 4096, nullptr, 1, &worker) != pdPASS) return false;
   xTaskNotifyGive(worker);
   return true;

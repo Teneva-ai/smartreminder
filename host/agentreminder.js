@@ -29,7 +29,7 @@ const workbuddy = require('./workbuddy');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.5.34';
+const VERSION = '0.5.35';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const UNKNOWN_CONVERSATION = '未命名对话';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
@@ -188,6 +188,16 @@ class Link {
   }
 }
 
+// Each firmware report is a full sample. An omitted field clears the
+// previous reading, e.g. when charging stops or the gauge is unavailable.
+function updateBattery(info, { batteryPercent, batteryPower }) {
+  delete info.batteryPercent;
+  delete info.batteryPower;
+  if (!Number.isInteger(batteryPercent) || batteryPercent < 0 || batteryPercent > 100) return;
+  info.batteryPercent = batteryPercent;
+  if (batteryPower === 'charging' || batteryPower === 'usb-host') info.batteryPower = batteryPower;
+}
+
 class Hub {
   constructor(cfg, relayDismissals = () => {}, menuAvailable = () => false, onDeviceAddress = () => {}) {
     this.cfg = cfg;
@@ -339,6 +349,7 @@ class Hub {
           }
           if (msg.wifi === 1 || this.pairings().get(msg.id)?.wifiHost) msg.usbPairVerified = !!link.verifiedKey;
         }
+        updateBattery(link.ready ? link.info : msg, msg);
         if (link.ready) {
           if (link.kind === 'usb' && link.info.usbPairVersion === 1) {
             link.info.usbPairVerified = !!link.verifiedKey;
@@ -384,7 +395,9 @@ class Hub {
         if (link.kind === 'usb' && link.ready) link.wifiResult?.(msg);
         break;
       case 'pong':
-        if (link.ready && (link.kind === 'usb' || link.pairedDeviceId) && msg.wifiStatus) {
+        if (!link.ready || (link.kind !== 'usb' && !link.pairedDeviceId)) break;
+        updateBattery(link.info, msg);
+        if (msg.wifiStatus) {
           const state = msg.wifiStatus;
           link.info.wifiStatus = { connected: state.connected === true,
             ...(typeof state.configured === 'boolean' ? { configured: state.configured, standby: state.standby === true } : {}), auth: state.auth === 'wpa2-enterprise' ? state.auth : 'personal', reason: state.connected === true ? 0 : Number.isInteger(state.reason) ? state.reason : 0,

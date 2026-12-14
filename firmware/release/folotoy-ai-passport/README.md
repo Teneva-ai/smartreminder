@@ -1,6 +1,8 @@
 # AgentReminder · FoloToy AI Passport
 
-适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.30 配合主机 0.5.32 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
+适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.33 配合主机 0.5.35 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
+
+设备从 CW2017 读取电量。USB 图标表示接入 USB 主机，单独接充电器时可能不显示。公开固件沿用电量计已有的电芯参数，读数无效时隐藏电量。请勿仅凭电池容量选择其他电芯参数。
 
 **换电脑时**，把 Passport 用 USB 接到新 Mac，核对设备上的电脑名称后按中键确认。确认后会替换原电脑的配对，换回去也需要再次确认。拒绝或等待 60 秒会保留原配对。本次连接不会重复提醒，可从铃铛菜单点「配对设备并同步 Wi-Fi…」重试。接回当前配对的 Mac 无需再确认。
 
@@ -8,7 +10,9 @@
 
 无待审批时，30 秒无操作后关闭背光。短按任一键唤醒，首次短按不会清除通知。新通知和审批会自动点亮屏幕。开机或断开后，蓝牙前 30 秒快速广播，未连接时再降低广播频率。认证完成后，设备向 Mac 请求省电连接参数，实际参数由双方协商。
 
-Firmware 0.3.30 and host 0.5.32 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. Reconnecting USB retries silently. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. The backlight turns off after 30 seconds with no pending approval. Tap once to wake the screen.
+Firmware 0.3.33 and host 0.5.35 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. Reconnecting USB retries silently. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. The backlight turns off after 30 seconds with no pending approval. Tap once to wake the screen.
+
+The USB symbol indicates host presence. The public build preserves the CW2017 cell profile and hides invalid readings. A blank gauge may need a vendor-confirmed profile before it can report a percentage.
 
 **Switching computers** — Connect Passport to the new Mac over USB. Check the computer name on the device and press the middle button to replace the previous pairing. Switching back also requires confirmation. Decline or wait 60 seconds to keep the current pairing. To retry on the same connection, use **Pair device and sync Wi-Fi…** in the bell menu. Reconnecting to the paired Mac needs no confirmation.
 

@@ -412,3 +412,43 @@ The first S3 build exceeded the 6 MiB application slot. Compress the
 existing 24 px metadata glyphs in independently decodable blocks, as
 Passport does for its body font. Preserve the 35 px body font and the
 original partition table. Compare all decoded glyphs to the source.
+
+## 2026-12-15 — Pack the Waveshare 35 px font without changing the display
+
+The 0.3.31 image left 52,384 bytes in the application slot. Its 35 px
+bitmap and glyph descriptors alone used 4,204,802 bytes. Keep the 6 MiB
+slot and full 2 bpp character set. Repack the font at build time, sharing
+the existing S3 ROM inflater with the metadata font. Blocks of eight
+glyphs keep a cache miss below 2.5 KiB of output. Larger blocks saved
+less than 100 KiB extra at 16 glyphs while nearly doubling that buffer.
+Compare both fonts with LVGL before packaging a new image.
+
+## 2026-12-15 — Cache rendered characters on Waveshare
+
+The single decompressed block works for small labels but thrashes when
+the same CJK lines are drawn in consecutive strips. On S3, reuse up to
+128 expanded glyphs in a 204 KiB PSRAM ring. Key entries by descriptor
+address to distinguish the two fonts. Retain the uncached path for
+allocation failures and oversized glyphs. The C3 has no such cache.
+
+## 2026-12-15 — Separate charge direction from USB host presence
+
+Waveshare reads AXP2101 STATUS2 and shows a bolt only while the PMIC
+reports charging. Passport shows a USB symbol for an attached USB host.
+The Passport BSP exposes no equivalent charging signal. A standalone
+charger may have no host. Percentage and voltage alone cannot prove
+the direction of current.
+
+Wake a sleeping CW2017 and wait for valid voltage and SOC. Preserve
+populated profiles. For a device with a blank gauge and a confirmed
+choice of the [FoloToy Wanli 500 mAh profile](https://github.com/FoloToy/ai-passport/blob/main/assets/battery/wanli-500mah-profile2-xil40x-20261020.txt),
+set `PASSPORT_WANLI_500_PROFILE` to the local vendor text file for that
+build only. The build checks its SHA-256. The firmware verifies all 80
+bytes before setting the update flag and restarting the gauge. A
+conflicting nonzero byte prevents initialization. Normal builds supply
+no profile. Follow [FoloToy's hardware guide](https://github.com/FoloToy/ai-passport/blob/main/docs/hardware-design/AI_HARDWARE_DEVELOPMENT_GUIDE.md)
+when selecting a cell model. Do not infer it from voltage or capacity.
+
+The public Passport packaging script rejects a profile override and
+checks the generated header before copying binaries. Use a separate
+PlatformIO build for a confirmed cell-specific setup.

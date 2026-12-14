@@ -318,6 +318,35 @@ test('PEAP provisioning requires a CA, a server certificate pin and compatible f
   assert.deepEqual(await task, { ok: true });
 });
 
+test('battery heartbeats refresh each transport and clear stale power and unavailable readings', t => {
+  for (const kind of ['usb', 'ble', 'wifi']) {
+    const hub = new Hub({ pairedDevices: [{ id, key }] });
+    const { link, sent } = board(hub, kind, id, kind === 'usb' ? undefined : id);
+    t.after(() => link.close());
+    const sample = (batteryPercent, batteryPower) => hub.onMessage(link, { t: 'pong', batteryPercent, batteryPower });
+    sample(11, 'charging');
+    assert.equal(link.info.batteryPower, 'charging');
+    sample(12);
+    assert.equal(link.info.batteryPercent, 12);
+    assert.equal(link.info.batteryPower, undefined);
+    sample(0, 'unknown');
+    assert.equal(link.info.batteryPercent, 0);
+    assert.equal(link.info.batteryPower, undefined);
+    for (const invalid of [undefined, -1, 101, 1.5, '50']) {
+      sample(100, 'usb-host');
+      assert.equal(link.info.batteryPower, 'usb-host');
+      sample(invalid, 'charging');
+      assert.equal(link.info.batteryPercent, undefined);
+      assert.equal(link.info.batteryPower, undefined);
+    }
+    if (kind === 'usb') {
+      hub.heartbeat();
+      hub.onMessage(link, { ...usbHello(sent.at(-2).pairNonce), batteryPercent: 35 });
+      assert.equal(link.info.batteryPercent, 35);
+    }
+  }
+});
+
 test('USB diagnostics update safe Wi-Fi status and IP without retaining credential fields', t => {
   const hub = new Hub({ pairedDevices: [{ id, key }] });
   const usb = board(hub);

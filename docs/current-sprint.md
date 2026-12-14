@@ -554,3 +554,86 @@ helper interrupted, encrypted Wi-Fi took over after 13.2 seconds, stayed
 online across a heartbeat, and yielded to BLE when the helper resumed.
 USB reported Wi-Fi standby again. The Passport stayed online during the
 test. S3 enterprise association and battery runtime still need field tests.
+
+## 2026-12-15 — Waveshare 0.3.32 local font optimization
+
+Both firmware targets built. The first S3 candidate was 5,199,920 bytes, leaving
+1,091,536 bytes in the existing slot. Static RAM grew by 336 bytes.
+The host comparison matched LVGL metrics and pixels for 21,703 body
+glyphs, ten additional aliases and 4,233 metadata glyphs. Both 24 px
+font and label checks passed. Bootloader and partition bytes match
+0.3.31. The packaged image is still 0.3.31.
+
+An instrumented 0.3.32 build on the S3 scrolled the same synthetic
+notification by 6 px per step. Across 100 frame intervals per run,
+top-key mode improved from 7.41 to 18.51 fps with glyph caching.
+Side-key mode improved from 7.15 to 15.88 fps. All four start/end
+framebuffers matched byte for byte across builds. This measures LVGL
+through the last panel write. Physical touch latency remains unmeasured.
+Native font comparison passed with caching and simulated PSRAM failure.
+Backed up 0.3.31 and installed the uninstrumented cached 0.3.32
+(5,200,160 bytes) on the S3. Verified the write and partition table,
+font self-test, BLE reconnection, USB key proof and saved Wi-Fi.
+
+## 2026-12-15 — Local battery indicator builds
+
+Waveshare 0.3.33 reads the AXP2101 battery-present flag and SOC.
+Passport 0.3.32 uses the optional CW2017 on the existing audio I2C
+bus. Poll while awake without reloading the card. Hide missing or
+invalid readings, including a gauge reporting zero cell voltage at
+startup. Keep the existing calibration. Both builds and reading
+boundary tests passed.
+
+Verified the 0.3.32 rollback image against the S3 before writing only
+the Waveshare 0.3.33 application. The image hash and partition table
+verified. USB and BLE reported 9% after reboot. Four USB heartbeat
+replies over 32 seconds and a fresh handshake also reported 9%. The
+temporary test card was dismissed. This checks reporting on USB power.
+Charge calibration and discharge behavior remain unverified.
+
+## 2026-12-15 — Passport battery verification and power icons
+
+The first 0.3.32 test found an asleep CW2017. Wake alone restored voltage
+but SOC remained invalid. All 80 profile bytes were zero. The original
+application referenced an older 520 mAh profile. With the owner's choice
+of FoloToy's current Wanli profile, installed the opt-in Passport 0.3.33
+application. Verified the flash write and unchanged regions below
+0x10000 and above the 3 MiB application budget. The live factory partition
+extends to 0x800000, so the write was deliberately capped at 0x310000.
+
+Gauge readback matched the vendor file. Five samples yielded 4.146 V
+and 97.40625% SOC. USB and BLE reported 97% and USB host presence after
+restart. Four direct USB heartbeats over 32 seconds agreed. The test card
+produced two PCM bursts. This demonstrates readout, not cell calibration.
+
+## 2026-12-15 — Waveshare charging indicator
+
+Backed up the Waveshare board’s 0.3.33 application and verified its digest against flash.
+With USB power, the instrumented 0.3.34 build read 11% and AXP2101
+STATUS2 = 0x20. Both 480 × 480 framebuffer captures of the test notification
+showed a green bolt, battery and percentage without clipping in either
+orientation. These captures cover the rendered pixels before panel output.
+
+Installed the uninstrumented 0.3.34 application at 0x10000 and verified
+the flash digest. The bootloader, partition table and NVS were unchanged
+by the write. USB pairing verification and BLE reconnection succeeded.
+Both transports reported 11% and `charging` after restart.
+Four USB heartbeats over 32 seconds and a new handshake agreed. The test
+card was dismissed. Unplugging and charge termination remain untested.
+No released package changed.
+
+## 2026-12-15 — AgentReminder 0.5.35 release checks
+
+During charging the USB status reached 12% while the BLE status still
+showed 11%. The host now refreshes its battery sample from heartbeats
+and clears stale charging indicators. All 103 host tests passed,
+including the USB, BLE and Wi-Fi sample regression and isolated macOS
+install and upgrade tests. The menu compiled and AppKit checks passed.
+
+Packaged Waveshare 0.3.34 and Passport 0.3.33. Both image manifests
+verified. The S3 application is byte-identical to the tested image
+and leaves 1,090,432 bytes free. The C3 public build excludes the
+device-specific cell profile and leaves 69,680 bytes free. It differs
+from the opt-in build tested on hardware. All seven native test
+programs and glyph comparisons passed, including the S3 fallback
+without a PSRAM cache.
