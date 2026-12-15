@@ -93,6 +93,7 @@ extension MenuBar {
         }
         let wifi = WifiSettingsController(endpoint: installation.endpoint, tokenFile: installation.configFile,
                                          helper: installation.host, language: installation.language)
+        wifi.verifyCompletion()
         wifi.deviceName = deviceNames.name(for:)
         wifi.selectDevice(waveID, optionalBackup: false, manualPairing: false)
         precondition(wifi.window?.title.contains("办公桌 ABCD") == true)
