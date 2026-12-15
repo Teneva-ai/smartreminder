@@ -1,6 +1,6 @@
 # SmartReminder 迁移对接指南
 
-适用于从 AgentReminder 0.5.44 和 0.5.45 接收更新的首个 SmartReminder 版本。当前候选版本为 0.6.0，构建号 47。
+适用于从 AgentReminder 0.5.44 和 0.5.45 接收更新的首个 SmartReminder 版本。首版为 0.6.0，构建号 47。联机更新为 0.6.1，构建号 48。
 
 ## 发布顺序
 
@@ -48,7 +48,7 @@
 
 ```bash
 bash install.sh --ref "$sha" --repository Teneva-ai/smartreminder \
-  --expected-version 0.6.0 --plist-sha256 "$digest" \
+  --expected-version 0.6.1 --plist-sha256 "$digest" \
   --skip-hooks --refresh-codex-hooks --no-pair --no-autostart --lang zh
 ```
 
@@ -57,7 +57,7 @@ bash install.sh --ref "$sha" --repository Teneva-ai/smartreminder \
 ## 同一提交必须提供的路径
 
 - 根目录 `release-package.sha256`、`install.sh`、`uninstall.sh`、`flash.sh`。
-- `host/` 下的 `agentreminder.js`（保持单行 `const VERSION = '0.6.0';` 与 plist 一致）、`uninstall.js`、`bluetooth.js`、`bluetooth/agentreminder-bluetooth`、`tailnet.js`、`wifi.js`、`workbuddy.js`、`codex-hooks.js`、`codex-approval-proxy.js`、`codex-approval-cli`、`open-codex.sh`、`configure-codex-dock.js`、`tools/hardware-check.js`。另保留 `integrations/dsh/cordis.patch.yml`。
+- `host/` 下的 `agentreminder.js`（保持单行 `const VERSION = '0.6.1';` 与 plist 一致）、`uninstall.js`、`bluetooth.js`、`bluetooth/agentreminder-bluetooth`、`tailnet.js`、`wifi.js`、`workbuddy.js`、`codex-hooks.js`、`codex-approval-proxy.js`、`codex-approval-cli`、`open-codex.sh`、`configure-codex-dock.js`、`tools/hardware-check.js`。另保留 `integrations/dsh/cordis.patch.yml`。
 - `host/menu-bar/` 下的 `Info.plist`、`Main.swift`、`UpdateCheck.swift`、`DeviceSetup.swift`、`WiFiSettings.swift`、`en.lproj/InfoPlist.strings`、`zh-Hans.lproj/InfoPlist.strings`。
 - `firmware/release/waveshare-amoled-2.16/` 下的 `SHA256SUMS`、`bootloader.bin`、`partitions.bin`、`boot_app0.bin`、`firmware.bin`。
 - `firmware/release/folotoy-ai-passport/` 下的 `SHA256SUMS`、`AgentReminder-AI-Passport-app.bin`、`AgentReminder-AI-Passport-full.bin`。注意目录名与清单中的板型键不同。

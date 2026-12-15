@@ -29,7 +29,7 @@ const workbuddy = require('./workbuddy');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const PASSPORT_BOARD = 'folotoy-passport';
 const UNKNOWN_CONVERSATION = '未命名对话';
@@ -795,10 +795,6 @@ function runDaemon() {
     return setupToken && typeof token === 'string' && /^[0-9a-f]{64}$/.test(token) &&
       crypto.timingSafeEqual(Buffer.from(token, 'hex'), Buffer.from(setupToken, 'hex'));
   };
-  if (cfg.tailnet?.enabled) {
-    try { mesh = tailnet.createMesh(tailnet.validateConfig(cfg.tailnet), hub, log); }
-    catch (error) { meshConfigError = error.message; log(meshConfigError); }
-  }
   let ble, usb, pairedWifi, wifiSetupNotice;
   const wifiProfiles = wifi.createSetupProfiles();
   const pairedUsb = (link, device) => hub.usbPaired(link, device) &&
@@ -1021,18 +1017,7 @@ function runDaemon() {
       }
       if (req.url === '/tailnet/setup') {
         if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
-        if (mesh) return reply(409, { error: 'already-configured' });
-        const key = body?.mode === 'create' ? crypto.randomBytes(32).toString('hex')
-          : body?.mode === 'join' && typeof body.key === 'string' ? body.key.trim().toLowerCase() : '';
-        if (!/^[0-9a-f]{64}$/.test(key)) return reply(400, { error: 'invalid-key' });
-        const config = readSavedConfig();
-        const settings = { ...config.tailnet, enabled: true, key };
-        const verified = tailnet.validateConfig(settings);
-        writePrivateFile(CONFIG_PATH, JSON.stringify({ ...config, tailnet: settings }, null, 2) + '\n');
-        mesh = tailnet.createMesh(verified, hub, log);
-        meshConfigError = undefined;
-        mesh.start();
-        return reply(200, { ok: true });
+        return reply(403, { error: 'hub-registration-required' });
       }
       if (req.url === '/agent-integrations') {
         if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
@@ -1217,7 +1202,10 @@ function runDaemon() {
     usb = startUsb(hub, cfg);
     startWifi(hub, cfg);
     pairedWifi = wifi.startPairedWifi(hub, Link, log);
-    mesh?.start();
+    tailnet.watchAccount(HOME_DIR, hub, log, (next, error) => {
+      mesh = next;
+      meshConfigError = error;
+    });
     workbuddyApprovals.setEnabled(integrationStatus(cfg, 'workbuddy') === 'enabled');
     sleepPrevention.setEnabled(cfg.preventIdleSleep);
     setInterval(() => {

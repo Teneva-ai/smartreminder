@@ -609,6 +609,16 @@ prefix compatible with AgentReminder so the existing updater can replace the
 installed app and reuse pairings. Preserve both repositories' histories with
 a merge commit. See the [migration guide](smartreminder-migration.md).
 
+## 2026-12-15 — Optional Teneva Hub account in the macOS menu
+
+Users opt in through Settings → Teneva Hub. The first Mac generates a 256-bit account key. Additional Macs use this key to sign in. Each installation generates an independent device credential for heartbeats. The menu keeps these values in a private state file and sends only the device credential during presence checks. A pending enrollment can be retried with the same credentials after a connection failure. Users must save their account key before signing out of their last Mac.
+
+The Hub counts online accounts across devices. Existing Tailnet configuration still controls card and approval delivery.
+
+## 2026-12-15 — Require Teneva enrollment only for multi-Mac operation
+
+This supersedes ADR-0007's manual setup and the earlier menu heartbeat design. Preserve local workflows and old configuration on disk. Activate networking only after Teneva registration or login. The daemon manages a separate ephemeral tsnet process. Short-lived Headscale grants remove the need for a Tailscale account. The Tokyo Hub coordinates enrollment and carries the control handshake through its outbound Cloudflare Tunnel. Cards stay on authenticated tailnet links. Build the bundled Apple Silicon and Intel helpers with `bash host/tsnet/build.sh` using the Go version in go.mod.
+
 ## 2026-12-15 — First installation and late USB handshakes
 
 Allow model selection during the initial detection window. Bind the choice
@@ -619,3 +629,23 @@ write should lead to reconnection guidance, never an automatic second write.
 
 Keep model recognition, Wi-Fi support and USB update verification separate.
 Legacy firmware can report a version without supporting direct menu updates.
+
+## 2026-12-15 — Keychain-backed Teneva enrollment
+
+Move the account key and device token to a Keychain item per installation. The menu replaces legacy plaintext with a non-secret marker after the Keychain write succeeds. Only the derived HMAC key and device token cross the local private socket. A restarted daemon waits for the menu to hand off a matching session. The Tokyo Hub expires the grant and removes its nodes at logout before confirming success.
+
+## 2026-12-15 — Approve additional Macs
+
+Require approval from one signed-in Mac before admitting another computer. Count offline enrolled devices as trusted devices. Keep registration and recovery after all devices sign out available with the account key. Show an eight-character code because the requesting computer supplies its own display name. This does not change local hardware pairing.
+
+## 2026-12-15 — Optional new Mac approval
+
+The account chooses whether adding a Mac requires confirmation. Offer the choice at registration and in the Teneva Hub menu. New accounts start with the option off. Preserve the previous protection on existing accounts. Any enrolled Mac can change the setting. Disabling it discards pending requests without approving them.
+
+## 2026-12-15 — Device management and approval authority
+
+Use enrollment order to identify one manager. Manager logout transfers management to the oldest remaining enrollment. Store directional approval grants by device ID, defaulting to none. Keep display names volatile. Verify authorization at the originating Mac before sending and accepting a remote decision. Key rotation clears other enrollments and all grants. Old builds cannot enforce the new client-side approval checks.
+
+## 2026-12-15 — Ship embedded networking in 0.6.1
+
+The public 0.6.0 catalog and firmware versions are already installed on some Macs. Increment the host version to 0.6.1 and bundle build to 48 so existing clients can discover the networking release without a firmware change. Preserve the existing app identity, distribution filename prefix and installer entry point.

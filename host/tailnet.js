@@ -1,6 +1,9 @@
 'use strict';
 
-const { execFile } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const readline = require('node:readline');
+const { spawn, execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const crypto = require('node:crypto');
 const http = require('node:http');
@@ -89,8 +92,18 @@ function firstDecision(requests) {
   });
 }
 
+// The Hub returns authorized tunnel addresses only. Never submit card data.
+async function allowedAddresses(token) {
+  const response = await fetch('https://hub.teneva.ai/v1/approvers', {
+    redirect: 'error', headers: { authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(4500),
+  });
+  if (!response.ok) throw Error('Approval policy unavailable');
+  const { addresses } = await response.json();
+  return new Set(addresses.filter(isTailnetAddress));
+}
+
 function createMesh(config, hub, log, discover = discoverPeers) {
-  const { port, key } = config;
+  const { port, key, bridge } = config;
   const automatic = config.peers === null;
   let listen = config.listen;
   let peers = config.peers || [];
@@ -111,8 +124,9 @@ function createMesh(config, hub, log, discover = discoverPeers) {
   function request({ address, port: peerPort }, path, data, headers, signal) {
     return new Promise((resolve, reject) => {
       const req = http.request({
-        host: address, port: peerPort, localAddress: listen, path, method: 'POST', signal, agent: false,
-        headers: { ...headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) },
+        ...(bridge ? { socketPath: bridge + '/out' } : { host: address, port: peerPort, localAddress: listen }),
+        path, method: 'POST', signal, agent: false,
+        headers: { ...headers, ...(bridge ? { 'x-teneva-to': address } : {}), 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) },
       }, async res => {
         try {
           const result = await readJson(res);
@@ -192,9 +206,9 @@ function createMesh(config, hub, log, discover = discoverPeers) {
       res.end(JSON.stringify(result));
     };
     if (req.method !== 'POST' || ![CARD_PATH, PEER_PATH].includes(req.url)) return reply(404, {});
-    const address = req.socket.remoteAddress;
+    const address = bridge ? req.headers['x-teneva-from'] : req.socket.remoteAddress;
     if (req.headers.origin || !peers.some(peer => peer.address === address)) return reply(403, {});
-    const local = req.socket.localAddress;
+    const local = bridge ? listen : req.socket.localAddress;
     const proof = req.headers['x-agentreminder-proof'];
     if (req.url === PEER_PATH) {
       const probe = req.headers['x-agentreminder-probe'];
@@ -264,7 +278,10 @@ function createMesh(config, hub, log, discover = discoverPeers) {
         if (!discovered.has(id)) peerDismissalVersions.delete(id);
       }
       discoveryError = undefined;
-      if (listen && !server.listening) server.listen(port, listen);
+      if (listen && !server.listening) {
+        if (bridge) server.listen(bridge + '/in');
+        else server.listen(port, listen);
+      }
       else if (listen) void syncDismissals();
     } catch (error) {
       if (error.message !== discoveryError) log('Tailnet discovery error', error.message);
@@ -337,11 +354,21 @@ function createMesh(config, hub, log, discover = discoverPeers) {
       outgoing.set(card.id, { card, handoff });
       try {
         const local = hub.requestApproval(info, timeoutMs, null, null, card).promise;
+        // Local approvals stay available during outages. Recheck revocation before accepting a reply.
+        async function policy() {
+          if (!config.approvers) return bridge ? new Set() : null;
+          try { return await config.approvers(); } catch { return new Set(); }
+        }
+        const permitted = peers.length ? policy() : null;
         const remote = peers.map(async peer => {
+          const allowed = await permitted;
+          if (closed || signal.aborted || (allowed && !allowed.has(peer.address))) return { decision: null, reason: 'no-device' };
           const result = await post(peer, card, timeoutMs, signal);
           if (result.decision !== 'allow' && result.decision !== 'deny' && result.action !== 'skip') {
             return { decision: null, reason: 'no-device' };
           }
+          if (allowed && !(await policy()).has(peer.address)) return { decision: null, reason: 'revoked' };
+          if (closed || signal.aborted) return { decision: null, reason: 'closed' };
           return { decision: result.action === 'skip' ? null : result.decision, action: result.action, reason: `tailnet:${peer.address}` };
         });
         const result = await Promise.race([firstDecision([local, ...remote]), handedOff]);
@@ -362,4 +389,125 @@ function createMesh(config, hub, log, discover = discoverPeers) {
   };
 }
 
-module.exports = { createMesh, validateConfig, discoverySnapshot, notificationIds, DISMISSAL_LIMIT };
+// Only a confirmed Teneva enrollment can activate the embedded node.
+// stdin carries the device credential and closes when the daemon exits.
+function watchAccount(home, hub, log, update, executable = path.join(__dirname, 'smart-mesh')) {
+  const file = path.join(home, 'teneva', 'account.json');
+  let active, retryAt = 0;
+
+  const directory = path.dirname(file);
+  const socket = path.join(directory, 'session.sock');
+  let session;
+  function marker() {
+    try { return fs.readFileSync(file, 'utf8'); } catch { return ''; }
+  }
+  function readAccount() {
+    if (session?.generation !== marker()) session = undefined;
+    return session;
+  }
+
+  // The menu unlocks Keychain once. No credential or peer key is written to disk.
+  const listener = net.createServer(stream => {
+    let body = '';
+    stream.setTimeout(2000, () => stream.destroy());
+    stream.on('error', () => stream.destroy());
+    stream.on('data', chunk => {
+      if (body.length + chunk.length > 512) return stream.destroy();
+      body += chunk;
+    });
+    stream.on('end', () => {
+      try {
+        const { key, deviceToken, generation } = JSON.parse(body);
+        if (!hex.test(key) || !hex.test(deviceToken) || !/^ready:[0-9A-F-]{36}$/.test(generation) ||
+            marker() !== generation) return;
+        session = { key, deviceToken, generation };
+        refresh();
+      } catch { /* Discard incomplete sessions. */ }
+    });
+  });
+  listener.maxConnections = 4;
+  listener.on('error', () => log('Cannot open private Teneva socket'));
+  try {
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const stat = fs.lstatSync(directory);
+    if (!stat.isDirectory() || stat.uid !== process.getuid()) throw Error('Invalid directory');
+    fs.chmodSync(directory, 0o700);
+    if (fs.existsSync(socket) && fs.lstatSync(socket).isSocket()) fs.unlinkSync(socket);
+    if (Buffer.byteLength(socket) >= 104) throw Error('Socket path too long');
+    listener.listen(socket);
+    listener.unref();
+  } catch { log('Cannot open private Teneva socket'); }
+
+  function stop(node, failed) {
+    if (active !== node) return;
+    active = undefined;
+    retryAt = failed ? Date.now() + 20000 : 0;
+    update(undefined, failed ? 'Teneva connection unavailable' : undefined);
+    node.child.stdin.end();
+    const kill = setTimeout(() => node.child.kill(), 2500);
+    kill.unref();
+    node.child.once('close', () => clearTimeout(kill));
+    Promise.resolve(node.mesh?.close()).finally(() => {
+      fs.rmSync(node.directory, { recursive: true, force: true });
+    });
+  }
+
+  function refresh() {
+    const account = readAccount();
+    if (active) {
+      if (active.token !== account?.deviceToken || active.key !== account?.key) stop(active, false);
+      else if (Date.now() > active.deadline) stop(active, true);
+      else return;
+    }
+    if (!account) {
+      if (retryAt) update(undefined, undefined);
+      retryAt = 0;
+      return;
+    }
+    if (Date.now() < retryAt) return;
+    let directory;
+    try {
+      directory = fs.mkdtempSync('/tmp/teneva-');
+      const child = spawn(executable, [], { stdio: ['pipe', 'pipe', 'ignore'],
+        env: { HOME: home, PATH: '/usr/bin:/bin', TS_NO_LOGS_NO_SUPPORT: 'true' } });
+      const node = { child, directory, key: account.key, token: account.deviceToken, deadline: Date.now() + 90000 };
+      active = node;
+      child.on('error', () => stop(node, true));
+      child.on('close', () => stop(node, true));
+      child.stdin.on('error', () => stop(node, true));
+      child.stdin.write(JSON.stringify({ token: node.token, directory }) + '\n');
+      readline.createInterface({ input: child.stdout }).on('line', line => {
+        if (active !== node) return;
+        try {
+          const state = JSON.parse(line);
+          if (!isTailnetAddress(state.listen) || !Array.isArray(state.peers) || !state.peers.every(isTailnetAddress)) {
+            throw new Error('Invalid network state');
+          }
+          node.state = state;
+          node.deadline = Date.now() + 35000;
+          if (node.mesh) return void node.mesh.refresh();
+          const key = account.key;
+          node.mesh = createMesh({ ...validateConfig({ key }), bridge: directory,
+            approvers: () => allowedAddresses(node.token) }, hub, log, () => node.state);
+          node.mesh.start();
+          update(node.mesh);
+        } catch { stop(node, true); }
+      });
+    } catch {
+      if (directory) fs.rmSync(directory, { recursive: true, force: true });
+      retryAt = Date.now() + 20000;
+      update(undefined, 'Could not start Teneva networking');
+    }
+  }
+  refresh();
+  const timer = setInterval(refresh, 1500);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+    session = undefined;
+    listener.close();
+    if (active) stop(active, false);
+  };
+}
+
+module.exports = { watchAccount, createMesh, validateConfig, discoverySnapshot, notificationIds, DISMISSAL_LIMIT };

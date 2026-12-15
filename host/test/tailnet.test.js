@@ -27,11 +27,7 @@ test('Tailnet configuration uses explicit IPv4 membership and a separate key', (
   }
 });
 
-test('local onboarding creates and joins a group without restarting either daemon', { timeout: 15000 }, async t => {
-  const fakeBin = fs.mkdtempSync(path.join(home, 'mock-tailscale-'));
-  fs.writeFileSync(path.join(fakeBin, 'tailscale'), `#!/bin/sh
-echo '{"BackendState":"Stopped"}'
-`, { mode: 0o700 });
+test('local mode works without Tailscale on fresh installs and legacy upgrades', { timeout: 15000 }, async t => {
   const daemons = [];
   t.after(async () => {
     await Promise.all(daemons.map(async child => {
@@ -42,17 +38,18 @@ echo '{"BackendState":"Stopped"}'
     }));
   });
 
-  async function startLocal(label) {
+  async function startLocal(label, legacy) {
     const state = fs.mkdtempSync(path.join(home, label));
     const probe = http.createServer();
     await once(probe.listen(0, listen), 'listening');
     const httpPort = probe.address().port;
     await new Promise(resolve => probe.close(resolve));
     const configPath = path.join(state, 'config.json');
-    const config = { httpPort, usb: { enabled: false }, bluetooth: { enabled: false }, custom: label };
+    const config = { httpPort, preventIdleSleep: false, usb: { enabled: false }, bluetooth: { enabled: false }, custom: label };
+    if (legacy) config.tailnet = { enabled: true, key };
     fs.writeFileSync(configPath, JSON.stringify(config));
     const child = spawn(process.execPath, [path.resolve(__dirname, '../agentreminder.js'), 'daemon'], {
-      env: { ...process.env, AGENTREMINDER_HOME: state, PATH: `${fakeBin}:${process.env.PATH}` }, stdio: 'ignore',
+      env: { ...process.env, HOME: state, AGENTREMINDER_HOME: state, PATH: '/usr/bin:/bin' }, stdio: 'ignore',
     });
     daemons.push(child);
     const address = `http://${listen}:${httpPort}`;
@@ -77,7 +74,7 @@ echo '{"BackendState":"Stopped"}'
     return { config, configPath, get, post, setup, token, menu, pid: child.pid };
   }
 
-  const [first, second] = await Promise.all([startLocal('create-'), startLocal('join-')]);
+  const [first, second] = await Promise.all([startLocal('legacy-', true), startLocal('fresh-', false)]);
   await first.post('/inbox/test', { lang: 'en' });
   const noteId = (await first.get('/inbox')).notifications[0].id;
 
@@ -85,40 +82,20 @@ echo '{"BackendState":"Stopped"}'
   assert.equal((await first.setup({ mode: 'create' }, {
     'x-agentreminder-setup': first.token, Origin: 'https://example.test',
   })).status, 403);
-  assert.equal((await second.setup({ mode: 'join', key: 'bad key' })).status, 400);
-  assert.deepEqual(JSON.parse(fs.readFileSync(second.configPath, 'utf8')), second.config);
-
-  const created = await first.setup({ mode: 'create' });
-  assert.equal(created.status, 200);
-  assert.deepEqual(await created.json(), { ok: true });
-  const configA = JSON.parse(fs.readFileSync(first.configPath, 'utf8'));
-  assert.match(configA.tailnet.key, /^[0-9a-f]{64}$/);
-  assert.equal(fs.statSync(first.configPath).mode & 0o777, 0o600);
-  assert.deepEqual(configA, { ...first.config, tailnet: { enabled: true, key: configA.tailnet.key } });
-  assert.equal((await first.setup({ mode: 'create' })).status, 409);
-  assert.deepEqual(JSON.parse(fs.readFileSync(first.configPath, 'utf8')), configA);
-
-  const joined = await second.setup({ mode: 'join', key: ` ${configA.tailnet.key.toUpperCase()}\n` });
-  assert.equal(joined.status, 200);
-  assert.deepEqual(await joined.json(), { ok: true });
-  assert.deepEqual(JSON.parse(fs.readFileSync(second.configPath, 'utf8')),
-    { ...second.config, tailnet: configA.tailnet });
-  assert.equal((await second.setup({ mode: 'join', key })).status, 409);
-  assert.deepEqual(JSON.parse(fs.readFileSync(second.configPath, 'utf8')),
-    { ...second.config, tailnet: configA.tailnet });
-
   for (const local of [first, second]) {
-    const status = await local.get('/status');
-    const inbox = await local.get('/inbox');
-    assert.equal(status.pid, local.pid);
-    assert.equal(status.tailnet.automatic, true);
-    assert.equal(inbox.tailnetConfigured, true);
-    assert.equal(inbox.tailnetListening, false);
-    assert.equal(inbox.tailnetNodeCount, undefined);
+    for (const body of [{ mode: 'create' }, { mode: 'join', key }]) {
+      const denied = await local.setup(body);
+      assert.equal(denied.status, 403);
+      assert.equal((await denied.json()).error, 'hub-registration-required');
+    }
+    assert.deepEqual(JSON.parse(fs.readFileSync(local.configPath, 'utf8')), local.config);
     const menu = await local.menu();
-    assert.equal(menu.tailnetNodeCount, null);
+    assert.equal(menu.tailnetListening, false);
+    assert.equal(menu.tailnetConfigured, false);
     assert.equal(menu.tailnetError, false);
-    assert(!JSON.stringify({ status, inbox }).includes(configA.tailnet.key));
+    assert.equal(menu.canResolveApprovals, true);
+    assert.ok(Array.isArray(menu.notifications));
+    assert.equal((await local.get('/status')).tailnet, undefined);
   }
   assert.equal((await first.get('/inbox')).notifications[0].id, noteId);
   const accepted = await first.post('/notify', { background: true, info: { title: 'Background card' } });
@@ -393,4 +370,68 @@ test('an unrecognized peer receives neither the card nor the shared key', async 
   assert.equal(observed[0].path, '/v1/peer');
   assert.equal(observed[0].body, '');
   assert(!JSON.stringify(observed[0].headers).includes(key));
+});
+
+test('Keychain handoff accepts only the active generation and stops on logout', async t => {
+  const root = fs.mkdtempSync('/tmp/teneva-session-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const executable = path.join(root, 'helper');
+  const file = path.join(root, 'teneva/account.json');
+  const socket = path.join(root, 'teneva/session.sock');
+  fs.writeFileSync(executable, '#!/bin/sh\nread line\necho started > ' + root + '/started\nread more\necho stopped > ' + root + '/stopped\n', { mode: 0o700 });
+  const stop = require('../tailnet').watchAccount(root, {}, () => {}, () => {}, executable);
+  t.after(stop);
+  const generation = 'ready:' + require('node:crypto').randomUUID().toUpperCase();
+  fs.writeFileSync(file, generation);
+  async function send(value) {
+    const channel = require('node:net').connect(socket);
+    channel.end(JSON.stringify({ generation: value, key, deviceToken: 'cd'.repeat(32) }));
+    await once(channel, 'close');
+  }
+  await send('pending');
+  assert.equal(fs.existsSync(root + '/started'), false);
+  await send(generation);
+  for (let i = 0; i < 50 && !fs.existsSync(root + '/started'); i++) await sleep(20);
+  assert.ok(fs.existsSync(root + '/started'));
+  fs.unlinkSync(file);
+  for (let i = 0; i < 100 && !fs.existsSync(root + '/stopped'); i++) await sleep(30);
+  assert.ok(fs.existsSync(root + '/stopped'));
+});
+
+test('remote approval requires permission at delivery and decision time, while notifications remain available', async t => {
+  const ports = await Promise.all([0, 1].map(async () => {
+    const s = http.createServer();
+    await once(s.listen(0, listen), 'listening');
+    const port = s.address().port;
+    await new Promise(resolve => s.close(resolve));
+    return port;
+  }));
+  let allowed = false, checks = 0;
+  const hubs = [new Hub({}), new Hub({})];
+  const [a, b] = hubs.map(h => attach(h, 'physical-device'));
+  const meshes = hubs.map((h, i) => createMesh({
+    listen, port: ports[i], key, peers: [{ address: listen, port: ports[1-i] }],
+    approvers: async () => {
+      checks++;
+      if (!allowed) throw Error('policy unavailable');
+      return new Set([listen]);
+    },
+  }, h, () => {}));
+  t.after(async () => { a.link.close(); b.link.close(); await Promise.all(meshes.map(m => m.close())); });
+  await Promise.all(meshes.map(m => once(m.start(), 'listening')));
+  const info = { title: 'Confirm', host: 'origin', agent: 'codex' };
+  assert.equal(await meshes[0].notify(info), 2);
+  const local = meshes[0].approval(info, 3000, new EventEmitter());
+  await until(() => a.last('approval') && checks > 0);
+  assert.ok(!b.last('approval'));
+  a.decide('deny');
+  assert.equal((await local).decision, 'deny');
+  allowed = true;
+  const pending = meshes[0].approval(info, 3000, new EventEmitter());
+  await until(() => b.last('approval'));
+  allowed = false;
+  b.decide('allow');
+  await until(() => checks >= 3);
+  a.decide('deny');
+  assert.equal((await pending).decision, 'deny');
 });

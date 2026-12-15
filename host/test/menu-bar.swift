@@ -50,16 +50,92 @@ extension MenuBar {
         try render([])
         precondition(guideHint?.isHidden == false)
         trackingMenu = false
+        let hubTitle = "Teneva Hub · " + label("单机模式", "Local mode")
+        let hubMenu = menu.item(withTitle: hubTitle)?.submenu
+        precondition(hubMenu?.item(withTitle: label("注册账户…", "Register…")) != nil)
+        let account = HubAccount(key: HubAccount.secret(), deviceToken: HubAccount.secret(), pending: nil)
+        let registration = try account.request("register")
+        precondition(registration.url?.absoluteString == "https://hub.teneva.ai/v1/register")
+        let login = try account.request("login")
+        let payload = try JSONDecoder().decode([String: String].self, from: login.httpBody!)
+        precondition(payload["name"] != nil && payload["deviceToken"] == account.deviceToken)
+        let access = try account.request("access")
+        precondition(access.httpMethod == "GET" && access.value(forHTTPHeaderField: "Authorization") == "Bearer " + account.deviceToken)
+        let joinID = UUID()
+        let decision = try account.request("access/\(joinID.uuidString.lowercased())/allow")
+        precondition(decision.httpMethod == "POST" && decision.url?.path == "/v1/access/\(joinID.uuidString.lowercased())/allow")
+        let defaults = try JSONSerialization.jsonObject(with: registration.httpBody!) as! [String: Any]
+        precondition(defaults["requireApproval"] as? Bool == false && payload["requireApproval"] == nil)
+        var protected = account
+        protected.registrationApproval = true
+        let chosen = try JSONSerialization.jsonObject(with: protected.request("register").httpBody!) as! [String: Any]
+        precondition(chosen["requireApproval"] as? Bool == true)
+        hubAccount = account
+        for setting in [true, false] {
+            requireApproval = setting
+            let options = NSMenu()
+            addHubActions(to: options)
+            let toggle = options.item(withTitle: label("新电脑加入需确认", "Require approval for new Macs"))
+            precondition(toggle?.state == (setting ? .on : .off))
+        }
+        let localID = UUID(), remoteID = UUID()
+        for manager in [true, false] {
+            let local = HubAccess.Device(id: localID, name: "Desk", online: true, manager: manager, revoking: false, canApprove: false)
+            let peer = HubAccess.Device(id: remoteID, name: "Mac", online: false, manager: !manager, revoking: false, canApprove: true)
+            hubAccess = HubAccess(devices: [local, peer], deviceId: localID, requests: [], requireApproval: true)
+            let options = NSMenu()
+            addHubActions(to: options)
+            let list = options.item(withTitle: label("账户设备", "Account devices"))!.submenu!
+            precondition(list.items.count == 2 && list.items[0].submenu == nil)
+            let controls = list.items[1].submenu!
+            precondition(controls.items[0].state == .on)
+            precondition(controls.items.count == (manager ? 2 : 1))
+            precondition((options.item(withTitle: label("更换账户密钥…", "Rotate account key…")) != nil) == manager)
+        }
+        hubAccount = nil
+        precondition(requireApproval == nil && hubAccess == nil)
+        var rotating = account
+        rotating.pending = "rotate"
+        rotating.nextKey = HubAccount.secret()
+        let rotation = try rotating.request("rotate")
+        let rotationData = try JSONDecoder().decode([String: String].self, from: rotation.httpBody!)
+        precondition(rotationData.count == 2 && rotationData["nextLogin"] != rotating.nextKey)
+        precondition(rotationData["currentLogin"] != rotating.key && rotationData["nextLogin"] != rotationData["currentLogin"])
+        try rotating.save(to: hubFile)
+        let staged = try HubAccount.load(from: hubFile)!
+        precondition(staged.pending == "rotate" && staged.nextKey == rotating.nextKey)
+        let credential = registration.value(forHTTPHeaderField: "Authorization")
+        precondition(credential != nil && credential == login.value(forHTTPHeaderField: "Authorization"))
+        precondition(credential != "Bearer " + account.key)
+        let heartbeat = try account.request("heartbeat")
+        precondition(heartbeat.value(forHTTPHeaderField: "Authorization") == "Bearer " + account.deviceToken)
+        precondition(heartbeat.httpBody == nil)
+        try FileManager.default.createDirectory(at: hubFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(account).write(to: hubFile)
+        let saved = try HubAccount.load(from: hubFile)!
+        let marker = try String(contentsOf: hubFile)
+        precondition(marker.hasPrefix("ready:") && !marker.contains(account.key) && !marker.contains(account.deviceToken) && saved.key == account.key)
+        try saved.save(to: hubFile)
+        precondition(saved.deviceToken == account.deviceToken)
+        var waiting = account
+        waiting.pending = "approval"
+        waiting.requestId = joinID
+        try waiting.save(to: hubFile)
+        let pendingMarker = try String(contentsOf: hubFile, encoding: .utf8)
+        let restored = try HubAccount.load(from: hubFile)
+        precondition(pendingMarker == "pending" && restored?.requestId == joinID)
+        try HubAccount.remove(from: hubFile)
         precondition(menu.item(withTitle: setup)?.isEnabled == true)
         precondition(approvalMenuItem == nil && item.button?.title == "")
         try render([wave, passport])
         precondition(menu.items.filter { !$0.isSeparatorItem }.count == 8)
-        let service = label("联机服务", "Tailnet service")
+        let service = "Teneva Hub"
         let agents = label("本地 Agent 接入", "Local agent integrations")
-        let entry = menu.item(withTitle: service + label(" · 待配置", " · Not configured"))!
+        let entry = menu.item(withTitle: hubTitle)!
         precondition(menu.index(of: entry) == menu.indexOfItem(withTitle: agents) + 1)
         precondition(entry.submenu?.items.filter { !$0.isHidden && $0.isEnabled }.count == 2)
         precondition(menu.item(withTitle: settings)!.submenu!.items.allSatisfy { !$0.title.contains(service) })
+        hubAccount = account
         network = ["tailnetConfigured": true, "tailnetListening": true]
         try render([wave, passport])
         let active = tailnetMenuItem!

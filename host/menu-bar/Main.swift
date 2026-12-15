@@ -5,6 +5,7 @@ import CoreWLAN
 import CoreLocation
 import CoreBluetooth
 import CryptoKit
+import Security
 
 private struct Installation: Decodable {
     let node: String
@@ -77,17 +78,152 @@ private struct Installation: Decodable {
         return url.url!
     }
 
-    var tailnetKey: String? {
-        let key = (try? Data(contentsOf: configFile))
-            .flatMap { try? JSONDecoder().decode(Settings.self, from: $0) }?.tailnet?.key
-        guard let key, key.count == 64, key.range(of: "^[0-9a-fA-F]{64}$", options: .regularExpression) != nil else { return nil }
-        return key
+    private struct Settings: Decodable {
+        let httpPort: Int?
+    }
+}
+
+private struct HubAccess: Decodable {
+    struct Device: Decodable, Equatable {
+        let id: UUID
+        let name: String
+        let online, manager, revoking, canApprove: Bool
+    }
+    let devices: [Device]
+    var isManager: Bool { devices.contains { $0.id == deviceId && $0.manager } }
+    struct Join: Decodable { let id: UUID; let name: String }
+    let deviceId: UUID
+    let requests: [Join]
+    let requireApproval: Bool
+}
+
+private struct HubAccount: Codable {
+    let key: String
+    let deviceToken: String
+    var pending: String?
+    var requestId: UUID?
+    var registrationApproval: Bool?
+    var nextKey: String?
+
+    static func secret() -> String {
+        SymmetricKey(size: .bits256).withUnsafeBytes { bytes in
+            bytes.map { String(format: "%02x", $0) }.joined()
+        }
     }
 
-    private struct Settings: Decodable {
-        struct Tailnet: Decodable { let key: String? }
-        let httpPort: Int?
-        let tailnet: Tailnet?
+    private static func query(_ file: URL) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "ai.teneva.smartreminder.hub",
+         kSecAttrAccount as String: file.standardizedFileURL.path]
+    }
+
+    static func load(from file: URL) throws -> HubAccount? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        let marker = try Data(contentsOf: file)
+        if let legacy = try? JSONDecoder().decode(Self.self, from: marker) {
+            try legacy.save(to: file)
+            return legacy
+        }
+        var lookup = query(file)
+        lookup[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(lookup as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+        return try JSONDecoder().decode(Self.self, from: data)
+    }
+
+    func save(to file: URL) throws {
+        let directory = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        let lookup = Self.query(file)
+        let values = [kSecValueData as String: try JSONEncoder().encode(self)]
+        var status = SecItemUpdate(lookup as CFDictionary, values as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(lookup.merging(values) { _, new in new } as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        try Data((pending == nil ? "ready:" + UUID().uuidString : "pending").utf8).write(to: file, options: .atomic)
+    }
+
+    static func remove(from file: URL) throws {
+        let status = SecItemDelete(query(file) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+        try FileManager.default.removeItem(at: file)
+    }
+
+    // Only the daemon's private Unix socket receives the scoped session.
+    func connect(in directory: URL) {
+        guard pending == nil, key.utf8.count == 64 else { return }
+        let digits = Array(key.utf8)
+        let bytes = Data(stride(from: 0, to: 64, by: 2).compactMap {
+            UInt8(String(decoding: digits[$0...($0 + 1)], as: UTF8.self), radix: 16)
+        })
+        guard bytes.count == 32 else { return }
+        let peer = HMAC<SHA256>.authenticationCode(for: Data("teneva-peer-v1".utf8), using: SymmetricKey(data: bytes))
+            .map { String(format: "%02x", $0) }.joined()
+        guard let generation = try? String(contentsOf: directory.appendingPathComponent("account.json")),
+              let data = try? JSONEncoder().encode(["key": peer, "deviceToken": deviceToken, "generation": generation]) else { return }
+        let path = directory.appendingPathComponent("session.sock").path.utf8CString
+        var address = sockaddr_un()
+        guard path.count <= MemoryLayout.size(ofValue: address.sun_path) else { return }
+        address.sun_family = sa_family_t(AF_UNIX)
+        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        withUnsafeMutableBytes(of: &address.sun_path) { ptr in
+            path.withUnsafeBytes { src in ptr.copyMemory(from: src) }
+        }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return }
+        defer { Darwin.close(fd) }
+        var one: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        var uid: uid_t = 0
+        var gid: gid_t = 0
+        guard connected == 0, getpeereid(fd, &uid, &gid) == 0, uid == getuid() else { return }
+        _ = data.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, MSG_DONTWAIT) }
+    }
+
+    func request(_ operation: String) throws -> URLRequest {
+        let enrolling = operation == "register" || operation == "login"
+        var request = URLRequest(url: URL(string: "https://hub.teneva.ai/v1/")!.appendingPathComponent(operation))
+        request.timeoutInterval = 12
+        request.httpMethod = operation == "session" ? "DELETE" : operation == "access" ? "GET" : "POST"
+        // Derive a separate login credential. The key used for peer proofs stays on the Macs.
+        let login = SHA256.hash(data: Data(("teneva-login-v1:" + key).utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        request.setValue("Bearer " + (enrolling ? login : deviceToken), forHTTPHeaderField: "Authorization")
+        if operation == "rotate", let nextKey {
+            let nextLogin = SHA256.hash(data: Data(("teneva-login-v1:" + nextKey).utf8))
+                .map { String(format: "%02x", $0) }.joined()
+            request.timeoutInterval = 90
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(["currentLogin": login, "nextLogin": nextLogin])
+        }
+        if operation == "access", let name = Host.current().localizedName {
+            request.setValue(Data(name.utf8).base64EncodedString(), forHTTPHeaderField: "X-Teneva-Device-Name")
+        }
+        if enrolling {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            struct Enrollment: Encodable {
+                let deviceToken: String
+                let name: String?
+                let requireApproval: Bool?
+            }
+            request.httpBody = try JSONEncoder().encode(Enrollment(
+                deviceToken: deviceToken, name: Host.current().localizedName ?? "Mac",
+                requireApproval: operation == "register" ? registrationApproval ?? false : nil))
+        }
+        return request
     }
 }
 
@@ -172,7 +308,6 @@ private struct Pairing: Decodable {
 
 private struct ReadResult: Decodable { let ok: Bool }
 private struct TestResult: Decodable { let delivered: Int }
-private struct TailnetSetupResult: Decodable { let ok: Bool?; let error: String? }
 private struct CodexDockStatus: Decodable { let dockOverrideActive: Bool }
 
 private enum HookTrust: String, Decodable {
@@ -197,9 +332,8 @@ private enum AgentIntegration: String, CaseIterable {
 }
 
 private enum IntegrationStatus: String { case enabled, disabled, unconfigured, unavailable, notInstalled }
-private enum TailnetSetupMode: String { case create, join }
 
-private final class TailnetKeyField: NSSecureTextField {
+private final class AccountKeyField: NSSecureTextField {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if modifiers == .command, event.charactersIgnoringModifiers == "v", let editor = currentEditor() {
@@ -331,7 +465,18 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var notificationMenuItem: NSMenuItem?
     private var approvalMenuItem: NSMenuItem?
     private var activeApproval: (id: String, alert: NSAlert)?
-    private var configuringTailnet = false
+    private var hubFile: URL { installation.stateDirectory.appendingPathComponent("teneva/account.json") }
+    private var hubAccount: HubAccount? {
+        didSet {
+            if oldValue?.deviceToken != hubAccount?.deviceToken { requireApproval = nil; hubAccess = nil; nextHubPoll = .distantPast }
+        }
+    }
+    private var hubAccess: HubAccess?
+    private var requireApproval: Bool?
+    private var pollingHub = false
+    private var nextHubPoll = Date.distantPast
+    private var hubBusy = false
+    private let hubSession = URLSession(configuration: .ephemeral)
     private var tailnetMenuItem: NSMenuItem?
     private var updatingHookAgents: Set<AgentIntegration> = []
     private var checkingUpdates = false
@@ -422,9 +567,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             registerAtLogin()
         }
         startService(force: true)
+        do { hubAccount = try HubAccount.load(from: hubFile) }
+        catch { showAlert("Teneva Hub", error.localizedDescription) }
         refresh()
         timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+            Task { @MainActor in
+                self?.refresh()
+            }
         }
         if let timer {
             RunLoop.main.add(timer, forMode: .common)
@@ -448,19 +597,19 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 request.setValue(String(ProcessInfo.processInfo.processIdentifier), forHTTPHeaderField: "X-AgentReminder-Menu-Pid")
                 if trackingMenu { request.setValue("1", forHTTPHeaderField: "X-AgentReminder-Menu-Open") }
             }
-        } else if requireSetup || ["pair", "tailnet/setup", "agent-integrations", "sleep-prevention", "inbox/decision"].contains(path) {
+        } else if requireSetup || ["pair", "agent-integrations", "sleep-prevention", "inbox/decision"].contains(path) {
             let token = try String(contentsOf: tokenFile, encoding: .utf8)
             request.setValue(token.trimmingCharacters(in: .whitespacesAndNewlines), forHTTPHeaderField: "X-AgentReminder-Setup")
         }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode) || (path == "pair" && http.statusCode == 409) ||
-                (path == "tailnet/setup" && [400, 409].contains(http.statusCode))
+              (200..<300).contains(http.statusCode) || (path == "pair" && http.statusCode == 409)
         else { throw URLError(.badServerResponse) }
         return try JSONDecoder().decode(T.self, from: data)
     }
 
     private func refresh() {
+        pollHubAccess()
         // A window can be ordered out without receiving windowWillClose.
         DialogDock.update()
         // Read association only: no active scan or Keychain lookup in the menu timer.
@@ -483,6 +632,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defer { refreshing = false }
             do {
                 inbox = try await request("inbox")
+                if inbox?.tailnetConfigured == false {
+                    hubAccount?.connect(in: hubFile.deletingLastPathComponent())
+                }
                 startupFailure = nil
                 connectionFailure = nil
                 if updates.shouldRefreshOnUSB(inbox?.setupDevices, at: Date()), firmwareUpdate == nil {
@@ -506,8 +658,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if initTailnetOnLaunch && inbox?.canInitializeTailnet == true {
                     initTailnetOnLaunch = false
                     Task {
-                        if inbox?.tailnetConfigured == true { showTailnetKey() }
-                        else { initializeTailnet() }
+                        if hubAccount != nil { showHubKey() }
+                        else { registerHub() }
                     }
                 }
             }
@@ -680,7 +832,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        firmwareUpdate == nil && !downloadingFirmware && !pairing && !configuringCodex && !configuringTailnet ? .terminateNow : .terminateCancel
+        firmwareUpdate == nil && !downloadingFirmware && !pairing && !configuringCodex && !hubBusy ? .terminateNow : .terminateCancel
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -1064,6 +1216,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let result: ReadResult = try await request("sleep-prevention", method: "POST", body: body)
                 guard result.ok else { throw URLError(.badServerResponse) }
                 inbox = try await request("inbox")
+                if inbox?.tailnetConfigured == false {
+                    hubAccount?.connect(in: hubFile.deletingLastPathComponent())
+                }
                 startupFailure = nil
                 connectionFailure = nil
             } catch {
@@ -1207,7 +1362,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
             lines.append(packages.isEmpty
-                ? label("安装后铃铛会重新打开，保留配对和联机设置。", "The bell will reopen with pairings and Tailnet settings preserved.")
+                ? label("安装后铃铛会重新打开，保留配对和联机设置。", "The bell will reopen with pairings and network settings preserved.")
                 : label("先安装含新固件包的 Mac 服务。重开后，连接 USB 并确认刷写。", "Install the Mac service with the new firmware package first. After relaunch, connect USB and confirm flashing."))
             let title = !appUpdate && !packages.isEmpty ? label("安装固件包", "Install firmware package")
                 : label("安装 Mac 更新", "Install Mac update")
@@ -1260,7 +1415,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func installUpdate(_ release: UpdateCheck.Release) async {
         guard !installingUpdate else { return }
-        guard firmwareUpdate == nil, !downloadingFirmware, !pairing, !configuringCodex, !configuringTailnet,
+        guard firmwareUpdate == nil, !downloadingFirmware, !pairing, !configuringCodex, !hubBusy,
               updatingHookAgents.isEmpty, inbox?.approvals.isEmpty != false else {
             showAlert(label("暂时无法安装更新", "Update is temporarily unavailable"),
                       label("请先完成当前操作和待审批事项，再重试。", "Finish active operations and pending approvals, then try again."))
@@ -1349,25 +1504,389 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private var canSetUpTailnet: Bool {
-        inbox?.canInitializeTailnet == true && inbox?.tailnetConfigured == false && !configuringTailnet
+    private func addHubActions(to options: NSMenu) {
+        if hubAccount == nil {
+            options.addItem(action(label("注册账户…", "Register…"), #selector(registerHub), enabled: !hubBusy))
+            options.addItem(action(label("用账户密钥登录…", "Sign in with key…"), #selector(loginHub), enabled: !hubBusy))
+        } else {
+            if hubAccount?.pending != nil && hubAccount?.pending != "approval" {
+                options.addItem(action(label("重试连接", "Retry"), #selector(retryHub), enabled: !hubBusy))
+            }
+            if hubAccount?.pending == nil {
+                let item = action(label("新电脑加入需确认", "Require approval for new Macs"),
+                                  #selector(toggleHubApproval), enabled: !hubBusy && requireApproval != nil)
+                item.state = requireApproval.map { $0 ? .on : .off } ?? .mixed
+                options.addItem(item)
+                addHubDevices(to: options)
+            }
+            if hubAccount?.pending == "rotate" { return }
+            options.addItem(action(label("查看账户密钥…", "View account key…"), #selector(showHubKey)))
+            let title = hubAccount?.pending == "approval" ? label("撤回申请…", "Withdraw request…") : label("退出登录…", "Sign out…")
+            options.addItem(action(title, #selector(logoutHub), enabled: !hubBusy))
+        }
+    }
+
+    @objc private func registerHub() {
+        let alert = NSAlert()
+        alert.messageText = label("注册 Teneva Hub 账户", "Register a Teneva Hub account")
+        alert.informativeText = label("其他 Mac 可用账户密钥登录并共享通知。勾选后，还需要已登录的 Mac 确认。可随时在 Teneva Hub 菜单中更改。",
+                                      "Other Macs can use the account key to share notifications. Select this option to require a signed-in Mac’s approval too. You can change it in Teneva Hub.")
+        let approval = NSButton(checkboxWithTitle: label("新电脑加入需确认", "Require approval for new Macs"), target: nil, action: nil)
+        approval.state = .off
+        approval.sizeToFit()
+        alert.accessoryView = approval
+        alert.addButton(withTitle: label("取消", "Cancel"))
+        alert.addButton(withTitle: label("注册", "Register"))
+        if DialogDock.run(alert) == .alertSecondButtonReturn { enrollHub(key: HubAccount.secret(), operation: "register", approval: approval.state == .on) }
+    }
+
+    @objc private func loginHub() {
+        let alert = NSAlert()
+        alert.messageText = label("登录 Teneva Hub", "Sign in to Teneva Hub")
+        alert.informativeText = label("粘贴账户密钥。若账户已开启加入确认，请在已登录的 Mac 上核对本机名称和核对码。", "Paste your key. If approval is enabled, check this Mac’s name and code on a signed-in Mac.")
+        let input = AccountKeyField(frame: NSRect(x: 0, y: 0, width: 336, height: 26))
+        alert.accessoryView = input
+        alert.window.initialFirstResponder = input
+        alert.addButton(withTitle: label("取消", "Cancel"))
+        alert.addButton(withTitle: label("登录", "Sign in"))
+        guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
+        let key = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard key.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else {
+            showAlert("Teneva Hub", label("请检查账户密钥。", "Check your account key."))
+            return
+        }
+        enrollHub(key: key, operation: "login")
+    }
+
+    private func enrollHub(key: String, operation: String, approval: Bool? = nil) {
+        guard !hubBusy, hubAccount == nil, !FileManager.default.fileExists(atPath: hubFile.path) else { return }
+        let account = HubAccount(key: key, deviceToken: HubAccount.secret(), pending: operation, registrationApproval: approval)
+        do {
+            try account.save(to: hubFile)
+            hubAccount = account
+            sendHub(operation)
+        } catch { showAlert("Teneva Hub", error.localizedDescription) }
+    }
+
+    @objc private func showHubKey() {
+        guard let key = hubAccount?.key else { return }
+        let alert = NSAlert()
+        alert.messageText = label("Teneva Hub 账户密钥", "Teneva Hub account key")
+        alert.informativeText = label("请妥善保存。未开启加入确认或所有电脑退出后，持有密钥的人可直接登录。", "Keep this key safe. The key alone allows sign-in when approval is off or all Macs have signed out.")
+        let field = NSTextField(labelWithString: key)
+        field.isSelectable = true
+        field.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        field.sizeToFit()
+        alert.accessoryView = field
+        alert.addButton(withTitle: label("完成", "Done"))
+        alert.addButton(withTitle: label("复制密钥", "Copy key"))
+        if DialogDock.run(alert) == .alertSecondButtonReturn {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(key, forType: .string)
+        }
+    }
+
+    @objc private func logoutHub() {
+        let alert = NSAlert()
+        alert.messageText = label("退出 Teneva Hub？", "Sign out of Teneva Hub?")
+        alert.informativeText = label("本机将移除登录信息。请先保存账户密钥，以便再次登录。",
+                                      "This Mac will remove your login. Save your account key before signing out.")
+        alert.addButton(withTitle: label("取消", "Cancel"))
+        if let access = hubAccess, access.isManager, access.devices.count > 1 {
+            alert.informativeText += label(" 退出后，最早加入的其余电脑将成为管理员。", " The earliest remaining Mac becomes manager.")
+        }
+        if hubAccount?.pending == "approval" {
+            alert.messageText = label("撤回加入申请？", "Withdraw the request?")
+            alert.informativeText = label("本机会回到单机模式。", "This Mac will return to local mode.")
+            alert.addButton(withTitle: label("撤回", "Withdraw"))
+        } else {
+            alert.addButton(withTitle: label("退出登录", "Sign out"))
+        }
+        if DialogDock.run(alert) == .alertSecondButtonReturn { sendHub("session") }
+    }
+
+    @objc private func retryHub() {
+        if let operation = hubAccount?.pending, ["register", "login", "rotate"].contains(operation) { sendHub(operation) }
+    }
+
+    private func addHubDevices(to options: NSMenu) {
+        let list = submenu(action(label("账户设备", "Account devices")), in: options)
+        guard let access = hubAccess else {
+            list.addItem(action(label("等待同步…", "Waiting for sync…"), enabled: false))
+            return
+        }
+        for device in access.devices {
+            let local = device.id == access.deviceId
+            let state = device.revoking ? label("移除中", "Removing") :
+                device.online ? label("在线", "Online") : label("离线", "Offline")
+            var title = "\(device.name) · \(device.id.uuidString.prefix(6)) · \(state)"
+            if local { title += label(" · 本机", " · This Mac") }
+            if device.manager { title += label(" · 管理员", " · Manager") }
+            if local {
+                list.addItem(action(title, enabled: false))
+                continue
+            }
+            let controls = submenu(action(title), in: list)
+            let permission = action(label("允许处理本机的审批", "Allow approvals for this Mac"),
+                                    #selector(changeHubDevice(_:)), enabled: !hubBusy && !device.revoking)
+            permission.state = device.canApprove ? .on : .off
+            permission.representedObject = [device.id.uuidString, device.canApprove ? "revoke" : "grant"]
+            controls.addItem(permission)
+            if access.isManager {
+                let remove = action(label("移除电脑…", "Remove Mac…"), #selector(changeHubDevice(_:)), enabled: !hubBusy)
+                remove.representedObject = [device.id.uuidString, "remove"]
+                controls.addItem(remove)
+            }
+        }
+        if access.isManager {
+            options.addItem(action(label("更换账户密钥…", "Rotate account key…"), #selector(rotateHubKey), enabled: !hubBusy))
+        }
+    }
+
+    @objc private func changeHubDevice(_ sender: NSMenuItem) {
+        guard !hubBusy, let account = hubAccount, account.pending == nil,
+              let values = sender.representedObject as? [String], values.count == 2,
+              let peer = hubAccess?.devices.first(where: { $0.id.uuidString == values[0] }) else { return }
+        let operation = values[1]
+        if operation != "revoke" {
+            let alert = NSAlert()
+            let remove = operation == "remove"
+            alert.messageText = remove ? label("移除这台电脑？", "Remove this Mac?") : label("允许远程审批？", "Allow remote approvals?")
+            let explanation = remove
+                ? label("它会退出账户。若担心密钥已泄露，请同时更换账户密钥，防止重新登录。",
+                        "This signs it out. Rotate the key as well if someone else may have it.")
+                : label("这台电脑将能查看并处理本机发出的审批请求。仅授权你信任的电脑。",
+                        "This computer can view and answer approval requests from this Mac. Only allow computers you trust.")
+            alert.informativeText = "\(peer.name) · \(peer.id.uuidString.prefix(6))\n\n" + explanation
+            alert.addButton(withTitle: label("取消", "Cancel"))
+            alert.addButton(withTitle: remove ? label("移除", "Remove") : label("允许", "Allow"))
+            guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
+        }
+        hubBusy = true
+        Task {
+            defer { hubBusy = false; nextHubPoll = .distantPast; redraw(); pollHubAccess() }
+            do {
+                let request = try account.request("devices/\(peer.id.uuidString.lowercased())/\(operation)")
+                let (_, response) = try await hubSession.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                hubAccess = nil
+            } catch { showAlert("Teneva Hub", error.localizedDescription) }
+        }
+    }
+
+    @objc private func rotateHubKey() {
+        guard !hubBusy, hubAccess?.isManager == true, var account = hubAccount, account.pending == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = label("更换账户密钥？", "Rotate the account key?")
+        alert.informativeText = label("旧密钥将失效。其他电脑将退出，待处理的加入申请和远程审批授权将清空。请保存新密钥。",
+                                      "The old key will stop working. Other computers will sign out. Pending joins and remote approval permissions will be cleared. Save the new key.")
+        alert.addButton(withTitle: label("取消", "Cancel"))
+        alert.addButton(withTitle: label("更换密钥", "Rotate Key"))
+        guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
+        account.pending = "rotate"
+        account.nextKey = HubAccount.secret()
+        do {
+            try account.save(to: hubFile)
+            hubAccount = account
+            sendHub("rotate")
+        } catch { showAlert("Teneva Hub", error.localizedDescription) }
+    }
+
+    @objc private func toggleHubApproval() {
+        guard !hubBusy, let account = hubAccount, account.pending == nil, let current = requireApproval else { return }
+        if current {
+            let alert = NSAlert()
+            alert.messageText = label("关闭新电脑加入确认？", "Turn off approval for new Macs?")
+            alert.informativeText = label("持有账户密钥的人将能直接登录并查看通知。正在等待的申请会取消，需要重新登录。",
+                                          "Anyone with the account key will be able to sign in and see notifications. Pending requests will be cancelled and must sign in again.")
+            alert.addButton(withTitle: label("取消", "Cancel"))
+            alert.addButton(withTitle: label("关闭确认", "Turn Off"))
+            guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
+        }
+        hubBusy = true
+        Task {
+            defer { hubBusy = false; nextHubPoll = .distantPast; redraw() }
+            do {
+                var request = try account.request("access/approval")
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = try JSONEncoder().encode(["requireApproval": !current])
+                let (data, response) = try await hubSession.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200,
+                      let updated = try JSONDecoder().decode([String: Bool].self, from: data)["requireApproval"]
+                else { throw URLError(.badServerResponse) }
+                requireApproval = updated
+            } catch { showAlert("Teneva Hub", error.localizedDescription) }
+        }
+    }
+
+    private func pollHubAccess() {
+        guard let account = hubAccount, account.pending == nil || account.pending == "approval",
+              !hubBusy, !pollingHub, Date() >= nextHubPoll else { return }
+        pollingHub = true
+        nextHubPoll = Date().addingTimeInterval(account.pending == nil ? 10 : 4)
+        Task {
+            defer { pollingHub = false }
+            do {
+                let (data, response) = try await hubSession.data(for: account.request("access"))
+                guard hubAccount?.deviceToken == account.deviceToken, !hubBusy,
+                      let http = response as? HTTPURLResponse else { return }
+                if http.statusCode == 401 && account.pending == nil {
+                    try HubAccount.remove(from: hubFile)
+                    hubAccount = nil
+                    redraw()
+                    showAlert("Teneva Hub", label("本机已退出账户。请使用当前账户密钥重新登录。", "This Mac was signed out. Sign in with the current account key."))
+                    return
+                }
+                if http.statusCode == 401 && account.pending == "approval" {
+                    try HubAccount.remove(from: hubFile)
+                    hubAccount = nil
+                    redraw()
+                    showAlert("Teneva Hub", label("加入申请已被拒绝或失效。需要时请重新登录。",
+                                                  "Your request was denied or expired. Sign in again to retry."))
+                    return
+                }
+                guard http.statusCode == 200 else { return }
+                let access = try JSONDecoder().decode(HubAccess.self, from: data)
+                if requireApproval != access.requireApproval || hubAccess?.devices != access.devices {
+                    hubAccess = access
+                    requireApproval = access.requireApproval
+                    redraw()
+                }
+                if account.pending == "approval" {
+                    var approved = account
+                    approved.pending = nil
+                    approved.requestId = nil
+                    try approved.save(to: hubFile)
+                    hubAccount = approved
+                    redraw()
+                }
+                guard let join = access.requests.first, !trackingMenu, NSApp.modalWindow == nil,
+                      !pairing, firmwareUpdate == nil else { return }
+                reviewHubJoin(join, account: account)
+            } catch {
+                // Transient network failures never enroll a pending device.
+                nextHubPoll = Date().addingTimeInterval(15)
+            }
+        }
+    }
+
+    private func reviewHubJoin(_ join: HubAccess.Join, account: HubAccount) {
+        hubBusy = true
+        let alert = NSAlert()
+        alert.messageText = label("新电脑请求加入 Teneva Hub", "A new Mac wants to join Teneva Hub")
+        let code = join.id.uuidString.prefix(8)
+        alert.informativeText = label("电脑名称（由对方提供）：\(join.name)\n系统：macOS\n核对码：\(code)\n\n仅在你正在登录且两端核对码一致时允许。加入后可以查看通知。远程审批需另行授权。",
+                                      "Reported name: \(join.name)\nSystem: macOS\nCode: \(code)\n\nAllow only if you started this sign-in and both codes match. This Mac will see notifications. Approval permissions are separate.")
+        alert.addButton(withTitle: label("拒绝", "Deny"))
+        alert.addButton(withTitle: label("允许", "Allow"))
+        let decision = DialogDock.run(alert) == .alertSecondButtonReturn ? "allow" : "deny"
+        Task {
+            defer { hubBusy = false; redraw() }
+            do {
+                let request = try account.request("access/\(join.id.uuidString.lowercased())/\(decision)")
+                let (_, response) = try await hubSession.data(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode
+                if status == 404 {
+                    showAlert("Teneva Hub", label("申请已失效或已在其他电脑上处理。", "This request expired or was handled on another Mac."))
+                } else if status != 200 { throw URLError(.badServerResponse) }
+            } catch { showAlert("Teneva Hub", error.localizedDescription) }
+        }
+    }
+
+    private func sendHub(_ operation: String) {
+        guard !hubBusy, var account = hubAccount else { return }
+        hubBusy = true
+        Task {
+            defer { hubBusy = false; redraw() }
+            do {
+                let (data, response) = try await hubSession.data(for: account.request(operation))
+                guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+                let status = http.statusCode
+                if operation == "rotate" {
+                    guard status == 200, let next = account.nextKey,
+                          try JSONDecoder().decode([String: Bool].self, from: data)["ok"] == true else {
+                        if status == 401 {
+                            try HubAccount.remove(from: hubFile)
+                            hubAccount = nil
+                        } else if status == 403 || status == 400 {
+                            account.pending = nil
+                            account.nextKey = nil
+                            try account.save(to: hubFile)
+                            hubAccount = account
+                        }
+                        throw URLError(.badServerResponse)
+                    }
+                    let updated = HubAccount(key: next, deviceToken: account.deviceToken, pending: nil)
+                    try updated.save(to: hubFile)
+                    hubAccount = updated
+                    hubAccess = nil
+                    nextHubPoll = .distantPast
+                    showHubKey()
+                    return
+                }
+                if operation == "session" && (status == 200 || status == 401) {
+                    try HubAccount.remove(from: hubFile)
+                    hubAccount = nil
+                    return
+                }
+                guard (200...201).contains(status) else {
+                    if [400, 401, 409, 429].contains(status), account.pending != nil, operation != "session" {
+                        try HubAccount.remove(from: hubFile)
+                        hubAccount = nil
+                    }
+                    let message = status == 401 ? label("账户密钥无效。", "Invalid account key.")
+                        : status == 409 ? label("账户或设备已存在，或已达设备上限。", "Account conflict or device limit reached.")
+                        : label("请求失败，请稍后重试。", "Request failed. Try again later.")
+                    showAlert("Teneva Hub", message + " (HTTP \(status))")
+                    return
+                }
+                if operation == "login" && status == 202 {
+                    struct Waiting: Decodable { let requestId: UUID }
+                    let id = try JSONDecoder().decode(Waiting.self, from: data).requestId
+                    account.pending = "approval"
+                    account.requestId = id
+                    try account.save(to: hubFile)
+                    hubAccount = account
+                    let code = id.uuidString.prefix(8)
+                    showAlert("Teneva Hub", label("核对码：\(code)\n请在 10 分钟内用已登录的 Mac 核对并允许加入。可关闭此窗口，稍后从菜单查看核对码。",
+                                                  "Code: \(code)\nCompare and approve on a signed-in Mac within 10 minutes. You can close this window and find the code in the menu."))
+                    return
+                }
+                struct Enrollment: Decodable { let deviceId: UUID }
+                _ = try JSONDecoder().decode(Enrollment.self, from: data)
+                account.pending = nil
+                try account.save(to: hubFile)
+                hubAccount = account
+                requireApproval = operation == "register" ? account.registrationApproval : nil
+                nextHubPoll = .distantPast
+                if operation == "register" { showHubKey() }
+            } catch { showAlert("Teneva Hub", error.localizedDescription) }
+        }
     }
 
     private func updateTailnetMenu() {
         guard let entry = tailnetMenuItem else { return }
         let status: String
         var detail: String?
-        if inbox?.tailnetError == true {
+        if hubAccount == nil {
+            status = label("单机模式", "Local mode")
+            detail = label("注册或登录后可联机", "Register or sign in to connect")
+        } else if hubAccount?.pending != nil {
+            status = hubAccount?.pending == "rotate" ? label("密钥更换待重试", "Retry key rotation") : label("待确认", "Pending")
+            if let code = hubAccount?.requestId?.uuidString.prefix(8) {
+                detail = label("核对码：\(code)", "Code: \(code)")
+            }
+        } else if inbox?.tailnetError == true {
             status = label("状态异常", "Unavailable")
-            detail = label("请检查联机配置和 Tailscale 状态", "Check your configuration and Tailscale status")
+            detail = label("请检查网络连接和账户状态", "Check your network and account")
         } else if inbox?.tailnetConfigured == false {
-            status = label("待配置", "Not configured")
+            status = label("正在连接", "Connecting")
         } else if inbox?.tailnetConfigured != true {
             status = label("状态不可用", "Status unavailable")
             if inbox == nil { detail = connectionTitle }
         } else if inbox?.tailnetListening == false {
             status = label("离线", "Offline")
-            detail = label("请检查本机的 Tailscale 连接", "Check Tailscale on this Mac")
+            detail = label("请检查网络连接", "Check the network connection")
         } else if let count = inbox?.tailnetNodeCount, count > 0 {
             status = label("\(count) 个节点在线", count == 1 ? "1 node online" : "\(count) nodes online")
             detail = count == 1 ? label("仅本机在线", "Only this Mac is online")
@@ -1377,7 +1896,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             status = label("正在检查节点…", "Checking nodes…")
             detail = label("正在确认同组电脑", "Checking other computers in this group")
         }
-        let title = label("联机服务", "Tailnet service") + " · " + status
+        let title = "Teneva Hub" + " · " + status
         if entry.title != title { entry.title = title }
         if let info = entry.submenu?.items.first {
             info.title = detail ?? ""
@@ -1391,106 +1910,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let options = submenu(entry, in: menu)
         options.addItem(action("", enabled: false))
         updateTailnetMenu()
-        let hasKey = installation.tailnetKey != nil
-        if canSetUpTailnet || (!hasKey && inbox?.tailnetConfigured != true) {
-            options.addItem(action(label("初始化…", "Initialize…"), #selector(initializeTailnet), enabled: canSetUpTailnet))
-            options.addItem(action(label("加入联机服务…", "Join Tailnet service…"), #selector(joinTailnet), enabled: canSetUpTailnet))
-        }
-        if hasKey {
-            options.addItem(action(label("查看联机密钥…", "View shared key…"), #selector(showTailnetKey), enabled: !configuringTailnet))
-        }
-    }
-
-    @objc private func showTailnetKey() {
-        guard !configuringTailnet, let key = installation.tailnetKey else { return }
-        let alert = NSAlert()
-        alert.messageText = label("联机密钥", "Tailnet shared key")
-        alert.informativeText = inbox?.tailnetConfigured == true && inbox?.tailnetListening == false
-            ? label("密钥已保存。请确认 Tailscale 已连接。", "The key is saved. Check that Tailscale is connected.")
-            : label("其他 Mac 可以用这把密钥加入同一联机服务。",
-                    "Use this key to join the same Tailnet service from another Mac.")
-        alert.addButton(withTitle: label("完成", "Done"))
-        alert.addButton(withTitle: label("复制密钥", "Copy key"))
-        let field = NSTextField(labelWithString: key)
-        field.isSelectable = true
-        field.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        field.sizeToFit()
-        alert.accessoryView = field
-
-        if DialogDock.run(alert) == .alertSecondButtonReturn { _ = copyTailnetKey(key) }
-    }
-
-    private func copyTailnetKey(_ key: String) -> Bool {
-        NSPasteboard.general.clearContents()
-        return NSPasteboard.general.setString(key, forType: .string)
-    }
-
-    @objc private func initializeTailnet() {
-        guard canSetUpTailnet else { return }
-        let alert = NSAlert()
-        alert.messageText = label("初始化联机服务", "Initialize Tailnet service")
-        alert.informativeText = label("在第一台 Mac 生成并保存共享密钥。其他 Mac 可用这把密钥加入。",
-                                      "Generate and save a shared key on the first Mac. Use it to join from the other Macs.")
-        alert.addButton(withTitle: label("取消", "Cancel"))
-        alert.addButton(withTitle: label("初始化", "Initialize"))
-
-        guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
-        configureTailnet(.create)
-    }
-
-    @objc private func joinTailnet() {
-        guard canSetUpTailnet else { return }
-        let alert = NSAlert()
-        alert.messageText = label("加入联机服务", "Join Tailnet service")
-        alert.informativeText = label("粘贴已加入联机服务的 Mac 上的共享密钥。",
-                                      "Paste the shared key from a Mac that has already joined.")
-        let input = TailnetKeyField(frame: NSRect(x: 0, y: 0, width: 336, height: 26))
-        alert.accessoryView = input
-        alert.addButton(withTitle: label("取消", "Cancel"))
-        alert.addButton(withTitle: label("加入", "Join"))
-        alert.window.initialFirstResponder = input
-
-        guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
-        configureTailnet(.join, key: input.stringValue)
-    }
-
-    private func configureTailnet(_ mode: TailnetSetupMode, key: String? = nil) {
-        guard canSetUpTailnet else { return }
-        configuringTailnet = true
-        redraw()
-        Task {
-            defer { configuringTailnet = false; refresh(); redraw() }
-            do {
-                var setup = ["mode": mode.rawValue]
-                setup["key"] = key
-                let body = try JSONEncoder().encode(setup)
-                let result: TailnetSetupResult = try await request("tailnet/setup", method: "POST", body: body)
-                if result.ok == true {
-                    if let latest: Inbox = try? await request("inbox") { inbox = latest }
-                    let copied = mode == .create && installation.tailnetKey.map(copyTailnetKey) == true
-                    let title = mode == .create ? label("联机服务已初始化", "Tailnet service initialized")
-                                                : label("已加入联机服务", "Joined Tailnet service")
-                    let message = copied
-                        ? label("共享密钥已保存并复制。连接 Tailscale 后会自动发现同组电脑。",
-                                "The shared key was saved and copied. Group members are discovered when Tailscale is connected.")
-                        : label("共享密钥已保存在本机。连接 Tailscale 后会自动发现同组电脑。",
-                                "The shared key is saved on this Mac. Group members are discovered when Tailscale is connected.")
-                    showAlert(title, message)
-                } else if result.error == "invalid-key" {
-                    showAlert(label("共享密钥格式有误", "Invalid shared key"),
-                              label("请粘贴 64 位十六进制密钥。", "Paste the 64-character hexadecimal key."))
-                } else if result.error == "already-configured" {
-                    showAlert(label("联机服务已配置", "Tailnet service is already configured"),
-                              label("可从「联机服务 → 查看联机密钥」打开现有密钥。",
-                                    "Open the current key under Tailnet service → View shared key."))
-                } else {
-                    throw URLError(.badServerResponse)
-                }
-            } catch {
-                showAlert(label("无法配置联机服务", "Could not configure Tailnet service"),
-                          label("请检查本机服务是否正常，再从铃铛重试。", "Check the local service and retry from the bell menu."))
-            }
-        }
+        addHubActions(to: options)
     }
 
     private func integrationTitle(_ agent: AgentIntegration) -> String {
@@ -1507,7 +1927,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch state {
         case .enabled: return label("已启用", "Enabled")
         case .disabled: return label("已停用", "Disabled")
-        case .unconfigured: return label("待配置", "Not configured")
+        case .unconfigured: return label("正在连接", "Connecting")
         case .unavailable: return label("状态不可用", "Status unavailable")
         case .notInstalled: return label("未安装受支持的桌面端", "Supported app not installed")
         }
@@ -1651,7 +2071,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .modified: label("已变更，需重新信任", "Changed, needs review")
         case .untrusted: label("待信任", "Needs review")
         case .disabled: label("已在 Codex 停用", "Disabled in Codex")
-        case .missing: label("待配置", "Not configured")
+        case .missing: label("正在连接", "Connecting")
         case .unavailable, nil: label("信任状态不可用", "Trust status unavailable")
         }
     }

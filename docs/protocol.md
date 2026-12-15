@@ -151,7 +151,7 @@ The host supplies a UTC clock anchor over USB. The device retains its latest kno
 - `POST /inbox/read {ids: [...]}` → marks the listed notifications read. Reads do not settle approvals or affect boards.
 - `POST /inbox/clear {notifications: [...], approvals: [...]}` → dismisses the listed notifications across connected devices and Tailnet peers and hands the listed pending approvals back to their originating clients. The app sends the IDs it displayed, so cards arriving after that snapshot stay in the inbox.
 - `POST /agent-integrations {agent:"codex"|"claude"|"dsh"|"workbuddy", enabled}` → changes forwarding for one local agent. Enabling installs its managed hooks when missing and returns `installedHooks: true` in that case. Disabling preserves hook files and leaves pending requests intact. The Codex switch applies to terminal hooks and the desktop proxy manages approvals independently. Uses the owner-only menu setup token.
-- `POST /tailnet/setup {mode:"create"|"join", key?}` → initializes the mesh in the running daemon. Requires a loopback request and a setup token from the owner's mode-0600 local state file. The service generates a key in create mode or validates the pasted key in join mode. Responses and status endpoints omit the shared key.
+- `POST /tailnet/setup` returns 403. The legacy shared-key endpoint cannot activate online mode.
 - `POST /sleep-prevention {enabled: true|false}` → persists and applies macOS idle-sleep prevention. Requires a loopback request and the owner-only setup token. The `sleepPrevention` status reports support, preference, and whether the assertion helper is running.
 - `POST /firmware/prepare {}` → releases the USB connections while the local flasher holds the update lock. The service refuses to start an update while approvals or pairing are pending. USB scanning resumes when the flasher exits. For a paired board the menu flasher sends `{deviceId, board, port, expectedFirmware}` with the serial port basename. Before releasing USB the daemon requires a single matching authenticated USB link and echoes the verified `deviceId` and `expectedFirmware`. A changed target aborts the flash. First installation through the guide uses `{}` only while no USB board has completed a handshake. A late handshake aborts that request before the port is released.
 - `POST /pair {}` → asks one connected USB device for confirmation, preferring an unpaired device when there is exactly one. An optional `deviceId` from the authenticated menu restricts the request to that USB device. A missing target returns `device-disconnected`. Local display names are never sent to the service. Compatible firmware stores an enrollment key after confirmation. Passport attempts to sync backup Wi-Fi over USB. A saved network can stay on standby during authenticated BLE use. The daemon retains earlier board enrollments. Ordinary cards and decisions are restricted to registered USB devices and their authenticated Bluetooth or Passport Wi-Fi links once at least one device is paired. The daemon broadcasts the first resolution to every ready link.
@@ -206,9 +206,7 @@ ssh -N -o ExitOnForwardFailure=yes -R 127.0.0.1:47331:127.0.0.1:47321 user@remot
 
 ## Tailnet peer transport
 
-Each enabled daemon opens a separate IPv4 listener, bound to its configured
-Tailscale IPv4 address. It refreshes candidates from `tailscale status --json`
-every ten seconds, with explicit addresses available as an override. Before a
+A confirmed enrollment starts the bundled smart-mesh helper over private Unix sockets. The helper exchanges a Teneva device credential for an ephemeral Headscale preauthorization key. It carries Noise control traffic over the authenticated WebSocket at `/v1/control` and publishes same-user IPv4 peers to the daemon. WireGuard connects nodes directly or via DERP on TCP service port 47323. The Hub does not receive application cards. Before a
 card is sent, `POST /v1/peer` authenticates both ends using HMAC proofs bound
 to the two addresses. The receiving daemon gives the sender a single-use
 challenge for its signed `POST /v1/card` body. The key stays local.
@@ -284,3 +282,19 @@ without hiding the reported version. Older hosts may omit both flags.
 Host 0.5.37 includes an optional `fw` string in each authenticated
 `passports` entry for a connected board with a numeric three-part
 firmware version. The menu compares this value with the local bundle.
+
+## Teneva Hub account presence
+
+Registration and login send the SHA-256 hex digest of `teneva-login-v1:` and the account key as a Bearer credential over HTTPS. A separate random device token is supplied in JSON. Both 256-bit secrets live in the macOS login Keychain. The menu migrates legacy JSON on launch. The file at `teneva/account.json` then contains only a pending or ready marker with a random session generation. The menu passes the device token and derived peer key to the daemon over a same-user Unix socket in the private Teneva directory. It repeats the handoff after daemon restarts. Peer proofs use a separate HMAC derived from the original key. The menu saves pending enrollment before the request and the daemon skips pending and signed-out accounts.
+
+The helper sends a device heartbeat every 15 seconds while connected. Presence expires after 35 seconds. Sign-out calls `DELETE /v1/session`, removes local credentials and stops the helper. Legacy network settings alone cannot enable networking.
+
+### New Mac approval
+
+Registration accepts a boolean `requireApproval`, defaulting to false. Accounts created before the setting existed default to true. An enrolled device reads this preference from `GET /v1/access` and updates it with `POST /v1/access/approval`. Disabling cancels pending requests. Login includes a self-reported computer name. When approval is required, HTTP 202 supplies a request UUID. The pending Mac stores the UUID in Keychain, shows its first eight characters and polls authenticated `GET /v1/access`. An enrolled Mac compares the code and posts to `/v1/access/{uuid}/allow` or `/deny`. Only a 200 response with a device ID enables the local session. Pending devices may withdraw with `DELETE /v1/session`. Requests expire after ten minutes or a Hub restart. The first login after every device signs out uses the account key alone.
+
+### Device permissions and key rotation
+
+The menu reports a base64-encoded display name when polling access. Names stay in memory. Each device selects which other device IDs may process its outgoing approvals. The embedded daemon requests authorized peer addresses from `GET /v1/approvers` before sending approvals and before using a decision. The Hub matches grants to the Headscale user's current nodes. Requests contain no card data. Offline or failed permission checks disable remote approvals. Ordinary card delivery still uses the encrypted tailnet.
+
+The earliest remaining enrollment manages remote removal and rotation. The menu stages a random replacement key in Keychain before posting both derived login credentials. Retry uses the staged key. Rotation revokes network grants, invalidates pending joins, preserves the joining preference and retains only the initiating enrollment. A removed menu clears its local account upon an authenticated access poll returning 401.

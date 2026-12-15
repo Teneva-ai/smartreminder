@@ -13,6 +13,7 @@ install.sh flash.sh uninstall.sh integrations/dsh/cordis.patch.yml
 host/agentreminder.js host/bluetooth.js host/bluetooth/agentreminder-bluetooth
 host/codex-approval-cli host/codex-approval-proxy.js host/codex-hooks.js
 host/configure-codex-dock.js host/open-codex.sh host/tools/hardware-check.js
+host/tsnet/darwin-arm64.gz host/tsnet/darwin-amd64.gz
 host/tailnet.js host/uninstall.js host/wifi.js host/workbuddy.js
 host/menu-bar/Info.plist host/menu-bar/Main.swift host/menu-bar/DeviceSetup.swift
 host/menu-bar/UpdateCheck.swift host/menu-bar/WiFiSettings.swift

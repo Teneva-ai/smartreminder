@@ -1,8 +1,8 @@
 # Current Sprint
 
-## SmartReminder 0.6.0
+## SmartReminder 0.6.1
 
-The local candidate upgrades AgentReminder in place. Before publishing, verify actual app replacement, macOS permissions, login items, Tailnet and both devices on an isolated Mac. Follow the [release checklist](smartreminder-migration.md) and preserve both Git parents when merging.
+The 0.6.1 release adds optional Teneva networking to the public 0.6.0 build. The firmware versions are unchanged. The 113 client tests, bilingual menu checks and update checks passed. Verify the public artifacts and both Macs after publishing.
 
 ## Inherited AgentReminder work
 
@@ -819,7 +819,11 @@ The menu bounds startup attempts and distinguishes local startup errors
 from Tailnet status. The 0.5.45 log confirmed local startup and a later
 approval, with failed Tailscale discovery. It did not record the menu's
 inbox request outcome. Legacy CLI discovery changes were tested separately
-from the Hub migration. No release has been published for this fix.
+from the Hub migration. This fix shipped in v0.6.0.
+
+## 2026-12-15 — Teneva Hub registration and presence
+
+The local macOS menu supports registration, sign-in, key viewing, retry and sign-out under Settings → Teneva Hub. The hosted Hub exposes authenticated aggregate statistics at `/admin`. An isolated Swift client test with two accounts and three devices reported two online users and three online devices. Both menu languages passed AppKit checks. The Tokyo Hub and Headscale now use an outbound Cloudflare Tunnel with an authenticated WebSocket for control traffic. The local candidate requires a Teneva account for networking and bundles tsnet for both Mac architectures. Legacy configuration alone no longer enables networking. Three independent nodes on one Mac verified same-account notification and approval delivery and cross-account isolation. A Linux peer in Tokyo received a notification from the packaged Mac helper. Cross-network approval return and two physical Macs remain unverified. Client distribution is pending.
 
 ## 2026-12-15 — Legacy Passport identification
 
@@ -836,9 +840,42 @@ restart. Menu fixtures cover unsupported legacy Wi-Fi and direct updates.
 AppKit tests simulate these transitions. A first flash on hardware remains
 unverified.
 
+## 2026-12-15 — First security pass
+
+Tokyo runs Node 26 LTS with root-owned code and policy. Access gates the admin paths. Enrollment and control connections have limits. A temporary tsnet node joined an isolated Headscale instance and was removed on revocation. The local client passed Keychain migration, bilingual menu checks and Swift-to-Node session handoff. Client distribution and administrator verification with a real email PIN are pending.
+
 ## 2026-12-15 — Local service and device onboarding
 
 Add device remains available during startup. The guide displays local
 connection failures, supports retry and resumes USB detection on recovery.
 Opening it manually counts as the first visit. The optional test after
 pairing targets only the selected device. Settings retains the all-device test.
+
+## 2026-12-15 — New Mac approvals
+
+Tokyo enforces existing-device approval. The local menu build shows a matching code, prompts for approval and supports withdrawal. Nine Hub tests and nine network tests passed, along with both menu languages. Two physical Macs and client distribution remain pending.
+
+## 2026-12-15 — Approval preference
+
+The registration dialog and Teneva Hub menu expose the account-wide switch. Both menu languages and all ten Hub tests passed. The client is a local build pending distribution and two-Mac verification.
+
+
+## 2026-12-15 — SmartReminder 0.6.0 published
+
+GitHub main and v0.6.0 matched 0b04541381bd074527a68ea754e33947d6c16f5c
+at release. All four uploaded digests matched. The original 0.5.45 checker
+resolved the public update anonymously. A temporary installation downloaded
+the release, verified both firmware sets, compiled and passed codesign checks.
+App launch was stubbed. The separate Teneva Hub changes remain unpublished.
+
+## 2026-12-15 — Device management and approvals
+
+Tokyo Hub now supports a roster, remote removal, directional remote approvals and account key rotation. All 11 Hub tests passed. Two temporary tsnet processes on an isolated Tokyo Headscale server verified one-way grant resolution and zero remaining nodes after removal and rotation. All 113 client tests and both menu languages passed. The local archive has been rebuilt and verified. Distribution and testing on two physical Macs are pending.
+
+## 2026-12-15 — Public update paths on two Macs
+
+The installed revisions' Swift checkers resolved the published updates from GitHub. Isolated copies on the two Macs installed 0.5.43 → 0.5.45 → 0.6.0 and 0.5.45 → 0.6.0 using the public release assets. Versions, ad hoc app signatures and fixture configuration checks passed. Launch was stubbed. The local migration suite also passed its rollback and downgrade cases. Neither daily installation was updated.
+
+The published 0.6.0 updater skips the same-version Teneva candidate with unchanged firmware. A temporary 0.6.1 build using simulated release metadata upgraded an isolated public 0.6.0 installation, preserved the fixture configuration and passed app and embedded helper signature checks. No release or repository version change was made.
+
+Two isolated processes on the same Mac also exercised the public Hub using synthetic messages and simulated approval endpoints. Join denial and approval, bidirectional delivery, grant and revoke, process restart, remote removal, disabling join confirmation, and rotation all passed. The other Mac went offline after its upgrade test. Physical cross-network delivery and wake recovery remain unverified.

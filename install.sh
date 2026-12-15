@@ -239,6 +239,17 @@ for module in tailnet workbuddy codex-hooks wifi; do
     files+=("$file")
   fi
 done
+if [[ "$platform" == Darwin ]] && grep -Fq 'tailnet.watchAccount(' "$stage/host/agentreminder.js"; then
+  case "$(uname -m)" in
+    arm64) mesh_arch=arm64 ;;
+    x86_64) mesh_arch=amd64 ;;
+    *) echo 'Unsupported Mac architecture' >&2; exit 1 ;;
+  esac
+  gzip -dc "$source_dir/host/tsnet/darwin-$mesh_arch.gz" > "$stage/host/smart-mesh"
+  chmod 700 "$stage/host/smart-mesh"
+  codesign --force --sign - "$stage/host/smart-mesh"
+  files+=(host/smart-mesh)
+fi
 if "$auto_workbuddy" && [[ -f "$stage/host/workbuddy.js" ]]; then agents+=(workbuddy); fi
 if "$install_hooks"; then
   for agent in "${agents[@]+"${agents[@]}"}"; do

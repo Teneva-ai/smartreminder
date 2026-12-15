@@ -30,7 +30,7 @@ import Foundation
                                         encoding: .utf8).split(whereSeparator: { $0.isWhitespace })
                 let asset = ["name": String(fields[1]), "state": "uploaded", "digest": "sha256:" + fields[0]]
                 return try JSONSerialization.data(withJSONObject: [
-                    "tag_name": "v0.6.0", "draft": false, "prerelease": false, "assets": [asset]])
+                    "tag_name": "v0.6.1", "draft": false, "prerelease": false, "assets": [asset]])
             }
             let file = path.hasPrefix("raw/") ? String(path.dropFirst(45)) : String(path.dropFirst(9).prefix { $0 != "?" })
             return try Data(contentsOf: dir.appendingPathComponent(file))
@@ -102,7 +102,7 @@ verify 0.5.45
 resources=$bundle/Contents/Resources
 [[ $(plutil -extract repository raw "$resources/Installation.json") == "$REPO" ]]
 [[ $(plutil -extract 0.repository raw "$resources/UpdateSources.json") == Teneva-ai/smartreminder ]]
-export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.0
+export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.1
 result=$("$work/query" "$FIXTURE" 0.5.45)
 read -ra args <<< "$result"
 update() { bash install.sh "${args[@]}" "${flags[@]}" "$@"; }
@@ -115,9 +115,9 @@ echo 'Rolling back after failed launch'
 if FAIL_OPEN=1 update 2>"$work/error"; then exit 1; fi
 grep 'previous app was restored' "$work/error"
 verify 0.5.45
-echo 'Installing SmartReminder 0.6.0'
+echo 'Installing SmartReminder 0.6.1'
 update
-verify 0.6.0
+verify 0.6.1
 [[ $(plutil -extract CFBundleDisplayName raw "$bundle/Contents/Info.plist") == SmartReminder ]]
 [[ $(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist") == io.github.popomars.agentreminder.menu ]]
 node -e 'require("assert").deepStrictEqual(require(process.argv[1]), [{provider:"github", repository:process.env.REPO, branch:"main"}])' "$resources/UpdateSources.json"
@@ -127,10 +127,10 @@ node -e 'require("assert").deepStrictEqual(require(process.argv[1]), [{provider:
 [[ $(cat "$HOME/open.log") == "-n "*" --args --replace-existing" ]]
 if update 2>"$work/error"; then exit 1; fi
 grep 'Refusing stale update' "$work/error"
-verify 0.6.0
+verify 0.6.1
 echo 'Rejecting downgrade via legacy arguments'
 export REPO=popomars/agentreminder SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa FIXTURE=$root ASSET=$original VERSION=0.5.45
 if bash "$root/install.sh" --ref "$SHA" "${flags[@]}" 2>"$work/error"; then exit 1; fi
 grep 'Refusing stale update' "$work/error"
-verify 0.6.0
+verify 0.6.1
 echo 'Migration passed'
