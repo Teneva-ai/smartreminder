@@ -149,7 +149,7 @@ extension MenuBar {
         precondition(item.button?.title.contains("↑") == true && notificationMenuItem?.isEnabled == true)
         let sha = String(repeating: "0", count: 40)
         let bundled = Dictionary(uniqueKeysWithValues: FirmwareBoard.allCases.map { ($0.rawValue, $0.version) })
-        let same = UpdateCheck.Release(revision: sha, version: "1.0.0", firmware: bundled)
+        let same = UpdateCheck.Release(revision: sha, version: "1.0.0", firmware: bundled, repository: .smart, metadataHash: "", installer: nil)
         updates.record(same)
         let (wireless, noUSB) = updateSummary(same)
         precondition(wireless.messageText == label("有可用更新", "Updates available"))
@@ -209,7 +209,7 @@ extension MenuBar {
         precondition(updateSummary(same).0.informativeText.contains(label("离线", "Offline")))
         var newer = bundled
         newer[FirmwareBoard.waveshare.rawValue] = "0.4.0"
-        let firmwareOnly = UpdateCheck.Release(revision: sha, version: same.version, firmware: newer)
+        let firmwareOnly = UpdateCheck.Release(revision: sha, version: same.version, firmware: newer, repository: .smart, metadataHash: "", installer: nil)
         updates.record(firmwareOnly)
         wave["transport"] = "ble"
         wave["fw"] = FirmwareBoard.waveshare.version
@@ -217,11 +217,11 @@ extension MenuBar {
         try render([wave, passport], usb: usb)
         let (package, packageActions) = updateSummary(firmwareOnly)
         guard case .install(let ref) = packageActions.first else { fatalError("Missing package upgrade") }
-        precondition(ref == sha && package.informativeText.contains("0.4.0"))
+        precondition(ref.revision == sha && package.informativeText.contains("0.4.0"))
         precondition(package.buttons[1].title == label("安装固件包", "Install firmware package"))
         precondition(item.button!.title.contains("↑") && boardRows[waveID]!.title.contains("0.4.0"))
         precondition(menu.item(withTitle: label("有新固件包…", "Firmware update available…")) != nil)
-        let combined = UpdateCheck.Release(revision: sha, version: "1.0.1", firmware: newer)
+        let combined = UpdateCheck.Release(revision: sha, version: "1.0.1", firmware: newer, repository: .smart, metadataHash: "", installer: nil)
         updates.record(combined)
         let combinedText = updateSummary(combined).0.informativeText
         precondition(combinedText.contains("1.0.1") && combinedText.contains("0.4.0"))
@@ -235,7 +235,7 @@ extension MenuBar {
         try render([wave, passport])
         let (latest, noUpdates) = updateSummary(same)
         precondition(noUpdates.isEmpty && latest.messageText == label("未发现可用更新", "No updates found"))
-        updates.record(.init(revision: sha, version: "1.0.1", firmware: bundled))
+        updates.record(.init(revision: sha, version: "1.0.1", firmware: bundled, repository: .smart, metadataHash: "", installer: nil))
         updates.record(nil)
         try render([passport])
         precondition(menu.items.contains { $0.title.contains("1.0.1") })

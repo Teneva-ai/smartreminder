@@ -18,8 +18,8 @@ You can also install directly from GitHub. These commands use one revision for t
 
 ```bash
 api=https://api.github.com/repos/popomars/agentreminder
-revision="$(curl -fsS -H 'Accept: application/vnd.github.sha' "$api/commits/main")" &&
-curl -fsS -H 'Accept: application/vnd.github.raw+json' \
+revision="$(curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.sha' "$api/commits/main")" &&
+curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.raw+json' \
   "$api/contents/install.sh?ref=$revision" -o agentreminder-install.sh &&
   bash agentreminder-install.sh --ref "$revision" --lang en
 ```
@@ -37,7 +37,7 @@ After setup, click the **AgentReminder bell** in the menu bar. The installer put
 
 Local builds use ad hoc signing by default, so macOS may ask for Location access again after updates. To opt into stable signing, set `AGENTREMINDER_SIGN_IDENTITY` to the full 40-digit SHA-1 fingerprint of a code signing certificate when installing. The installer verifies and reuses that identity for subsequent updates and stops if signing fails. Changing identities may require fresh consent.
 
-**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.34, Passport 0.3.33 and host 0.5.43. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
+**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.34, Passport 0.3.33 and host 0.5.44. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
 Both boards show the remaining battery percentage when available. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. Unavailable readings stay hidden.
 
@@ -125,6 +125,7 @@ On Waveshare, Bluetooth, USB and Wi-Fi labels turn green when connected and gray
 
 ## Update or uninstall
 
+- **0.5.44 transition**. Older menus still update through the original repository. The new menu checks `Teneva-ai/smartreminder` first and falls back to `popomars/agentreminder` when the target is unavailable or lacks a compatible release. No pairing or flashing is required. See the [migration guide (Chinese)](docs/smartreminder-migration.md).
 - **Update the Mac app and hooks**. Choose **Settings → Check for updates…** or select the new version in the main menu or rerun the installer. Updates retain pairings, Tailnet settings, and an explicitly saved sleep preference. Add `--skip-hooks --no-pair` when running the installer to update just the app and host components. Upgrades keep unchanged Codex hook entries and preserve their trust. When a definition changes, follow the prompt to review it in **Settings → Hooks** or `/hooks`. Reopen other agents after their hooks change. Add `--no-autostart` to skip registering launch at login.
 - **Update board firmware**. Connect just the target board over USB. When the newer image is already on this Mac, open the flash confirmation from the check results or device menu. Local firmware comparisons also work when GitHub is unavailable.
 - **Uninstall**. Run `bash ~/.agentreminder/app/uninstall.sh --lang en` to remove the app, host software, and installer-managed hooks while retaining pairings, logs, and unrelated hooks.

@@ -564,3 +564,18 @@ through the menu and flash script. The daemon must match it against
 the current handshake before releasing USB and acknowledge the version
 to the script. First-time installation without a handshake remains a
 separate, explicit setup action.
+
+## 2026-12-15 — Trusted repository transition in 0.5.44
+
+Keep the old menu's SHA-only installer entry point bound to the publisher
+of the bridge. The installer writes a signed, ordered source policy. The
+menu restricts executable updates to reviewed GitHub repositories and
+resolves branch heads. A fresh check carries the selected repository,
+commit, plist digest and script together through confirmation. Only the
+check may fall back. The same Mac version requires newer firmware to
+justify installation. Keep the bundle identity and CLI paths independent
+of the display name.
+
+This supersedes the fixed main repository and v0.5.35 recovery fallback.
+An unversioned checkout cannot safely select a remote repair package.
+Keep its local images usable. See the [handoff](smartreminder-migration.md).

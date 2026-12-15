@@ -18,8 +18,8 @@ bash install.sh
 
 ```bash
 api=https://api.github.com/repos/popomars/agentreminder
-revision="$(curl -fsS -H 'Accept: application/vnd.github.sha' "$api/commits/main")" &&
-curl -fsS -H 'Accept: application/vnd.github.raw+json' \
+revision="$(curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.sha' "$api/commits/main")" &&
+curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.raw+json' \
   "$api/contents/install.sh?ref=$revision" -o agentreminder-install.sh &&
   bash agentreminder-install.sh --ref "$revision"
 ```
@@ -37,7 +37,7 @@ curl -fsS -H 'Accept: application/vnd.github.raw+json' \
 
 本机开发构建默认使用临时签名，更新后 macOS 可能要求重新授权定位。如有开发者签名证书，可在安装时指定环境变量 `AGENTREMINDER_SIGN_IDENTITY` 为证书完整的 40 位 SHA-1 指纹。安装器会核对并沿用选定的签名身份，签名失败会停止更新。首次切换签名后需重新确认系统授权。
 
-**微雪和 AI Passport 都优先使用低功耗蓝牙**（微雪 0.3.34、Passport 0.3.33、主机 0.5.43）。首次使用按系统提示允许蓝牙。已配对的设备升级后，插一次 USB 即可沿用原配对。铃铛菜单会显示当前通知通道和 USB 接入状态。看到「低功耗蓝牙」或「备用 Wi-Fi」后可以拔线，请确保设备有电。
+**微雪和 AI Passport 都优先使用低功耗蓝牙**（微雪 0.3.34、Passport 0.3.33、主机 0.5.44）。首次使用按系统提示允许蓝牙。已配对的设备升级后，插一次 USB 即可沿用原配对。铃铛菜单会显示当前通知通道和 USB 接入状态。看到「低功耗蓝牙」或「备用 Wi-Fi」后可以拔线，请确保设备有电。
 
 两款设备有有效读数时会显示剩余电量。微雪的绿色闪电表示正在充电。Passport 的 USB 图标表示已接入 USB 主机，不能据此判断是否正在充电。电量计未就绪时，设备会隐藏电量。
 
@@ -129,6 +129,7 @@ AI Passport 在空闲页或通知页长按下键约半秒，可按「大声 → 
 
 ## 更新或卸载
 
+- **0.5.44 过渡版**。旧版仍通过原仓库升级。此后铃铛优先检查 `Teneva-ai/smartreminder`，新仓库暂不可用或缺少有效版本时自动回查 `popomars/agentreminder`。无需重新配对或刷机。[迁移对接指南](docs/smartreminder-migration.md)
 - **更新 Mac 应用和 hooks**。可以从铃铛选择「设置 → 检查更新…」或直接点击第一层的新版提示，也可以重新运行安装脚本。升级会保留配对、联机配置和手动保存的休眠选项。手动运行脚本时可加 `--skip-hooks --no-pair` 仅更新应用及主机组件。升级保留未变更 Codex hook 的原条目及信任记录。定义变化时，按提示在「设置 → Hooks」或 `/hooks` 重新审核。其他 Agent 的 hooks 更新后，重开对应的 Agent。用 `--no-autostart` 安装时可跳过注册登录启动。
 - **更新设备固件**。只用 USB 连接目标设备。如果本机已有新版固件，可从检查结果或设备菜单进入刷写确认。GitHub 暂时不可用时仍可核对本机固件。
 - **卸载**。执行 `bash ~/.agentreminder/app/uninstall.sh`，移除应用、主机程序和安装器管理的 hooks，保留配对记录、日志及其他 hooks。

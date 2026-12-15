@@ -783,3 +783,14 @@ the previous acceptance of a changed version. The fix rejects changed
 or missing versions. A simulated serial port and flasher verified the
 matching and mismatched paths through the menu's shell script. The
 release menu also rendered the connected Waveshare's live 0.3.34 report.
+
+## 2026-12-15 — 0.5.44 migration preparation
+
+The bridge is ready for review. The signed menu prefers SmartReminder
+and can fall back to the original repository. No firmware changes.
+An isolated Mac test installed v0.5.43, upgraded through the original
+arguments, restored the bridge after simulated launch failure, then
+installed a simulated SmartReminder 0.6.0. It used real compilation,
+signing and CLI calls with fixture downloads and a stand-in for open.
+Live cutover, login permissions and physical devices remain unverified.
+See the [migration contract](smartreminder-migration.md).
