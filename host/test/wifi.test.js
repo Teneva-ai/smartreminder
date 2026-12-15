@@ -369,6 +369,40 @@ test('battery heartbeats refresh each transport and clear stale power and unavai
   }
 });
 
+test('legacy Passport reports its model without Wi-Fi enrollment over BLE and USB', t => {
+  const hub = new Hub({ usb: { pairedDeviceId: id }, bluetooth: { key } });
+  const hello = { t: 'hello', app: 'agentreminder', id, board: 'folotoy-passport',
+    fw: '0.3.21', ble: 1, ble_paired: true };
+  function connect(kind, info = hello) {
+    const link = new Link(kind, id, () => {}, () => {}, hub);
+    if (kind === 'ble') link.pairedDeviceId = id;
+    t.after(() => link.close());
+    hub.add(link);
+    hub.onMessage(link, info);
+    return link;
+  }
+  const status = () => hub.passportStatus()[0];
+  const ble = connect('ble');
+  assert.equal(status().board, hello.board);
+  const usb = connect('usb');
+  assert.equal(status().transport, 'ble');
+  assert.equal(status().usb, true);
+  assert.equal(status().board, hello.board);
+  assert.equal(status().fw, hello.fw);
+  assert.equal(status().wifiSupported, false);
+  assert.equal(status().usbUpdateSupported, false);
+  usb.info.wifiStatus = { configured: 1 };
+  assert.equal(status().wifiSaved, false);
+  assert.deepEqual(hub.usbSetupStatus(null, new WeakSet()), [{ id, board: hello.board, fw: hello.fw, phase: 'paired' }]);
+  assert.equal(hub.pairings().get(id).wifiHost, undefined);
+  ble.close();
+  assert.equal(status().board, hello.board);
+  connect('ble', { ...hello, board: 'waveshare-amoled-2.16' });
+  assert.equal(status().board, 'unknown');
+  usb.close();
+  assert.equal(status().board, 'waveshare-amoled-2.16');
+});
+
 test('menu follows the active link only, clears offline samples and lists legacy pairings', t => {
   const hub = new Hub({ pairedDevices: [{ id, key, wifiHost: 'agentreminder-aabbccddeeff.local' }, { id: 'legacy' }] });
   const usb = board(hub), ble = board(hub, 'ble', id, id);

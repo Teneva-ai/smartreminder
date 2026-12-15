@@ -43,6 +43,13 @@ extension MenuBar {
             redraw()
         }
         try render([])
+        precondition(menu.items.contains { $0.title.contains(label("本机服务已就绪", "Local service ready")) })
+        trackingMenu = true
+        try render([], usb: [["id": waveID, "board": "unknown", "phase": "waiting"]])
+        precondition(guideHint?.isHidden == true)
+        try render([])
+        precondition(guideHint?.isHidden == false)
+        trackingMenu = false
         precondition(menu.item(withTitle: setup)?.isEnabled == true)
         precondition(approvalMenuItem == nil && item.button?.title == "")
         try render([wave, passport])
@@ -194,6 +201,21 @@ extension MenuBar {
         try render([wave], usb: newPassport)
         precondition(menu.items.contains { $0.title.contains("DCBA") && $0.title.contains("0.3.20") })
         trackingMenu = false
+        var legacy = passport
+        legacy["usb"] = true
+        legacy["wifiSaved"] = false
+        legacy["wifiSupported"] = false
+        legacy["usbUpdateSupported"] = false
+        legacy["fw"] = "0.3.21"
+        try render([legacy], usb: [["id": passportID, "board": FirmwareBoard.passport.rawValue,
+                                   "fw": "0.3.21", "phase": "paired"]])
+        precondition(boardRows[passportID]!.title.contains("AI Passport"))
+        precondition(boardRows[passportID]!.title.contains("0.3.21"))
+        precondition(boardRows[passportID]!.submenu!.items.last!.title != label("无法识别固件型号", "Unknown firmware model"))
+        let legacyMenu = boardRows[passportID]!.submenu!
+        precondition(!legacyMenu.items.last!.isEnabled && !boardRows[passportID]!.title.contains("→"))
+        precondition(legacyMenu.items.allSatisfy { $0.isHidden || !$0.title.contains("Wi-Fi") })
+        precondition(updateSummary(same).1.isEmpty)
         var wiredPassport = passport
         wiredPassport["usb"] = true
         try render([wiredPassport], usb: [newPassport[0].merging(["phase": "paired"]) { _, next in next }])
@@ -247,6 +269,30 @@ extension MenuBar {
         inbox = nil
         redraw()
         precondition(boardRows.isEmpty && menu.item(withTitle: label("重试连接", "Retry connection")) != nil)
+        precondition(menu.item(withTitle: setup)?.isEnabled == true)
+        trackingMenu = true
+        startService(force: true)
+        redraw()
+        precondition(starting == nil && menu.items.first?.title.contains("Node.js") == true)
+        precondition(guideServiceIssue?.contains("Node.js") == true)
+        precondition(tailnetMenuItem?.submenu?.items.first?.title == connectionTitle)
+
+        try render([])
+        precondition(menu.items.first?.title == label("本机服务已连接", "Local service connected"))
+        precondition(menu.item(withTitle: label("重试连接", "Retry connection"))?.isHidden == true)
+        trackingMenu = false
+        inbox = nil
+        let stalled = Process()
+        stalled.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        stalled.arguments = ["5"]
+        try stalled.run()
+        starting = stalled
+        expireStartup()
+        stalled.waitUntilExit()
+        precondition(starting == nil && stalled.terminationReason == .uncaughtSignal)
+        precondition(menu.items.first?.title == label("本机服务启动超时，正在自动重试", "Local service startup timed out. Retrying automatically."))
+        startService(force: true)
+        precondition(connectionTitle.contains("Node.js"))
         print("Menu checks passed", installation.language)
     }
 }
@@ -255,7 +301,7 @@ extension MenuBar {
     @MainActor static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         for language in ["zh", "en"] {
-            let installation = Installation(node: "", python: nil, revision: nil,
+            let installation = Installation(node: CommandLine.arguments[1] + "/missing-node", python: nil, revision: nil,
                                             statePath: CommandLine.arguments[1], language: language)
             try MenuBar(installation: installation).verifyMenu()
         }

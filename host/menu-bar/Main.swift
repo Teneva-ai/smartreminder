@@ -126,9 +126,10 @@ private struct Inbox: Decodable {
     // handshake. Never use a different device's version for a flash decision.
     var boards: [WirelessBoardStatus]? {
         passports?.map { status in
-            guard let usb = setupDevices?.first(where: { $0.id == status.id }) else { return status }
+            let matches = setupDevices?.filter { $0.id == status.id } ?? []
+            guard let usb = matches.first else { return status }
             var board = status
-            board.fw = usb.board == status.model?.rawValue ? usb.reportedFirmware : nil
+            board.fw = matches.count == 1 && usb.board == status.model?.rawValue ? usb.reportedFirmware : nil
             return board
         }
     }
@@ -303,6 +304,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var timer: Timer?
     private var refreshing = false
     private var starting: Process?
+    private var startupFailure: String?
+    private var connectionFailure: String?
+
+    private var connectionTitle: String {
+        startupFailure ?? connectionFailure ?? label("正在连接服务", "Connecting to service")
+    }
     private var serviceNeedsStartup = true
     private var lastStart = Date.distantPast
     private var pairing = false
@@ -335,6 +342,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var firmwareUpdate: FirmwareUpdate?
     private var guide: DeviceGuideController?
     private var checkedGuide = false
+    private var guideHint: NSMenuItem?
     private var downloadingFirmware = false
     private var boardRows: [String: NSMenuItem] = [:]
     private var deviceNames: DeviceNames
@@ -426,7 +434,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func request<T: Decodable>(
-        _ path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 2
+        _ path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 2, requireSetup: Bool = false
     ) async throws -> T {
         var request = URLRequest(url: installation.endpoint.appendingPathComponent(path))
         request.httpMethod = method
@@ -440,7 +448,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 request.setValue(String(ProcessInfo.processInfo.processIdentifier), forHTTPHeaderField: "X-AgentReminder-Menu-Pid")
                 if trackingMenu { request.setValue("1", forHTTPHeaderField: "X-AgentReminder-Menu-Open") }
             }
-        } else if ["pair", "tailnet/setup", "agent-integrations", "sleep-prevention", "inbox/decision"].contains(path) {
+        } else if requireSetup || ["pair", "tailnet/setup", "agent-integrations", "sleep-prevention", "inbox/decision"].contains(path) {
             let token = try String(contentsOf: tokenFile, encoding: .utf8)
             request.setValue(token.trimmingCharacters(in: .whitespacesAndNewlines), forHTTPHeaderField: "X-AgentReminder-Setup")
         }
@@ -475,6 +483,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defer { refreshing = false }
             do {
                 inbox = try await request("inbox")
+                startupFailure = nil
+                connectionFailure = nil
                 if updates.shouldRefreshOnUSB(inbox?.setupDevices, at: Date()), firmwareUpdate == nil {
                     checkUpdates(manual: false)
                 }
@@ -482,7 +492,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if let notice = inbox?.wifiSetupNotice, notice.id != shownWifiSetupNotice, firmwareUpdate == nil {
                     shownWifiSetupNotice = notice.id
                     let board = inbox?.boards?.first { $0.id == notice.deviceId }
-                    if let board, !pairing, !(guide != nil && board.bluetooth), board.needsPairing != true,
+                    if let board, board.wifiSupported != false, !pairing, !(guide != nil && board.bluetooth), board.needsPairing != true,
                        WifiSetupPresentation.shouldPresent(bluetooth: board.bluetooth, enrollment: notice.enrollment == true,
                                                            attached: board.usb, saved: board.wifiSaved, usingWifi: board.transport == "wifi"),
                        wifiSettings?.window?.isVisible != true, wifiSettings?.window?.isMiniaturized != true {
@@ -503,6 +513,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             catch {
                 inbox = nil
+                if error is DecodingError || (error as? URLError)?.code == .badServerResponse {
+                    let port = installation.endpoint.port ?? 47321
+                    connectionFailure = label("本机端口 \(port) 响应异常，请检查端口占用或服务版本",
+                                              "Unexpected response on port \(port). Check port usage or service version.")
+                } else if starting == nil || Date().timeIntervalSince(lastStart) >= 10 {
+                    connectionFailure = label("无法连接本机服务，正在自动重试", "Local service unreachable. Retrying automatically.")
+                }
                 refreshGuide()
                 startService()
             }
@@ -514,7 +531,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !installingUpdate, firmwareUpdate == nil, starting == nil,
               force || Date().timeIntervalSince(lastStart) >= 10 else { return }
         let process = Process()
+        lastStart = Date()
         let executable = URL(fileURLWithPath: installation.node)
+        guard FileManager.default.isExecutableFile(atPath: executable.path) else {
+            startupFailure = label("找不到可执行的 Node.js，请重新安装 SmartReminder",
+                                   "Node.js unavailable. Reinstall SmartReminder.")
+            return
+        }
         process.executableURL = executable
         var arguments = [installation.host.path, setupUsb ? "setup-usb" : "menu-start"]
         if serviceNeedsStartup && ProcessInfo.processInfo.arguments.contains("--replace-existing") {
@@ -527,19 +550,39 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         process.terminationHandler = { [weak self] completed in
             let succeeded = completed.terminationStatus == 0
             Task { @MainActor in
+                guard let self, self.starting === completed else { return }
                 if succeeded {
-                    self?.setupUsb = false
-                    self?.serviceNeedsStartup = false
+                    self.setupUsb = false
+                    self.serviceNeedsStartup = false
+                    self.startupFailure = nil
+                } else if self.inbox == nil && self.connectionFailure == nil {
+                    self.startupFailure = self.label("本机服务启动失败，请检查 daemon.log",
+                                                     "Local service failed to start. Check daemon.log.")
                 }
-                self?.starting = nil
-                self?.refresh()
+                self.starting = nil
+                self.refresh()
             }
         }
-        lastStart = Date()
         do {
             try process.run()
             starting = process
-        } catch { starting = nil }
+            // Bound the CLI handoff only. The detached daemon owns pending approvals.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak self, weak process] in
+                guard let self, let process, self.starting === process else { return }
+                self.expireStartup()
+            }
+        } catch {
+            startupFailure = label("无法启动 Node.js，请重新安装 SmartReminder",
+                                   "Cannot launch Node.js. Reinstall SmartReminder.")
+        }
+    }
+
+    private func expireStartup() {
+        guard let process = starting, process.isRunning else { return }
+        starting = nil
+        process.terminate()
+        startupFailure = label("本机服务启动超时，正在自动重试", "Local service startup timed out. Retrying automatically.")
+        redraw()
     }
 
     private func action(_ title: String, _ selector: Selector? = nil, enabled: Bool = true) -> NSMenuItem {
@@ -701,6 +744,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             updateBoardRow(row, board)
         }
         if !deviceBusy { addBluetoothHelp(boards) }
+        if boards.isEmpty && inbox.setupDevices?.isEmpty == true {
+            let hint = action(newDeviceHint, enabled: false)
+            guideHint = hint
+            menu.addItem(hint)
+        }
         menu.addItem(action(guideTitle(inbox), #selector(showGuide), enabled: !deviceBusy))
         if let update = firmwareUpdate {
             menu.addItem(action(label("正在更新固件", "Updating firmware"), enabled: false))
@@ -710,6 +758,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if pairing {
             menu.addItem(action(label("配对中，请按设备提示确认", "Pairing… Check your device"), enabled: false))
         }
+    }
+
+    private var newDeviceHint: String {
+        label("本机服务已就绪 · 用 USB 连接新设备", "Local service ready · Connect a device by USB")
     }
 
     private func guideTitle(_ inbox: Inbox) -> String {
@@ -731,13 +783,21 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for entry in options.items {
             switch entry.action {
             case #selector(pairDevice(_:)):
+                entry.title = board.wifiSupported == false ? label("配对设备…", "Pair device…")
+                    : label("配对设备并同步 Wi-Fi…", "Pair device and sync Wi-Fi…")
                 entry.isHidden = !attached
                 entry.isEnabled = !deviceBusy && attached
             case #selector(deviceWifi(_:)):
+                entry.isHidden = board.wifiSupported == false
                 entry.isEnabled = !deviceBusy && board.needsPairing != true
             case #selector(updateFirmware(_:)):
                 guard let model = board.model else {
                     entry.title = label("无法识别固件型号", "Unknown firmware model")
+                    entry.isEnabled = false
+                    continue
+                }
+                if board.usbUpdateSupported == false && board.needsPairing != true {
+                    entry.title = label("当前固件不支持 USB 验证，无法直接更新", "USB verification unavailable. Direct update disabled.")
                     entry.isEnabled = false
                     continue
                 }
@@ -863,7 +923,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if button.title != title { button.title = title }
         button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
         button.toolTip = inbox.map { "SmartReminder · " + connectedTitle($0) }
-            ?? label("正在连接服务", "Connecting to service")
+            ?? connectionTitle
     }
 
     @objc private func openBluetoothSettings(_ sender: NSMenuItem) {
@@ -881,6 +941,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if trackingMenu {
             updateTailnetMenu()
+            if let guideHint {
+                guideHint.title = inbox == nil ? connectionTitle : newDeviceHint
+                guideHint.isHidden = inbox != nil && (inbox?.boards?.isEmpty != true || inbox?.setupDevices?.isEmpty != true)
+            }
+            // Keep the open menu stable while the first service request completes.
+            if let retryItem = menu.items.first(where: { $0.action == #selector(retry) }) {
+                menu.items.first?.title = inbox == nil ? connectionTitle : label("本机服务已连接", "Local service connected")
+                retryItem.isHidden = inbox != nil
+            }
             guard let inbox else {
                 for row in boardRows.values { row.isHidden = true }
                 notificationMenuItem?.isEnabled = false
@@ -902,6 +971,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.removeAllItems()
         boardRows.removeAll()
+        guideHint = nil
         tailnetMenuItem = nil
         codexMenuItem = nil
         codexHookMenuItem = nil
@@ -917,8 +987,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(.separator())
             addDevices(inbox)
         } else {
-            menu.addItem(action(label("正在连接服务", "Connecting to service"), enabled: false))
+            menu.addItem(action(connectionTitle, enabled: false))
             menu.addItem(action(label("重试连接", "Retry connection"), #selector(retry)))
+            menu.addItem(action(label("添加设备…", "Add device…"), #selector(showGuide), enabled: !deviceBusy))
         }
         menu.addItem(.separator())
         addAgentIntegrations()
@@ -971,7 +1042,14 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(check)
     }
 
-    @objc private func retry() { startService(force: true) }
+    @objc private func retry() {
+        if Date().timeIntervalSince(lastStart) >= 10 { expireStartup() }
+        startupFailure = nil
+        connectionFailure = nil
+        startService(force: true)
+        refresh()
+        redraw()
+    }
     @objc private func quit() { NSApp.terminate(nil) }
 
     @objc private func toggleSleepPrevention() {
@@ -986,6 +1064,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let result: ReadResult = try await request("sleep-prevention", method: "POST", body: body)
                 guard result.ok else { throw URLError(.badServerResponse) }
                 inbox = try await request("inbox")
+                startupFailure = nil
+                connectionFailure = nil
             } catch {
                 showAlert(label("无法更改闲置睡眠设置", "Could not change the idle sleep setting"),
                           label("请检查本机 SmartReminder 服务。", "Check the local SmartReminder service."))
@@ -1092,6 +1172,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 continue
             }
             let current = name + "  " + version
+            if board.usbUpdateSupported == false {
+                lines.append(current + label("  ·  不支持 USB 验证，无法直接更新", "  ·  USB verification unavailable. Direct update disabled."))
+                continue
+            }
             if let target = updates.target(for: board, localOnly: result == nil) {
                 hasDeviceUpdate = true
                 lines.append(current + " → " + target)
@@ -1280,6 +1364,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             status = label("待配置", "Not configured")
         } else if inbox?.tailnetConfigured != true {
             status = label("状态不可用", "Status unavailable")
+            if inbox == nil { detail = connectionTitle }
         } else if inbox?.tailnetListening == false {
             status = label("离线", "Offline")
             detail = label("请检查本机的 Tailscale 连接", "Check Tailscale on this Mac")
@@ -1813,19 +1898,28 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var guideMarker: URL { installation.stateDirectory.appendingPathComponent("app/device-guide-shown") }
 
+    private var guideServiceIssue: String? {
+        guard let inbox else { return startupFailure ?? connectionFailure }
+        guard inbox.setupDevices == nil else { return nil }
+        return label("已连接本机服务，但无法读取设备列表。请重试连接，若仍失败请重新安装 Mac 服务。",
+                     "Connected, but the device list is unavailable. Retry or reinstall the Mac service.")
+    }
+
     private func refreshGuide() {
         if !serviceNeedsStartup, let boards = inbox?.boards, inbox?.setupDevices != nil, !checkedGuide {
             checkedGuide = true
             let args = ProcessInfo.processInfo.arguments
             let skip = (args.contains("--replace-existing") && !args.contains("--setup-usb"))
                 || args.contains("--init-tailnet") || args.contains("--wifi-setup")
-            if GuideStage.autoStart(marker: guideMarker, paired: !boards.isEmpty, skip: skip) { showGuide() }
+            if GuideStage.autoStart(marker: guideMarker, paired: !boards.isEmpty, skip: skip), guide == nil { showGuide(); return }
         }
         guard let guide else { return }
         let board = inbox?.boards?.first { $0.id == inbox?.setupDevices?.first?.id }
-        guide.update(devices: inbox?.setupDevices, count: attachedEspressifBoards(), writing: firmwareUpdate != nil,
-                     offerBackup: board?.bluetooth == true && board?.wifiSaved == false,
-                     progress: firmwareUpdate?.latestLines.last)
+        let attachments = attachedEspressifIDs()
+        guide.update(devices: inbox?.setupDevices, count: attachments.count, writing: firmwareUpdate != nil,
+                     offerBackup: board?.wifiSupported != false && board?.bluetooth == true && board?.wifiSaved == false,
+                     progress: firmwareUpdate?.latestLines.last, attachmentID: attachments.count == 1 ? attachments.first : nil,
+                     serviceIssue: guideServiceIssue)
     }
 
     private func package(_ board: FirmwareBoard) throws -> FirmwarePackage {
@@ -1838,12 +1932,27 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showGuide() {
         if let guide, let window = guide.window { DialogDock.present(window); return }
+        // A manual visit before the first inbox response counts as the first run.
+        if !checkedGuide {
+            checkedGuide = true
+            _ = GuideStage.markShown(guideMarker)
+        }
         wifiSettings?.window?.close()
         let controller = DeviceGuideController(english: installation.language == "en")
         guide = controller
         controller.deviceName = { [weak self] in self?.deviceNames.name(for: $0) }
         controller.onBackup = { [weak self] id in
             self?.presentWifiSettings(deviceID: id, optionalBackup: true, manualPairing: true)
+        }
+        controller.onTest = { [weak self, weak controller] id in
+            guard let self, self.guide === controller, !self.deviceBusy,
+                  let inbox = self.inbox, inbox.canSendTest == true, inbox.setupDevices?.count == 1,
+                  let device = inbox.setupDevices?.first, device.id == id, device.phase == "paired" else { return false }
+            do {
+                let body = try JSONEncoder().encode(["lang": self.installation.language, "deviceId": id])
+                let result: TestResult = try await self.request("inbox/test", method: "POST", body: body, requireSetup: true)
+                return result.delivered == 1
+            } catch { return false }
         }
         controller.firmwareTarget = { [weak self] model, current in self?.updates.target(for: model, current: current) }
         controller.packageReady = { [weak self] board in (try? self?.package(board).ready) == true }
@@ -1858,6 +1967,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshGuide()
         guard guide.action == action else { return }
         switch action {
+        case .retryService: retry(); refreshGuide()
         case .finish: guide.close()
         case .pair:
             if let id = inbox?.setupDevices?.first?.id { pair(deviceID: id) }
@@ -1887,7 +1997,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func canFlash(_ board: WirelessBoardStatus, model: FirmwareBoard) -> Bool {
         guard let current = inbox?.boards?.first(where: { $0.id == board.id }),
-              current.model == model, let version = current.onlineFirmware, version == board.onlineFirmware,
+              current.usbUpdateSupported != false, current.model == model, let version = current.onlineFirmware, version == board.onlineFirmware,
               !UpdateCheck.newer(version, than: model.version) else { return false }
         return firmwareTargetMatches(board.id, model: model)
     }
@@ -1913,6 +2023,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let confirm = NSAlert()
         let name = target.map { $0.displayName(english: installation.language == "en", alias: deviceNames.name(for: $0.id)) }
+        let originalAttachment = guide?.attachmentID
         let destination = name ?? board.name
         confirm.messageText = label("为 \(destination) 刷写固件 \(board.version)？",
                                     "Flash firmware \(board.version) on \(destination)?")
@@ -1935,7 +2046,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard DialogDock.run(confirm) == .alertSecondButtonReturn else { return }
         let valid = target.map { canFlash($0, model: board) }
             ?? (guide?.action == .install(board) && self.inbox?.setupDevices?.isEmpty == true)
-        guard valid, attachedEspressifBoards() == 1, !deviceBusy, self.inbox?.approvals.isEmpty == true,
+        let attachments = attachedEspressifIDs()
+        guard valid, attachments.count == 1, target != nil || originalAttachment == attachments.first, !deviceBusy, self.inbox?.approvals.isEmpty == true,
               self.inbox?.canUpdateFirmware == true else {
             showAlert(label("设备状态已变化", "Device state changed"),
                       label("请检查 USB 连接后重试。", "Check the USB connection and retry."))

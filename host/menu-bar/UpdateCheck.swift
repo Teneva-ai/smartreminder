@@ -167,7 +167,7 @@ struct UpdateCheck {
     }
 
     func target(for board: WirelessBoardStatus, localOnly: Bool = false) -> String? {
-        guard let current = board.onlineFirmware, let model = board.model else { return nil }
+        guard board.usbUpdateSupported != false, let current = board.onlineFirmware, let model = board.model else { return nil }
         return target(for: model, current: current, localOnly: localOnly)
     }
 

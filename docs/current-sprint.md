@@ -811,3 +811,34 @@ from the publishing commit. Upload the exact returned file as described
 in the [handoff](smartreminder-migration.md). The previous version's real
 CDN assets passed anonymous download and digest checks. The new package
 still requires verification against its published Release after approval.
+
+## 2026-12-15 — Local service connection recovery
+
+The installer records the Node runtime behind temporary shell wrappers.
+The menu bounds startup attempts and distinguishes local startup errors
+from Tailnet status. The 0.5.45 log confirmed local startup and a later
+approval, with failed Tailscale discovery. It did not record the menu's
+inbox request outcome. Legacy CLI discovery changes were tested separately
+from the Hub migration. No release has been published for this fix.
+
+## 2026-12-15 — Legacy Passport identification
+
+A paired Passport running 0.3.21 can report its model over BLE or USB
+without a Wi-Fi enrollment. The host now uses that model for the menu.
+Conflicting models remain unknown. Host and bilingual menu fixtures passed.
+Physical verification on legacy hardware remains pending.
+
+## 2026-12-15 — First USB setup
+
+The bilingual guide now allows early selection, handles late handshakes,
+resets the choice when boards change and guides reconnection after a slow
+restart. Menu fixtures cover unsupported legacy Wi-Fi and direct updates.
+AppKit tests simulate these transitions. A first flash on hardware remains
+unverified.
+
+## 2026-12-15 — Local service and device onboarding
+
+Add device remains available during startup. The guide displays local
+connection failures, supports retry and resumes USB detection on recovery.
+Opening it manually counts as the first visit. The optional test after
+pairing targets only the selected device. Settings retains the all-device test.

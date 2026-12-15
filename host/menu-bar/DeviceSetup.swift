@@ -29,6 +29,8 @@ struct WirelessBoardStatus: Decodable {
     let bluetooth: Bool
     let bluetoothState: String
     let wifiSaved: Bool
+    var wifiSupported: Bool? = nil
+    var usbUpdateSupported: Bool? = nil
     let needsPairing: Bool?
     let batteryPercent: Int?
     let batteryPower: String?
@@ -151,11 +153,11 @@ struct SetupDevice: Decodable {
 
 // Both supported boards expose the same Espressif USB Serial/JTAG ID.
 // Count physical devices, never infer S3 vs C3 from a serial port name.
-func attachedEspressifBoards() -> Int {
+func attachedEspressifIDs() -> [UInt64] {
     var iterator: io_iterator_t = 0
-    guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUSBHostDevice"), &iterator) == KERN_SUCCESS else { return 0 }
+    guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUSBHostDevice"), &iterator) == KERN_SUCCESS else { return [] }
     defer { IOObjectRelease(iterator) }
-    var count = 0
+    var ids: [UInt64] = []
     while true {
         let device = IOIteratorNext(iterator)
         if device == 0 { break }
@@ -163,16 +165,24 @@ func attachedEspressifBoards() -> Int {
         func number(_ key: String) -> Int? {
             IORegistryEntryCreateCFProperty(device, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int
         }
-        if number("idVendor") == 0x303a && number("idProduct") == 0x1001 { count += 1 }
+        if number("idVendor") == 0x303a && number("idProduct") == 0x1001 {
+            var id: UInt64 = 0
+            guard IORegistryEntryGetRegistryEntryID(device, &id) == KERN_SUCCESS else { return [] }
+            ids.append(id)
+        }
     }
-    return count
+    return ids
 }
 
+func attachedEspressifBoards() -> Int { attachedEspressifIDs().count }
+
 enum GuideStage: Equatable {
-    case connecting, unplugged, multiple, detecting, choose, flashing, restarting, confirm, retry, syncing, done
+    case connecting, unplugged, multiple, detecting, choose, flashing, restarting, reconnect, waiting, confirm, retry, syncing, done
+
+    static let detectionTime: TimeInterval = 9
 
     static func resolve(devices: [SetupDevice]?, count: Int, elapsed: TimeInterval,
-                        writing: Bool, restarting: Bool) -> Self {
+                        writing: Bool, restarting: Bool, restartTimedOut: Bool = false) -> Self {
         if writing { return .flashing }
         guard let devices else { return .connecting }
         if devices.count > 1 || count > 1 { return .multiple }
@@ -182,30 +192,40 @@ enum GuideStage: Equatable {
             case "syncing": return .syncing
             case "confirm": return .confirm
             case "retry": return .retry
-            default: return .detecting
+            default: return .waiting
             }
         }
         if restarting { return .restarting }
+        if restartTimedOut { return .reconnect }
         if count == 0 { return .unplugged }
-        return elapsed < 9 ? .detecting : .choose
+        return elapsed < detectionTime ? .detecting : .choose
     }
 
     static func autoStart(marker: URL, paired: Bool, skip: Bool) -> Bool {
-        guard !FileManager.default.fileExists(atPath: marker.path) else { return false }
         guard !skip || paired else { return false }
+        return markShown(marker) && !paired
+    }
+
+    static func markShown(_ marker: URL) -> Bool {
+        guard !FileManager.default.fileExists(atPath: marker.path) else { return false }
         do { try Data().write(to: marker, options: .withoutOverwriting) }
         catch { return false }
-        return !paired
+        return true
     }
 }
 
 @MainActor
 final class DeviceGuideController: NSWindowController, NSWindowDelegate {
-    enum Action: Equatable { case download(FirmwareBoard), install(FirmwareBoard), pair, finish }
+    enum Action: Equatable { case download(FirmwareBoard), install(FirmwareBoard), retryService, pair, finish }
     var onAction: ((Action) -> Void)?
     var onClose: (() -> Void)?
     var deviceName: ((String) -> String?)?
     var onBackup: ((String) -> Void)?
+    var onTest: ((String) async -> Bool)?
+    private var testTask: Task<Void, Never>?
+    private var testMessage: String?
+    private var serviceIssue: String?
+    private let testButton = NSButton()
     var packageReady: ((FirmwareBoard) -> Bool)?
     var firmwareTarget: ((FirmwareBoard, String) -> String?)?
     private let english: Bool
@@ -219,6 +239,8 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
     private var selected: FirmwareBoard?
     private var ready = false
     private var detectedAt: Date?
+    private(set) var attachmentID: UInt64?
+    private var remaining = 0
     private var restartUntil = Date.distantPast
     private(set) var stage = GuideStage.connecting
     private(set) var action: Action?
@@ -257,20 +279,39 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         caption.frame = NSRect(x: 26, y: 56, width: 456, height: 48)
         caption.textColor = .secondaryLabelColor
         caption.font = .systemFont(ofSize: 12)
-        for button in [primary, later] { button.bezelStyle = .rounded; button.target = self }
+        for button in [primary, later, testButton] { button.bezelStyle = .rounded; button.target = self }
         later.title = text("稍后设置", "Set up later")
         later.action = #selector(dismissGuide)
         later.keyEquivalent = "\u{1b}"
         later.frame = NSRect(x: 18, y: 16, width: 182, height: 32)
         primary.frame = NSRect(x: 260, y: 16, width: 228, height: 32)
         primary.action = #selector(proceed)
-        for view in [heading, detail, picker, caption, primary, later] as [NSView] { panel.contentView?.addSubview(view) }
+        testButton.title = text("发送测试通知", "Send test notification")
+        testButton.action = #selector(testDevice)
+        testButton.frame = NSRect(x: 200, y: 16, width: 186, height: 32)
+        for view in [heading, detail, picker, caption, primary, later, testButton] as [NSView] { panel.contentView?.addSubview(view) }
         render()
     }
 
     required init?(coder: NSCoder) { fatalError() }
     private func text(_ zh: String, _ en: String) -> String { english ? en : zh }
-    func windowWillClose(_ notification: Notification) { onClose?() }
+    func windowWillClose(_ notification: Notification) {
+        testTask?.cancel()
+        onClose?()
+    }
+    @objc private func testDevice() {
+        guard stage == .done, let id = serialDevice?.id, let onTest, testTask == nil else { return }
+        testMessage = text("正在发送测试通知…", "Sending a test notification…")
+        testTask = Task {
+            let sent = await onTest(id)
+            guard !Task.isCancelled else { return }
+            testTask = nil
+            testMessage = sent ? text("已发送，请查看设备屏幕。", "Sent. Check the device screen.")
+                               : text("未能发送，请检查连接后重试。", "Could not send. Check the connection and retry.")
+            render()
+        }
+        render()
+    }
     @objc private func dismissGuide() {
         if stage == .done, offerBackup, let device = serialDevice { onBackup?(device.id) }
         else { window?.close() }
@@ -296,15 +337,30 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
     }
 
     func update(devices: [SetupDevice]?, count: Int, writing: Bool, offerBackup: Bool = false,
-                progress: String? = nil, now: Date = Date()) {
+                progress: String? = nil, now: Date = Date(), attachmentID: UInt64? = nil,
+                serviceIssue: String? = nil) {
+        self.serviceIssue = serviceIssue
+        let changed = self.attachmentID != attachmentID
+        if changed {
+            detectedAt = nil
+            self.attachmentID = attachmentID
+        }
         self.offerBackup = offerBackup
         if count != 1 || devices?.isEmpty != true { detectedAt = nil }
         else if detectedAt == nil { detectedAt = now }
-        if let device = devices?.first { serialDevice = device; restartUntil = .distantPast }
-        else { serialDevice = nil }
-        let next = GuideStage.resolve(devices: devices, count: count, elapsed: now.timeIntervalSince(detectedAt ?? now),
-                                      writing: writing, restarting: now < restartUntil)
-        if next != .choose && next != .flashing {
+        if changed || serialDevice?.id != devices?.first?.id || devices?.count != 1 || devices?.first?.phase != "paired" || writing {
+            testTask?.cancel()
+            testTask = nil
+            testMessage = nil
+        }
+        serialDevice = devices?.first
+        if serialDevice != nil && !writing { restartUntil = .distantPast }
+        let elapsed = now.timeIntervalSince(detectedAt ?? now)
+        remaining = Int(ceil(max(0, GuideStage.detectionTime - elapsed)))
+        let next = GuideStage.resolve(devices: devices, count: count, elapsed: elapsed,
+                                      writing: writing, restarting: now < restartUntil,
+                                      restartTimedOut: restartUntil != .distantPast && now >= restartUntil)
+        if changed || (next != .choose && next != .detecting) {
             selected = nil
             picker.selectItem(at: 0)
             firmwareMessage = nil
@@ -337,20 +393,40 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         case .connecting:
             title = text("正在连接 Mac 服务", "Connecting to the Mac service")
             message = text("服务就绪后会自动检测 USB 设备。", "USB detection starts when the service is ready.")
+            if let serviceIssue {
+                title = text("本机服务尚未就绪", "Local service unavailable")
+                message = serviceIssue
+                hint = text("连接恢复后会自动继续，无需重新打开向导。", "Setup resumes automatically when the service reconnects.")
+                action = .retryService
+                button = text("重试连接", "Retry connection")
+            }
         case .unplugged:
             title = text("用 USB 数据线连接设备", "Connect your device by USB")
-            message = text("请只接入一台微雪 2.16 英寸屏或 AI Passport。接入后会自动检测，已有 AgentReminder 固件可直接配对。",
-                           "Connect one Waveshare 2.16″ or AI Passport. Detection is automatic. Boards running AgentReminder go straight to pairing.")
+            message = text("本机服务已就绪，单机使用无需登录。请接入一台微雪 2.16 英寸屏或 AI Passport，向导会自动检查固件。",
+                           "Local service ready. No sign-in needed. Connect one Waveshare 2.16″ or AI Passport to check its firmware.")
             hint = text("没有反应？请换用支持数据传输的线。微雪可按住 BOOT/− 接入，再松开。", "No response? Try another data cable. On Waveshare, hold BOOT/− while connecting, then release.")
         case .multiple:
             title = text("检测到多台 USB 设备", "Multiple USB boards detected")
             message = text("请仅保留要设置的那一台，向导会自动继续。", "Leave only the board you want to set up connected. Setup will continue automatically.")
-        case .detecting, .restarting:
-            title = stage == .restarting ? text("固件已安装，等待设备重启", "Waiting for the board to restart") : text("已接入 USB，正在识别设备", "USB connected. Checking firmware")
-            message = text("请保持连接。如果设备显示配对请求，请核对电脑名称后在设备上确认。", "Keep USB connected. If a pairing prompt appears, check the Mac name and confirm on the board.")
+        case .restarting:
+            title = text("固件已安装，等待设备重启", "Waiting for the board to restart")
+            message = text("保持 USB 连接，设备启动后会自动进入配对。", "Keep USB connected. Pairing starts when the board restarts.")
+        case .reconnect:
+            title = text("固件已写入，请重新连接 USB", "Firmware written. Reconnect USB")
+            message = text("尚未收到设备的启动响应。请拔下再插回 USB 数据线，向导会继续检测并自动进入配对。", "The board has not responded yet. Reconnect the USB data cable. Setup will keep checking and continue to pairing.")
+        case .waiting:
+            title = text("已识别设备，等待配对", "Device detected. Waiting to pair")
+            message = text("无需安装固件。请先处理待审批请求，或点击下方按钮发起配对。", "Firmware detected. Finish pending approvals or start pairing below.")
+            action = .pair
+            button = text("开始配对", "Start pairing")
+        case .detecting:
+            title = text("已接入 USB，正在检查固件", "USB connected. Checking firmware")
+            message = text("首次安装可以先选型号。若检测到已有固件，向导会自动进入配对。", "For a first installation, choose your model now. If firmware responds, setup switches to pairing.")
+            hint = text("还需约 \(remaining) 秒。检测期间不会写入设备。", "About \(remaining) seconds left. Nothing is written during detection.")
         case .choose:
-            title = text("确认设备型号", "Confirm your board model")
-            message = text("未收到 AgentReminder 的响应。首次使用请先备份原固件，再选择型号。已刷过的设备可以先重插 USB。", "No AgentReminder response. Back up the original firmware and select your model. If already installed, try reconnecting USB first.")
+            title = text("首次安装固件", "First firmware installation")
+            message = text("未检测到 SmartReminder 固件。请核对型号并备份原固件。已安装过？请先重插 USB。", "No SmartReminder response. Check the model and back up the original firmware. Already installed? Reconnect USB first.")
+            hint = text("请选择设备型号。两个型号的 USB 标识相同，无法自动区分。", "Choose the model. Both boards use the same USB identifier.")
             if let selected {
                 hint = firmwareMessage ?? (ready ? text("固件 \(selected.version) 已下载并通过校验。安装前会再次确认。", "Firmware \(selected.version) is downloaded and verified. You’ll confirm before flashing.")
                      : text("本机固件缺失或校验失败，请从 GitHub 下载 \(selected.version)。", "Local firmware missing or damaged. Download \(selected.version) from GitHub."))
@@ -370,16 +446,17 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
             message = text("请保持 USB 连接。低功耗蓝牙优先，Wi-Fi 用作备用。", "Keep USB connected. Bluetooth LE takes priority and Wi-Fi is optional.")
         case .done:
             title = text("设备已配对", "Device paired")
-            message = text("在铃铛菜单查看连接和电量，或从「设置」发送测试通知。蓝牙或 Wi-Fi 连上后就可以拔线。", "Check connection and battery in the bell menu or send a test from Settings. Unplug once Bluetooth or Wi-Fi is connected.")
+            message = text("可以发送一条测试通知，在设备屏幕上确认。蓝牙或 Wi-Fi 连上后就可以拔线。", "Send a test notification and check the device screen. Unplug after Bluetooth or Wi-Fi connects.")
             if offerBackup {
                 message = text("蓝牙连上后就可以拔线。备用 Wi-Fi 尚未配置，可现在设置，也可稍后在铃铛菜单设置。",
                                "Unplug once Bluetooth connects. You can set up backup Wi-Fi now or later in the bell menu.")
             }
+            if let testMessage { hint += "\n" + testMessage }
             action = .finish
             button = text("完成", "Done")
         }
         let step = [.connecting, .unplugged, .multiple, .detecting].contains(stage) ? 0 :
-            [.choose, .flashing, .restarting].contains(stage) ? 1 : 2
+            [.choose, .flashing, .restarting, .reconnect].contains(stage) ? 1 : 2
         for (index, label) in steps.enumerated() {
             label.textColor = index < step || stage == .done ? .systemGreen : (index == step ? .controlAccentColor : .secondaryLabelColor)
             label.layer?.backgroundColor = label.textColor?.withAlphaComponent(0.10).cgColor
@@ -388,8 +465,12 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         if heading.stringValue != title { heading.stringValue = title }
         if detail.stringValue != message { detail.stringValue = message }
         if caption.stringValue != hint { caption.stringValue = hint }
-        picker.isHidden = stage != .choose
+        picker.isHidden = stage != .choose && stage != .detecting
         picker.isEnabled = !downloading
+        testButton.isHidden = stage != .done || onTest == nil
+        testButton.isEnabled = testTask == nil
+        primary.frame = stage == .done ? NSRect(x: 390, y: 16, width: 98, height: 32)
+                                       : NSRect(x: 260, y: 16, width: 228, height: 32)
         primary.title = button
         primary.isHidden = action == nil
         primary.keyEquivalent = action == .finish ? "\r" : ""

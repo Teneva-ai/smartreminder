@@ -608,3 +608,14 @@ Keep the bundle ID, executable, app path, state, hooks, firmware and archive
 prefix compatible with AgentReminder so the existing updater can replace the
 installed app and reuse pairings. Preserve both repositories' histories with
 a merge commit. See the [migration guide](smartreminder-migration.md).
+
+## 2026-12-15 — First installation and late USB handshakes
+
+Allow model selection during the initial detection window. Bind the choice
+to the current USB registry entry and clear it on replacement or ambiguity.
+Require explicit confirmation and reject first-install requests if a USB
+handshake arrives during tool preparation. A slow restart after a successful
+write should lead to reconnection guidance, never an automatic second write.
+
+Keep model recognition, Wi-Fi support and USB update verification separate.
+Legacy firmware can report a version without supporting direct menu updates.

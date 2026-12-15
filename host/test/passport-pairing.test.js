@@ -113,6 +113,8 @@ test(model + ' A → B → A: confirm replacement once, verify the new key befor
   assert.deepEqual(events(), ['Test24', 'wifi', 'notify']);
 
   write('A/firmware-update.pid', String(process.pid));
+  // An apparently blank USB board may finish its handshake during tool setup.
+  assert.deepEqual(await (await post('/firmware/prepare', {})).json(), { error: 'firmware-target-changed' });
   const target = { deviceId: id, board: model, port: 'fixture', expectedFirmware: '0.3.30' };
   for (const changed of [{ deviceId: other.id }, { board: 'other' }, { port: 'other' },
     { expectedFirmware: '0.3.29' }, { expectedFirmware: undefined }]) {

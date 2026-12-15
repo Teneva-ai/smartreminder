@@ -382,6 +382,9 @@ test('macOS installs and launches the menu bar app by default', { skip: process.
   fs.writeFileSync(open, '#!/bin/sh\nprintf "%s\\n" "$@" > "$LAUNCH_LOG"\nexit "${OPEN_STATUS:-0}"\n', { mode: 0o700 });
   env.PATH = `${home}:${env.PATH}`;
   env.LAUNCH_LOG = launched;
+  const shim = path.join(home, 'node');
+  fs.writeFileSync(shim, '#!/bin/sh\nexec "$TEST_NODE" "$@"\n', { mode: 0o700 });
+  env.TEST_NODE = process.execPath;
 
   await run('bash', ['install.sh', '--skip-hooks', '--no-pair'], { cwd: root, env });
 
@@ -392,7 +395,11 @@ test('macOS installs and launches the menu bar app by default', { skip: process.
   assert(fs.existsSync(path.join(app, 'flash.sh')));
   assert(fs.existsSync(path.join(app, 'firmware/release/waveshare-amoled-2.16/firmware.bin')));
   const originalBundle = fs.statSync(bundle).ino;
-  assert.equal(JSON.parse(fs.readFileSync(path.join(bundle, 'Contents/Resources/Installation.json'))).signingIdentity, undefined);
+  const metadata = JSON.parse(fs.readFileSync(path.join(bundle, 'Contents/Resources/Installation.json')));
+  assert.equal(metadata.signingIdentity, undefined);
+  fs.unlinkSync(shim);
+  assert.equal(metadata.node, process.execPath);
+  await run(metadata.node, [path.join(app, 'host/agentreminder.js'), 'version']);
   await assert.rejects(run('bash', ['install.sh', '--skip-hooks', '--no-pair', '--lang', 'en'], {
     cwd: root, env: { ...env, AGENTREMINDER_SIGN_IDENTITY: 'ambiguous name' },
   }), /certificate fingerprint/);

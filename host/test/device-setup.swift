@@ -10,6 +10,9 @@ struct DeviceSetupTest {
         precondition(!GuideStage.autoStart(marker: marker, paired: false, skip: true))
         precondition(GuideStage.autoStart(marker: marker, paired: false, skip: false))
         precondition(!GuideStage.autoStart(marker: marker, paired: false, skip: false))
+        let manual = root.appendingPathComponent("opened-during-startup")
+        precondition(GuideStage.markShown(manual))
+        precondition(!GuideStage.autoStart(marker: manual, paired: false, skip: false))
         let existing = root.appendingPathComponent("existing")
         precondition(!GuideStage.autoStart(marker: existing, paired: true, skip: false))
         precondition(!GuideStage.autoStart(marker: existing, paired: false, skip: false))
@@ -50,19 +53,42 @@ struct DeviceSetupTest {
             }
             let content = guide.window!.contentView!
             let picker = content.subviews.compactMap { $0 as? NSPopUpButton }.first!
+            var testIDs: [String] = []
+            guide.onTest = { id in testIDs.append(id); return testIDs.count == 1 }
+            let testButton = content.subviews.compactMap { $0 as? NSButton }.first {
+                $0.title == (english ? "Send test notification" : "发送测试通知")
+            }!
             let now = Date()
+            guide.update(devices: nil, count: 1, writing: false, serviceIssue: "Node.js")
+            precondition(guide.action == .retryService && picker.isHidden && testButton.isHidden)
+            precondition(content.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "Node.js" })
             guide.update(devices: [], count: 0, writing: false)
-            precondition(guide.stage == .unplugged)
+            precondition(guide.stage == .unplugged && guide.action == nil)
             guide.update(devices: [], count: 2, writing: false)
             precondition(guide.stage == .multiple && guide.action == nil)
-            guide.update(devices: [], count: 1, writing: false, now: now)
-            precondition(guide.stage == .detecting && guide.action == nil)
-            guide.update(devices: [], count: 1, writing: false, now: now.addingTimeInterval(10))
-            precondition(guide.stage == .choose && !picker.isHidden && guide.action == nil)
             func pick(_ index: Int) {
                 picker.selectItem(at: index)
                 picker.sendAction(picker.action, to: picker.target)
             }
+            func detect(_ seconds: Double, _ identity: UInt64) {
+                guide.update(devices: [], count: 1, writing: false, now: now.addingTimeInterval(seconds), attachmentID: identity)
+            }
+            detect(0, 1)
+            precondition(guide.stage == .detecting && !picker.isHidden && guide.action == nil)
+            pick(1)
+            detect(4, 1)
+            precondition(picker.indexOfSelectedItem == 1 && guide.action == nil)
+            detect(10, 1)
+            precondition(guide.stage == .choose && guide.action == .install(.waveshare))
+            detect(12, 2)
+            precondition(guide.stage == .detecting && picker.indexOfSelectedItem == 0 && guide.action == nil)
+            pick(2)
+            let late = SetupDevice(id: "ABCDEF001234", board: "unknown", fw: nil, phase: "waiting")
+            guide.update(devices: [late], count: 1, writing: false, now: now.addingTimeInterval(14), attachmentID: 2)
+            precondition(guide.stage == .waiting && picker.isHidden && guide.action == .pair)
+            detect(16, 2)
+            detect(26, 2)
+            precondition(guide.stage == .choose && !picker.isHidden && guide.action == nil)
             pick(2)
             precondition(guide.action == .download(.passport))
             guide.downloaded(true)
@@ -73,6 +99,9 @@ struct DeviceSetupTest {
             precondition(guide.stage == .flashing && guide.action == nil)
             guide.flashed()
             precondition(guide.stage == .restarting)
+            detect(30, 3)
+            detect(42, 3)
+            precondition(guide.stage == .reconnect && guide.action == nil && picker.isHidden)
             for phase in ["confirm", "retry", "syncing", "paired"] {
                 let d = SetupDevice(id: "ABCDEF001234", board: FirmwareBoard.waveshare.rawValue, fw: "0.3.34", phase: phase)
                 guide.update(devices: [d], count: 1, writing: false)
@@ -83,8 +112,17 @@ struct DeviceSetupTest {
                 })
                 let done = content.subviews.compactMap { $0 as? NSButton }.contains { !$0.isHidden && $0.keyEquivalent == "\r" }
                 precondition(done == (phase == "paired"))
+                precondition(testButton.isHidden == (phase != "paired"))
+            }
+            for attempt in 1...2 {
+                testButton.performClick(nil)
+                for _ in 0..<50 where !testButton.isEnabled { await Task.yield() }
+                precondition(testIDs.count == attempt && testIDs.last == "ABCDEF001234")
+                let expected = attempt == 1 ? (english ? "Sent." : "已发送") : (english ? "Could not send" : "未能发送")
+                precondition(content.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains(expected) })
             }
             guide.update(devices: [], count: 0, writing: false)
+            precondition(testButton.isHidden)
             precondition(guide.action == nil && picker.indexOfSelectedItem == 0)
             guide.close()
         }

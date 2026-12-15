@@ -381,7 +381,11 @@ JS
 const path = require('node:path');
 const [installDir, language, node, python, revision, signingIdentity, repository] = process.argv.slice(2);
 console.log(JSON.stringify({
-  node: path.resolve(node), python: path.resolve(python), statePath: path.resolve(installDir, '..'), language,
+  // Shell shims and per-session Node links may disappear before GUI login.
+  // Preserve stable package-manager links across upgrades.
+  node: ['/opt/homebrew/bin/node', '/usr/local/bin/node'].includes(node)
+    && require('node:fs').realpathSync(node) === process.execPath ? node : process.execPath,
+  python: path.resolve(python), statePath: path.resolve(installDir, '..'), language,
   ...(signingIdentity ? { signingIdentity } : {}),
   ...(/^[a-f0-9]{40}$/.test(revision) ? { revision, repository } : {}),
 }));

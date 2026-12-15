@@ -31,6 +31,7 @@ const { isDeepStrictEqual } = require('node:util');
 
 const VERSION = '0.6.0';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
+const PASSPORT_BOARD = 'folotoy-passport';
 const UNKNOWN_CONVERSATION = '未命名对话';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
 const CONFIG_PATH = path.join(HOME_DIR, 'config.json');
@@ -72,7 +73,7 @@ function registeredDevices(cfg) {
     if (!validDeviceId(id)) return;
     devices.set(id, { id, key: /^[0-9a-f]{64}$/.test(key || '') ? key : null,
       ...(device.wifiHost === `agentreminder-${id.toLowerCase()}.local` ? { wifiHost: device.wifiHost } : {}),
-      ...(device.board === WAVE_BOARD ? { board: WAVE_BOARD } : {}),
+      ...([WAVE_BOARD, PASSPORT_BOARD].includes(device.board) ? { board: device.board } : {}),
       ...(device.bluetooth === false ? { bluetooth: false } : {}),
       ...(net.isIPv4(device.wifiAddress || '') ? { wifiAddress: device.wifiAddress } : {}),
       ...(device.wifiSetup && typeof device.wifiSetup.ssid === 'string' ? { wifiSetup: device.wifiSetup } : {}) });
@@ -259,19 +260,33 @@ class Hub {
     const ready = this.readyLinks();
     const connected = this.connectedLinks();
     return [...this.pairings().values()].map(device => {
-      const active = ready.find(link => link.info.id === device.id);
-      const usb = connected.find(link => link.kind === 'usb' && link.info.id === device.id);
-      const wave = device.board === WAVE_BOARD || active?.info.board === WAVE_BOARD || usb?.info.board === WAVE_BOARD;
+      const matching = ready.filter(link => link.info.id === device.id);
+      const active = matching[0];
+      const attached = connected.filter(link => link.kind === 'usb' && link.info.id === device.id);
+      const usb = attached[0];
+      // Pre-Wi-Fi Passports identify themselves in hello without a saved wifiHost.
+      // Keep the implicit Passport model for Wi-Fi pairings, but fail closed on conflicts.
+      const models = new Set([device.board, usb?.info.board, ...matching.map(link => link.info.board)].filter(Boolean));
+      let board;
+      if (attached.length > 1 || models.size > 1) board = 'unknown';
+      else if (models.has(WAVE_BOARD)) board = WAVE_BOARD;
+      else if (models.has(PASSPORT_BOARD)) board = device.wifiHost ? undefined : PASSPORT_BOARD;
+      else if (models.size || !device.wifiHost) board = 'unknown';
+      const configured = [usb, active].map(link => link?.info.wifiStatus?.configured)
+        .find(value => typeof value === 'boolean');
       const battery = {};
       if (active) updateBattery(battery, active.info);
-      return { id: device.id, ...(wave ? { board: WAVE_BOARD } : !device.wifiHost ? { board: 'unknown' } : {}),
+      return { id: device.id, ...(board ? { board } : {}),
         transport: active?.kind || 'offline', usb: !!usb, ...battery,
+        ...(usb && !this.usbPaired(usb, device) ? { usbUpdateSupported: false } : {}),
+        ...((usb ? usb.info.wifi !== 1 : active && !device.wifiHost && active.info.wifi !== 1)
+          ? { wifiSupported: false } : {}),
         ...(validFirmwareVersion(active?.info.fw) ? { fw: active.info.fw } : {}),
         ...(usb && (device.wifiHost || usb.info.wifi === 1) && !this.usbPaired(usb, device)
           ? { needsPairing: true } : {}),
         bluetooth: !!device.key && device.bluetooth !== false,
         bluetoothState: bluetoothStates.find(state => state.id === device.id)?.state || 'unavailable',
-        wifiSaved: usb?.info.wifiStatus?.configured ?? active?.info.wifiStatus?.configured ?? !!device.wifiSetup };
+        wifiSaved: configured ?? !!device.wifiSetup };
     });
   }
   usbSetupStatus(busy, prompted) {
@@ -279,7 +294,7 @@ class Hub {
     return this.connectedLinks().filter(l => l.kind === 'usb' && validDeviceId(l.info.id)).map(link => {
       const { id, board, fw } = link.info;
       const paired = devices.has(id) && (!(link.info.wifi === 1 || devices.get(id).wifiHost) || this.usbPaired(link, devices.get(id)));
-      return { id, board: [WAVE_BOARD, 'folotoy-passport'].includes(board) ? board : 'unknown',
+      return { id, board: [WAVE_BOARD, PASSPORT_BOARD].includes(board) ? board : 'unknown',
         ...(validFirmwareVersion(fw) ? { fw } : {}),
         phase: paired ? (busy === link ? 'syncing' : 'paired') :
           busy === link ? 'confirm' : prompted.has(link) ? 'retry' : 'waiting' };
@@ -583,6 +598,7 @@ function startUsb(hub, cfg) {
     if (firmwareUpdateActive()) return;
     let names = [];
     try { names = fs.readdirSync('/dev'); } catch (_) { return; }
+    for (const p of cooldown.keys()) if (!fs.existsSync(p)) cooldown.delete(p);
     for (const n of names) {
       if (!res.some(r => r.test(n))) continue;
       const p = '/dev/' + n;
@@ -1046,6 +1062,10 @@ function runDaemon() {
       if (req.url === '/firmware/prepare') {
         if (!firmwareUpdateActive()) return reply(409, { error: 'firmware-update-inactive' });
         if (pairingBusy || hub.pending.size || mesh?.outgoing.size) return reply(409, { error: 'approval-pending' });
+        // A first installation can become a paired update while flash tools are being prepared.
+        if (body?.deviceId === undefined && hub.connectedLinks().some(link => link.kind === 'usb')) {
+          return reply(409, { error: 'firmware-target-changed' });
+        }
         // Recheck the live link after the menu confirmation and port discovery.
         if (body?.deviceId !== undefined) {
           const links = hub.connectedLinks().filter(link => link.kind === 'usb');
@@ -1802,6 +1822,9 @@ async function main() {
       const [language, deviceId, board, port, expectedFirmware] = rest;
       const target = deviceId ? { deviceId, board, port: path.basename(port), expectedFirmware } : {};
       const result = await call('POST', '/firmware/prepare', target, 2000);
+      if (!deviceId && result.error === 'firmware-target-changed') {
+        throw new Error(language === 'en' ? 'Firmware detected. Return to device setup to pair or update.' : '已识别现有固件，请返回设备向导配对或从设备菜单更新。');
+      }
       if (result.error === 'approval-pending') {
         throw new Error(rest.includes('en') ? 'Finish pending approvals or pairing before updating firmware.' : '请先处理待审批或配对请求，再更新固件。');
       }
