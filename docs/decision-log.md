@@ -452,3 +452,64 @@ when selecting a cell model. Do not infer it from voltage or capacity.
 The public Passport packaging script rejects a profile override and
 checks the generated header before copying binaries. Use a separate
 PlatformIO build for a confirmed cell-specific setup.
+
+## 2026-12-15 — First-run device setup
+
+Use a per-installation marker so the guide opens once on an unpaired
+Mac and stays accessible from the bell. Check the native USB inventory
+only while the guide is open. Both models share an Espressif USB ID.
+Prefer an AgentReminder handshake and leave model selection to the user
+if it does not arrive. Require a separate confirmation before flashing.
+
+Use bundled firmware first. Copy both release manifests into the signed
+app so missing or damaged packages can be recovered from the installed
+GitHub revision and verified before replacement. An unversioned local
+build uses the matching v0.5.35 firmware assets. Keep the existing flash
+script's own verification, chip selection and Passport layout checks.
+
+## 2026-12-15 — Silent update checks
+
+Check the Mac version on GitHub main using the existing revision-pinned
+metadata flow. Only a higher version triggers a passive hint. Recheck
+before a user-initiated installation. Keep the last successful result
+when offline and retry after one hour. Successful checks are valid for
+24 hours, including across relaunches. Use the existing menu refresh
+timer so the schedule resumes after sleep.
+
+Compare online board versions with the firmware installed alongside the
+Mac app. No board identifiers or versions go to GitHub. Flashing still
+requires explicit confirmation and a USB connection.
+
+## 2026-12-15 — Keep common actions visible and scope bulk actions to displayed cards
+
+Keep device status, pending work and the local test action in the main
+menu. Show setup there when pairing needs attention. Group USB operations
+under Manage devices and service preferences under Settings. Promote a
+new Mac version to the main menu only while available.
+
+Keep the list stable during menu tracking. Update battery readings and
+withdraw resolved cards in place. Capture card IDs when building bulk
+actions so later arrivals stay unread and cannot be cleared accidentally.
+Confirm before returning approvals to the originating agents.
+
+## 2026-12-15 — Organize actions by paired device
+
+This revises the previous menu placement. Each device row opens its own
+actions. Add device opens setup, the online count is in the bell tooltip,
+and Send test notification is under Settings. Keep local display names in
+Mac preferences keyed by installation state directory and full board ID.
+An alias never replaces a protocol identity.
+
+Device-specific actions must not fall back to a different board. Confirm
+the selected model and ID in the menu and recheck the authenticated USB
+link, model and port just before releasing it to the flasher. Keep first
+installation separate for boards that cannot yet respond to a handshake.
+
+## 2026-12-15 — Separate local integrations and group membership
+
+Local agent integrations controls hooks and desktop approval mirroring
+on this Mac. Place Tailnet service alongside it and keep local test
+notifications in Settings. Count the listening host and services that
+prove possession of the same group key. Tailscale presence alone does
+not establish membership. Use the existing challenge exchange on menu
+demand, cache results briefly and send no cards during status checks.

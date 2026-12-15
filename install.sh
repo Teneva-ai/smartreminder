@@ -255,6 +255,25 @@ if "$menu_bar"; then
     done
   fi
   menu_sources=("$stage/menu-bar/Main.swift")
+  if grep -Fq 'UpdateCheck' "$stage/menu-bar/Main.swift"; then
+    if [[ -n $sha ]]; then
+      github_get "contents/host/menu-bar/UpdateCheck.swift?ref=$sha" application/vnd.github.raw+json > "$stage/menu-bar/UpdateCheck.swift"
+    else
+      cp "$source_dir/host/menu-bar/UpdateCheck.swift" "$stage/menu-bar/UpdateCheck.swift"
+    fi
+    menu_sources+=("$stage/menu-bar/UpdateCheck.swift")
+  fi
+  if grep -Fq 'DeviceGuideController' "$stage/menu-bar/Main.swift"; then
+    if [[ -n $sha ]]; then
+      github_get "contents/host/menu-bar/DeviceSetup.swift?ref=$sha" application/vnd.github.raw+json > "$stage/menu-bar/DeviceSetup.swift"
+    else
+      cp "$source_dir/host/menu-bar/DeviceSetup.swift" "$stage/menu-bar/DeviceSetup.swift"
+    fi
+    menu_sources+=("$stage/menu-bar/DeviceSetup.swift")
+    for model in waveshare-amoled-2.16 folotoy-ai-passport; do
+      cp "$stage/firmware/release/$model/SHA256SUMS" "$menu_contents/Resources/$model.sha256"
+    done
+  fi
   if grep -Fq 'WifiSettingsController' "$stage/menu-bar/Main.swift"; then
     if [[ -n $sha ]]; then
       github_get "contents/host/menu-bar/WiFiSettings.swift?ref=$sha" application/vnd.github.raw+json > "$stage/menu-bar/WiFiSettings.swift"

@@ -347,6 +347,53 @@ test('battery heartbeats refresh each transport and clear stale power and unavai
   }
 });
 
+test('menu follows the active link only, clears offline samples and lists legacy pairings', t => {
+  const hub = new Hub({ pairedDevices: [{ id, key, wifiHost: 'agentreminder-aabbccddeeff.local' }, { id: 'legacy' }] });
+  const usb = board(hub), ble = board(hub, 'ble', id, id);
+  t.after(() => [usb, ble].forEach(b => b.link.close()));
+  ble.link.info.fw = '0.3.32';
+  usb.link.info.fw = 'invalid-version';
+  hub.onMessage(usb.link, { t: 'pong', batteryPercent: 17, batteryPower: 'charging' });
+  hub.onMessage(ble.link, { t: 'pong', batteryPercent: 22, batteryPower: 'charging' });
+  const [active, legacy] = hub.passportStatus();
+  assert.equal(active.fw, '0.3.32');
+  assert.equal(active.batteryPercent, 22);
+  assert.equal(active.batteryPower, 'charging');
+  assert.equal(active.usb, true);
+  assert.equal(legacy.transport, 'offline');
+  assert.equal(legacy.board, 'unknown');
+  hub.onMessage(ble.link, { t: 'pong', batteryPercent: 0, batteryPower: 'usb-host' });
+  assert.equal(hub.passportStatus()[0].batteryPercent, 0);
+  assert.equal(hub.passportStatus()[0].batteryPower, 'usb-host');
+  hub.onMessage(ble.link, { t: 'pong' });
+  assert.equal(hub.passportStatus()[0].batteryPercent, undefined);
+  ble.link.close();
+  assert.equal(hub.passportStatus()[0].fw, undefined);
+  assert.equal(hub.passportStatus()[0].batteryPercent, 17);
+  usb.link.close();
+  assert.equal(hub.passportStatus()[0].batteryPower, undefined);
+  assert.equal(hub.passportStatus()[0].batteryPercent, undefined);
+});
+
+test('setup shows USB confirmation, retry and pairing without exporting private handshake fields', t => {
+  const hub = new Hub({ pairedDevices: [] });
+  const { link } = board(hub);
+  t.after(() => link.close());
+  const prompted = new WeakSet();
+  const status = busy => hub.usbSetupStatus(busy, prompted);
+  Object.assign(link.info, { fw: '0.3.33', ssid: 'private' });
+  assert.deepEqual(status(), [{ id, board: 'folotoy-passport', fw: '0.3.33', phase: 'waiting' }]);
+  prompted.add(link);
+  assert.equal(status(link)[0].phase, 'confirm');
+  assert.equal(status()[0].phase, 'retry');
+  hub.cfg.pairedDevices = [{ id, key }];
+  link.verifiedKey = key;
+  assert.equal(status(link)[0].phase, 'syncing');
+  assert.equal(status()[0].phase, 'paired');
+  link.close();
+  assert.deepEqual(status(), []);
+});
+
 test('USB diagnostics update safe Wi-Fi status and IP without retaining credential fields', t => {
   const hub = new Hub({ pairedDevices: [{ id, key }] });
   const usb = board(hub);

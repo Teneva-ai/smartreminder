@@ -29,7 +29,7 @@ const workbuddy = require('./workbuddy');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.5.35';
+const VERSION = '0.5.40';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const UNKNOWN_CONVERSATION = '未命名对话';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
@@ -254,17 +254,31 @@ class Hub {
   passportStatus(bluetoothStates = []) {
     const ready = this.readyLinks();
     const connected = this.connectedLinks();
-    return [...this.pairings().values()].filter(device => device.wifiHost || connected.some(link =>
-      link.kind === 'usb' && link.info.id === device.id && link.info.wifi === 1)).map(device => {
+    return [...this.pairings().values()].map(device => {
       const active = ready.find(link => link.info.id === device.id);
       const usb = connected.find(link => link.kind === 'usb' && link.info.id === device.id);
-      const wave = device.board === WAVE_BOARD || usb?.info.board === WAVE_BOARD;
-      return { id: device.id, ...(wave ? { board: WAVE_BOARD } : {}), transport: active?.kind || 'offline', usb: !!usb,
-        ...(usb && !this.usbPaired(usb, device)
+      const wave = device.board === WAVE_BOARD || active?.info.board === WAVE_BOARD || usb?.info.board === WAVE_BOARD;
+      const battery = {};
+      if (active) updateBattery(battery, active.info);
+      return { id: device.id, ...(wave ? { board: WAVE_BOARD } : !device.wifiHost ? { board: 'unknown' } : {}),
+        transport: active?.kind || 'offline', usb: !!usb, ...battery,
+        ...(typeof active?.info.fw === 'string' && /^\d+\.\d+\.\d+$/.test(active.info.fw) ? { fw: active.info.fw } : {}),
+        ...(usb && (device.wifiHost || usb.info.wifi === 1) && !this.usbPaired(usb, device)
           ? { needsPairing: true } : {}),
-        bluetooth: device.bluetooth !== false,
+        bluetooth: !!device.key && device.bluetooth !== false,
         bluetoothState: bluetoothStates.find(state => state.id === device.id)?.state || 'unavailable',
         wifiSaved: usb?.info.wifiStatus?.configured ?? active?.info.wifiStatus?.configured ?? !!device.wifiSetup };
+    });
+  }
+  usbSetupStatus(busy, prompted) {
+    const devices = this.pairings();
+    return this.connectedLinks().filter(l => l.kind === 'usb' && validDeviceId(l.info.id)).map(link => {
+      const { id, board, fw } = link.info;
+      const paired = devices.has(id) && (!(link.info.wifi === 1 || devices.get(id).wifiHost) || this.usbPaired(link, devices.get(id)));
+      return { id, board: [WAVE_BOARD, 'folotoy-passport'].includes(board) ? board : 'unknown',
+        ...(typeof fw === 'string' && /^\d+\.\d+\.\d+$/.test(fw) ? { fw } : {}),
+        phase: paired ? (busy === link ? 'syncing' : 'paired') :
+          busy === link ? 'confirm' : prompted.has(link) ? 'retry' : 'waiting' };
     });
   }
   broadcast(obj) { for (const l of this.readyLinks()) l.send(obj); }
@@ -808,7 +822,8 @@ function runDaemon() {
       }
       return { error: 'pairing-in-progress' };
     }
-    pairingBusy = { selected, result: pairUsbDevice(response, selected) };
+    pairingBusy = { selected };
+    pairingBusy.result = pairUsbDevice(response, selected);
     try { return await pairingBusy.result; }
     finally { pairingBusy = undefined; }
   }
@@ -822,6 +837,7 @@ function runDaemon() {
     if (!candidates.length) return { error: 'no-usb' };
     if (candidates.length !== 1) return { error: 'multiple-usb' };
     const target = candidates[0];
+    pairingBusy.selected = target;
     const deviceId = target.info.id;
     const canPairBluetooth = cfg.bluetooth.enabled && bluetooth.available() && target.info.ble === 1 && /^[0-9A-Fa-f]{12}$/.test(deviceId);
     const canPairWifi = target.info.wifi === 1 && /^[0-9A-Fa-f]{12}$/.test(deviceId);
@@ -887,6 +903,8 @@ function runDaemon() {
       }
       if (req.method === 'GET' && req.url === '/inbox') {
         const menuRequest = authorizedSetup(req);
+        if (menuRequest && req.headers['x-agentreminder-menu-open'] === '1') void mesh?.checkNodes();
+        const network = mesh?.status();
         const pid = Number(req.headers['x-agentreminder-menu-pid']);
         // Registration lasts while the GUI process is alive, including when macOS throttles its polling.
         if (menuRequest && Number.isInteger(pid) && pid > 1 && pid <= 0x7fffffff) menuPid = pid;
@@ -899,8 +917,10 @@ function runDaemon() {
         return reply(200, {
           canClear: true, canUpdateFirmware: true, canSendTest: true, groupsNotifications: true,
           canResolveApprovals: !!menuRequest,
-          ...(menuRequest ? { passports: hub.passportStatus(ble.states()), wifiSetupNotice } : {}),
-          canInitializeTailnet: !!setupToken, tailnetConfigured: !!mesh, tailnetListening: mesh?.status().listening ?? false,
+          ...(menuRequest ? { passports: hub.passportStatus(ble.states()), wifiSetupNotice,
+            tailnetNodeCount: network?.nodeCount, tailnetError: !!(meshConfigError || network?.error),
+            setupDevices: hub.usbSetupStatus(pairingBusy?.selected, prompted) } : {}),
+          canInitializeTailnet: !!setupToken, tailnetConfigured: !!mesh, tailnetListening: network?.listening ?? false,
           canManageIntegrations: !!setupToken,
           canManageSleepPrevention: !!setupToken && sleepPrevention.supported,
           sleepPrevention: sleepPrevention.status(),
@@ -1016,8 +1036,17 @@ function runDaemon() {
       if (req.url === '/firmware/prepare') {
         if (!firmwareUpdateActive()) return reply(409, { error: 'firmware-update-inactive' });
         if (pairingBusy || hub.pending.size || mesh?.outgoing.size) return reply(409, { error: 'approval-pending' });
+        // Recheck the live link after the menu confirmation and port discovery.
+        if (body?.deviceId !== undefined) {
+          const links = hub.connectedLinks().filter(link => link.kind === 'usb');
+          const target = links[0];
+          if (links.length !== 1 || target.info.id !== body.deviceId || target.info.board !== body.board ||
+              target.name !== body.port || !hub.usbPaired(target)) {
+            return reply(409, { error: 'firmware-target-changed' });
+          }
+        }
         await usb?.pauseForFirmware();
-        return reply(200, { ok: true });
+        return reply(200, { ok: true, deviceId: body?.deviceId });
       }
       if (req.url === '/pair' || req.url === '/setup-usb') {
         if (req.url === '/setup-usb') {
@@ -1031,7 +1060,13 @@ function runDaemon() {
           }
           return reply(200, { ok: true });
         }
-        const result = await pairUsb(res);
+        let selected;
+        if (body?.deviceId !== undefined) {
+          if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
+          selected = hub.connectedLinks().find(link => link.kind === 'usb' && link.info.id === body.deviceId);
+          if (!selected) return reply(409, { error: 'device-disconnected' });
+        }
+        const result = await pairUsb(res, selected);
         return reply(result.deviceId ? 200 : 409, result);
       }
       if (req.url === '/approval' || req.url === '/interaction') {
@@ -1748,9 +1783,14 @@ async function main() {
     case 'setup-usb': return setupUsb(rest.includes('--replace-existing'));
     case 'menu-start': return preparePairing(false, rest.includes('--replace-existing'));
     case 'firmware-prepare': {
-      const result = await call('POST', '/firmware/prepare', {}, 2000);
+      const [language, deviceId, board, port] = rest;
+      const target = deviceId ? { deviceId, board, port: path.basename(port) } : {};
+      const result = await call('POST', '/firmware/prepare', target, 2000);
       if (result.error === 'approval-pending') {
         throw new Error(rest.includes('en') ? 'Finish pending approvals or pairing before updating firmware.' : '请先处理待审批或配对请求，再更新固件。');
+      }
+      if (deviceId && result.deviceId !== deviceId) {
+        throw new Error(language === 'en' ? 'USB target changed. Reconnect only the selected device.' : 'USB 设备不匹配。请只连接所选设备后重试。');
       }
       if (!result.ok) throw new Error(rest.includes('en') ? 'The service could not release USB.' : '服务未能释放 USB 串口。');
       return;

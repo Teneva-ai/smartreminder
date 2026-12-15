@@ -71,7 +71,10 @@ echo '{"BackendState":"Stopped"}'
       method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(data),
     });
     const setup = (data, headers = { 'x-agentreminder-setup': token }) => post('/tailnet/setup', data, headers);
-    return { config, configPath, get, post, setup, token, pid: child.pid };
+    const menu = () => fetch(address + '/inbox', {
+      headers: { 'x-agentreminder-setup': token, 'x-agentreminder-menu-open': '1' },
+    }).then(r => r.json());
+    return { config, configPath, get, post, setup, token, menu, pid: child.pid };
   }
 
   const [first, second] = await Promise.all([startLocal('create-'), startLocal('join-')]);
@@ -111,6 +114,10 @@ echo '{"BackendState":"Stopped"}'
     assert.equal(status.tailnet.automatic, true);
     assert.equal(inbox.tailnetConfigured, true);
     assert.equal(inbox.tailnetListening, false);
+    assert.equal(inbox.tailnetNodeCount, undefined);
+    const menu = await local.menu();
+    assert.equal(menu.tailnetNodeCount, null);
+    assert.equal(menu.tailnetError, false);
     assert(!JSON.stringify({ status, inbox }).includes(configA.tailnet.key));
   }
   assert.equal((await first.get('/inbox')).notifications[0].id, noteId);
@@ -181,6 +188,10 @@ test('three identical meshes share cards, accept one decision, and clear mirrors
   }, hubs[i], () => {}));
   t.after(() => Promise.all(meshes.map(mesh => mesh.close())));
   await Promise.all(meshes.map(mesh => once(mesh.start(), 'listening')));
+
+  await meshes[0].checkNodes();
+  assert.equal(meshes[0].status().nodeCount, 3);
+  assert([a, b, c].every(device => !device.last('notify')));
 
   const unauth = await fetch(`http://${listen}:${ports[0]}/v1/card`, { method:'POST', body:'{}' });
   assert.equal(unauth.status, 403);
@@ -277,9 +288,49 @@ test('automatic discovery picks IPv4 peers and refreshes after a computer joins'
   await mesh.start();
   await until(() => mesh.status().listening);
   assert.deepEqual(mesh.status().peers, []);
+  assert.equal(mesh.status().nodeCount, 1);
   addresses = ['100.80.1.2'];
   await mesh.refresh();
   assert.deepEqual(mesh.status().peers, addresses);
+  assert.equal(mesh.status().nodeCount, null);
+  addresses = [];
+  await mesh.refresh();
+  assert.equal(mesh.status().nodeCount, 1);
+});
+
+test('node count excludes other groups, shares checks, expires and never sends a card', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const sockets = [http.createServer(), http.createServer(), http.createServer()];
+  await Promise.all(sockets.map(socket => once(socket.listen(0, listen), 'listening')));
+  const ports = sockets.map(socket => socket.address().port);
+  await Promise.all(sockets.map(socket => new Promise(resolve => socket.close(resolve))));
+  const groups = ports.map((port, i) => createMesh({
+    listen, port, key: i === 2 ? 'b2'.repeat(32) : key,
+    peers: ports.filter(p => p !== port).map(p => ({ address: listen, port: p })),
+  }, new Hub({}), () => {}));
+  const [local, sibling, other] = groups;
+  t.after(() => Promise.all(groups.map(group => group.close())));
+  const servers = groups.map(group => group.start());
+  await Promise.all(servers.map(server => once(server, 'listening')));
+  const requests = [];
+  for (const server of servers) server.on('request', req => requests.push(req.url));
+  assert.equal(local.status().nodeCount, null);
+  const checking = local.checkNodes();
+  assert.equal(local.checkNodes(), checking);
+  await checking;
+  assert.equal(local.status().nodeCount, 2);
+  assert.equal(other.status().nodeCount, null);
+  await local.checkNodes();
+  assert.deepEqual(requests, ['/v1/peer', '/v1/peer']);
+  await sibling.close();
+  now += 31000;
+  assert.equal(local.status().nodeCount, null);
+  await local.checkNodes();
+  assert.equal(local.status().nodeCount, 1);
+  assert(requests.every(route => route === '/v1/peer'));
+  await local.close();
+  assert.equal(local.status().nodeCount, null);
 });
 
 test('an unrecognized peer receives neither the card nor the shared key', async t => {

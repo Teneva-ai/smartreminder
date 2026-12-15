@@ -457,6 +457,12 @@ if (endpoint === 'commits/' + revision) {
   assert.equal(fetched[0], 'commits/' + revision);
   assert(fetched.includes('contents/host/menu-bar/Main.swift'));
   assert(fetched.includes('contents/host/menu-bar/WiFiSettings.swift'));
+  assert(fetched.includes('contents/host/menu-bar/DeviceSetup.swift'));
+  assert(fetched.includes('contents/host/menu-bar/UpdateCheck.swift'));
+  for (const model of ['waveshare-amoled-2.16', 'folotoy-ai-passport']) {
+    assert.deepEqual(fs.readFileSync(path.join(bundle, 'Contents/Resources', model + '.sha256')),
+      fs.readFileSync(path.join(root, 'firmware/release', model, 'SHA256SUMS')));
+  }
   assert(fetched.includes('contents/host/wifi.js'));
   assert.deepEqual(fs.readFileSync(path.join(state, 'app', 'host/wifi.js')),
     fs.readFileSync(path.join(root, 'host/wifi.js')));
@@ -620,6 +626,10 @@ printf "%s\\n" "$@" > "$FLASH_MARKER"
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert((await fromHost('/notify', { info: { title: 'Keep this notification' } })).ok);
+  // A per-device request must never fall back to an unidentified board.
+  await assert.rejects(run('bash', ['flash.sh', '--menu-update', '--board', 'waveshare-amoled-2.16',
+    '--lang', 'en', '--device-id', 'AABBCCDDEEFF'], { cwd: root, env }), /USB target changed/);
+  assert(!fs.existsSync(flashMarker));
   await run('bash', ['flash.sh', '--menu-update', '--board', 'waveshare-amoled-2.16'], { cwd: root, env });
   const argumentsByLine = fs.readFileSync(flashMarker, 'utf8').trim().split('\n');
   assert(argumentsByLine.includes('write_flash'));

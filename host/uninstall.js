@@ -53,6 +53,9 @@ function writeHooks({ target, mode, settings, removed }) {
 }
 
 const installedFiles = [
+  'device-guide-shown',
+  ...['waveshare-amoled-2.16.sha256', 'folotoy-ai-passport.sha256', 'en.lproj/InfoPlist.strings', 'zh-Hans.lproj/InfoPlist.strings']
+    .map(file => 'AgentReminder.app/Contents/Resources/' + file),
   'host/agentreminder.js', 'host/tailnet.js', 'host/workbuddy.js', 'host/bluetooth.js', 'host/wifi.js', 'host/bluetooth/agentreminder-bluetooth',
   'host/codex-hooks.js', 'host/codex-approval-proxy.js', 'host/codex-approval-cli', 'host/open-codex.sh', 'host/configure-codex-dock.js',
   'host/tools/hardware-check.js', 'integrations/dsh/cordis.patch.yml', 'flash.sh',
@@ -67,6 +70,7 @@ const installedFiles = [
 const installedDirs = ['', 'host', 'host/bluetooth', 'host/tools', 'integrations', 'integrations/dsh',
   'AgentReminder.app', 'AgentReminder.app/Contents', 'AgentReminder.app/Contents/MacOS',
   'AgentReminder.app/Contents/Resources', 'AgentReminder.app/Contents/_CodeSignature',
+  'AgentReminder.app/Contents/Resources/en.lproj', 'AgentReminder.app/Contents/Resources/zh-Hans.lproj',
   'firmware', 'firmware/release', 'firmware/release/waveshare-amoled-2.16', 'firmware/release/folotoy-ai-passport']
   .map(dir => path.resolve(HOME_DIR, 'app', dir));
 
