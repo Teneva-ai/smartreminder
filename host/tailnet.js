@@ -97,6 +97,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
   const peerDismissalVersions = new Map();
   let dismissalVersion = 0, syncingDismissals = false, dismissalTimer;
   let listening = false, closed = false, refreshing = false, timer, discoveryError;
+  let nodeSnapshot, nodeCheck;
   const secret = Buffer.from(key, 'hex');
   const mac = (scope, from, to, data) => crypto.createHmac('sha256', secret)
     .update(`${scope}:${from}:${to}:`).update(data).digest('hex');
@@ -121,15 +122,52 @@ function createMesh(config, hub, log, discover = discoverPeers) {
     });
   }
 
+  async function authenticate(peer) {
+    const local = listen;
+    const probe = nonce();
+    const { challenge, proof } = await request(peer, PEER_PATH, '', {
+      'x-agentreminder-probe': probe,
+      'x-agentreminder-proof': mac('probe', local, peer.address, probe),
+    }, AbortSignal.timeout(1000));
+    if (local !== listen || typeof challenge !== 'string' || !hex.test(challenge) ||
+        !matches(proof, mac('peer', local, peer.address, probe + challenge))) return null;
+    return challenge;
+  }
+
+  // Count only same-key services. Menu reads never wait for a remote host or send a card.
+  function nodeCount(maxAge = 30000) {
+    if (closed || !listening || discoveryError) return null;
+    if (!peers.length) return 1;
+    if (!nodeSnapshot) return null;
+    const age = Date.now() - nodeSnapshot.time;
+    return age >= 0 && age < maxAge ? nodeSnapshot.count : null;
+  }
+
+  function checkNodes() {
+    // Renew shortly before expiry so an open menu need not blink between checks.
+    if (closed || !listening || discoveryError || nodeCount(26000) !== null) return;
+    if (nodeCheck) return nodeCheck;
+    const targets = peers.values();
+    const source = peers;
+    let count = 1;
+    async function worker() {
+      for (const peer of targets) {
+        if (closed || !listening || source !== peers || discoveryError) return;
+        try {
+          if (await authenticate(peer)) count++;
+        } catch { /* A Tailscale candidate may not run AgentReminder. */ }
+      }
+    }
+    nodeCheck = Promise.all(Array.from({ length: Math.min(peers.length, 12) }, worker)).then(() => {
+      if (!closed && listening && source === peers && !discoveryError) nodeSnapshot = { time: Date.now(), count };
+    }).finally(() => { nodeCheck = undefined; });
+    return nodeCheck;
+  }
+
   async function post(peer, card, timeoutMs, signal) {
     try {
-      const probe = nonce();
-      const { challenge, proof } = await request(peer, PEER_PATH, '', {
-        'x-agentreminder-probe': probe,
-        'x-agentreminder-proof': mac('probe', listen, peer.address, probe),
-      }, AbortSignal.timeout(1000));
-      if (signal.aborted || typeof challenge !== 'string' || !hex.test(challenge) ||
-          !matches(proof, mac('peer', listen, peer.address, probe + challenge))) return {};
+      const challenge = await authenticate(peer);
+      if (!challenge || signal.aborted) return {};
       const data = JSON.stringify({ card, timeoutMs });
       return await request(peer, CARD_PATH, data, {
         'x-agentreminder-challenge': challenge, 'x-agentreminder-proof': mac('card', listen, peer.address, challenge + data),
@@ -190,7 +228,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
   });
   server.on('error', error => log('Tailnet listener error', error.code || error.message));
   server.on('listening', () => { listening = true; log('Tailnet listener ready', listen, port); });
-  server.on('close', () => { listening = false; });
+  server.on('close', () => { listening = false; nodeSnapshot = undefined; });
 
   function stopListener() {
     return new Promise(resolve => {
@@ -207,9 +245,14 @@ function createMesh(config, hub, log, discover = discoverPeers) {
       if (closed) return;
       if (next.listen !== listen && server.listening) await stopListener();
       if (closed) return;
+      const candidates = next.peers.map(address => ({ address, port }));
+      const discovered = new Set(candidates.map(peerKey));
+      if (listen !== next.listen || peers.length !== candidates.length ||
+          peers.some(peer => !discovered.has(peerKey(peer)))) {
+        peers = candidates;
+        nodeSnapshot = undefined;
+      }
       listen = next.listen;
-      peers = next.peers.map(address => ({ address, port }));
-      const discovered = new Set(peers.map(peerKey));
       for (const id of peerDismissalVersions.keys()) {
         if (!discovered.has(id)) peerDismissalVersions.delete(id);
       }
@@ -219,6 +262,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
     } catch (error) {
       if (error.message !== discoveryError) log('Tailnet discovery error', error.message);
       discoveryError = error.message;
+      nodeSnapshot = undefined;
     } finally { refreshing = false; }
   }
 
@@ -255,8 +299,8 @@ function createMesh(config, hub, log, discover = discoverPeers) {
       clearInterval(dismissalTimer);
       await stopListener();
     },
-    refresh,
-    status: () => ({ listen, port, peers: peers.map(peer => peer.address), listening, automatic,
+    refresh, checkNodes,
+    status: () => ({ listen, port, peers: peers.map(peer => peer.address), listening, automatic, nodeCount: nodeCount(),
       ...(discoveryError ? { error: discoveryError } : {}) }),
     outgoing,
     broadcastDismissals(ids) {

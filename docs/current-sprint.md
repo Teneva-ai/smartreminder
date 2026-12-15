@@ -637,3 +637,80 @@ device-specific cell profile and leaves 69,680 bytes free. It differs
 from the opt-in build tested on hardware. All seven native test
 programs and glyph comparisons passed, including the S3 fallback
 without a PSRAM cache.
+
+## 2026-12-15 — Local Mac 0.5.36 device menu and setup guide
+
+The bell lists per-device connections, battery readings and confirmed
+charging. Setup detects a raw Espressif attachment or an existing USB
+handshake and follows pairing through Wi-Fi sync. Backup Wi-Fi is
+optional for BLE devices. Both board packages were fetched and verified
+from GitHub in temporary storage. Tests covered rejecting corrupt data,
+first-launch policy, model choice, retry, pairing and AppKit controls.
+
+The signed local update preserved both pairing keys, Wi-Fi hosts and
+Codex hooks. An offscreen AppKit menu using the live inbox showed two
+BLE connections and the Waveshare USB and charging indicators. The guide
+recognized the enrolled USB board. The first flash path used simulated
+writes. Neither device was reflashed. No new public release.
+
+## 2026-12-15 — Local Mac 0.5.37 update detection
+
+The signed local build completed its first background check against
+GitHub main (0.5.35). Both live board versions matched the bundled
+images. The menu showed no upgrade prompt. An isolated AppKit test
+displayed a simulated higher version, retained it across a failed
+check and verified the opt-out. Time-based tests covered daily checks
+and retries with a simulated clock. All 105 host tests passed. Both
+pairings and the Codex hook file were preserved. No device was flashed.
+
+## 2026-12-15 — Local Mac 0.5.38 menu
+
+Compared both AppKit menus with the same live two-board snapshot and
+an empty inbox. The main menu went from 19 rows to 8, excluding separators.
+The signed local update retained the two pairings, Wi-Fi host names and
+Codex hook file. Both boards reconnected over BLE with backup Wi-Fi on
+standby. Subsequent battery changes reached the service and the offscreen
+menu. No USB board was attached during this check.
+
+All 105 host tests passed. The Chinese and English menu fixtures covered
+setup, updates, approvals, changing notifications, charging and disconnects.
+Guide transitions, Wi-Fi presentation and update policy checks also passed.
+No firmware was written or release published.
+
+## 2026-12-15 — Local Mac 0.5.39 device menus
+
+Installed the signed local build with a rollback copy of 0.5.38.
+Both boards reconnected via Bluetooth LE. A menu rendered from their
+live status showed seven top-level rows with an empty inbox, two device
+submenus, the online count on the bell tooltip and the test in Settings.
+Isolated preferences verified rename and reset without changing user names.
+
+All 105 host tests, both firmware checksum checks and the bilingual
+AppKit menu, setup and Wi-Fi tests passed. Simulated USB tests checked
+wrong IDs, models and ports. No USB hardware was attached, and no board
+was flashed. Pairings and Codex hooks were unchanged. No public release.
+
+## 2026-12-15 — Local Mac 0.5.40 service menus
+
+The signed local update preserved pairings, Wi-Fi hosts, Tailnet settings
+and Codex hooks. Both BLE boards reconnected. The live service and an
+offscreen AppKit menu agreed on two nodes including the local listener
+and one authenticated remote computer among 11 discovery candidates.
+No notification or approval was sent for the check.
+
+All 106 host tests and bilingual AppKit menu, guide and Wi-Fi checks
+passed. Loopback tests covered wrong keys, expiry, disconnect and
+concurrent checks. No board was flashed or release published.
+
+## 2026-12-15 — 0.5.40 release verification
+
+Re-ran all 106 host tests and the Swift menu, guide, Wi-Fi and
+update checks. The signed local service matched the release sources.
+Both boards were connected over BLE. Two later membership checks
+returned only the local listener, with the same 11 Tailscale candidates.
+The loopback tests separately verified inclusion of same-key services
+and exclusion of different keys. USB target checks used simulated boards.
+
+The Waveshare 0.3.34 and AI Passport 0.3.33 ZIP checksums, image bytes
+and manifests matched the previous release. No firmware change or
+device flash is required for this host update.

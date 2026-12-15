@@ -150,8 +150,8 @@ The host supplies a UTC clock anchor over USB. The device retains its latest kno
 - `POST /agent-integrations {agent:"codex"|"claude"|"dsh"|"workbuddy", enabled}` → changes forwarding for one local agent. Enabling installs its managed hooks when missing and returns `installedHooks: true` in that case. Disabling preserves hook files and leaves pending requests intact. The Codex switch applies to terminal hooks and the desktop proxy manages approvals independently. Uses the owner-only menu setup token.
 - `POST /tailnet/setup {mode:"create"|"join", key?}` → initializes the mesh in the running daemon. Requires a loopback request and a setup token from the owner's mode-0600 local state file. The service generates a key in create mode or validates the pasted key in join mode. Responses and status endpoints omit the shared key.
 - `POST /sleep-prevention {enabled: true|false}` → persists and applies macOS idle-sleep prevention. Requires a loopback request and the owner-only setup token. The `sleepPrevention` status reports support, preference, and whether the assertion helper is running.
-- `POST /firmware/prepare {}` → releases the USB connections while the local flasher holds the update lock. The service refuses to start an update while approvals or pairing are pending. USB scanning resumes when the flasher exits.
-- `POST /pair {}` → asks one connected USB device for confirmation, preferring an unpaired device when there is exactly one. Compatible firmware stores an enrollment key after confirmation. Passport attempts to sync backup Wi-Fi over USB. A saved network can stay on standby during authenticated BLE use. The daemon retains earlier board enrollments. Ordinary cards and decisions are restricted to registered USB devices and their authenticated Bluetooth or Passport Wi-Fi links once at least one device is paired. The daemon broadcasts the first resolution to every ready link.
+- `POST /firmware/prepare {}` → releases the USB connections while the local flasher holds the update lock. The service refuses to start an update while approvals or pairing are pending. USB scanning resumes when the flasher exits. For a paired board the menu flasher sends `{deviceId, board, port}` with the serial port basename. Before releasing USB the daemon requires a single matching authenticated USB link and echoes the verified `deviceId`. A changed target aborts the flash. First installation through the guide still uses `{}` for boards without a handshake.
+- `POST /pair {}` → asks one connected USB device for confirmation, preferring an unpaired device when there is exactly one. An optional `deviceId` from the authenticated menu restricts the request to that USB device. A missing target returns `device-disconnected`. Local display names are never sent to the service. Compatible firmware stores an enrollment key after confirmation. Passport attempts to sync backup Wi-Fi over USB. A saved network can stay on standby during authenticated BLE use. The daemon retains earlier board enrollments. Ordinary cards and decisions are restricted to registered USB devices and their authenticated Bluetooth or Passport Wi-Fi links once at least one device is paired. The daemon broadcasts the first resolution to every ready link.
 - `GET /status` also returns `usbDevices` independently of the preferred card transport, so a USB-connected board remains selectable while Wi-Fi is active.
 - `POST /wifi/configure {deviceId, config}` → `{ok:true}` after the selected enrolled USB board acknowledges the configuration. Requires a loopback Host header and the owner-only setup token. Enforces input bounds and compatible firmware; refuses active pairing or flashing. Ordinary approvals remain usable through the USB fallback.
 - `POST /raw` retains CLI provisioning, and `POST /shutdown` stops the local daemon.
@@ -211,6 +211,16 @@ to the two addresses. The receiving daemon gives the sender a single-use
 challenge for its signed `POST /v1/card` body. The key stays local.
 The local hook, pairing, shutdown, and raw endpoints stay on loopback.
 
+Host 0.5.40 accepts `X-AgentReminder-Menu-Open: 1` on an authenticated
+`GET /inbox`. This starts a nonblocking, bounded check of discovered or
+configured peers using only the existing `/v1/peer` exchange. The menu
+receives `tailnetNodeCount` and `tailnetError` along with the existing
+configuration and listener flags. `/status` exposes the same cached count
+as `tailnet.nodeCount`. It includes the listening host and peers that
+returned valid proofs. Missing or expired results are null. Checks share
+an in-flight request and results expire after 30 seconds or a change in
+membership or local address. No card is sent during a check.
+
 The originating daemon sends `{card, timeoutMs}` to each peer. A receiver
 shares the existing card with its menu and connected devices. The origin
 assigns the card ID and timestamp once. Approval HTTP requests remain open
@@ -244,3 +254,22 @@ has sent authenticated Wi-Fi traffic in the last 20 seconds. A manual retry
 still provisions the device. This avoids resetting the radio on healthy links.
 Each TCP attempt schedules at most one retry on error, timeout or close.
 Late events from the previous attempt cannot cancel the next deadline.
+
+## Bell menu device setup (host 0.5.36)
+
+The authenticated loopback `GET /inbox` response lists all enrolled
+devices in `passports` with an optional `batteryPercent` and `batteryPower`
+from the current delivery link. Offline entries omit both. The `usb`
+flag describes a separate local serial attachment. A Passport reporting
+`usb-host` does not establish charging.
+
+The same authorized response includes `setupDevices` for USB handshakes,
+including devices awaiting approval. Each entry contains the ID, model,
+optional firmware version and a phase of `waiting`, `confirm`, `retry`,
+`syncing` or `paired`. No keys, proofs, credentials or serial paths are
+included. The guide observes existing pairing and provisioning operations.
+Only an explicit retry invokes manual pairing.
+
+Host 0.5.37 includes an optional `fw` string in each authenticated
+`passports` entry for a connected board with a numeric three-part
+firmware version. The menu compares this value with the local bundle.

@@ -62,6 +62,9 @@ test(model + ' A → B → A: confirm replacement once, verify the new key befor
   }
   const replace = '重新配对会替换原电脑';
   await attach('B', 'allow', 'wifi');
+  const menu = async () => (await fetch(base + '/inbox', { headers: { 'X-AgentReminder-Setup': token } })).json();
+  assert.equal((await (await fetch(base + '/inbox')).json()).setupDevices, undefined);
+  assert.deepEqual((await menu()).setupDevices, [{ id, board: model, phase: 'paired' }]);
   assert.deepEqual(events(), [replace, 'clear', 'fresh', 'wifi']);
   const keyB = read('key');
   assert.notEqual(keyB, key);
@@ -70,6 +73,7 @@ test(model + ' A → B → A: confirm replacement once, verify the new key befor
   await attach('A', 'deny', replace);
   await delay(1150);
   const denied = await status();
+  assert.equal((await menu()).setupDevices[0].phase, 'retry');
   assert.equal(denied.usbDevices[0].info.usbPairVerified, false);
   assert.equal(denied.devices.length, 0);
   const config = { ssid: 'Home', pass: 'test-password' };
@@ -84,7 +88,8 @@ test(model + ' A → B → A: confirm replacement once, verify the new key befor
   assert.deepEqual(cfg('A'), old);
   assert.equal(read('key'), keyB);
   write('choice', 'allow');
-  assert.equal((await post('/pair')).status, 200);
+  assert.equal((await (await post('/pair', { deviceId: other.id })).json()).error, 'device-disconnected');
+  assert.equal((await post('/pair', { deviceId: id })).status, 200);
   assert.deepEqual(events(), [replace, replace, replace, 'clear', 'fresh', 'wifi']);
   const devices = cfg('A').pairedDevices;
   assert.equal(devices.length, 2);
@@ -105,5 +110,14 @@ test(model + ' A → B → A: confirm replacement once, verify the new key befor
   assert.equal((await post('/inbox/test', { deviceId: other.id })).status, 409);
   assert.deepEqual(await (await post('/inbox/test', { deviceId: id })).json(), { delivered: 1, transport: 'usb' });
   assert.deepEqual(events(), ['Test24', 'wifi', 'notify']);
+
+  write('A/firmware-update.pid', String(process.pid));
+  const target = { deviceId: id, board: model, port: 'fixture' };
+  for (const changed of [{ deviceId: other.id }, { board: 'other' }, { port: 'other' }]) {
+    const response = await post('/firmware/prepare', { ...target, ...changed });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, 'firmware-target-changed');
+  }
+  assert.deepEqual(await (await post('/firmware/prepare', target)).json(), { ok: true, deviceId: id });
 });
 }

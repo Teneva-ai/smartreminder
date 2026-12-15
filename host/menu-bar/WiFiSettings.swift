@@ -119,6 +119,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     private var usbIds: Set<String> = []
     private var ids: [String] = []
     private var boardNames: [String: String] = [:]
+    var deviceName: ((String) -> String?)?
+    private var selectedDeviceID: String?
     private var requestedDeviceID: String?
     private var pairingDeviceID: String?
     private var keychain = PairingKeychain()
@@ -169,7 +171,12 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     func selectDevice(_ id: String, optionalBackup: Bool, manualPairing: Bool) {
         keychain = PairingKeychain(deviceID: manualPairing ? id : nil)
         networkGeneration += 1
+        selectedDeviceID = id
+        refreshDeviceTitle()
         requestedDeviceID = id
+        ids.removeAll()
+        device.removeAllItems()
+        saveButton.isEnabled = false
         pairingDeviceID = optionalBackup ? id : nil
         hasConnected = false; serviceConnected = false; editingConfiguration = optionalBackup
         bluetoothConnected = false; backupSaved = false; awaitingConnection = false
@@ -177,6 +184,14 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         applyingProfile = true; network.stringValue = ""; applyingProfile = false
         clearLoadedSecrets()
         pendingConnect = Date()
+    }
+    func refreshDeviceTitle() {
+        var title = text("Wi-Fi 设置", "Wi-Fi settings")
+        if let id = selectedDeviceID {
+            let name = deviceName?(id) ?? boardNames[id]
+            title += " · " + (name.map { $0 + " " } ?? "") + id.suffix(4)
+        }
+        if window?.title != title { window?.title = title }
     }
     func macNetworkChanged() {
         // A new association invalidates the old form and all loaded secrets.
@@ -195,6 +210,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         profilePhase = "loading"
         renderedViewMode = nil
         requestedDeviceID = nil
+        selectedDeviceID = nil
+        refreshDeviceTitle()
         keychain = PairingKeychain()
         if pairingDeviceID != nil {
             pairingDeviceID = nil
@@ -370,8 +387,9 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         }
         if let id = pairingDeviceID {
             headerLabel?.stringValue = text("设备已配对", "Device paired")
-            descriptionLabel?.stringValue = text("为设备 " + id.suffix(4) + " 设置备用 Wi-Fi（可选）。优先使用蓝牙，也可以跳过，稍后从铃铛菜单设置。",
-                                                  "Set up optional backup Wi-Fi for " + id.suffix(4) + ". Bluetooth takes priority. You can skip this and use the bell menu later.")
+            let target = (deviceName?(id).map { $0 + " " } ?? "") + id.suffix(4)
+            descriptionLabel?.stringValue = text("为设备 " + target + " 设置备用 Wi-Fi（可选）。优先使用蓝牙，也可以跳过，稍后从铃铛菜单设置。",
+                                                  "Set up optional backup Wi-Fi for " + target + ". Bluetooth takes priority. You can skip this and use the bell menu later.")
         }
         let enterprise = auth.indexOfSelectedItem == 1
         auth.isEnabled = advanced
@@ -479,24 +497,26 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             let selected = (usb + devices).filter { item in
                 guard let info = item["info"] as? [String: Any], let id = info["id"] as? String,
                       let name = WifiSetupPresentation.boardName(info["board"] as? String, english: english) else { return false }
+                if let selectedDeviceID, id != selectedDeviceID { return false }
                 boardNames[id] = name
-                if let pairingDeviceID, id != pairingDeviceID { return false }
                 return seen.insert(id).inserted
             }
             var newIds = selected.compactMap { ($0["info"] as? [String: Any])?["id"] as? String }
             if let previous, hasConnected, !editingConfiguration, !newIds.contains(previous) { newIds.append(previous) }
-            if ids != newIds {
+            refreshDeviceTitle()
+            let titles = newIds.map { (deviceName?($0) ?? boardNames[$0] ?? "") + " · " + $0.suffix(4) }
+            if ids != newIds || device.numberOfItems == 0 || (!titles.isEmpty && titles != device.itemTitles) {
                 ids = newIds; device.removeAllItems()
                 if ids.isEmpty { device.addItem(withTitle: text("请连接已配对的设备", "Connect a paired device")) }
                 else {
-                    device.addItems(withTitles: ids.map { (boardNames[$0] ?? "") + " · " + $0.suffix(4) })
+                    device.addItems(withTitles: titles)
                     if let previous, let index = ids.firstIndex(of: previous) { device.selectItem(at: index) }
                 }
             }
             if let requested = requestedDeviceID {
                 guard let index = ids.firstIndex(of: requested) else {
                     saveButton.isEnabled = false
-                    status.stringValue = text("请重新接入刚配对的设备。", "Reconnect the paired device using USB.")
+                    status.stringValue = text("请用 USB 连接所选设备。", "Connect the selected device by USB.")
                     return
                 }
                 device.selectItem(at: index); requestedDeviceID = nil
