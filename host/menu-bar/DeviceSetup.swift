@@ -80,7 +80,11 @@ enum FirmwareBoard: String, CaseIterable {
     var name: String {
         self == .waveshare ? "Waveshare ESP32-S3 Touch AMOLED 2.16" : "FoloToy AI Passport"
     }
-    var version: String { self == .waveshare ? "0.3.34" : "0.3.33" }
+    var version: String {
+        let versions = Bundle.main.object(forInfoDictionaryKey: "AgentReminderFirmwareVersions") as? [String: String]
+        // Standalone Swift tools and tests run without the menu's Info.plist.
+        return versions?[rawValue] ?? (self == .waveshare ? "0.3.34" : "0.3.33")
+    }
     var folder: String { self == .waveshare ? rawValue : "folotoy-ai-passport" }
     var files: [String] {
         self == .waveshare ? ["bootloader.bin", "partitions.bin", "boot_app0.bin", "firmware.bin"]

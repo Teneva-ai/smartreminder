@@ -6,6 +6,7 @@ struct UpdateCheck {
     struct Release {
         let revision: String
         let version: String
+        let firmware: [String: String]
     }
 
     private let defaults: UserDefaults
@@ -15,6 +16,7 @@ struct UpdateCheck {
     private(set) var lastSuccess: Date?
     private(set) var failedAt: Date?
     private(set) var latest: String?
+    private(set) var firmware: [String: String]
 
     init(installed: String, statePath: String, defaults: UserDefaults = .standard) {
         self.installed = installed
@@ -25,6 +27,7 @@ struct UpdateCheck {
         lastSuccess = cache?["lastSuccess"] as? Date
         failedAt = cache?["failedAt"] as? Date
         latest = cache?["latest"] as? String
+        firmware = cache?["firmware"] as? [String: String] ?? [:]
     }
 
     private func save() {
@@ -32,6 +35,7 @@ struct UpdateCheck {
         record["lastSuccess"] = lastSuccess
         record["failedAt"] = failedAt
         record["latest"] = latest
+        record["firmware"] = firmware
         defaults.set(record, forKey: key)
     }
 
@@ -50,6 +54,7 @@ struct UpdateCheck {
     mutating func record(_ result: Release?, at now: Date = Date()) {
         if let result {
             latest = result.version
+            firmware = result.firmware
             lastSuccess = now
             failedAt = nil
         } else {
@@ -71,6 +76,24 @@ struct UpdateCheck {
         return latest
     }
 
+    // New images arrive with the signed menu and its matching checksum manifests.
+    // Never install an older Mac build to obtain a firmware package.
+    func packageUpdate(for model: FirmwareBoard) -> String? {
+        guard let latest, Self.valid(installed), Self.valid(latest), !Self.newer(installed, than: latest),
+              let candidate = firmware[model.rawValue], Self.newer(candidate, than: model.version) else { return nil }
+        return candidate
+    }
+
+    var hasPackageUpdate: Bool {
+        FirmwareBoard.allCases.contains { packageUpdate(for: $0) != nil }
+    }
+
+    func target(for board: WirelessBoardStatus, localOnly: Bool = false) -> String? {
+        guard let current = board.onlineFirmware, let model = board.model else { return nil }
+        let candidate = localOnly ? model.version : packageUpdate(for: model) ?? model.version
+        return Self.newer(candidate, than: current) ? candidate : nil
+    }
+
     @MainActor static func query(fetch: (String, String) async throws -> Data) async throws -> Release {
         let data = try await fetch("commits/main", "application/vnd.github.sha")
         let sha = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -79,18 +102,19 @@ struct UpdateCheck {
         }
         let plist = try await fetch("contents/host/menu-bar/Info.plist?ref=\(sha)", "application/vnd.github.raw+json")
         let values = try PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any]
-        guard let version = values?["CFBundleShortVersionString"] as? String, valid(version) else {
+        guard let version = values?["CFBundleShortVersionString"] as? String, valid(version),
+              let firmware = values?["AgentReminderFirmwareVersions"] as? [String: String],
+              FirmwareBoard.allCases.allSatisfy({ valid(firmware[$0.rawValue] ?? "") }) else {
             throw URLError(.cannotDecodeContentData)
         }
-        return Release(revision: sha, version: version)
+        return Release(revision: sha, version: version, firmware: firmware)
     }
 }
 
 extension WirelessBoardStatus {
-    var firmwareUpdate: FirmwareBoard? {
+    var onlineFirmware: String? {
         guard needsPairing != true, ["usb", "ble", "wifi"].contains(transport),
-              let fw, let model,
-              UpdateCheck.newer(model.version, than: fw) else { return nil }
-        return model
+              let fw, model != nil, UpdateCheck.valid(fw) else { return nil }
+        return fw
     }
 }

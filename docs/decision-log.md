@@ -513,3 +513,28 @@ notifications in Settings. Count the listening host and services that
 prove possession of the same group key. Tailscale presence alone does
 not establish membership. Use the existing challenge exchange on menu
 demand, cache results briefly and send no cards during status checks.
+
+## 2026-12-15 — Allow for relayed Tailnet connections in the local build
+
+A verified peer took up to three seconds to authenticate over a relay.
+The one-second probe and two-second delivery deadline could hide a
+member and drop its notifications. Allow time for both requests and
+start menu refresh earlier within the existing cache lifetime. Let
+hooks return after local acceptance while the daemon continues sending.
+Keep synchronous delivery counts for callers that need them. Preserve
+per-card authentication, one-use challenges and approval cancellation.
+
+## 2026-12-15 — Unified Mac and firmware update checks in 0.5.41
+
+Extend the silent check above with per-model versions in the same
+revision-pinned Info.plist. This allows a firmware package update even
+when the Mac version is unchanged and avoids per-device network requests.
+When changing firmware, update AgentReminderFirmwareVersions, the
+standalone Swift defaults and the corresponding release images and hashes.
+A GitHub release attachment alone does not update the menu catalog.
+
+Keep the Mac installer responsible for acquiring and verifying packages.
+It installs from the freshly checked commit. Flashing remains a separate,
+explicit USB operation. Recheck the target and signed checksum manifest
+before starting the flasher. A failed check retains passive hints but can
+only offer local firmware in its results.

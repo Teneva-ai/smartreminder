@@ -121,6 +121,10 @@ echo '{"BackendState":"Stopped"}'
     assert(!JSON.stringify({ status, inbox }).includes(configA.tailnet.key));
   }
   assert.equal((await first.get('/inbox')).notifications[0].id, noteId);
+  const accepted = await first.post('/notify', { background: true, info: { title: 'Background card' } });
+  assert.equal(accepted.status, 202);
+  assert.deepEqual(await accepted.json(), { accepted: true });
+  assert((await first.get('/inbox')).notifications.some(note => note.title === 'Background card'));
 });
 
 function attach(hub, name) {
@@ -171,6 +175,46 @@ test('a Tailnet peer that missed a dismissal receives it after reconnecting', { 
   await once(peer.start(), 'listening');
   await until(() => device.last('dismiss')?.ids.includes(card.id), 1200);
   assert(!peerHub.notifications.has(card.id));
+});
+
+test('slow relay supports discovery, delivery and dismissal without holding up local decisions', { timeout: 15000 }, async t => {
+  const local = new Hub({}, ids => origin.broadcastDismissals(ids));
+  const remote = new Hub({});
+  const a = attach(local, 'local');
+  const b = attach(remote, 'remote');
+  const peer = createMesh({ listen, port: 0, key, peers: [{ address: listen }] }, remote, () => {});
+  const server = peer.start();
+  await once(server, 'listening');
+  const origin = createMesh({ listen, port: 0, key, peers: [{ address: listen, port: server.address().port }] }, local, () => {});
+  t.after(async () => {
+    a.link.close();
+    b.link.close();
+    await Promise.all([origin.close(), peer.close()]);
+  });
+  await once(origin.start(), 'listening');
+  server.prependListener('request', (req, res) => {
+    if (req.url !== '/v1/peer') return;
+    const end = res.end.bind(res);
+    res.end = (...args) => {
+      const timer = setTimeout(() => end(...args), 2150);
+      res.once('close', () => clearTimeout(timer));
+      return res;
+    };
+  });
+  const checking = origin.checkNodes();
+  const sending = origin.notify({ title: 'Slow relay', kind: 'done' });
+  const note = a.last('notify');
+  assert(note);
+  const approval = origin.approval({ title: 'Local decision' }, 10000, new EventEmitter());
+  a.decide('deny');
+  assert.equal((await approval).decision, 'deny');
+  assert.equal(await sending, 2);
+  await checking;
+  assert.equal(origin.status().nodeCount, 2);
+  assert.equal(b.last('notify').id, note.id);
+  a.dismiss([note.id]);
+  await until(() => b.last('dismiss')?.ids.includes(note.id), 600);
+  assert(!b.last('approval'));
 });
 
 test('three identical meshes share cards, accept one decision, and clear mirrors when the origin disappears', { timeout:10000 }, async t => {
