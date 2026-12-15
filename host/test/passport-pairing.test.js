@@ -1,0 +1,142 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn, execFile } = require('node:child_process');
+const run = require('node:util').promisify(execFile);
+const { once } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const net = require('node:net');
+const { setTimeout: delay } = require('node:timers/promises');
+
+for (const model of ['folotoy-passport', 'waveshare-amoled-2.16']) {
+test(model + ' A → B → A: confirm replacement once, verify the new key before Wi-Fi, then reattach silently',
+  { timeout: 18000 }, async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'passport-swap-'));
+  const id = 'AABBCCDDEEFF', key = 'ab'.repeat(32), other = { id: '112233445566', key: 'cd'.repeat(32) };
+  const read = name => fs.readFileSync(path.join(root, name), 'utf8');
+  const write = (name, value) => fs.writeFileSync(path.join(root, name), value);
+  const events = () => read('events').trim().split('\n');
+  const cfg = name => JSON.parse(read(name + '/config.json'));
+  const computer = async (name, pairedDevices) => {
+    const server = net.createServer();
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const httpPort = server.address().port;
+    await new Promise(resolve => server.close(resolve));
+    fs.mkdirSync(path.join(root, name));
+    write(name + '/config.json', JSON.stringify({ httpPort, pairedDevices, preventIdleSleep: false,
+      usb: { enabled: false }, bluetooth: { enabled: true } }));
+  };
+  await computer('A', [other, { id, key, wifiHost: 'agentreminder-aabbccddeeff.local',
+    wifiSetup: { ssid: 'Old' }, wifiAddress: '192.0.2.30' }]);
+  await computer('B', []);
+  write('key', key);
+  let child, base, token;
+  const stop = async () => {
+    if (child?.exitCode === null && !child.signalCode) {
+      const exited = once(child, 'exit');
+      child.kill();
+      await exited;
+    }
+  };
+  t.after(async () => { await stop(); fs.rmSync(root, { recursive: true, force: true }); });
+  const status = async () => (await fetch(base + '/status')).json();
+  const post = (route, body = {}) => fetch(base + route, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json', 'X-AgentReminder-Setup': token } });
+  async function attach(name, choice, expected) {
+    await stop();
+    write('events', '');
+    write('choice', choice);
+    const home = path.join(root, name);
+    base = 'http://127.0.0.1:' + cfg(name).httpPort;
+    child = spawn(process.execPath, ['--require', path.resolve(__dirname, 'fixtures/passport-usb.cjs'),
+      path.resolve(__dirname, '../agentreminder.js'), 'daemon'], { stdio: ['ignore', 'ignore', 'inherit'],
+      env: { ...process.env, HOME: home, AGENTREMINDER_HOME: home, AGENTREMINDER_TEST_MODEL: model, AGENTREMINDER_TEST_BOARD: root } });
+    for (let n = 0; n < 120; n++) {
+      if (events().includes(expected) && !(await status()).pending.length) break;
+      await delay(30);
+    }
+    assert(events().includes(expected), events().join(','));
+    token = read(name + '/menu-setup.token').trim();
+  }
+  const replace = '重新配对会替换原电脑';
+  await attach('B', 'allow', 'wifi');
+  const menu = async () => (await fetch(base + '/inbox', { headers: { 'X-AgentReminder-Setup': token } })).json();
+  assert.equal((await (await fetch(base + '/inbox')).json()).setupDevices, undefined);
+  assert.deepEqual((await menu()).setupDevices, [{ id, board: model, fw: '0.3.30', phase: 'paired' }]);
+  assert.deepEqual(events(), [replace, 'clear', 'fresh', 'wifi']);
+  const keyB = read('key');
+  assert.notEqual(keyB, key);
+  assert.equal(cfg('B').pairedDevices[0].key, keyB);
+  const old = cfg('A');
+  await attach('A', 'deny', replace);
+  await delay(1150);
+  const denied = await status();
+  assert.equal((await menu()).setupDevices[0].phase, 'retry');
+  assert.equal(denied.usbDevices[0].info.usbPairVerified, false);
+  assert.equal(denied.devices.length, 0);
+  const config = { ssid: 'Home', pass: 'test-password' };
+  for (const [url, args] of [['/wifi/prepare', { deviceId: id }], ['/wifi/configure', { deviceId: id, config }],
+    ['/raw', { t: 'wifi', ...config }]]) {
+    assert.equal((await (await post(url, args)).json()).error, 'pair-first');
+  }
+  assert.deepEqual(events(), [replace]);
+  assert.deepEqual(cfg('A'), old);
+  write('choice', 'bad-proof');
+  assert.equal((await (await post('/pair')).json()).error, 'bluetooth-pairing-not-saved');
+  assert.deepEqual(cfg('A'), old);
+  assert.equal(read('key'), keyB);
+  write('choice', 'allow');
+  assert.equal((await (await post('/pair', { deviceId: other.id })).json()).error, 'device-disconnected');
+  assert.equal((await post('/pair', { deviceId: id })).status, 200);
+  assert.deepEqual(events(), [replace, replace, replace, 'clear', 'fresh', 'wifi']);
+  const devices = cfg('A').pairedDevices;
+  assert.equal(devices.length, 2);
+  assert.deepEqual(devices.find(d => d.id === other.id), other);
+  const paired = devices.find(d => d.id === id);
+  assert.equal(paired.key, read('key'));
+  assert(![keyB, key].includes(paired.key));
+  assert.equal(paired.wifiAddress, undefined);
+  assert.equal(paired.wifiSetup.ssid, 'Test24');
+  await attach('A', 'deny', 'wifi');
+  const current = await status();
+  assert.equal(current.usbDevices[0].info.usbPairVerified, true);
+  assert(!/pairNonce|pairProof/.test(JSON.stringify(current)));
+  assert.deepEqual(events(), ['Test24', 'wifi']);
+  assert.equal(read('key'), paired.key);
+  assert.equal(current.usbDevices[0].info.board, model);
+  if (model === 'waveshare-amoled-2.16') assert.equal(paired.board, model);
+  assert.equal((await post('/inbox/test', { deviceId: other.id })).status, 409);
+  assert.deepEqual(await (await post('/inbox/test', { deviceId: id })).json(), { delivered: 1, transport: 'usb' });
+  assert.deepEqual(events(), ['Test24', 'wifi', 'notify']);
+
+  write('A/firmware-update.pid', String(process.pid));
+  const target = { deviceId: id, board: model, port: 'fixture', expectedFirmware: '0.3.30' };
+  for (const changed of [{ deviceId: other.id }, { board: 'other' }, { port: 'other' },
+    { expectedFirmware: '0.3.29' }, { expectedFirmware: undefined }]) {
+    const response = await post('/firmware/prepare', { ...target, ...changed });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, 'firmware-target-changed');
+  }
+  assert.deepEqual(await (await post('/firmware/prepare', target)).json(),
+    { ok: true, deviceId: id, expectedFirmware: '0.3.30' });
+
+  if (model === 'waveshare-amoled-2.16') {
+    // Exercise the menu script and daemon together without touching a real port.
+    write('A/firmware-update.pid', '');
+    fs.symlinkSync('/dev/null', path.join(root, 'fixture'));
+    write('mock-esptool', '#!/bin/sh\nif [ "$1" = -c ]; then exit 0; fi\necho "$@" > "$AGENTREMINDER_HOME/flashed"\n');
+    fs.chmodSync(path.join(root, 'mock-esptool'), 0o700);
+    const flash = version => run('bash', [path.resolve(__dirname, '../../flash.sh'),
+      '--menu-update', '--lang', 'en', '--board', model, '--port', path.join(root, 'fixture'),
+      '--device-id', id, '--expected-firmware', version], { env: { ...process.env,
+        AGENTREMINDER_HOME: path.join(root, 'A'), AGENTREMINDER_FLASH_PYTHON: path.join(root, 'mock-esptool') } });
+    await assert.rejects(flash('0.3.29'), /USB target changed/);
+    assert(!fs.existsSync(path.join(root, 'A/flashed')));
+    await flash(target.expectedFirmware);
+    assert.match(read('A/flashed'), /write_flash/);
+  }
+});
+}
