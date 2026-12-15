@@ -1,7 +1,8 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { spawn, execFile } = require('node:child_process');
+const run = require('node:util').promisify(execFile);
 const { once } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -64,7 +65,7 @@ test(model + ' A → B → A: confirm replacement once, verify the new key befor
   await attach('B', 'allow', 'wifi');
   const menu = async () => (await fetch(base + '/inbox', { headers: { 'X-AgentReminder-Setup': token } })).json();
   assert.equal((await (await fetch(base + '/inbox')).json()).setupDevices, undefined);
-  assert.deepEqual((await menu()).setupDevices, [{ id, board: model, phase: 'paired' }]);
+  assert.deepEqual((await menu()).setupDevices, [{ id, board: model, fw: '0.3.30', phase: 'paired' }]);
   assert.deepEqual(events(), [replace, 'clear', 'fresh', 'wifi']);
   const keyB = read('key');
   assert.notEqual(keyB, key);
@@ -112,12 +113,30 @@ test(model + ' A → B → A: confirm replacement once, verify the new key befor
   assert.deepEqual(events(), ['Test24', 'wifi', 'notify']);
 
   write('A/firmware-update.pid', String(process.pid));
-  const target = { deviceId: id, board: model, port: 'fixture' };
-  for (const changed of [{ deviceId: other.id }, { board: 'other' }, { port: 'other' }]) {
+  const target = { deviceId: id, board: model, port: 'fixture', expectedFirmware: '0.3.30' };
+  for (const changed of [{ deviceId: other.id }, { board: 'other' }, { port: 'other' },
+    { expectedFirmware: '0.3.29' }, { expectedFirmware: undefined }]) {
     const response = await post('/firmware/prepare', { ...target, ...changed });
     assert.equal(response.status, 409);
     assert.equal((await response.json()).error, 'firmware-target-changed');
   }
-  assert.deepEqual(await (await post('/firmware/prepare', target)).json(), { ok: true, deviceId: id });
+  assert.deepEqual(await (await post('/firmware/prepare', target)).json(),
+    { ok: true, deviceId: id, expectedFirmware: '0.3.30' });
+
+  if (model === 'waveshare-amoled-2.16') {
+    // Exercise the menu script and daemon together without touching a real port.
+    write('A/firmware-update.pid', '');
+    fs.symlinkSync('/dev/null', path.join(root, 'fixture'));
+    write('mock-esptool', '#!/bin/sh\nif [ "$1" = -c ]; then exit 0; fi\necho "$@" > "$AGENTREMINDER_HOME/flashed"\n');
+    fs.chmodSync(path.join(root, 'mock-esptool'), 0o700);
+    const flash = version => run('bash', [path.resolve(__dirname, '../../flash.sh'),
+      '--menu-update', '--lang', 'en', '--board', model, '--port', path.join(root, 'fixture'),
+      '--device-id', id, '--expected-firmware', version], { env: { ...process.env,
+        AGENTREMINDER_HOME: path.join(root, 'A'), AGENTREMINDER_FLASH_PYTHON: path.join(root, 'mock-esptool') } });
+    await assert.rejects(flash('0.3.29'), /USB target changed/);
+    assert(!fs.existsSync(path.join(root, 'A/flashed')));
+    await flash(target.expectedFirmware);
+    assert.match(read('A/flashed'), /write_flash/);
+  }
 });
 }

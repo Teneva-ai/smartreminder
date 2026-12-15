@@ -9,6 +9,7 @@ bootstrap_python=${AGENTREMINDER_BOOTSTRAP_PYTHON:-python3}
 check=false
 menu_update=false
 device_id=
+expected_firmware=
 lang=${AGENTREMINDER_LANG:-zh}
 say() { if [[ "$lang" == en ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
 usage() {
@@ -26,12 +27,16 @@ while (( $# )); do
     --check) check=true; shift;;
     --menu-update) menu_update=true; shift;;
     --device-id) [[ ${2:-} =~ ^[0-9A-Fa-f]{12}$ ]] || { usage >&2; exit 2; }; device_id=$2; shift 2;;
+    --expected-firmware) [[ ${2:-} =~ ^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$ ]] || { usage >&2; exit 2; }; expected_firmware=$2; shift 2;;
     -h|--help) usage; exit 0;;
     *) usage >&2; exit 2;;
   esac
 done
 
-if [[ -n "$device_id" ]] && ! "$menu_update"; then usage >&2; exit 2; fi
+if [[ -n "$device_id$expected_firmware" ]] && { ! "$menu_update" || [[ -z "$device_id" || -z "$expected_firmware" ]]; }; then
+  usage >&2
+  exit 2
+fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 case "$board" in
@@ -140,7 +145,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 if "$menu_update"; then
-  node "$host" firmware-prepare "$lang" "$device_id" "$board" "$port"
+  node "$host" firmware-prepare "$lang" "$device_id" "$board" "$port" "$expected_firmware"
 elif [[ -f "$host" ]] && command -v node >/dev/null; then
   if node "$host" stop --if-running; then
     restart_daemon=true

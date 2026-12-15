@@ -45,6 +45,9 @@ struct DeviceSetupTest {
         for english in [true, false] {
             let guide = DeviceGuideController(english: english)
             guide.packageReady = { $0 == .waveshare }
+            guide.firmwareTarget = { board, version in
+                board == .waveshare && version == "0.3.34" ? "0.4.0" : nil
+            }
             let content = guide.window!.contentView!
             let picker = content.subviews.compactMap { $0 as? NSPopUpButton }.first!
             let now = Date()
@@ -75,6 +78,9 @@ struct DeviceSetupTest {
                 guide.update(devices: [d], count: 1, writing: false)
                 precondition(guide.action == (phase == "paired" ? .finish : phase == "retry" ? .pair : nil))
                 precondition(picker.isHidden)
+                precondition(content.subviews.compactMap { $0 as? NSTextField }.contains {
+                    $0.stringValue.contains(english ? "Firmware 0.3.34" : "固件 0.3.34") && $0.stringValue.contains("0.4.0")
+                })
                 let done = content.subviews.compactMap { $0 as? NSButton }.contains { !$0.isHidden && $0.keyEquivalent == "\r" }
                 precondition(done == (phase == "paired"))
             }

@@ -19,7 +19,7 @@ bluetooth.startBluetooth = (hub, Link) => {
     const reply = data => queueMicrotask(() => link.feed(JSON.stringify(data) + '\n'));
     if (m.t === 'hello') {
       const key = fs.readFileSync(root + '/key', 'utf8');
-      reply({ t: 'hello', app: 'agentreminder', id, board: process.env.AGENTREMINDER_TEST_MODEL, wifi: 1, ble: 1,
+      reply({ t: 'hello', app: 'agentreminder', id, board: process.env.AGENTREMINDER_TEST_MODEL, fw: '0.3.30', wifi: 1, ble: 1,
         ble_paired: true, usbPairVersion: 1, pairNonce: m.pairNonce, pairProof: proof(key, m.pairNonce) });
     } else if (m.t === 'ble-pair') {
       record(m.reason);
