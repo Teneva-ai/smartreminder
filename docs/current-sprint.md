@@ -794,3 +794,14 @@ installed a simulated SmartReminder 0.6.0. It used real compilation,
 signing and CLI calls with fixture downloads and a stand-in for open.
 Live cutover, login permissions and physical devices remain unverified.
 See the [migration contract](smartreminder-migration.md).
+
+## 2026-12-15 — 0.5.45 Release package preparation
+
+The installer now fetches a commit-pinned checksum and one Release
+archive anonymously. Test fixtures cover v0.5.43 and v0.5.44 upgrades,
+SmartReminder handoff, failed downloads, checksum and installer
+mismatches, and rollback. Rebuild with `python3 host/tools/release-package.py`
+from the publishing commit. Upload the exact returned file as described
+in the [handoff](smartreminder-migration.md). The previous version's real
+CDN assets passed anonymous download and digest checks. The new package
+still requires verification against its published Release after approval.

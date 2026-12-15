@@ -14,13 +14,13 @@
 bash install.sh
 ```
 
-也可以直接从 GitHub 下载并安装。下面的命令用同一个提交安装脚本、主机程序和两套固件。
+也可以直接从 GitHub 安装，无需登录。安装器从选定提交读取 SHA-256，下载一份包含主机、菜单源码和两套固件的 Release 安装包，校验通过后才解包。若附件尚未发布或下载失败，请稍后重试。
 
 ```bash
-api=https://api.github.com/repos/popomars/agentreminder
-revision="$(curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.sha' "$api/commits/main")" &&
-curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.raw+json' \
-  "$api/contents/install.sh?ref=$revision" -o agentreminder-install.sh &&
+repo=popomars/agentreminder
+revision="$(curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/main")" &&
+[[ $revision =~ ^[a-f0-9]{40}$ ]] &&
+curl -q -fsSL --max-redirs 0 "https://raw.githubusercontent.com/$repo/$revision/install.sh" -o agentreminder-install.sh &&
   bash agentreminder-install.sh --ref "$revision"
 ```
 
@@ -37,7 +37,7 @@ curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.raw+json' \
 
 本机开发构建默认使用临时签名，更新后 macOS 可能要求重新授权定位。如有开发者签名证书，可在安装时指定环境变量 `AGENTREMINDER_SIGN_IDENTITY` 为证书完整的 40 位 SHA-1 指纹。安装器会核对并沿用选定的签名身份，签名失败会停止更新。首次切换签名后需重新确认系统授权。
 
-**微雪和 AI Passport 都优先使用低功耗蓝牙**（微雪 0.3.34、Passport 0.3.33、主机 0.5.44）。首次使用按系统提示允许蓝牙。已配对的设备升级后，插一次 USB 即可沿用原配对。铃铛菜单会显示当前通知通道和 USB 接入状态。看到「低功耗蓝牙」或「备用 Wi-Fi」后可以拔线，请确保设备有电。
+**微雪和 AI Passport 都优先使用低功耗蓝牙**（微雪 0.3.34、Passport 0.3.33、主机 0.5.45）。首次使用按系统提示允许蓝牙。已配对的设备升级后，插一次 USB 即可沿用原配对。铃铛菜单会显示当前通知通道和 USB 接入状态。看到「低功耗蓝牙」或「备用 Wi-Fi」后可以拔线，请确保设备有电。
 
 两款设备有有效读数时会显示剩余电量。微雪的绿色闪电表示正在充电。Passport 的 USB 图标表示已接入 USB 主机，不能据此判断是否正在充电。电量计未就绪时，设备会隐藏电量。
 

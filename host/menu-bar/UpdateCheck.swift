@@ -7,8 +7,11 @@ enum UpdateRepository: String, Decodable {
     case smart = "Teneva-ai/smartreminder"
     case legacy = "popomars/agentreminder"
 
-    func api(_ path: String) -> URL {
-        URL(string: "https://api.github.com/repos/\(rawValue)/\(path)")!
+    func url(_ path: String) -> URL {
+        if path.hasPrefix("raw/") {
+            return URL(string: "https://raw.githubusercontent.com/\(rawValue)/\(path.dropFirst(4))")!
+        }
+        return URL(string: "https://api.github.com/repos/\(rawValue)/\(path)")!
     }
 }
 
@@ -174,6 +177,28 @@ struct UpdateCheck {
         return Self.newer(candidate, than: current) ? candidate : nil
     }
 
+    // A merge may be visible before the matching asset has been published.
+    // Ignore asset URLs. The commit owns the digest and the installer derives
+    // the only allowed download path from it.
+    private struct PublishedRelease: Decodable {
+        struct Asset: Decodable {
+            let name, state: String
+            let digest: String?
+        }
+        let tag_name: String
+        let draft, prerelease: Bool
+        let assets: [Asset]
+
+        func ready(version: String, checksum: Data) -> Bool {
+            let fields = String(decoding: checksum, as: UTF8.self).split(separator: " ")
+            guard fields.count == 2, fields[0].range(of: #"^[a-f0-9]{64}\z"#, options: .regularExpression) != nil,
+                  !draft, !prerelease, tag_name == "v" + version else { return false }
+            let name = "AgentReminder-\(version)-\(fields[0].prefix(12)).tar"
+            guard checksum == Data("\(fields[0])  \(name)\n".utf8) else { return false }
+            return assets.contains { $0.name == name && $0.state == "uploaded" && $0.digest == "sha256:" + fields[0] }
+        }
+    }
+
     @MainActor static func query(installed: String, sources: [UpdateSource] = UpdateSource.configured,
                                  fetch: (UpdateRepository, String, String) async throws -> Data) async throws -> Release {
         for source in sources {
@@ -181,8 +206,8 @@ struct UpdateCheck {
                 let repository = source.repository
                 let data = try await fetch(repository, "git/ref/heads/\(source.branch)", "application/vnd.github+json")
                 let sha = try source.commit(data)
-                let raw = "application/vnd.github.raw+json"
-                let plist = try await fetch(repository, "contents/host/menu-bar/Info.plist?ref=\(sha)", raw)
+                let raw = "*/*"
+                let plist = try await fetch(repository, "raw/\(sha)/host/menu-bar/Info.plist", raw)
                 guard let values = try PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any],
                       values["CFBundleIdentifier"] as? String == "io.github.popomars.agentreminder.menu",
                       values["AgentReminderUpdateProtocol"] as? String == "1",
@@ -197,7 +222,11 @@ struct UpdateCheck {
                 var script: Data?
                 if upgrade {
                     guard !changes.contains(where: { newer($0.local, than: $0.remote) }) else { continue }
-                    let bytes = try await fetch(repository, "contents/install.sh?ref=\(sha)", raw)
+                    let checksum = try await fetch(repository, "raw/\(sha)/release-package.sha256", raw)
+                    let published = try await fetch(repository, "releases/tags/v\(version)", "application/vnd.github+json")
+                    let release = try JSONDecoder().decode(PublishedRelease.self, from: published)
+                    guard release.ready(version: version, checksum: checksum) else { continue }
+                    let bytes = try await fetch(repository, "raw/\(sha)/install.sh", raw)
                     guard bytes.starts(with: Data("#!/usr/bin/env bash\n# AgentReminder-Update: 1\n".utf8)) else { continue }
                     script = bytes
                 }

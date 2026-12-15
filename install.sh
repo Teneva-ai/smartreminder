@@ -173,48 +173,72 @@ if [[ "$platform" == Darwin ]]; then
   files+=(host/bluetooth/agentreminder-bluetooth)
   mkdir -p "$install_dir/host/bluetooth"
 fi
-if "$use_checkout" && [[ -f "$source_dir/host/agentreminder.js" && "$source_dir" != "$install_dir" ]]; then
-  for file in "${files[@]}"; do
-    mkdir -p "$stage/$(dirname "$file")"
-    cp "$source_dir/$file" "$stage/$file"
-  done
-else
-  github_token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
-  github_get() {
-    local endpoint=$1 media=$2
-    local options=(-q -fsSL --max-redirs 0 --connect-timeout 12 --max-time 90 --retry 2)
-    if [[ -n "$github_token" ]]; then
-      printf 'Authorization: Bearer %s\n' "$github_token" | curl "${options[@]}" -H @- \
-        -H "Accept: $media" "https://api.github.com/repos/$repo/$endpoint"
-    else
-      curl "${options[@]}" -H "Accept: $media" "https://api.github.com/repos/$repo/$endpoint"
-    fi
+# The old and new menu both pass a full SHA. Only interactive branch/tag
+# installs need to spend a REST request resolving a ref.
+if ! "$use_checkout" || [[ ! -f "$source_dir/host/agentreminder.js" || "$source_dir" == "$install_dir" ]]; then
+  options=(-q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 12 --max-time 120 --retry 2)
+  sha=$ref
+  if [[ ! $sha =~ ^[a-f0-9]{40}$ ]]; then
+    sha=$(curl "${options[@]}" --max-redirs 0 -H 'Accept: application/vnd.github.sha' \
+      "https://api.github.com/repos/$repo/commits/$ref")
+    [[ $sha =~ ^[a-f0-9]{40}$ ]] || exit 1
+  fi
+  # Authenticate the package against the selected commit, independently
+  # of the mutable Release assets. Never take a download URL from metadata.
+  curl "${options[@]}" --max-redirs 0 --max-filesize 512 \
+    "https://raw.githubusercontent.com/$repo/$sha/release-package.sha256" > "$stage/checksum"
+  record=$(cat "$stage/checksum")
+  pattern='^([0-9a-f]{64})  (AgentReminder-([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})-([0-9a-f]{12})\.tar)$'
+  if [[ ! $record =~ $pattern ]]; then echo 'Invalid release-package.sha256' >&2; exit 1; fi
+  digest=${BASH_REMATCH[1]}
+  asset=${BASH_REMATCH[2]}
+  version=${BASH_REMATCH[3]}
+  prefix=${BASH_REMATCH[4]}
+  if [[ ${digest:0:12} != "$prefix" || ( -n "$expected_version" && $version != "$expected_version" ) ]]; then
+    echo 'Inconsistent package version or digest.' >&2; exit 1
+  fi
+  expected_version=$version
+  download_package() {
+    local url=$1 output=$2 redirect
+    # Release assets normally redirect to a signed GitHub CDN URL. Do not
+    # follow arbitrary redirects or send any GitHub credentials.
+    redirect=$(curl -q -fsS --proto '=https' --connect-timeout 12 --max-time 120 --retry 2 \
+      --max-filesize 67108864 -o "$output" -w '%{redirect_url}' "$url") || return 1
+    case "$redirect" in
+      '') return 0;;
+      https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*)
+        curl "${options[@]}" --max-redirs 0 --max-filesize 67108864 "$redirect" > "$output";;
+      *) return 1;;
+    esac
   }
-  sha="$(github_get "commits/$ref" application/vnd.github.sha)" || {
-    if [[ -z "$github_token" ]] && command -v gh >/dev/null; then
-      github_token="$(gh auth token 2>/dev/null || true)"
-    fi
-    if [[ -z "$github_token" ]] || ! sha="$(github_get "commits/$ref" application/vnd.github.sha)"; then
-      say '无法读取 GitHub 提交。请检查网络和版本号。需要认证时，设置 GH_TOKEN 后重试。' \
-          'Could not read the GitHub revision. Check the network and ref, or set GH_TOKEN if authentication is required.' >&2
-      exit 1
-    fi
-  }
-  if [[ ! $sha =~ ^[a-f0-9]{40}$ || ( $ref =~ ^[a-f0-9]{40}$ && $ref != "$sha" ) ]]; then say 'GitHub 没有返回有效的提交 SHA。' 'GitHub did not return a valid commit SHA.' >&2; exit 1; fi
-  for file in "${files[@]}"; do
-    mkdir -p "$stage/$(dirname "$file")"
-    github_get "contents/$file?ref=$sha" application/vnd.github.raw+json > "$stage/$file"
-  done
+  if ! download_package "https://github.com/$repo/releases/download/v$version/$asset" "$stage/package.tar"; then
+    say '完整安装包暂不可用，请稍后重试。' 'Release package unavailable. Please try again later.' >&2
+    exit 1
+  fi
+  actual=$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256")
+    .update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$stage/package.tar")
+  if [[ $actual != "$digest" ]]; then
+    say '安装包 SHA-256 校验失败。' 'Release package SHA-256 mismatch.' >&2; exit 1
+  fi
+  source_dir="$stage/package"
+  mkdir "$source_dir"
+  # The builder emits regular files only. Reject links, devices and
+  # non-relative paths before extracting into a private empty directory.
+  tar -tvf "$stage/package.tar" | awk 'substr($0,1,1) != "-" {exit 1}'
+  tar -tf "$stage/package.tar" | awk '!/^[A-Za-z0-9_-][A-Za-z0-9._\/-]*$/ || /(^|\/)\.\.(\/|$)/ || seen[$0]++ {exit 1}'
+  tar -xf "$stage/package.tar" -C "$source_dir"
+  cmp -s "${BASH_SOURCE[0]}" "$source_dir/install.sh" || { echo 'Installer mismatch.' >&2; exit 1; }
+  grep -Fxq "const VERSION = '$version';" "$source_dir/host/agentreminder.js" || exit 1
 fi
+for file in "${files[@]}"; do
+  mkdir -p "$stage/$(dirname "$file")"
+  cp "$source_dir/$file" "$stage/$file"
+done
 # Fetch runtime modules only when the selected revision uses them.
 for module in tailnet workbuddy codex-hooks wifi; do
   if grep -Fq "require('./$module')" "$stage/host/agentreminder.js"; then
     file="host/$module.js"
-    if [[ -n ${sha:-} ]]; then
-      github_get "contents/$file?ref=$sha" application/vnd.github.raw+json > "$stage/$file"
-    else
-      cp "$source_dir/$file" "$stage/$file"
-    fi
+    cp "$source_dir/$file" "$stage/$file"
     node --check "$stage/$file"
     files+=("$file")
   fi
@@ -236,11 +260,7 @@ fi
 if "$menu_bar"; then
   mkdir -p "$stage/menu-bar"
   for file in Main.swift Info.plist; do
-    if [[ -n $sha ]]; then
-      github_get "contents/host/menu-bar/$file?ref=$sha" application/vnd.github.raw+json > "$stage/menu-bar/$file"
-    else
-      cp "$source_dir/host/menu-bar/$file" "$stage/menu-bar/$file"
-    fi
+    cp "$source_dir/host/menu-bar/$file" "$stage/menu-bar/$file"
   done
   if "$init_tailnet" && ! grep -Fq -- '--init-tailnet' "$stage/menu-bar/Main.swift"; then
     say '所选版本不支持 --init-tailnet。' 'The selected revision does not support --init-tailnet.' >&2
@@ -285,9 +305,9 @@ if "$menu_bar"; then
       cp "$menu_path/Contents/Info.plist" "$stage/current.plist"
       plutil -convert json -o "$stage/current.json" "$stage/current.plist"
     fi
-    node - "$stage" "$expected_version" <<'JS'
+    node - "$stage" "$expected_version" "$pinned" <<'JS'
 const fs = require('node:fs');
-const [stage, expected] = process.argv.slice(2);
+const [stage, expected, pinned] = process.argv.slice(2);
 const next = require(stage + '/catalog.json');
 const version = next.CFBundleShortVersionString;
 const host = fs.readFileSync(stage + '/host/agentreminder.js', 'utf8');
@@ -300,7 +320,7 @@ if (fs.existsSync(stage + '/current.json')) {
   const delta = compare(version, current.CFBundleShortVersionString);
   const changes = Object.entries(current.AgentReminderFirmwareVersions || {}).map(([key, value]) =>
     compare(next.AgentReminderFirmwareVersions?.[key] || '0.0.0', value));
-  if (delta < 0 || changes.some(n => n < 0) || (expected && !delta && !changes.some(n => n > 0))) {
+  if (delta < 0 || changes.some(n => n < 0) || (pinned === "true" && !delta && !changes.some(n => n > 0))) {
     throw Error('Refusing stale update or downgrade');
   }
 }
@@ -335,39 +355,23 @@ JS
     for privacy_language in en zh-Hans; do
       privacy_file="host/menu-bar/$privacy_language.lproj/InfoPlist.strings"
       mkdir -p "$menu_contents/Resources/$privacy_language.lproj"
-      if [[ -n $sha ]]; then
-        github_get "contents/$privacy_file?ref=$sha" application/vnd.github.raw+json > "$menu_contents/Resources/$privacy_language.lproj/InfoPlist.strings"
-      else
-        cp "$source_dir/$privacy_file" "$menu_contents/Resources/$privacy_language.lproj/InfoPlist.strings"
-      fi
+      cp "$source_dir/$privacy_file" "$menu_contents/Resources/$privacy_language.lproj/InfoPlist.strings"
     done
   fi
   menu_sources=("$stage/menu-bar/Main.swift")
   if grep -Fq 'UpdateCheck' "$stage/menu-bar/Main.swift"; then
-    if [[ -n $sha ]]; then
-      github_get "contents/host/menu-bar/UpdateCheck.swift?ref=$sha" application/vnd.github.raw+json > "$stage/menu-bar/UpdateCheck.swift"
-    else
-      cp "$source_dir/host/menu-bar/UpdateCheck.swift" "$stage/menu-bar/UpdateCheck.swift"
-    fi
+    cp "$source_dir/host/menu-bar/UpdateCheck.swift" "$stage/menu-bar/UpdateCheck.swift"
     menu_sources+=("$stage/menu-bar/UpdateCheck.swift")
   fi
   if grep -Fq 'DeviceGuideController' "$stage/menu-bar/Main.swift"; then
-    if [[ -n $sha ]]; then
-      github_get "contents/host/menu-bar/DeviceSetup.swift?ref=$sha" application/vnd.github.raw+json > "$stage/menu-bar/DeviceSetup.swift"
-    else
-      cp "$source_dir/host/menu-bar/DeviceSetup.swift" "$stage/menu-bar/DeviceSetup.swift"
-    fi
+    cp "$source_dir/host/menu-bar/DeviceSetup.swift" "$stage/menu-bar/DeviceSetup.swift"
     menu_sources+=("$stage/menu-bar/DeviceSetup.swift")
     for model in waveshare-amoled-2.16 folotoy-ai-passport; do
       cp "$stage/firmware/release/$model/SHA256SUMS" "$menu_contents/Resources/$model.sha256"
     done
   fi
   if grep -Fq 'WifiSettingsController' "$stage/menu-bar/Main.swift"; then
-    if [[ -n $sha ]]; then
-      github_get "contents/host/menu-bar/WiFiSettings.swift?ref=$sha" application/vnd.github.raw+json > "$stage/menu-bar/WiFiSettings.swift"
-    else
-      cp "$source_dir/host/menu-bar/WiFiSettings.swift" "$stage/menu-bar/WiFiSettings.swift"
-    fi
+    cp "$source_dir/host/menu-bar/WiFiSettings.swift" "$stage/menu-bar/WiFiSettings.swift"
     menu_sources+=("$stage/menu-bar/WiFiSettings.swift")
   fi
   xcrun swiftc -O -parse-as-library -target "$(uname -m)-apple-macos13" -module-cache-path "$stage/swift-cache" \
@@ -393,7 +397,6 @@ JS
   fi
   codesign --verify --strict "$stage/$menu_app"
 fi
-unset github_token
 node --check "$stage/host/agentreminder.js"
 node --check "$stage/host/uninstall.js"
 node --check "$stage/host/bluetooth.js"

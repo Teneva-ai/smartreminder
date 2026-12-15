@@ -45,18 +45,38 @@ struct UpdateCheckTest {
         for wrong in [reference(sha), reference("abc", branch: "release/stable")] {
             precondition((try? sources[0].commit(wrong)) == nil)
         }
+        let digest = String(repeating: "c", count: 64)
+        func package(_ version: String, path: String, fault: String = "") throws -> Data {
+            let name = "AgentReminder-\(version)-\(digest.prefix(12)).tar"
+            if path.hasSuffix("Info.plist") { return try catalog(version) }
+            if path.hasSuffix("release-package.sha256") {
+                return fault == "bad checksum" ? Data() : Data("\(digest)  \(name)\n".utf8)
+            }
+            if path == "releases/tags/v" + version {
+                let asset = ["name": name, "state": "uploaded", "digest": fault == "wrong digest" ? "" : "sha256:" + digest]
+                return try JSONSerialization.data(withJSONObject: [
+                    "tag_name": fault == "wrong tag" ? "v0.0.1" : "v" + version,
+                    "draft": fault == "draft", "prerelease": fault == "preview",
+                    "assets": fault == "missing package" ? [] : [asset]])
+            }
+            precondition(path.hasSuffix("/install.sh"))
+            return fault == "missing installer" ? Data() : script
+        }
         var paths: [String] = []
         let result = try await UpdateCheck.query(installed: updates.installed, sources: sources) { repo, path, accept in
             precondition(repo == .smart)
             paths.append(path)
             if path == "git/ref/heads/release/stable" { return reference(sha, branch: "release/stable") }
-            precondition(accept == "application/vnd.github.raw+json")
-            return path.contains("Info.plist") ? try catalog("0.5.10") : script
+            if path.hasPrefix("raw/") {
+                precondition(accept == "*/*" && repo.url(path).host == "raw.githubusercontent.com")
+            }
+            return try package("0.5.10", path: path)
         }
-        precondition(paths == ["git/ref/heads/release/stable", "contents/host/menu-bar/Info.plist?ref=\(sha)",
-                               "contents/install.sh?ref=\(sha)"])
+        precondition(paths == ["git/ref/heads/release/stable", "raw/\(sha)/host/menu-bar/Info.plist",
+                               "raw/\(sha)/release-package.sha256", "releases/tags/v0.5.10", "raw/\(sha)/install.sh"])
         precondition(result.installer == script && result.repository == .smart && result.metadataHash.count == 64)
-        for fault in ["empty", "README", "offline", "bad catalog", "missing installer"] {
+        for fault in ["empty", "README", "offline", "bad catalog", "missing installer", "draft", "preview",
+                      "missing package", "bad checksum", "wrong digest", "wrong tag"] {
             let fallback = try await UpdateCheck.query(installed: updates.installed) { repo, path, _ in
                 if repo == .smart {
                     if fault == "offline" { throw URLError(.timedOut) }
@@ -64,11 +84,11 @@ struct UpdateCheckTest {
                     if path == "git/ref/heads/main" { return reference(String(repeating: "b", count: 40)) }
                     if fault == "README" { throw URLError(.fileDoesNotExist) }
                     if fault == "bad catalog" { return try catalog("preview") }
-                    return path.contains("Info.plist") ? try catalog("0.5.11") : Data()
+                    return try package("0.5.11", path: path, fault: fault)
                 }
                 if path == "git/ref/heads/main" { return reference(sha) }
-                precondition(path.hasSuffix(sha))
-                return path.contains("Info.plist") ? try catalog("0.5.10") : script
+                precondition(path.hasPrefix("raw/\(sha)/") || path == "releases/tags/v0.5.10")
+                return try package("0.5.10", path: path)
             }
             precondition(fallback.repository == .legacy && fallback.revision == sha && fallback.installer == script)
         }
