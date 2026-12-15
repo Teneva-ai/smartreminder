@@ -1,0 +1,93 @@
+import AppKit
+
+@main
+struct DeviceSetupTest {
+    @MainActor static func main() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let marker = root.appendingPathComponent("seen")
+        precondition(!GuideStage.autoStart(marker: marker, paired: false, skip: true))
+        precondition(GuideStage.autoStart(marker: marker, paired: false, skip: false))
+        precondition(!GuideStage.autoStart(marker: marker, paired: false, skip: false))
+        let existing = root.appendingPathComponent("existing")
+        precondition(!GuideStage.autoStart(marker: existing, paired: true, skip: false))
+        precondition(!GuideStage.autoStart(marker: existing, paired: false, skip: false))
+
+        for model in FirmwareBoard.allCases {
+            let manifest = try Data(contentsOf: URL(fileURLWithPath: "firmware/release/\(model.folder)/SHA256SUMS"))
+            let package = try FirmwarePackage(board: model, root: root, manifest: manifest)
+            precondition(!package.ready)
+            do {
+                try await package.restore { _ in Data("damaged".utf8) }
+                fatalError("accepted corrupt data")
+            } catch { precondition(!package.ready) }
+            try await package.restore { try Data(contentsOf: URL(fileURLWithPath: $0)) }
+            precondition(package.ready)
+            do {
+                try await package.restore { _ in Data() }
+                fatalError("replaced working package")
+            } catch { precondition(package.ready) }
+        }
+        let status = WirelessBoardStatus(board: FirmwareBoard.waveshare.rawValue, id: "00112233ABCD",
+            transport: "ble", usb: true, bluetooth: true, bluetoothState: "connected", wifiSaved: true,
+            needsPairing: nil, batteryPercent: 0, batteryPower: "charging")
+        precondition(status.title(english: false) == "微雪 ABCD  ·  低功耗蓝牙  ·  USB 已接入  ·  0%  ·  充电中")
+        let passport = WirelessBoardStatus(board: nil, id: "001122334455", transport: "wifi",
+            usb: false, bluetooth: true, bluetoothState: "unavailable", wifiSaved: true,
+            needsPairing: nil, batteryPercent: 100, batteryPower: "usb-host")
+        precondition(passport.title(english: true) == "AI Passport 4455  ·  Backup Wi-Fi  ·  USB attached  ·  100%")
+        precondition(GuideStage.resolve(devices: nil, count: 1, elapsed: 100, writing: false, restarting: false) == .connecting)
+        print("Guide policy, firmware verification, recovery and device rows passed")
+        guard CommandLine.arguments.contains("--appkit") else { return }
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        print("Espressif USB boards detected", attachedEspressifBoards())
+        for english in [true, false] {
+            let guide = DeviceGuideController(english: english)
+            guide.packageReady = { $0 == .waveshare }
+            guide.firmwareTarget = { board, version in
+                board == .waveshare && version == "0.3.34" ? "0.4.0" : nil
+            }
+            let content = guide.window!.contentView!
+            let picker = content.subviews.compactMap { $0 as? NSPopUpButton }.first!
+            let now = Date()
+            guide.update(devices: [], count: 0, writing: false)
+            precondition(guide.stage == .unplugged)
+            guide.update(devices: [], count: 2, writing: false)
+            precondition(guide.stage == .multiple && guide.action == nil)
+            guide.update(devices: [], count: 1, writing: false, now: now)
+            precondition(guide.stage == .detecting && guide.action == nil)
+            guide.update(devices: [], count: 1, writing: false, now: now.addingTimeInterval(10))
+            precondition(guide.stage == .choose && !picker.isHidden && guide.action == nil)
+            func pick(_ index: Int) {
+                picker.selectItem(at: index)
+                picker.sendAction(picker.action, to: picker.target)
+            }
+            pick(2)
+            precondition(guide.action == .download(.passport))
+            guide.downloaded(true)
+            precondition(guide.action == .install(.passport))
+            pick(1)
+            precondition(guide.action == .install(.waveshare))
+            guide.update(devices: [], count: 1, writing: true)
+            precondition(guide.stage == .flashing && guide.action == nil)
+            guide.flashed()
+            precondition(guide.stage == .restarting)
+            for phase in ["confirm", "retry", "syncing", "paired"] {
+                let d = SetupDevice(id: "ABCDEF001234", board: FirmwareBoard.waveshare.rawValue, fw: "0.3.34", phase: phase)
+                guide.update(devices: [d], count: 1, writing: false)
+                precondition(guide.action == (phase == "paired" ? .finish : phase == "retry" ? .pair : nil))
+                precondition(picker.isHidden)
+                precondition(content.subviews.compactMap { $0 as? NSTextField }.contains {
+                    $0.stringValue.contains(english ? "Firmware 0.3.34" : "固件 0.3.34") && $0.stringValue.contains("0.4.0")
+                })
+                let done = content.subviews.compactMap { $0 as? NSButton }.contains { !$0.isHidden && $0.keyEquivalent == "\r" }
+                precondition(done == (phase == "paired"))
+            }
+            guide.update(devices: [], count: 0, writing: false)
+            precondition(guide.action == nil && picker.indexOfSelectedItem == 0)
+            guide.close()
+        }
+        print("AppKit guide transitions and controls passed")
+    }
+}

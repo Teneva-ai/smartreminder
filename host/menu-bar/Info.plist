@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>io.github.popomars.agentreminder.menu</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
+  <key>AgentReminderLocalizedPrivacy</key><true/>
+  <key>CFBundleName</key><string>SmartReminder</string>
+  <key>CFBundleDisplayName</key><string>SmartReminder</string>
+  <key>CFBundleExecutable</key><string>AgentReminder</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>47</string>
+  <key>CFBundleShortVersionString</key><string>0.6.0</string>
+  <key>AgentReminderUpdateProtocol</key><string>1</string>
+  <key>AgentReminderFirmwareVersions</key>
+  <dict>
+    <key>waveshare-amoled-2.16</key><string>0.3.34</string>
+    <key>folotoy-passport</key><string>0.3.33</string>
+  </dict>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSUIElement</key><true/>
+  <key>AgentReminderSupportsLoginItem</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>AgentReminderSupportsWifi</key><true/>
+  <key>AgentReminderSupportsEnterpriseWifi</key><true/>
+  <key>NSLocationUsageDescription</key>
+  <string>macOS requires Location permission to read Wi-Fi names and scan access points. SmartReminder uses it for device Wi-Fi setup and does not request location coordinates.</string>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>macOS requires Location permission to read Wi-Fi names and scan access points. SmartReminder uses it for device Wi-Fi setup and does not request location coordinates.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>SmartReminder uses Bluetooth to send notifications and approvals to your paired devices.</string>
+</dict>
+</plist>
