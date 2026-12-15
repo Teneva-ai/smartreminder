@@ -1,9 +1,22 @@
 #!/usr/bin/env bash
+# AgentReminder-Update: 1
 set -euo pipefail
 umask 077
 
-repo=popomars/agentreminder
-ref=main
+# Release policy. Keep this self-contained for older menus that download
+# only install.sh and pass --ref SHA without a repository.
+primary_repo=Teneva-ai/smartreminder
+primary_branch=main
+fallback_repo=popomars/agentreminder
+fallback_branch=main
+# This copy ships in the fallback repository. Its --ref-only entry point
+# must resolve against the publisher, independently of future check priority.
+publisher=$fallback_repo
+repo=
+ref=$fallback_branch
+expected_version=
+plist_hash=
+pinned=false
 use_checkout=true
 platform=$(uname -s)
 pair=true
@@ -30,8 +43,13 @@ while (( $# )); do
     --agent)
       case "${2:-}" in codex|claude|dsh|workbuddy) agents+=("$2");; *) usage >&2; exit 2;; esac
       shift 2;;
+    --repository)
+      case "${2:-}" in "$primary_repo"|"$fallback_repo") repo=$2;; *) usage >&2; exit 2;; esac
+      pinned=true; shift 2;;
+    --expected-version) expected_version=${2:-}; pinned=true; shift 2;;
+    --plist-sha256) plist_hash=${2:-}; pinned=true; shift 2;;
     --ref)
-      if [[ ! ${2:-} =~ ^[A-Za-z0-9._/-]+$ ]]; then usage >&2; exit 2; fi
+      if [[ ! ${2:-} =~ ^[A-Za-z0-9._/-]+$ || $2 == *..* || $2 == /* ]]; then usage >&2; exit 2; fi
       ref=$2; use_checkout=false
       shift 2;;
     --flash) flash=true; shift;;
@@ -52,6 +70,13 @@ while (( $# )); do
     *) usage >&2; exit 2;;
   esac
 done
+
+if "$pinned" && { "$use_checkout" || ! "$menu_bar" || [[ -z $repo || ! $ref =~ ^[a-f0-9]{40}$ ||
+    ! $expected_version =~ ^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$ || ! $plist_hash =~ ^[a-f0-9]{64}$ ]]; }; then
+  usage >&2; exit 2
+fi
+
+repo=${repo:-$publisher}
 
 case "$platform" in Darwin|Linux) ;; *) say '目前安装脚本支持 macOS 和 Linux。' 'The installer supports macOS and Linux.' >&2; exit 1;; esac
 command -v node >/dev/null && node -e 'process.exit(+process.versions.node.split(".")[0] < 18 ? 1 : 0)' || {
@@ -95,7 +120,28 @@ install_dir="${AGENTREMINDER_HOME:-"$HOME/.agentreminder"}/app"
 mkdir -p "$install_dir/host/tools" "$install_dir/integrations/dsh"
 stage="$(mktemp -d "$install_dir/.install.XXXXXXXX")"
 menu_stage=
-trap 'rm -rf "$stage"; if [[ -n "$menu_stage" && ! -e "$menu_stage/previous.app" && ! -L "$menu_stage/previous.app" ]]; then rm -rf "$menu_stage"; fi' EXIT
+# Restore the runtime as well as the bundle if activation fails. Keep
+# the backup on disk if an I/O error prevents restoration.
+replaced=()
+cleanup() {
+  local status=$? file
+  trap - EXIT
+  if (( status != 0 )); then
+    for file in "${replaced[@]+"${replaced[@]}"}"; do
+      if [[ -e "$stage/previous/$file" || -L "$stage/previous/$file" ]]; then
+        mv -f "$stage/previous/$file" "$install_dir/$file"
+      else
+        rm -f "$install_dir/$file"
+      fi
+    done
+  fi
+  rm -rf "$stage"
+  if [[ -n "$menu_stage" && ! -e "$menu_stage/previous.app" && ! -L "$menu_stage/previous.app" ]]; then
+    rm -rf "$menu_stage"
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
 source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 sha=
 files=(uninstall.sh host/uninstall.js host/agentreminder.js host/bluetooth.js host/codex-approval-proxy.js host/codex-approval-cli host/open-codex.sh host/configure-codex-dock.js
@@ -136,11 +182,12 @@ else
   github_token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
   github_get() {
     local endpoint=$1 media=$2
+    local options=(-q -fsSL --max-redirs 0 --connect-timeout 12 --max-time 90 --retry 2)
     if [[ -n "$github_token" ]]; then
-      printf 'Authorization: Bearer %s\n' "$github_token" | curl -fsS --retry 2 -H @- \
+      printf 'Authorization: Bearer %s\n' "$github_token" | curl "${options[@]}" -H @- \
         -H "Accept: $media" "https://api.github.com/repos/$repo/$endpoint"
     else
-      curl -fsS --retry 2 -H "Accept: $media" "https://api.github.com/repos/$repo/$endpoint"
+      curl "${options[@]}" -H "Accept: $media" "https://api.github.com/repos/$repo/$endpoint"
     fi
   }
   sha="$(github_get "commits/$ref" application/vnd.github.sha)" || {
@@ -153,7 +200,7 @@ else
       exit 1
     fi
   }
-  if [[ ! $sha =~ ^[a-f0-9]{40}$ ]]; then say 'GitHub 没有返回有效的提交 SHA。' 'GitHub did not return a valid commit SHA.' >&2; exit 1; fi
+  if [[ ! $sha =~ ^[a-f0-9]{40}$ || ( $ref =~ ^[a-f0-9]{40}$ && $ref != "$sha" ) ]]; then say 'GitHub 没有返回有效的提交 SHA。' 'GitHub did not return a valid commit SHA.' >&2; exit 1; fi
   for file in "${files[@]}"; do
     mkdir -p "$stage/$(dirname "$file")"
     github_get "contents/$file?ref=$sha" application/vnd.github.raw+json > "$stage/$file"
@@ -225,6 +272,40 @@ if "$menu_bar"; then
       exit 1
     fi
   fi
+  # Verify the checked catalog and host before compiling or changing live files.
+  staged_plist="$stage/menu-bar/Info.plist"
+  if "$pinned"; then
+    [[ "$(shasum -a 256 "$staged_plist" | cut -d' ' -f1)" == "$plist_hash" ]] || {
+      echo 'Update catalog checksum mismatch.' >&2; exit 1
+    }
+  fi
+  if [[ -n $sha ]]; then
+    plutil -convert json -o "$stage/catalog.json" "$staged_plist"
+    if [[ -f "$menu_path/Contents/Info.plist" ]]; then
+      cp "$menu_path/Contents/Info.plist" "$stage/current.plist"
+      plutil -convert json -o "$stage/current.json" "$stage/current.plist"
+    fi
+    node - "$stage" "$expected_version" <<'JS'
+const fs = require('node:fs');
+const [stage, expected] = process.argv.slice(2);
+const next = require(stage + '/catalog.json');
+const version = next.CFBundleShortVersionString;
+const host = fs.readFileSync(stage + '/host/agentreminder.js', 'utf8');
+if (next.CFBundleIdentifier !== 'io.github.popomars.agentreminder.menu' ||
+    !/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(version) || (expected && version !== expected) ||
+    host.match(/^const VERSION = '([^']+)';$/m)?.[1] !== version) throw Error('Inconsistent release');
+if (fs.existsSync(stage + '/current.json')) {
+  const current = require(stage + '/current.json');
+  const compare = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+  const delta = compare(version, current.CFBundleShortVersionString);
+  const changes = Object.entries(current.AgentReminderFirmwareVersions || {}).map(([key, value]) =>
+    compare(next.AgentReminderFirmwareVersions?.[key] || '0.0.0', value));
+  if (delta < 0 || changes.some(n => n < 0) || (expected && !delta && !changes.some(n => n > 0))) {
+    throw Error('Refusing stale update or downgrade');
+  }
+}
+JS
+  fi
   # An ad hoc signature identifies a single build. Only reuse a developer
   # identity explicitly chosen for this app and verified against its leaf.
   signing_identity=${AGENTREMINDER_SIGN_IDENTITY:-}
@@ -243,6 +324,13 @@ if "$menu_bar"; then
   menu_contents="$stage/$menu_app/Contents"
   mkdir -p "$menu_contents/MacOS" "$menu_contents/Resources"
   cp "$stage/menu-bar/Info.plist" "$menu_contents/Info.plist"
+  node - "$primary_repo" "$primary_branch" "$fallback_repo" "$fallback_branch" > "$menu_contents/Resources/UpdateSources.json" <<'JS'
+const [primary, branch, fallback, fallbackBranch] = process.argv.slice(2);
+console.log(JSON.stringify([
+  { provider: 'github', repository: primary, branch },
+  { provider: 'github', repository: fallback, branch: fallbackBranch },
+]));
+JS
   if grep -Fq 'AgentReminderLocalizedPrivacy' "$stage/menu-bar/Info.plist"; then
     for privacy_language in en zh-Hans; do
       privacy_file="host/menu-bar/$privacy_language.lproj/InfoPlist.strings"
@@ -290,13 +378,13 @@ if "$menu_bar"; then
      [[ -z "$checkout_changes" ]]; then
     installed_revision="$(git -C "$source_dir" rev-parse HEAD 2>/dev/null || true)"
   fi
-  node - "$(cd "$install_dir" && pwd -P)" "$lang" "$(command -v node)" "$(command -v python3)" "$installed_revision" "$signing_identity" > "$menu_contents/Resources/Installation.json" <<'JS'
+  node - "$(cd "$install_dir" && pwd -P)" "$lang" "$(command -v node)" "$(command -v python3)" "$installed_revision" "$signing_identity" "$repo" > "$menu_contents/Resources/Installation.json" <<'JS'
 const path = require('node:path');
-const [installDir, language, node, python, revision, signingIdentity] = process.argv.slice(2);
+const [installDir, language, node, python, revision, signingIdentity, repository] = process.argv.slice(2);
 console.log(JSON.stringify({
   node: path.resolve(node), python: path.resolve(python), statePath: path.resolve(installDir, '..'), language,
   ...(signingIdentity ? { signingIdentity } : {}),
-  ...(/^[a-f0-9]{40}$/.test(revision) ? { revision } : {}),
+  ...(/^[a-f0-9]{40}$/.test(revision) ? { revision, repository } : {}),
 }));
 JS
   codesign --sign "${signing_identity:--}" "$stage/$menu_app"
@@ -318,8 +406,19 @@ if "$menu_bar"; then
 elif "$flash"; then
   AGENTREMINDER_LANG="$lang" bash "$stage/flash.sh" --check ${board_args[@]+"${board_args[@]}"}
 fi
+# An old menu may still have a checked result while another update compiles.
+if [[ -f "$stage/current.plist" ]] && ! cmp -s "$stage/current.plist" "$menu_path/Contents/Info.plist"; then
+  echo 'Installed version changed. Check for updates again.' >&2
+  exit 1
+fi
 for file in "${files[@]}"; do
   mkdir -p "$install_dir/$(dirname "$file")"
+  if [[ -e "$install_dir/$file" || -L "$install_dir/$file" ]]; then
+    [[ -f "$install_dir/$file" ]] || exit 1
+    mkdir -p "$stage/previous/$(dirname "$file")"
+    cp -pP "$install_dir/$file" "$stage/previous/$file"
+  fi
+  replaced+=("$file")
   mv "$stage/$file" "$install_dir/$file"
 done
 chmod 700 "$install_dir/uninstall.sh" "$install_dir/host/codex-approval-cli" "$install_dir/host/open-codex.sh"

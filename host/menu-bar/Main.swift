@@ -10,6 +10,7 @@ private struct Installation: Decodable {
     let node: String
     let python: String?
     let revision: String?
+    var repository: String?
     let statePath: String
     let language: String
 
@@ -1029,14 +1030,14 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         redraw()
     }
 
-    private func fetchUpdateMetadata(_ path: String, accept: String) async throws -> Data {
-        let url = URL(string: "https://api.github.com/repos/popomars/agentreminder/\(path)")!
+    private func fetchUpdateMetadata(_ repository: UpdateRepository, _ path: String, accept: String) async throws -> Data {
+        let url = repository.api(path)
         var request = URLRequest(url: url)
         request.timeoutInterval = 12
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(accept, forHTTPHeaderField: "Accept")
-        let (data, result) = try await URLSession.shared.data(for: request)
-        guard let response = result as? HTTPURLResponse, response.statusCode == 200 else {
+        let (data, result) = try await UpdateTransport.session.data(for: request)
+        guard let response = result as? HTTPURLResponse, response.url == url, response.statusCode == 200 else {
             throw URLError(.badServerResponse)
         }
         return data
@@ -1051,9 +1052,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func checkForUpdates() { checkUpdates(manual: true) }
 
     private enum UpdateAction {
-        case install(String)
+        case install(UpdateCheck.Release)
         case flash(WirelessBoardStatus)
-        case instructions(String)
+        case instructions(UpdateCheck.Release)
     }
 
     // Only a fresh result can authorize a download. A failed request still lets
@@ -1070,9 +1071,6 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let english = installation.language == "en"
         let appUpdate = result != nil && updates.available != nil
         let packages = FirmwareBoard.allCases.filter { result != nil && updates.packageUpdate(for: $0) != nil }
-        let changed = result.map { release in
-            release.version == updates.installed && installation.revision.map { $0 != release.revision } == true
-        } == true
         let install = appUpdate || !packages.isEmpty
         let mac = label("Mac 服务", "Mac service") + "  " + updates.installed
         if let result {
@@ -1117,7 +1115,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if needsUSB {
             lines.append(label("请用 USB 只连接一台待更新设备，然后从设备菜单更新。", "Connect one target by USB, then update it from its device menu."))
         }
-        if let result, install || (changed && !hasDeviceUpdate) {
+        if let result, install {
             for model in packages {
                 let name = model == .waveshare ? label("微雪", "Waveshare") : "AI Passport"
                 if let version = updates.packageUpdate(for: model) {
@@ -1129,15 +1127,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 : label("先安装含新固件包的 Mac 服务。重开后，连接 USB 并确认刷写。", "Install the Mac service with the new firmware package first. After relaunch, connect USB and confirm flashing."))
             let title = !appUpdate && !packages.isEmpty ? label("安装固件包", "Install firmware package")
                 : label("安装 Mac 更新", "Install Mac update")
-            add(title, .install(result.revision))
-            add(label("查看安装说明", "View installation instructions"), .instructions(result.revision))
+            add(title, .install(result))
+            add(label("查看安装说明", "View installation instructions"), .instructions(result))
         }
         if install || hasDeviceUpdate {
             alert.messageText = label("有可用更新", "Updates available")
         } else if result == nil {
             alert.messageText = label("无法检查在线更新", "Could not check online")
-        } else if changed {
-            alert.messageText = label("GitHub main 有不同提交", "GitHub main has a different revision")
         } else {
             alert.messageText = label("未发现可用更新", "No updates found")
         }
@@ -1153,8 +1149,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         redraw()
         Task {
             defer { checkingUpdates = false; redraw() }
-            let result = try? await UpdateCheck.query { path, accept in
-                try await self.fetchUpdateMetadata(path, accept: accept)
+            let result = try? await UpdateCheck.query(installed: updates.installed) { repository, path, accept in
+                try await self.fetchUpdateMetadata(repository, path, accept: accept)
             }
             updates.record(result)
             guard manual else { return }
@@ -1162,9 +1158,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let index = DialogDock.run(alert).rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue - 1
             guard actions.indices.contains(index) else { return }
             switch actions[index] {
-            case .install(let revision): await installUpdate(revision: revision)
-            case .instructions(let revision):
-                if let url = URL(string: "https://github.com/popomars/agentreminder/tree/\(revision)") {
+            case .install(let release): await installUpdate(release)
+            case .instructions(let release):
+                if let url = URL(string: "https://github.com/\(release.repository.rawValue)/tree/\(release.revision)") {
                     NSWorkspace.shared.open(url)
                 }
             case .flash(let board):
@@ -1178,7 +1174,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func installUpdate(revision: String) async {
+    private func installUpdate(_ release: UpdateCheck.Release) async {
         guard !installingUpdate else { return }
         guard firmwareUpdate == nil, !downloadingFirmware, !pairing, !configuringCodex, !configuringTailnet,
               updatingHookAgents.isEmpty, inbox?.approvals.isEmpty != false else {
@@ -1196,8 +1192,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             redraw()
         }
         do {
-            let data = try await fetchUpdateMetadata("contents/install.sh?ref=\(revision)", accept: "application/vnd.github.raw+json")
-            guard data.starts(with: Data("#!/usr/bin/env bash\n".utf8)) else {
+            guard let data = release.installer else {
                 throw URLError(.cannotDecodeContentData)
             }
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -1206,7 +1201,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let log = directory.appendingPathComponent("install.log")
             try data.write(to: script)
             try Data().write(to: log)
-            let result = try await runAppInstaller(script: script, log: log, revision: revision)
+            let result = try await runAppInstaller(script: script, log: log, release: release)
             if result != 0 {
                 let file = try FileHandle(forReadingFrom: log)
                 defer { try? file.close() }
@@ -1222,7 +1217,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func runAppInstaller(script: URL, log: URL, revision: String) async throws -> Int32 {
+    private func runAppInstaller(script: URL, log: URL, release: UpdateCheck.Release) async throws -> Int32 {
         let output = try FileHandle(forWritingTo: log)
         defer { try? output.close() }
         var environment = installation.processEnvironment
@@ -1241,7 +1236,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 result=$?
                 if [ "$result" -eq 0 ]; then rm -rf -- "${script%/*}"; fi
                 exit "$result"
-                """, "agentreminder-update", script.path, "--ref", revision,
+                """, "agentreminder-update", script.path] + release.arguments + [
                 "--skip-hooks", "--no-pair", "--no-autostart", "--lang", installation.language]
             process.environment = environment
             process.standardOutput = output
@@ -1876,10 +1871,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 defer { downloadingFirmware = false; redraw() }
                 do {
                     let bundle = try package(board)
-                    // Unpublished developer checkouts use the previous release with these images.
-                    let revision = installation.revision ?? "v0.5.35"
+                    guard let repository = installation.repository.flatMap(UpdateRepository.init(rawValue:)),
+                          let revision = installation.revision,
+                          revision.range(of: #"^[0-9a-f]{40}\z"#, options: .regularExpression) != nil else {
+                        throw URLError(.badURL)
+                    }
                     try await bundle.restore { file in
-                        try await self.fetchUpdateMetadata("contents/\(file)?ref=\(revision)", accept: "application/vnd.github.raw+json")
+                        try await self.fetchUpdateMetadata(repository, "contents/\(file)?ref=\(revision)", accept: "application/vnd.github.raw+json")
                     }
                     guide.downloaded(bundle.ready)
                 } catch { guide.downloaded(false) }

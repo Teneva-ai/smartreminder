@@ -1,12 +1,78 @@
 import Foundation
+import CryptoKit
 
-// Only public repository metadata is fetched. A cache hit can display a
+// Only reviewed repositories can supply executable content. The signed
+// resource sets priority and branches, never an arbitrary host or URL.
+enum UpdateRepository: String, Decodable {
+    case smart = "Teneva-ai/smartreminder"
+    case legacy = "popomars/agentreminder"
+
+    func api(_ path: String) -> URL {
+        URL(string: "https://api.github.com/repos/\(rawValue)/\(path)")!
+    }
+}
+
+struct UpdateSource: Decodable {
+    let provider: String
+    let repository: UpdateRepository
+    let branch: String
+
+    // GitHub's commits endpoint also accepts tags, PR refs and raw object IDs.
+    // Resolve only a branch in this repository's heads namespace.
+    private struct Reference: Decodable {
+        struct Object: Decodable { let type, sha: String }
+        let ref: String
+        let object: Object
+    }
+
+    func commit(_ data: Data) throws -> String {
+        let reference = try JSONDecoder().decode(Reference.self, from: data)
+        guard reference.ref == "refs/heads/\(branch)", reference.object.type == "commit",
+              reference.object.sha.range(of: #"^[0-9a-f]{40}\z"#, options: .regularExpression) != nil else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        return reference.object.sha
+    }
+
+    static func sources(_ data: Data?) -> [UpdateSource] {
+        guard let data, let sources = try? JSONDecoder().decode([UpdateSource].self, from: data),
+              sources.count == 2, sources[0].repository != sources[1].repository,
+              sources.allSatisfy({ $0.provider == "github" &&
+                  $0.branch.range(of: #"^[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*\z"#,
+                                  options: .regularExpression) != nil }) else {
+            return [UpdateRepository.smart, .legacy].map { UpdateSource(provider: "github", repository: $0, branch: "main") }
+        }
+        return sources
+    }
+
+    static let configured = sources(Bundle.main.url(forResource: "UpdateSources", withExtension: "json")
+        .flatMap { try? Data(contentsOf: $0) })
+}
+
+// GitHub redirects after a transfer. A redirect must never silently expand trust.
+final class UpdateTransport: NSObject, URLSessionTaskDelegate {
+    static let session = URLSession(configuration: .ephemeral, delegate: UpdateTransport(), delegateQueue: nil)
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+// Only public resources are fetched. A cache hit can display a
 // hint, but an installation must always use a freshly resolved commit.
 struct UpdateCheck {
     struct Release {
         let revision: String
         let version: String
         let firmware: [String: String]
+        let repository: UpdateRepository
+        let metadataHash: String
+        let installer: Data?
+
+        var arguments: [String] {
+            ["--ref", revision, "--repository", repository.rawValue, "--expected-version", version,
+             "--plist-sha256", metadataHash]
+        }
     }
 
     private let defaults: UserDefaults
@@ -108,20 +174,40 @@ struct UpdateCheck {
         return Self.newer(candidate, than: current) ? candidate : nil
     }
 
-    @MainActor static func query(fetch: (String, String) async throws -> Data) async throws -> Release {
-        let data = try await fetch("commits/main", "application/vnd.github.sha")
-        let sha = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard sha.range(of: #"^[0-9a-f]{40}\z"#, options: .regularExpression) != nil else {
-            throw URLError(.cannotDecodeContentData)
+    @MainActor static func query(installed: String, sources: [UpdateSource] = UpdateSource.configured,
+                                 fetch: (UpdateRepository, String, String) async throws -> Data) async throws -> Release {
+        for source in sources {
+            do {
+                let repository = source.repository
+                let data = try await fetch(repository, "git/ref/heads/\(source.branch)", "application/vnd.github+json")
+                let sha = try source.commit(data)
+                let raw = "application/vnd.github.raw+json"
+                let plist = try await fetch(repository, "contents/host/menu-bar/Info.plist?ref=\(sha)", raw)
+                guard let values = try PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any],
+                      values["CFBundleIdentifier"] as? String == "io.github.popomars.agentreminder.menu",
+                      values["AgentReminderUpdateProtocol"] as? String == "1",
+                      let version = values["CFBundleShortVersionString"] as? String, valid(version),
+                      let firmware = values["AgentReminderFirmwareVersions"] as? [String: String],
+                      FirmwareBoard.allCases.allSatisfy({ valid(firmware[$0.rawValue] ?? "") }) else { continue }
+                let changes = FirmwareBoard.allCases.compactMap { board in
+                    firmware[board.rawValue].map { (local: board.version, remote: $0) }
+                }
+                let upgrade = newer(version, than: installed) ||
+                    (version == installed && changes.contains { newer($0.remote, than: $0.local) })
+                var script: Data?
+                if upgrade {
+                    guard !changes.contains(where: { newer($0.local, than: $0.remote) }) else { continue }
+                    let bytes = try await fetch(repository, "contents/install.sh?ref=\(sha)", raw)
+                    guard bytes.starts(with: Data("#!/usr/bin/env bash\n# AgentReminder-Update: 1\n".utf8)) else { continue }
+                    script = bytes
+                }
+                return Release(revision: sha, version: version, firmware: firmware, repository: repository,
+                               metadataHash: SHA256.hash(data: plist).map { String(format: "%02x", $0) }.joined(),
+                               installer: script)
+            } catch is CancellationError { throw CancellationError() }
+            catch { continue }
         }
-        let plist = try await fetch("contents/host/menu-bar/Info.plist?ref=\(sha)", "application/vnd.github.raw+json")
-        let values = try PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any]
-        guard let version = values?["CFBundleShortVersionString"] as? String, valid(version),
-              let firmware = values?["AgentReminderFirmwareVersions"] as? [String: String],
-              FirmwareBoard.allCases.allSatisfy({ valid(firmware[$0.rawValue] ?? "") }) else {
-            throw URLError(.cannotDecodeContentData)
-        }
-        return Release(revision: sha, version: version, firmware: firmware)
+        throw URLError(.cannotLoadFromNetwork)
     }
 }
 

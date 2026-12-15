@@ -13,19 +13,72 @@ struct UpdateCheckTest {
         var updates = load()
         precondition(updates.due(at: start) && updates.available == nil)
         let sha = String(repeating: "a", count: 40)
+        func reference(_ revision: String, branch: String = "main") -> Data {
+            Data(#"{"ref":"refs/heads/\#(branch)","object":{"type":"commit","sha":"\#(revision)"}}"#.utf8)
+        }
         let bundled = Dictionary(uniqueKeysWithValues: FirmwareBoard.allCases.map { ($0.rawValue, $0.version) })
         let metadata = try Data(contentsOf: URL(fileURLWithPath: "host/menu-bar/Info.plist"))
         let local = try PropertyListSerialization.propertyList(from: metadata, format: nil) as! [String: Any]
         precondition(local["AgentReminderFirmwareVersions"] as? [String: String] == bundled)
-        var paths: [String] = []
-        let result = try await UpdateCheck.query { path, accept in
-            paths.append(path)
-            if path == "commits/main" { return Data((sha + "\n").utf8) }
-            precondition(accept == "application/vnd.github.raw+json")
-            return try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": "0.5.10", "AgentReminderFirmwareVersions": bundled],
-                                                       format: .xml, options: 0)
+        let script = try Data(contentsOf: URL(fileURLWithPath: "install.sh"))
+        func catalog(_ version: String) throws -> Data {
+            var fixture = local
+            fixture["CFBundleShortVersionString"] = version
+            fixture["CFBundleName"] = "SmartReminder"
+            return try PropertyListSerialization.data(fromPropertyList: fixture, format: .xml, options: 0)
         }
-        precondition(paths == ["commits/main", "contents/host/menu-bar/Info.plist?ref=\(sha)"])
+        let defaultsList = UpdateSource.sources(nil)
+        precondition(defaultsList.map(\.repository) == [.smart, .legacy])
+        for bad in ["{", "[]", "other/repo", "Teneva-ai/smartreminder/../other"] {
+            let config = """
+            [{"provider":"github","repository":"\(bad)","branch":"stable"},
+             {"provider":"github","repository":"popomars/agentreminder","branch":"main"}]
+            """
+            precondition(UpdateSource.sources(Data(config.utf8)).first?.branch == "main")
+        }
+        precondition(UpdateSource.sources(Data("{".utf8)).first?.repository == .smart)
+        let config = """
+        [{"provider":"github","repository":"Teneva-ai/smartreminder","branch":"release/stable"},
+         {"provider":"github","repository":"popomars/agentreminder","branch":"main"}]
+        """
+        let sources = UpdateSource.sources(Data(config.utf8))
+        for wrong in [reference(sha), reference("abc", branch: "release/stable")] {
+            precondition((try? sources[0].commit(wrong)) == nil)
+        }
+        var paths: [String] = []
+        let result = try await UpdateCheck.query(installed: updates.installed, sources: sources) { repo, path, accept in
+            precondition(repo == .smart)
+            paths.append(path)
+            if path == "git/ref/heads/release/stable" { return reference(sha, branch: "release/stable") }
+            precondition(accept == "application/vnd.github.raw+json")
+            return path.contains("Info.plist") ? try catalog("0.5.10") : script
+        }
+        precondition(paths == ["git/ref/heads/release/stable", "contents/host/menu-bar/Info.plist?ref=\(sha)",
+                               "contents/install.sh?ref=\(sha)"])
+        precondition(result.installer == script && result.repository == .smart && result.metadataHash.count == 64)
+        for fault in ["empty", "README", "offline", "bad catalog", "missing installer"] {
+            let fallback = try await UpdateCheck.query(installed: updates.installed) { repo, path, _ in
+                if repo == .smart {
+                    if fault == "offline" { throw URLError(.timedOut) }
+                    if fault == "empty" { return Data() }
+                    if path == "git/ref/heads/main" { return reference(String(repeating: "b", count: 40)) }
+                    if fault == "README" { throw URLError(.fileDoesNotExist) }
+                    if fault == "bad catalog" { return try catalog("preview") }
+                    return path.contains("Info.plist") ? try catalog("0.5.11") : Data()
+                }
+                if path == "git/ref/heads/main" { return reference(sha) }
+                precondition(path.hasSuffix(sha))
+                return path.contains("Info.plist") ? try catalog("0.5.10") : script
+            }
+            precondition(fallback.repository == .legacy && fallback.revision == sha && fallback.installer == script)
+        }
+        for old in ["0.5.8", "0.5.9"] {
+            let release = try await UpdateCheck.query(installed: updates.installed) { _, path, _ in
+                precondition(!path.contains("install.sh"))
+                return path == "git/ref/heads/main" ? reference(sha) : try catalog(old)
+            }
+            precondition(release.installer == nil)
+        }
         updates.record(result, at: start)
         precondition(updates.available == "0.5.10" && load().available == "0.5.10")
         precondition(load("0.5.10").available == nil && load("0.6.0").available == nil)
@@ -57,15 +110,15 @@ struct UpdateCheckTest {
             precondition(!UpdateCheck.valid(bad))
         }
         do {
-            _ = try await UpdateCheck.query { path, _ in
-                precondition(path == "commits/main")
-                return Data("no-commit".utf8)
+            _ = try await UpdateCheck.query(installed: updates.installed) { _, path, _ in
+                precondition(path == "git/ref/heads/main")
+                return reference("no-commit")
             }
             fatalError("Invalid revision accepted")
         } catch {}
         do {
-            _ = try await UpdateCheck.query { path, _ in
-                if path == "commits/main" { return Data(sha.utf8) }
+            _ = try await UpdateCheck.query(installed: updates.installed) { _, path, _ in
+                if path == "git/ref/heads/main" { return reference(sha) }
                 return try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": "9.preview"],
                                                            format: .xml, options: 0)
             }
@@ -73,10 +126,11 @@ struct UpdateCheckTest {
         } catch {}
         for invalid in [[:], ["folotoy-passport": "0.4.1"], ["folotoy-passport": "bad", "waveshare-amoled-2.16": "0.3.42"]] {
             do {
-                _ = try await UpdateCheck.query { path, _ in
-                    if path == "commits/main" { return Data(sha.utf8) }
-                    return try PropertyListSerialization.data(fromPropertyList:
-                        ["CFBundleShortVersionString": "0.5.10", "AgentReminderFirmwareVersions": invalid],
+                _ = try await UpdateCheck.query(installed: updates.installed) { _, path, _ in
+                    if path == "git/ref/heads/main" { return reference(sha) }
+                    var broken = local
+                    broken["AgentReminderFirmwareVersions"] = invalid
+                    return try PropertyListSerialization.data(fromPropertyList: broken,
                         format: .xml, options: 0)
                 }
                 fatalError("Invalid firmware metadata accepted")
@@ -97,7 +151,7 @@ struct UpdateCheckTest {
         precondition(board("unknown", "0.1.0") == nil && board(nil, nil) == nil)
         var newer = bundled
         newer[FirmwareBoard.passport.rawValue] = "0.4.0"
-        updates.record(.init(revision: sha, version: updates.installed, firmware: newer))
+        updates.record(.init(revision: sha, version: updates.installed, firmware: newer, repository: .smart, metadataHash: "", installer: nil))
         precondition(load().available == nil && load().hasPackageUpdate)
         precondition(board(nil, "0.3.33", route: "wifi") == "0.4.0")
         precondition(board(nil, "0.4.1") == nil && board(nil, "0.3.33", route: "offline") == nil)
