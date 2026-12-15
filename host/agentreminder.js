@@ -29,7 +29,7 @@ const workbuddy = require('./workbuddy');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.5.40';
+const VERSION = '0.5.41';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const UNKNOWN_CONVERSATION = '未命名对话';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
@@ -1090,6 +1090,11 @@ function runDaemon() {
       if (req.url === '/notify') {
         const info = body.info || {};
         if (info.agent !== 'codex' && !integrationAllowed(cfg, info.agent)) return reply(200, { delivered: 0 });
+        if (body.background === true) {
+          // Hooks only need local acceptance. The daemon keeps sending to slow peers.
+          notify(info).catch(error => log('notification failed', error.message));
+          return reply(202, { accepted: true });
+        }
         return reply(200, { delivered: await notify(info) });
       }
       if (req.url === '/wifi/prepare') {
@@ -1515,7 +1520,7 @@ async function runHook(argv) {
       if (!form && input.tool_input?.answers && Object.keys(input.tool_input.answers).length) return;
       const info = { agent, ...session, ...request.card };
       if (!info.choices) {
-        await call('POST', '/notify', { info: { ...info, kind: 'input' } }, 3000);
+        await call('POST', '/notify', { background: true, info: { ...info, kind: 'input' } }, 3000);
         return;
       }
       const timeoutSec = cfg.approvalTimeoutSec;
@@ -1547,7 +1552,7 @@ async function runHook(argv) {
     if (event === 'stop') {
       if (!cfg.notify.stop || input.stop_hook_active) return;
       if (!(await ensureDaemon())) return;
-      await call('POST', '/notify', { info: { agent, ...session, kind: 'done', title: '任务完成',
+      await call('POST', '/notify', { background: true, info: { agent, ...session, kind: 'done', title: '任务完成',
         detail: clip(input.last_assistant_message || '', 400) } }, 3000);
       return;                                          // never block stopping
     }
@@ -1559,7 +1564,7 @@ async function runHook(argv) {
       if (!(await ensureDaemon())) return;
       const needsInput = ['agent_needs_input', 'elicitation_dialog', 'elicitation_url_dialog', 'auth_storage_failure', 'quota_auto_resume_disabled'].includes(type);
       const detail = type === 'elicitation_url_dialog' ? '请在电脑上打开浏览器完成验证。' : clip(input.message || '', 400);
-      await call('POST', '/notify', { info: { agent, ...session, kind: needsInput ? 'input' : type === 'idle_prompt' ? 'idle' : 'info',
+      await call('POST', '/notify', { background: true, info: { agent, ...session, kind: needsInput ? 'input' : type === 'idle_prompt' ? 'idle' : 'info',
         title: type === 'idle_prompt' ? '等待你的输入' : (input.title || '通知'), detail, ...(needsInput ? { reason: detail } : {}) } }, 3000);
     }
   } catch (e) {
@@ -1810,7 +1815,7 @@ async function main() {
     case 'status': try { console.log(JSON.stringify(await call('GET', '/status', null, 1000), null, 2)); } catch (_) { console.log('daemon not running'); } return;
     case 'test': {
       await ensureDaemon();
-      await call('POST', '/notify', { info: { agent: 'test', project: 'agentreminder', kind: 'done', title: '测试通知', detail: 'Hello from AgentReminder' } }, 3000);
+      await call('POST', '/notify', { background: true, info: { agent: 'test', project: 'agentreminder', kind: 'done', title: '测试通知', detail: 'Hello from AgentReminder' } }, 3000);
       console.log('已发送测试通知；现在发一个测试审批，请在设备上点 同意/拒绝 …');
       const r = await call('POST', '/approval', { timeoutSec: 60, info: { agent: 'test', project: 'agentreminder', title: 'Bash', detail: 'rm -rf ./build && npm run build' } }, 70000);
       console.log('结果:', r.decision || `无 (${r.reason})`);

@@ -13,12 +13,16 @@ struct UpdateCheckTest {
         var updates = load()
         precondition(updates.due(at: start) && updates.available == nil)
         let sha = String(repeating: "a", count: 40)
+        let bundled = Dictionary(uniqueKeysWithValues: FirmwareBoard.allCases.map { ($0.rawValue, $0.version) })
+        let metadata = try Data(contentsOf: URL(fileURLWithPath: "host/menu-bar/Info.plist"))
+        let local = try PropertyListSerialization.propertyList(from: metadata, format: nil) as! [String: Any]
+        precondition(local["AgentReminderFirmwareVersions"] as? [String: String] == bundled)
         var paths: [String] = []
         let result = try await UpdateCheck.query { path, accept in
             paths.append(path)
             if path == "commits/main" { return Data((sha + "\n").utf8) }
             precondition(accept == "application/vnd.github.raw+json")
-            return try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": "0.5.10"],
+            return try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": "0.5.10", "AgentReminderFirmwareVersions": bundled],
                                                        format: .xml, options: 0)
         }
         precondition(paths == ["commits/main", "contents/host/menu-bar/Info.plist?ref=\(sha)"])
@@ -53,19 +57,41 @@ struct UpdateCheckTest {
             }
             fatalError("Invalid remote version accepted")
         } catch {}
-        func board(_ model: String?, _ fw: String?, route: String = "ble", stale: Bool = false) -> FirmwareBoard? {
-            WirelessBoardStatus(board: model, id: "1234", transport: route, usb: false, bluetooth: true,
-                                bluetoothState: "connected", wifiSaved: true, needsPairing: stale,
-                                batteryPercent: nil, batteryPower: nil, fw: fw).firmwareUpdate
+        for invalid in [[:], ["folotoy-passport": "0.4.1"], ["folotoy-passport": "bad", "waveshare-amoled-2.16": "0.3.42"]] {
+            do {
+                _ = try await UpdateCheck.query { path, _ in
+                    if path == "commits/main" { return Data(sha.utf8) }
+                    return try PropertyListSerialization.data(fromPropertyList:
+                        ["CFBundleShortVersionString": "0.5.10", "AgentReminderFirmwareVersions": invalid],
+                        format: .xml, options: 0)
+                }
+                fatalError("Invalid firmware metadata accepted")
+            } catch {}
         }
-        precondition(board(nil, "0.3.32") == .passport)
+        func board(_ model: String?, _ fw: String?, route: String = "ble", stale: Bool = false) -> String? {
+            updates.target(for: WirelessBoardStatus(board: model, id: "1234", transport: route, usb: false, bluetooth: true,
+                                bluetoothState: "connected", wifiSaved: true, needsPairing: stale,
+                                batteryPercent: nil, batteryPower: nil, fw: fw))
+        }
+        precondition(board(nil, "0.3.32") == FirmwareBoard.passport.version)
         precondition(board(nil, "0.3.33") == nil)
         precondition(board(nil, "0.3.36") == nil)
-        precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.33", route: "usb") == .waveshare)
+        precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.33", route: "usb") == FirmwareBoard.waveshare.version)
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.34") == nil)
         precondition(board(nil, "0.3.32", route: "offline") == nil)
         precondition(board(nil, "0.3.32", stale: true) == nil)
         precondition(board("unknown", "0.1.0") == nil && board(nil, nil) == nil)
+        var newer = bundled
+        newer[FirmwareBoard.passport.rawValue] = "0.4.0"
+        updates.record(.init(revision: sha, version: updates.installed, firmware: newer))
+        precondition(load().available == nil && load().hasPackageUpdate)
+        precondition(board(nil, "0.3.33", route: "wifi") == "0.4.0")
+        precondition(board(nil, "0.4.1") == nil && board(nil, "0.3.33", route: "offline") == nil)
+        precondition(!load("0.6.0").hasPackageUpdate)
+        updates.record(nil)
+        precondition(load().packageUpdate(for: .passport) == "0.4.0")
+        updates.record(result)
+        precondition(!load().hasPackageUpdate)
         print("Update scheduling, persistence, metadata validation and firmware checks passed")
     }
 }

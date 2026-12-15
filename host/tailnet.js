@@ -13,6 +13,9 @@ const CARD_PATH = '/v1/card';
 const MAX_BODY = 64 * 1024;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const DISMISSAL_LIMIT = 100;
+// Relayed paths can take several seconds per round trip. Delivery includes the probe.
+const PROBE_TIMEOUT_MS = 6000;
+const DELIVERY_TIMEOUT_MS = 12000;
 
 function notificationIds(ids) {
   if (!Array.isArray(ids) || ids.length > DISMISSAL_LIMIT) return [];
@@ -117,18 +120,22 @@ function createMesh(config, hub, log, discover = discoverPeers) {
           resolve(result);
         } catch (error) { reject(error); }
       });
+      if (path === PEER_PATH) {
+        const timer = setTimeout(() => req.destroy(new Error('Tailnet probe timeout')), PROBE_TIMEOUT_MS);
+        req.once('close', () => clearTimeout(timer));
+      }
       req.on('error', reject);
       req.end(data);
     });
   }
 
-  async function authenticate(peer) {
+  async function authenticate(peer, signal) {
     const local = listen;
     const probe = nonce();
     const { challenge, proof } = await request(peer, PEER_PATH, '', {
       'x-agentreminder-probe': probe,
       'x-agentreminder-proof': mac('probe', local, peer.address, probe),
-    }, AbortSignal.timeout(1000));
+    }, signal);
     if (local !== listen || typeof challenge !== 'string' || !hex.test(challenge) ||
         !matches(proof, mac('peer', local, peer.address, probe + challenge))) return null;
     return challenge;
@@ -145,7 +152,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
 
   function checkNodes() {
     // Renew shortly before expiry so an open menu need not blink between checks.
-    if (closed || !listening || discoveryError || nodeCount(26000) !== null) return;
+    if (closed || !listening || discoveryError || nodeCount(30000 - PROBE_TIMEOUT_MS - 2000) !== null) return;
     if (nodeCheck) return nodeCheck;
     const targets = peers.values();
     const source = peers;
@@ -166,7 +173,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
 
   async function post(peer, card, timeoutMs, signal) {
     try {
-      const challenge = await authenticate(peer);
+      const challenge = await authenticate(peer, signal);
       if (!challenge || signal.aborted) return {};
       const data = JSON.stringify({ card, timeoutMs });
       return await request(peer, CARD_PATH, data, {
@@ -196,7 +203,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
       for (const [challenge, issued] of challenges) if (issued.expires <= now) challenges.delete(challenge);
       if (challenges.size >= 4096) return reply(429, {});
       const challenge = nonce();
-      challenges.set(challenge, { address, expires: now + 5000 });
+      challenges.set(challenge, { address, expires: now + DELIVERY_TIMEOUT_MS });
       return reply(200, { challenge, proof: mac('peer', address, local, probe + challenge) });
     }
     try {
@@ -275,7 +282,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
     const card = { t: 'dismiss', ids: [...localDismissals] };
     try {
       await Promise.all(targets.map(async peer => {
-        const result = await post(peer, card, 0, AbortSignal.timeout(2000));
+        const result = await post(peer, card, 0, AbortSignal.timeout(DELIVERY_TIMEOUT_MS));
         if (result.ok === true) peerDismissalVersions.set(peerKey(peer), version);
       }));
     } finally {
@@ -349,7 +356,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
     async notify(info) {
       const card = hub.notificationCard(info);
       const local = hub.notify(info, card);
-      const results = await Promise.all(peers.map(peer => post(peer, card, 0, AbortSignal.timeout(2000))));
+      const results = await Promise.all(peers.map(peer => post(peer, card, 0, AbortSignal.timeout(DELIVERY_TIMEOUT_MS))));
       return local + results.reduce((total, result) => total + (Number.isSafeInteger(result.delivered) && result.delivered > 0 ? result.delivered : 0), 0);
     },
   };

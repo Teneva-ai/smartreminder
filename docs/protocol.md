@@ -139,7 +139,10 @@ The host supplies a UTC clock anchor over USB. The device retains its latest kno
 ## Hook ↔ daemon (127.0.0.1:47321)
 
 - `POST /approval {timeoutSec, info}` → long-polls until it returns `{decision: "allow"|"deny"|null, reason}`
-- `POST /notify {info}` → `{delivered: n}`
+- `POST /notify {info}` → `{delivered: n}`. Host 0.5.41 also
+  accepts `{info, background: true}` from hooks. HTTP 202 with
+  `{accepted: true}` means the daemon has started dispatch. It does
+  not confirm that a peer or device received the notification.
 - `POST /wifi/prepare` uses the local setup token. During manual pairing, the visible form can retry a missing credential with `allowKeychain: true` once per selected SSID. The service requires the selected paired USB board for this request. Automatic discovery uses a separate noninteractive lookup. `permissions-required` identifies Location access, `wifi-unavailable` identifies an unavailable radio, and `read-failed` identifies a probe failure.
 - `GET /inbox` → local menu bar view with unread count, recent notifications, active non-pairing approvals and the number of connected devices. The in-memory inbox keeps the latest notification per host, project and conversation, up to 100 groups. Each row includes its receipt time. The inbox requires a loopback Host header.
 - The menu sends the owner-only setup token and its PID in `X-AgentReminder-Menu-Pid` with `GET /inbox`. While that process is alive, new approvals can wait without a connected board. Setup-token authentication also enables approval actions in the response.
@@ -210,6 +213,11 @@ card is sent, `POST /v1/peer` authenticates both ends using HMAC proofs bound
 to the two addresses. The receiving daemon gives the sender a single-use
 challenge for its signed `POST /v1/card` body. The key stays local.
 The local hook, pairing, shutdown, and raw endpoints stay on loopback.
+
+Host 0.5.41 gives a probe up to six seconds and a
+notification or dismissal up to twelve seconds including the probe.
+Single-use challenges expire after twelve seconds. Approval cancellation
+also interrupts a pending probe. The approval deadline is unchanged.
 
 Host 0.5.40 accepts `X-AgentReminder-Menu-Open: 1` on an authenticated
 `GET /inbox`. This starts a nonblocking, bounded check of discovered or

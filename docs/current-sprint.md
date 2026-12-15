@@ -714,3 +714,33 @@ and exclusion of different keys. USB target checks used simulated boards.
 The Waveshare 0.3.34 and AI Passport 0.3.33 ZIP checksums, image bytes
 and manifests matched the previous release. No firmware change or
 device flash is required for this host update.
+
+## 2026-12-15 — Local relay patch for 0.5.40
+
+The stock build missed a notification on a high-latency Tailnet relay.
+Both Macs now run daemon 0.5.40-local.1 with the signed 0.5.40 menu
+bundles unchanged. Backups were made before replacement. Both hosts
+retained their configurations, pairings and existing inbox entries.
+
+All 107 host tests passed, including a 2.15-second simulated handshake.
+Both menus reported two authenticated nodes. A live notification from
+the Mac without boards reached the other inbox with the same ID. The
+synchronous call returned two BLE links after 6.02 seconds. Clearing
+that ID on the receiving Mac removed it on the sender and preserved
+an unrelated card. Physical display and audio were not verified.
+This verification preceded inclusion in the 0.5.41 release.
+
+## 2026-12-15 — 0.5.41 release verification
+
+Mac and board versions now share one manual check and one background
+schedule. The result identifies offline devices, distinguishes package
+installation from USB flashing and retains local firmware checks when
+GitHub is unreachable. Both models keep the verified 0.5.40 images.
+The release includes the relay timeout and background hook changes above.
+
+All 107 host tests passed, including the slow relay and installation
+from a pinned revision. Swift menu, guide, Wi-Fi and update tests passed.
+Bilingual AppKit fixtures cover package-only releases, concurrent app
+and device updates, disconnected devices, single and multiple USB targets,
+pending approvals, changed targets and refusal to downgrade. No hardware
+was flashed for this release.

@@ -638,8 +638,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateBoardRow(_ row: NSMenuItem, _ board: WirelessBoardStatus) {
         updateDeviceActions(row, board)
         var title = board.title(english: installation.language == "en", alias: deviceNames.name(for: board.id))
-        if let model = board.firmwareUpdate {
-            title += label("  ·  可更新至 \(model.version)", "  ·  Update to \(model.version)")
+        if let version = updates.target(for: board) {
+            title += label("  ·  可更新至 \(version)", "  ·  Update to \(version)")
         }
         if row.title != title {
             row.title = title
@@ -707,6 +707,16 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case #selector(updateFirmware(_:)):
                 guard let model = board.model else {
                     entry.title = label("无法识别固件型号", "Unknown firmware model")
+                    entry.isEnabled = false
+                    continue
+                }
+                if let version = updates.packageUpdate(for: model), updates.target(for: board) != nil {
+                    entry.title = label("获取固件包 \(version)…", "Get firmware package \(version)…")
+                    entry.isEnabled = !deviceBusy && !checkingUpdates
+                    continue
+                }
+                if board.transport == "offline" {
+                    entry.title = label("连接设备后检查固件", "Reconnect to check firmware")
                     entry.isEnabled = false
                     continue
                 }
@@ -808,7 +818,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             bellSymbol = symbol
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "AgentReminder")
         }
-        if updates.available != nil || inbox?.passports?.contains(where: { $0.firmwareUpdate != nil }) == true {
+        if updates.available != nil || updates.hasPackageUpdate || inbox?.passports?.contains(where: { updates.target(for: $0) != nil }) == true {
             parts.append("↑")
         }
         if inbox == nil { parts.append("…") }
@@ -876,7 +886,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         let settings = submenu(action(label("设置", "Settings")), in: menu)
         addSettings(to: settings)
-        addUpdateCheck(to: updates.available == nil ? settings : menu)
+        addUpdateCheck(to: updates.available == nil && !updates.hasPackageUpdate ? settings : menu)
         menu.addItem(action(label("退出菜单栏应用", "Quit menu bar app"), #selector(quit),
                             enabled: applicationShouldTerminate(NSApp) == .terminateNow))
     }
@@ -908,7 +918,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func addUpdateCheck(to menu: NSMenu) {
         let title = updates.available.map { label("发现新版 \($0)…", "Version \($0) available…") }
-            ?? label("检查更新…", "Check for updates…")
+            ?? (updates.hasPackageUpdate ? label("有新固件包…", "Firmware update available…") : label("检查更新…", "Check for updates…"))
         let check = action(checkingUpdates ? label("正在检查更新…", "Checking for updates…") : title,
                            #selector(checkForUpdates), enabled: !checkingUpdates)
         var details: [String] = [label("本机 \(updates.installed)", "Installed \(updates.installed)")]
@@ -1001,50 +1011,130 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func checkForUpdates() { checkUpdates(manual: true) }
 
+    private enum UpdateAction {
+        case install(String)
+        case flash(WirelessBoardStatus)
+        case instructions(String)
+    }
+
+    // Only a fresh result can authorize a download. A failed request still lets
+    // the user inspect and apply a verified firmware package already on this Mac.
+    private func updateSummary(_ result: UpdateCheck.Release?) -> (NSAlert, [UpdateAction]) {
+        let alert = NSAlert()
+        var actions: [UpdateAction] = []
+        var lines: [String] = []
+        var buttons: [String] = []
+        func add(_ title: String, _ action: UpdateAction) {
+            buttons.append(title)
+            actions.append(action)
+        }
+        let english = installation.language == "en"
+        let appUpdate = result != nil && updates.available != nil
+        let packages = FirmwareBoard.allCases.filter { result != nil && updates.packageUpdate(for: $0) != nil }
+        let changed = result.map { release in
+            release.version == updates.installed && installation.revision.map { $0 != release.revision } == true
+        } == true
+        let install = appUpdate || !packages.isEmpty
+        let mac = label("Mac 服务", "Mac service") + "  " + updates.installed
+        if let result {
+            lines.append(appUpdate ? mac + " → " + result.version : mac + "  ·  " +
+                (result.version == updates.installed ? label("已是最新", "Up to date") : "GitHub " + result.version))
+        } else {
+            lines.append(label("无法读取 GitHub 版本，以下仅核对本机已有的固件。", "GitHub is unavailable. Only firmware already on this Mac was checked."))
+        }
+        let boards = inbox?.passports ?? []
+        var hasDeviceUpdate = false
+        var needsUSB = false
+        for board in boards {
+            let name = board.displayName(english: english, alias: deviceNames.name(for: board.id))
+            guard let version = board.onlineFirmware, let model = board.model else {
+                let reason = board.needsPairing == true ? label("需重新配对", "Pair again")
+                    : board.transport == "offline" ? label("离线，连接后检查", "Offline, check after reconnecting")
+                    : label("无法确认固件版本", "Firmware version unknown")
+                lines.append(name + "  ·  " + reason)
+                continue
+            }
+            let current = name + "  " + version
+            if let target = updates.target(for: board, localOnly: result == nil) {
+                hasDeviceUpdate = true
+                lines.append(current + " → " + target)
+                if target == model.version {
+                    if firmwareTargetMatches(board.id, model: model) {
+                        if !deviceBusy && inbox?.canUpdateFirmware == true && inbox?.approvals.isEmpty == true {
+                            add(label("更新 \(name) 固件…", "Update \(name) firmware…"), .flash(board))
+                        } else {
+                            lines.append(label("请先处理当前操作或审批。", "Finish pending actions or approvals first."))
+                        }
+                    } else { needsUSB = true }
+                }
+            } else {
+                let latest = (result == nil ? nil : updates.packageUpdate(for: model)) ?? model.version
+                lines.append(current + "  ·  " + (UpdateCheck.newer(version, than: latest)
+                    ? label("设备版本更高", "Newer on device") : label("已是最新", "Up to date")))
+            }
+        }
+        if inbox == nil { lines.append(label("本机服务未连接，暂时无法检查设备。", "Local service unavailable. Devices could not be checked.")) }
+        else if boards.isEmpty { lines.append(label("暂无已配对设备。", "No paired devices.")) }
+        if needsUSB {
+            lines.append(label("请用 USB 只连接一台待更新设备，然后从设备菜单更新。", "Connect one target by USB, then update it from its device menu."))
+        }
+        if let result, install || (changed && !hasDeviceUpdate) {
+            for model in packages {
+                let name = model == .waveshare ? label("微雪", "Waveshare") : "AI Passport"
+                if let version = updates.packageUpdate(for: model) {
+                    lines.append(label("\(name) 固件包  \(model.version) → \(version)", "\(name) package  \(model.version) → \(version)"))
+                }
+            }
+            lines.append(packages.isEmpty
+                ? label("安装后铃铛会重新打开，保留配对和联机设置。", "The bell will reopen with pairings and Tailnet settings preserved.")
+                : label("先安装含新固件包的 Mac 服务。重开后，连接 USB 并确认刷写。", "Install the Mac service with the new firmware package first. After relaunch, connect USB and confirm flashing."))
+            let title = !appUpdate && !packages.isEmpty ? label("安装固件包", "Install firmware package")
+                : label("安装 Mac 更新", "Install Mac update")
+            add(title, .install(result.revision))
+            add(label("查看安装说明", "View installation instructions"), .instructions(result.revision))
+        }
+        if install || hasDeviceUpdate {
+            alert.messageText = label("有可用更新", "Updates available")
+        } else if result == nil {
+            alert.messageText = label("无法检查在线更新", "Could not check online")
+        } else if changed {
+            alert.messageText = label("GitHub main 有不同提交", "GitHub main has a different revision")
+        } else {
+            alert.messageText = label("未发现可用更新", "No updates found")
+        }
+        alert.informativeText = lines.joined(separator: "\n\n")
+        alert.addButton(withTitle: buttons.isEmpty ? label("好", "OK") : label("稍后", "Later"))
+        for title in buttons { alert.addButton(withTitle: title) }
+        return (alert, actions)
+    }
+
     private func checkUpdates(manual: Bool) {
         guard !checkingUpdates, !installingUpdate else { return }
         checkingUpdates = true
         redraw()
         Task {
             defer { checkingUpdates = false; redraw() }
-            do {
-                let result = try await UpdateCheck.query { path, accept in
-                    try await self.fetchUpdateMetadata(path, accept: accept)
-                }
-                updates.record(result)
-                guard manual else { return }
-                let revision = result.revision
-                let remoteVersion = result.version
-                let localVersion = updates.installed
-                let order = remoteVersion.compare(localVersion, options: .numeric)
-                let sameVersionDifferentCommit = order == .orderedSame && installation.revision.map { $0 != revision } == true
-                if order == .orderedAscending || (order == .orderedSame && !sameVersionDifferentCommit) {
-                    showAlert(label("当前版本已是最新", "AgentReminder is up to date"),
-                              label("本机 \(localVersion) · GitHub \(remoteVersion)", "Installed \(localVersion) · GitHub \(remoteVersion)"))
-                    return
-                }
-                let alert = NSAlert()
-                alert.messageText = sameVersionDifferentCommit
-                    ? label("GitHub main 有不同提交", "GitHub main has a different revision")
-                    : label("发现 AgentReminder \(remoteVersion)", "AgentReminder \(remoteVersion) is available")
-                alert.informativeText = label("安装后铃铛会自动重开，并保留配对、联机设置和未变更的 hooks。",
-                                              "The bell reopens automatically and keeps pairings, Tailnet settings, and unchanged hooks.")
-                alert.addButton(withTitle: label("稍后", "Later"))
-                alert.addButton(withTitle: label("安装更新", "Install update"))
-                alert.addButton(withTitle: label("查看安装说明", "View installation instructions"))
-
-                let response = DialogDock.run(alert)
-                if response == .alertSecondButtonReturn {
-                    await installUpdate(revision: revision)
-                } else if response == .alertThirdButtonReturn,
-                   let url = URL(string: "https://github.com/popomars/agentreminder/tree/\(revision)") {
+            let result = try? await UpdateCheck.query { path, accept in
+                try await self.fetchUpdateMetadata(path, accept: accept)
+            }
+            updates.record(result)
+            guard manual else { return }
+            let (alert, actions) = updateSummary(result)
+            let index = DialogDock.run(alert).rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue - 1
+            guard actions.indices.contains(index) else { return }
+            switch actions[index] {
+            case .install(let revision): await installUpdate(revision: revision)
+            case .instructions(let revision):
+                if let url = URL(string: "https://github.com/popomars/agentreminder/tree/\(revision)") {
                     NSWorkspace.shared.open(url)
                 }
-            } catch {
-                updates.record(nil)
-                guard manual else { return }
-                showAlert(label("无法检查更新", "Could not check for updates"),
-                          label("无法读取 GitHub 版本，请稍后重试。", "Could not read the GitHub version. Try again later."))
+            case .flash(let board):
+                guard let model = board.model, canFlash(board, model: model) else {
+                    showAlert(label("设备状态已变化", "Device state changed"),
+                              label("请检查 USB 连接后重试。", "Check the USB connection and retry."))
+                    return
+                }
+                confirmFirmware(model, target: board)
             }
         }
     }
@@ -1757,9 +1847,20 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func canFlash(_ board: WirelessBoardStatus, model: FirmwareBoard) -> Bool {
+        guard let current = inbox?.passports?.first(where: { $0.id == board.id }),
+              current.model == model, current.needsPairing != true, current.fw == board.fw,
+              !UpdateCheck.newer(current.fw ?? "", than: model.version) else { return false }
+        return firmwareTargetMatches(board.id, model: model)
+    }
+
     @objc private func updateFirmware(_ sender: NSMenuItem) {
-        guard let board = selectedBoard(sender), let model = board.model,
-              firmwareTargetMatches(board.id, model: model) else { return }
+        guard let board = selectedBoard(sender), let model = board.model else { return }
+        if updates.packageUpdate(for: model) != nil && updates.target(for: board) != nil {
+            checkForUpdates()
+            return
+        }
+        guard canFlash(board, model: model) else { return }
         confirmFirmware(model, target: board)
     }
 
@@ -1794,11 +1895,17 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         confirm.addButton(withTitle: label("开始刷写", "Start flashing"))
 
         guard DialogDock.run(confirm) == .alertSecondButtonReturn else { return }
-        let valid = target.map { firmwareTargetMatches($0.id, model: board) }
+        let valid = target.map { canFlash($0, model: board) }
             ?? (guide?.action == .install(board) && self.inbox?.setupDevices?.isEmpty == true)
-        guard valid, attachedEspressifBoards() == 1, !deviceBusy else {
+        guard valid, attachedEspressifBoards() == 1, !deviceBusy, self.inbox?.approvals.isEmpty == true,
+              self.inbox?.canUpdateFirmware == true else {
             showAlert(label("设备状态已变化", "Device state changed"),
                       label("请检查 USB 连接后重试。", "Check the USB connection and retry."))
+            return
+        }
+        guard (try? package(board).ready) == true else {
+            showAlert(label("固件包校验失败", "Firmware verification failed"),
+                      label("请通过「添加设备」恢复固件包，或重新安装 Mac 服务。", "Restore the package in Add device or reinstall the Mac service."))
             return
         }
         runFirmwareUpdate(board, deviceID: target?.id)
