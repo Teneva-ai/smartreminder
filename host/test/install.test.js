@@ -407,74 +407,128 @@ test('macOS installs and launches the menu bar app by default', { skip: process.
   assert(!fs.existsSync(bundle));
 });
 
-test('downloaded macOS installer stages a single GitHub revision and launches setup', { skip: process.platform !== 'darwin', timeout: 45000 }, async t => {
-  const { home, state, codex, env } = fixture(t);
+async function packageFixture(t) {
+  const fixtureHome = fixture(t);
+  const { home, env } = fixtureHome;
   const downloaded = path.join(home, 'install.sh');
   fs.copyFileSync(path.join(root, 'install.sh'), downloaded);
   const revision = '0123456789abcdef0123456789abcdef01234567';
   const opened = path.join(home, 'open.log');
   const requests = path.join(home, 'requests.log');
+  const build = () => run('python3', ['host/tools/release-package.py', '--output', home], { cwd: root, env });
+  const asset = (await build()).stdout.trim();
+  const manifest = path.join(home, 'release-package.sha256');
+  fs.copyFileSync(path.join(root, 'release-package.sha256'), manifest);
+  const version = path.basename(asset).split('-')[1];
+  const repo = 'popomars/agentreminder';
+  const endpoints = [
+    'https://raw.githubusercontent.com/' + repo + '/' + revision + '/release-package.sha256',
+    'https://github.com/' + repo + '/releases/download/v' + version + '/' + path.basename(asset),
+  ];
   Object.assign(env, {
-    PATH: `${home}:${env.PATH}`, GH_TOKEN: 'test-token', INSTALL_FIXTURE_ROOT: root,
+    PATH: home + ':' + env.PATH, ASSET: asset, MANIFEST: manifest,
+    GH_TOKEN: 'must-not-be-sent', GITHUB_TOKEN: 'must-not-be-sent',
     INSTALL_TEST_REV: revision, INSTALL_TEST_REQUESTS: requests, OPEN_LOG: opened,
   });
   fs.writeFileSync(path.join(home, 'open'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$OPEN_LOG"\n', { mode: 0o700 });
+  fs.writeFileSync(path.join(home, 'gh'), '#!/bin/sh\ntouch "$HOME/gh-called"\nexit 1\n', { mode: 0o700 });
   fs.writeFileSync(path.join(home, 'curl'), `#!/usr/bin/env node
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const url = new URL(process.argv.at(-1));
-const revision = process.env.INSTALL_TEST_REV;
-assert.equal(url.origin, 'https://api.github.com');
-assert.equal(fs.readFileSync(0, 'utf8').trim(), 'Authorization: Bearer test-token');
-const endpoint = url.pathname.replace('/repos/popomars/agentreminder/', '');
-fs.appendFileSync(process.env.INSTALL_TEST_REQUESTS, endpoint + '\\n');
-if (endpoint === 'commits/' + revision) {
-  assert(process.argv.includes('Accept: application/vnd.github.sha'));
-  process.stdout.write(revision);
-} else {
-  assert(endpoint.startsWith('contents/'));
-  assert(process.argv.includes('Accept: application/vnd.github.raw+json'));
-  assert.equal(url.searchParams.get('ref'), revision);
-  const source = fs.readFileSync(require('node:path').join(process.env.INSTALL_FIXTURE_ROOT, endpoint.slice(9)));
-  process.stdout.write(process.env.INSTALL_TEST_OLD_APP && endpoint === 'contents/host/menu-bar/Main.swift'
-    ? source.toString('utf8').replaceAll('--init-tailnet', '--old-menu') : source);
-}
+const url = process.argv.at(-1);
+assert.equal(process.argv[2], '-q');
+assert(!process.argv.some(arg => /Authorization|must-not-be-sent/.test(arg)));
+assert(process.argv.includes('=https'));
+fs.appendFileSync(process.env.INSTALL_TEST_REQUESTS, url + '\\n');
+if (url === 'https://api.github.com/repos/popomars/agentreminder/commits/main') {
+  process.stdout.write(process.env.INSTALL_TEST_REV);
+} else if (url.endsWith('/release-package.sha256')) {
+  process.stdout.write(fs.readFileSync(process.env.MANIFEST));
+} else if (url.endsWith('.tar')) {
+  if (process.env.MISSING) process.exit(22);
+  if (process.env.REDIRECT) process.stdout.write(process.env.REDIRECT);
+  else fs.copyFileSync(process.env.ASSET, process.argv[process.argv.indexOf('-o') + 1]);
+} else if (url === 'https://release-assets.githubusercontent.com/fixture') {
+  process.stdout.write(fs.readFileSync(process.env.ASSET));
+} else process.exit(22);
 `, { mode: 0o700 });
 
-  fs.mkdirSync(codex);
-  fs.mkdirSync(path.join(home, '.workbuddy'));
-  await assert.rejects(run('bash', [downloaded, '--lang', 'en', '--ref', revision, '--init-tailnet'], {
-    cwd: home, env: { ...env, INSTALL_TEST_OLD_APP: '1' },
+  return { ...fixtureHome, downloaded, revision, opened, requests, asset, manifest, endpoints, build };
+}
+
+test('Release packages reproduce and fail closed before replacing an installed host', async t => {
+  const { home, state, env, downloaded, asset, revision, manifest, requests, endpoints, build } = await packageFixture(t);
+  const saved = fs.readFileSync(asset);
+  assert.equal(await build().then(result => result.stdout.trim()), asset);
+  assert.deepEqual(fs.readFileSync(asset), saved);
+  const host = path.join(state, 'app/host/agentreminder.js');
+  const install = (overrides = {}, ref = revision) => run('bash', [downloaded, '--ref', ref, '--lang', 'en',
+    '--no-menu-bar', '--skip-hooks', '--no-pair'], { cwd: home, env: { ...env, ...overrides } });
+  await install({}, 'main');
+  assert.deepEqual(fs.readFileSync(requests, 'utf8').trim().split('\n'),
+    ['https://api.github.com/repos/popomars/agentreminder/commits/main', ...endpoints]);
+  const original = fs.readFileSync(host);
+  await install({ REDIRECT: 'https://release-assets.githubusercontent.com/fixture' });
+  await assert.rejects(install({ REDIRECT: 'https://release-assets.githubusercontent.com.example.invalid/fixture' }), /package unavailable/);
+  await assert.rejects(install({ MISSING: '1' }), /package unavailable/);
+  fs.appendFileSync(downloaded, '\n# different installer\n');
+  await assert.rejects(install(), /Installer mismatch/);
+  fs.copyFileSync(path.join(root, 'install.sh'), downloaded);
+  saved[512] ^= 1;
+  fs.writeFileSync(asset, saved);
+  await assert.rejects(install(), /SHA-256 mismatch/);
+  fs.writeFileSync(manifest, '0'.repeat(64) + '  https://example.invalid/file.tar\n');
+  await assert.rejects(install(), /Invalid release-package/);
+  assert.deepEqual(fs.readFileSync(host), original);
+  assert(!fs.readFileSync(requests, 'utf8').includes('example.invalid'));
+  assert(!fs.existsSync(path.join(home, 'gh-called')));
+});
+
+test('package checkout rejects unsupported Tailnet setup and a stale release digest',
+  { skip: process.platform !== 'darwin' }, async t => {
+  const { home, state, opened, asset, env } = await packageFixture(t);
+  const checkout = path.join(home, 'checkout');
+  fs.mkdirSync(checkout);
+  await run('tar', ['-xf', asset, '-C', checkout]);
+  const menu = path.join(checkout, 'host/menu-bar/Main.swift');
+  fs.writeFileSync(menu, fs.readFileSync(menu, 'utf8').replaceAll('--init-tailnet', '--old-menu'));
+  await assert.rejects(run('bash', ['install.sh', '--lang', 'en', '--init-tailnet'], {
+    cwd: checkout, env,
   }), error => error.code === 2 && /does not support --init-tailnet/.test(error.stderr));
   assert(!fs.existsSync(opened));
   assert(!fs.existsSync(path.join(state, 'app', 'host', 'agentreminder.js')));
-  fs.rmSync(requests);
+  for (const file of ['host/tools/release-package.py', 'release-package.sha256']) {
+    fs.copyFileSync(path.join(root, file), path.join(checkout, file));
+  }
+  await assert.rejects(run('python3', ['host/tools/release-package.py'], { cwd: checkout, env }),
+    /Stale release-package/);
+});
+
+test('downloaded macOS installer uses two anonymous downloads for one SHA and launches setup',
+  { skip: process.platform !== 'darwin', timeout: 60000 }, async t => {
+  const { home, state, codex, env, downloaded, revision, opened, requests, endpoints } = await packageFixture(t);
+  delete env.GH_TOKEN;
+  delete env.GITHUB_TOKEN;
+  fs.mkdirSync(codex);
+  fs.mkdirSync(path.join(home, '.workbuddy'));
   await run('bash', [downloaded, '--ref', revision, '--init-tailnet'], { cwd: home, env });
   const bundle = path.join(state, 'app', 'AgentReminder.app');
   assert.deepEqual(fs.readFileSync(opened, 'utf8').trimEnd().split('\n'),
     ['-n', fs.realpathSync(bundle), '--args', '--replace-existing', '--setup-usb', '--init-tailnet']);
   const fetched = fs.readFileSync(requests, 'utf8').trimEnd().split('\n');
-  assert.equal(fetched[0], 'commits/' + revision);
-  assert(fetched.includes('contents/host/menu-bar/Main.swift'));
-  assert(fetched.includes('contents/host/menu-bar/WiFiSettings.swift'));
-  assert(fetched.includes('contents/host/menu-bar/DeviceSetup.swift'));
-  assert(fetched.includes('contents/host/menu-bar/UpdateCheck.swift'));
+  assert.deepEqual(fetched, endpoints);
+  assert(!fs.existsSync(path.join(home, 'gh-called')));
   for (const model of ['waveshare-amoled-2.16', 'folotoy-ai-passport']) {
     assert.deepEqual(fs.readFileSync(path.join(bundle, 'Contents/Resources', model + '.sha256')),
       fs.readFileSync(path.join(root, 'firmware/release', model, 'SHA256SUMS')));
   }
-  assert(fetched.includes('contents/host/wifi.js'));
   assert.deepEqual(fs.readFileSync(path.join(state, 'app', 'host/wifi.js')),
     fs.readFileSync(path.join(root, 'host/wifi.js')));
   for (const locale of ['en', 'zh-Hans']) {
     const resource = locale + '.lproj/InfoPlist.strings';
-    assert(fetched.includes('contents/host/menu-bar/' + resource));
     assert.deepEqual(fs.readFileSync(path.join(bundle, 'Contents/Resources', resource)),
       fs.readFileSync(path.join(root, 'host/menu-bar', resource)));
   }
-  assert(fetched.includes('contents/host/workbuddy.js'));
-  assert(fetched.includes('contents/firmware/release/waveshare-amoled-2.16/firmware.bin'));
-  assert(fetched.includes('contents/firmware/release/folotoy-ai-passport/AgentReminder-AI-Passport-app.bin'));
   assert(JSON.parse(fs.readFileSync(path.join(codex, 'hooks.json'), 'utf8')).hooks.Stop);
   assert(JSON.parse(fs.readFileSync(path.join(home, '.workbuddy/settings.json'), 'utf8')).hooks.Stop);
   const installation = JSON.parse(fs.readFileSync(path.join(bundle, 'Contents/Resources/Installation.json'), 'utf8'));

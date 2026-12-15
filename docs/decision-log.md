@@ -579,3 +579,23 @@ of the display name.
 This supersedes the fixed main repository and v0.5.35 recovery fallback.
 An unversioned checkout cannot safely select a remote repair package.
 Keep its local images usable. See the [handoff](smartreminder-migration.md).
+
+## 2026-12-15 — Verified Release packages in 0.5.45
+
+A public menu update previously used one REST request per installed file
+and could exhaust a shared IP's anonymous quota mid-install. Keep the
+branch and immutable commit as the trust anchor. Fetch committed files
+through raw.githubusercontent.com. Before offering an upgrade, check
+the published tag's asset name, state and digest against the commit.
+Only the Release attachment may redirect to GitHub's asset CDN.
+
+Publish a deterministic USTAR of the installer inputs. A separate
+tracked checksum covers the whole archive, including install.sh, without
+a self-referential hash. The digest suffix allows firmware-only updates
+under the same host tag without replacing an older archive. This adds a
+release preparation step and downloads both firmware packages even for
+remote headless installs. Local checkout installs remain offline.
+
+Preserve protocol 1 and both legacy argument sets. A missing or invalid
+package stops before extraction or activation. Never fall back to a
+per-file download or prompt for GitHub login. See the [release steps](smartreminder-migration.md).

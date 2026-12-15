@@ -1031,7 +1031,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func fetchUpdateMetadata(_ repository: UpdateRepository, _ path: String, accept: String) async throws -> Data {
-        let url = repository.api(path)
+        let url = repository.url(path)
         var request = URLRequest(url: url)
         request.timeoutInterval = 12
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -1877,7 +1877,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         throw URLError(.badURL)
                     }
                     try await bundle.restore { file in
-                        try await self.fetchUpdateMetadata(repository, "contents/\(file)?ref=\(revision)", accept: "application/vnd.github.raw+json")
+                        try await self.fetchUpdateMetadata(repository, "raw/\(revision)/\(file)", accept: "*/*")
                     }
                     guide.downloaded(bundle.ready)
                 } catch { guide.downloaded(false) }

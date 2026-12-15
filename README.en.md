@@ -14,13 +14,13 @@ You need macOS 13 or later, Node.js 18 or later, Python 3, and Xcode Command Lin
 bash install.sh --lang en
 ```
 
-You can also install directly from GitHub. These commands use one revision for the installer, host software, and both firmware bundles.
+You can also install from GitHub without signing in. The installer reads the SHA-256 from the selected commit and verifies one Release archive containing the host, menu sources and both firmware bundles before extraction. If the asset is unavailable, retry later.
 
 ```bash
-api=https://api.github.com/repos/popomars/agentreminder
-revision="$(curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.sha' "$api/commits/main")" &&
-curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.raw+json' \
-  "$api/contents/install.sh?ref=$revision" -o agentreminder-install.sh &&
+repo=popomars/agentreminder
+revision="$(curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/main")" &&
+[[ $revision =~ ^[a-f0-9]{40}$ ]] &&
+curl -q -fsSL --max-redirs 0 "https://raw.githubusercontent.com/$repo/$revision/install.sh" -o agentreminder-install.sh &&
   bash agentreminder-install.sh --ref "$revision" --lang en
 ```
 
@@ -37,7 +37,7 @@ After setup, click the **AgentReminder bell** in the menu bar. The installer put
 
 Local builds use ad hoc signing by default, so macOS may ask for Location access again after updates. To opt into stable signing, set `AGENTREMINDER_SIGN_IDENTITY` to the full 40-digit SHA-1 fingerprint of a code signing certificate when installing. The installer verifies and reuses that identity for subsequent updates and stops if signing fails. Changing identities may require fresh consent.
 
-**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.34, Passport 0.3.33 and host 0.5.44. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
+**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.34, Passport 0.3.33 and host 0.5.45. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
 Both boards show the remaining battery percentage when available. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. Unavailable readings stay hidden.
 
