@@ -104,7 +104,10 @@ extension MenuBar {
         precondition(wifi.window?.title.contains("办公桌") == false)
         precondition(deviceNames.name(for: passportID) == nil)
         precondition(menu.item(withTitle: agents)?.submenu?.items.count == 5)
-        let usb = [["id": "00112233ABCD", "board": FirmwareBoard.waveshare.rawValue, "phase": "paired"]]
+        func waveUSB(_ version: String) -> [[String: String]] {
+            [["id": waveID, "board": FirmwareBoard.waveshare.rawValue, "phase": "paired", "fw": version]]
+        }
+        var usb = waveUSB(FirmwareBoard.waveshare.version)
         wave["usb"] = true
         wave["batteryPower"] = "charging"
         try render([wave, passport], notices: [first], pending: true, usb: usb)
@@ -117,6 +120,7 @@ extension MenuBar {
         precondition(!firmwareTargetMatches(passportID, model: .waveshare))
         let row = boardRows["00112233ABCD"]!
         precondition(row.title.contains(label("充电中", "Charging")))
+        precondition(row.title.contains(label("固件 ", "Firmware ") + FirmwareBoard.waveshare.version))
         let list = notificationMenuItem!.submenu!
         let read = list.item(withTitle: mark)!
         precondition(menu.item(withTitle: mark) == nil && approvalMenuItem?.isEnabled == true)
@@ -151,6 +155,7 @@ extension MenuBar {
         precondition(wireless.messageText == label("有可用更新", "Updates available"))
         precondition(wireless.informativeText.contains("0.0.1 → " + FirmwareBoard.waveshare.version))
         precondition(wireless.informativeText.contains("USB") && noUSB.isEmpty)
+        usb = waveUSB("0.0.1")
         try render([wave, passport], usb: usb)
         let (direct, actions) = updateSummary(same)
         guard actions.count == 1, case .flash(let selected) = actions[0] else { fatalError("Missing flash action") }
@@ -160,7 +165,43 @@ extension MenuBar {
         precondition(updateSummary(same).1.isEmpty)
         try render([wave], usb: usb + [["id": passportID, "board": FirmwareBoard.passport.rawValue, "phase":"paired"]])
         precondition(!canFlash(selected, model: .waveshare) && updateSummary(same).1.isEmpty)
+        // A new USB handshake overrides stale wireless firmware, even in an open menu.
+        wave["transport"] = "ble"
+        try render([wave], usb: usb)
+        trackingMenu = true
+        try render([wave], usb: waveUSB("9.0.0"))
+        precondition(boardRows[waveID]!.title.contains("9.0.0") && item.button!.title == "")
+        precondition(!boardRows[waveID]!.submenu!.items.last!.isEnabled)
+        precondition(!canFlash(selected, model: .waveshare))
+        for invalid in ["invalid", ""] {
+            try render([wave], usb: waveUSB(invalid))
+            precondition(boardRows[waveID]!.title.contains(label("未读到固件版本", "Firmware version unknown")))
+            precondition(!boardRows[waveID]!.submenu!.items.last!.isEnabled && !canFlash(selected, model: .waveshare))
+            precondition(updateSummary(same).1.isEmpty)
+        }
+        var swapped = waveUSB("0.2.0")
+        swapped[0]["board"] = FirmwareBoard.passport.rawValue
+        try render([wave], usb: swapped)
+        precondition(!canFlash(selected, model: .waveshare) && item.button!.title == "")
+        wave["fw"] = nil
+        try render([wave], usb: usb)
+        precondition(boardRows[waveID]!.title.contains("0.0.1 → " + FirmwareBoard.waveshare.version))
+        precondition(canFlash(selected, model: .waveshare) && item.button!.title == "↑")
+        wave["usb"] = false
+        try render([wave])
+        precondition(!boardRows[waveID]!.title.contains("0.0.1") && item.button!.title == "")
+        let newPassport = [["id": passportID, "board": FirmwareBoard.passport.rawValue, "fw": "0.3.20", "phase": "confirm"]]
+        try render([wave], usb: newPassport)
+        precondition(menu.items.contains { $0.title.contains("DCBA") && $0.title.contains("0.3.20") })
+        trackingMenu = false
+        var wiredPassport = passport
+        wiredPassport["usb"] = true
+        try render([wiredPassport], usb: [newPassport[0].merging(["phase": "paired"]) { _, next in next }])
+        precondition(boardRows[passportID]!.title.contains("0.3.20 → " + FirmwareBoard.passport.version))
+        precondition(updateSummary(same).1.count == 1)
+        wave["usb"] = true
         wave["fw"] = "9.0.0"
+        usb = waveUSB("9.0.0")
         try render([wave], usb: usb)
         precondition(!canFlash(selected, model: .waveshare) && updateSummary(same).1.isEmpty)
         wave["transport"] = "offline"
@@ -172,6 +213,7 @@ extension MenuBar {
         updates.record(firmwareOnly)
         wave["transport"] = "ble"
         wave["fw"] = FirmwareBoard.waveshare.version
+        usb = waveUSB(FirmwareBoard.waveshare.version)
         try render([wave, passport], usb: usb)
         let (package, packageActions) = updateSummary(firmwareOnly)
         guard case .install(let ref) = packageActions.first else { fatalError("Missing package upgrade") }
@@ -184,7 +226,7 @@ extension MenuBar {
         let combinedText = updateSummary(combined).0.informativeText
         precondition(combinedText.contains("1.0.1") && combinedText.contains("0.4.0"))
         wave["fw"] = "0.0.1"
-        try render([wave], usb: usb)
+        try render([wave], usb: waveUSB("0.0.1"))
         let (failed, localActions) = updateSummary(nil)
         precondition(failed.informativeText.contains("GitHub") && !failed.informativeText.contains("0.4.0"))
         guard localActions.count == 1, case .flash = localActions[0] else { fatalError("Offline install offered") }

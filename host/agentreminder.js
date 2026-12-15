@@ -29,7 +29,7 @@ const workbuddy = require('./workbuddy');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.5.42';
+const VERSION = '0.5.43';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const UNKNOWN_CONVERSATION = '未命名对话';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
@@ -198,6 +198,10 @@ function updateBattery(info, { batteryPercent, batteryPower }) {
   if (batteryPower === 'charging' || batteryPower === 'usb-host') info.batteryPower = batteryPower;
 }
 
+function validFirmwareVersion(value) {
+  return typeof value === 'string' && /^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(value);
+}
+
 class Hub {
   constructor(cfg, relayDismissals = () => {}, menuAvailable = () => false, onDeviceAddress = () => {}) {
     this.cfg = cfg;
@@ -262,7 +266,7 @@ class Hub {
       if (active) updateBattery(battery, active.info);
       return { id: device.id, ...(wave ? { board: WAVE_BOARD } : !device.wifiHost ? { board: 'unknown' } : {}),
         transport: active?.kind || 'offline', usb: !!usb, ...battery,
-        ...(typeof active?.info.fw === 'string' && /^\d+\.\d+\.\d+$/.test(active.info.fw) ? { fw: active.info.fw } : {}),
+        ...(validFirmwareVersion(active?.info.fw) ? { fw: active.info.fw } : {}),
         ...(usb && (device.wifiHost || usb.info.wifi === 1) && !this.usbPaired(usb, device)
           ? { needsPairing: true } : {}),
         bluetooth: !!device.key && device.bluetooth !== false,
@@ -276,7 +280,7 @@ class Hub {
       const { id, board, fw } = link.info;
       const paired = devices.has(id) && (!(link.info.wifi === 1 || devices.get(id).wifiHost) || this.usbPaired(link, devices.get(id)));
       return { id, board: [WAVE_BOARD, 'folotoy-passport'].includes(board) ? board : 'unknown',
-        ...(typeof fw === 'string' && /^\d+\.\d+\.\d+$/.test(fw) ? { fw } : {}),
+        ...(validFirmwareVersion(fw) ? { fw } : {}),
         phase: paired ? (busy === link ? 'syncing' : 'paired') :
           busy === link ? 'confirm' : prompted.has(link) ? 'retry' : 'waiting' };
     });
@@ -365,6 +369,12 @@ class Hub {
         }
         updateBattery(link.ready ? link.info : msg, msg);
         if (link.ready) {
+          // A board can restart without losing its USB serial port. Only the
+          // latest accepted hello for that model describes the running image.
+          if (link.kind === 'usb') {
+            if (msg.board === link.info.board && validFirmwareVersion(msg.fw)) link.info.fw = msg.fw;
+            else delete link.info.fw;
+          }
           if (link.kind === 'usb' && link.info.usbPairVersion === 1) {
             link.info.usbPairVerified = !!link.verifiedKey;
             link.info.ble_paired = msg.ble_paired === true;
@@ -1041,12 +1051,13 @@ function runDaemon() {
           const links = hub.connectedLinks().filter(link => link.kind === 'usb');
           const target = links[0];
           if (links.length !== 1 || target.info.id !== body.deviceId || target.info.board !== body.board ||
-              target.name !== body.port || !hub.usbPaired(target)) {
+              target.name !== body.port || !hub.usbPaired(target) ||
+              !validFirmwareVersion(body.expectedFirmware) || target.info.fw !== body.expectedFirmware) {
             return reply(409, { error: 'firmware-target-changed' });
           }
         }
         await usb?.pauseForFirmware();
-        return reply(200, { ok: true, deviceId: body?.deviceId });
+        return reply(200, { ok: true, deviceId: body?.deviceId, expectedFirmware: body?.expectedFirmware });
       }
       if (req.url === '/pair' || req.url === '/setup-usb') {
         if (req.url === '/setup-usb') {
@@ -1788,14 +1799,15 @@ async function main() {
     case 'setup-usb': return setupUsb(rest.includes('--replace-existing'));
     case 'menu-start': return preparePairing(false, rest.includes('--replace-existing'));
     case 'firmware-prepare': {
-      const [language, deviceId, board, port] = rest;
-      const target = deviceId ? { deviceId, board, port: path.basename(port) } : {};
+      const [language, deviceId, board, port, expectedFirmware] = rest;
+      const target = deviceId ? { deviceId, board, port: path.basename(port), expectedFirmware } : {};
       const result = await call('POST', '/firmware/prepare', target, 2000);
       if (result.error === 'approval-pending') {
         throw new Error(rest.includes('en') ? 'Finish pending approvals or pairing before updating firmware.' : '请先处理待审批或配对请求，再更新固件。');
       }
-      if (deviceId && result.deviceId !== deviceId) {
-        throw new Error(language === 'en' ? 'USB target changed. Reconnect only the selected device.' : 'USB 设备不匹配。请只连接所选设备后重试。');
+      if (deviceId && (result.deviceId !== deviceId || !validFirmwareVersion(expectedFirmware) ||
+          result.expectedFirmware !== expectedFirmware)) {
+        throw new Error(language === 'en' ? 'USB target changed. Check the device and firmware version before retrying.' : 'USB 设备或固件版本已变化。请核对后重试。');
       }
       if (!result.ok) throw new Error(rest.includes('en') ? 'The service could not release USB.' : '服务未能释放 USB 串口。');
       return;

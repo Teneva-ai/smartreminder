@@ -120,6 +120,17 @@ private struct Inbox: Decodable {
     let wifiSetupNotice: WifiSetupNotice?
     let passports: [WirelessBoardStatus]?
     let setupDevices: [SetupDevice]?
+
+    // The notification link can stay on Bluetooth while USB provides a newer
+    // handshake. Never use a different device's version for a flash decision.
+    var boards: [WirelessBoardStatus]? {
+        passports?.map { status in
+            guard let usb = setupDevices?.first(where: { $0.id == status.id }) else { return status }
+            var board = status
+            board.fw = usb.board == status.model?.rawValue ? usb.reportedFirmware : nil
+            return board
+        }
+    }
     let notifications: [Card]
     let unread: Int
     let approvals: [Card]
@@ -463,10 +474,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defer { refreshing = false }
             do {
                 inbox = try await request("inbox")
+                if updates.shouldRefreshOnUSB(inbox?.setupDevices, at: Date()), firmwareUpdate == nil {
+                    checkUpdates(manual: false)
+                }
                 refreshGuide()
                 if let notice = inbox?.wifiSetupNotice, notice.id != shownWifiSetupNotice, firmwareUpdate == nil {
                     shownWifiSetupNotice = notice.id
-                    let board = inbox?.passports?.first { $0.id == notice.deviceId }
+                    let board = inbox?.boards?.first { $0.id == notice.deviceId }
                     if let board, !pairing, !(guide != nil && board.bluetooth), board.needsPairing != true,
                        WifiSetupPresentation.shouldPresent(bluetooth: board.bluetooth, enrollment: notice.enrollment == true,
                                                            attached: board.usb, saved: board.wifiSaved, usingWifi: board.transport == "wifi"),
@@ -639,7 +653,14 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateBoardRow(_ row: NSMenuItem, _ board: WirelessBoardStatus) {
         updateDeviceActions(row, board)
         var title = board.title(english: installation.language == "en", alias: deviceNames.name(for: board.id))
-        if let version = updates.target(for: board) {
+        if board.usb, board.needsPairing != true {
+            if let version = board.onlineFirmware {
+                title += label("  ·  固件 \(version)", "  ·  Firmware \(version)")
+                if let target = updates.target(for: board) { title += " → \(target)" }
+            } else {
+                title += label("  ·  未读到固件版本", "  ·  Firmware version unknown")
+            }
+        } else if let version = updates.target(for: board) {
             title += label("  ·  可更新至 \(version)", "  ·  Update to \(version)")
         }
         if row.title != title {
@@ -659,7 +680,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var deviceBusy: Bool { pairing || downloadingFirmware || firmwareUpdate != nil }
 
     private func addDevices(_ inbox: Inbox) {
-        let boards = inbox.passports ?? []
+        let boards = inbox.boards ?? []
         for board in boards {
             let row = action("")
             boardRows[board.id] = row
@@ -679,9 +700,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             updateBoardRow(row, board)
         }
         if !deviceBusy { addBluetoothHelp(boards) }
-        let pending = inbox.setupDevices?.contains { ["confirm", "retry", "waiting"].contains($0.phase) } == true
-        let title = pending ? label("继续配对…", "Continue pairing…") : label("添加设备…", "Add device…")
-        menu.addItem(action(title, #selector(showGuide), enabled: !deviceBusy))
+        menu.addItem(action(guideTitle(inbox), #selector(showGuide), enabled: !deviceBusy))
         if let update = firmwareUpdate {
             menu.addItem(action(label("正在更新固件", "Updating firmware"), enabled: false))
             if let line = update.latestLines.last {
@@ -690,6 +709,16 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if pairing {
             menu.addItem(action(label("配对中，请按设备提示确认", "Pairing… Check your device"), enabled: false))
         }
+    }
+
+    private func guideTitle(_ inbox: Inbox) -> String {
+        let pending = inbox.setupDevices?.filter { ["confirm", "retry", "waiting"].contains($0.phase) } ?? []
+        guard !pending.isEmpty else { return label("添加设备…", "Add device…") }
+        var title = label("继续配对…", "Continue pairing…")
+        if pending.count == 1, let device = pending.first, let version = device.reportedFirmware {
+            title += "  ·  \(device.id.suffix(4))" + label("  ·  固件 \(version)", "  ·  Firmware \(version)")
+        }
+        return title
     }
 
     private func updateDeviceActions(_ row: NSMenuItem, _ board: WirelessBoardStatus) {
@@ -721,7 +750,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     entry.isEnabled = false
                     continue
                 }
-                let newer = board.fw.map { UpdateCheck.newer($0, than: model.version) } == true
+                guard let version = board.onlineFirmware else {
+                    entry.title = board.needsPairing == true ? label("请先完成配对", "Finish pairing first")
+                        : label("未读到固件版本，请重插 USB", "Reconnect USB to read firmware version")
+                    entry.isEnabled = false
+                    continue
+                }
+                let newer = UpdateCheck.newer(version, than: model.version)
                 let title = board.fw == model.version
                     ? label("重新刷写固件 \(model.version)…", "Reinstall firmware \(model.version)…")
                     : label("更新固件至 \(model.version)…", "Update firmware to \(model.version)…")
@@ -744,7 +779,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func selectedBoard(_ sender: NSMenuItem) -> WirelessBoardStatus? {
         guard let id = sender.representedObject as? String else { return nil }
-        return inbox?.passports?.first { $0.id == id }
+        return inbox?.boards?.first { $0.id == id }
     }
 
     @objc private func renameDevice(_ sender: NSMenuItem) {
@@ -819,7 +854,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             bellSymbol = symbol
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "AgentReminder")
         }
-        if updates.available != nil || updates.hasPackageUpdate || inbox?.passports?.contains(where: { updates.target(for: $0) != nil }) == true {
+        if updates.available != nil || updates.hasPackageUpdate || inbox?.boards?.contains(where: { updates.target(for: $0) != nil }) == true {
             parts.append("↑")
         }
         if inbox == nil { parts.append("…") }
@@ -851,7 +886,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 approvalMenuItem?.isEnabled = false
                 return
             }
-            for board in inbox.passports ?? [] {
+            if let guideItem = menu.items.first(where: { $0.action == #selector(showGuide) }) {
+                guideItem.title = guideTitle(inbox)
+            }
+            for board in inbox.boards ?? [] {
                 if let row = boardRows[board.id] {
                     row.isHidden = false
                     updateBoardRow(row, board)
@@ -1043,7 +1081,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             lines.append(label("无法读取 GitHub 版本，以下仅核对本机已有的固件。", "GitHub is unavailable. Only firmware already on this Mac was checked."))
         }
-        let boards = inbox?.passports ?? []
+        let boards = inbox?.boards ?? []
         var hasDeviceUpdate = false
         var needsUSB = false
         for board in boards {
@@ -1781,7 +1819,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var guideMarker: URL { installation.stateDirectory.appendingPathComponent("app/device-guide-shown") }
 
     private func refreshGuide() {
-        if !serviceNeedsStartup, let boards = inbox?.passports, inbox?.setupDevices != nil, !checkedGuide {
+        if !serviceNeedsStartup, let boards = inbox?.boards, inbox?.setupDevices != nil, !checkedGuide {
             checkedGuide = true
             let args = ProcessInfo.processInfo.arguments
             let skip = (args.contains("--replace-existing") && !args.contains("--setup-usb"))
@@ -1789,7 +1827,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if GuideStage.autoStart(marker: guideMarker, paired: !boards.isEmpty, skip: skip) { showGuide() }
         }
         guard let guide else { return }
-        let board = inbox?.passports?.first { $0.id == inbox?.setupDevices?.first?.id }
+        let board = inbox?.boards?.first { $0.id == inbox?.setupDevices?.first?.id }
         guide.update(devices: inbox?.setupDevices, count: attachedEspressifBoards(), writing: firmwareUpdate != nil,
                      offerBackup: board?.bluetooth == true && board?.wifiSaved == false,
                      progress: firmwareUpdate?.latestLines.last)
@@ -1812,6 +1850,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.onBackup = { [weak self] id in
             self?.presentWifiSettings(deviceID: id, optionalBackup: true, manualPairing: true)
         }
+        controller.firmwareTarget = { [weak self] model, current in self?.updates.target(for: model, current: current) }
         controller.packageReady = { [weak self] board in (try? self?.package(board).ready) == true }
         controller.onClose = { [weak self] in self?.guide = nil; DialogDock.closed() }
         controller.onAction = { [weak self] action in self?.guideAction(action) }
@@ -1849,9 +1888,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func canFlash(_ board: WirelessBoardStatus, model: FirmwareBoard) -> Bool {
-        guard let current = inbox?.passports?.first(where: { $0.id == board.id }),
-              current.model == model, current.needsPairing != true, current.fw == board.fw,
-              !UpdateCheck.newer(current.fw ?? "", than: model.version) else { return false }
+        guard let current = inbox?.boards?.first(where: { $0.id == board.id }),
+              current.model == model, let version = current.onlineFirmware, version == board.onlineFirmware,
+              !UpdateCheck.newer(version, than: model.version) else { return false }
         return firmwareTargetMatches(board.id, model: model)
     }
 
@@ -1909,11 +1948,21 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                       label("请通过「添加设备」恢复固件包，或重新安装 Mac 服务。", "Restore the package in Add device or reinstall the Mac service."))
             return
         }
-        runFirmwareUpdate(board, deviceID: target?.id)
+        runFirmwareUpdate(board, target: target)
         refreshGuide()
     }
 
-    private func runFirmwareUpdate(_ board: FirmwareBoard, deviceID: String?) {
+    private func runFirmwareUpdate(_ board: FirmwareBoard, target: WirelessBoardStatus?) {
+        var arguments = [installation.flashScript.path, "--board", board.rawValue, "--menu-update",
+                         "--lang", installation.language]
+        if let target {
+            guard let version = target.onlineFirmware else {
+                showAlert(label("未读到固件版本", "Firmware version unknown"),
+                          label("请重新连接 USB 后重试。", "Reconnect USB and try again."))
+                return
+            }
+            arguments += ["--device-id", target.id, "--expected-firmware", version]
+        }
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("agentreminder-update-" + UUID().uuidString, isDirectory: true)
         let process = Process()
@@ -1926,9 +1975,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defer { try? log.close() }
 
             process.executableURL = URL(fileURLWithPath: "/bin/bash")
-            process.arguments = [installation.flashScript.path, "--board", board.rawValue, "--menu-update",
-                                 "--lang", installation.language]
-            if let deviceID { process.arguments?.append(contentsOf: ["--device-id", deviceID]) }
+            process.arguments = arguments
             process.environment = installation.processEnvironment
             process.standardOutput = log
             process.standardError = log

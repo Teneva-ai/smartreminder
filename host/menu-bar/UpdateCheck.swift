@@ -17,6 +17,7 @@ struct UpdateCheck {
     private(set) var failedAt: Date?
     private(set) var latest: String?
     private(set) var firmware: [String: String]
+    private var attachedIDs = Set<String>()
 
     init(installed: String, statePath: String, defaults: UserDefaults = .standard) {
         self.installed = installed
@@ -44,11 +45,20 @@ struct UpdateCheck {
         save()
     }
 
-    func due(at now: Date) -> Bool {
+    func due(at now: Date, usbAttached: Bool = false) -> Bool {
         guard enabled else { return false }
         guard let last = failedAt ?? lastSuccess else { return true }
         let elapsed = now.timeIntervalSince(last)
-        return elapsed < 0 || elapsed >= (failedAt == nil ? 86400 : 3600)
+        return elapsed < 0 || elapsed >= (failedAt != nil || usbAttached ? 3600 : 86400)
+    }
+
+    // Compare the USB report on every snapshot. Refresh the public catalog only
+    // on attachment, sharing one cooldown across boards and failed requests.
+    mutating func shouldRefreshOnUSB(_ devices: [SetupDevice]?, at now: Date) -> Bool {
+        guard let devices else { return false }
+        let current = Set(devices.filter { FirmwareBoard(rawValue: $0.board) != nil }.map(\.id))
+        defer { attachedIDs = current }
+        return !current.isSubset(of: attachedIDs) && due(at: now, usbAttached: true)
     }
 
     mutating func record(_ result: Release?, at now: Date = Date()) {
@@ -90,6 +100,10 @@ struct UpdateCheck {
 
     func target(for board: WirelessBoardStatus, localOnly: Bool = false) -> String? {
         guard let current = board.onlineFirmware, let model = board.model else { return nil }
+        return target(for: model, current: current, localOnly: localOnly)
+    }
+
+    func target(for model: FirmwareBoard, current: String, localOnly: Bool = false) -> String? {
         let candidate = localOnly ? model.version : packageUpdate(for: model) ?? model.version
         return Self.newer(candidate, than: current) ? candidate : nil
     }
@@ -108,6 +122,13 @@ struct UpdateCheck {
             throw URLError(.cannotDecodeContentData)
         }
         return Release(revision: sha, version: version, firmware: firmware)
+    }
+}
+
+extension SetupDevice {
+    var reportedFirmware: String? {
+        guard let fw, UpdateCheck.valid(fw) else { return nil }
+        return fw
     }
 }
 

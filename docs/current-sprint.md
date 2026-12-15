@@ -758,3 +758,28 @@ background lookup. The button now follows the lookup state independently
 of layout caching. Tests also cover cancellation followed by attachment
 and waiting for the selected device when another board is connected.
 Both firmware archives match the 0.5.41 release byte for byte.
+
+## 2026-12-15 — 0.5.43 USB firmware detection
+
+The Mac menu and setup guide show USB firmware versions on connection.
+An older device shows the available version. Missing versions block
+device-specific flashing. All 108 host tests and the Swift update, guide,
+Wi-Fi and bilingual menu checks passed. Simulations covered both boards,
+Bluetooth delivery during USB detection, repeated handshakes, unplugging,
+and catalog refresh throttling.
+
+Hardware verification used a development build based on 0.5.42.
+A physical AI Passport reported 0.3.33 at startup and again after unplugging and reconnecting USB without a daemon
+restart. Switching the same USB port to a physical Waveshare identified
+its firmware as 0.3.34 and verified its pairing automatically. Both
+devices retained Bluetooth as the notification route. AppKit tests
+with live daemon data showed the correct version for each USB attachment
+and disabled flashing for the wireless-only Passport. No firmware was
+written.
+
+The 0.5.43 release also checks the confirmed version when the daemon
+releases the USB port. Simulated handshakes on both models reproduced
+the previous acceptance of a changed version. The fix rejects changed
+or missing versions. A simulated serial port and flasher verified the
+matching and mismatched paths through the menu's shell script. The
+release menu also rendered the connected Waveshare's live 0.3.34 report.

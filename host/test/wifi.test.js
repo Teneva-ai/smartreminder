@@ -77,6 +77,28 @@ test('a USB challenge is single-use and a changed Passport key revokes delivery'
   assert(!sent.some(msg => msg.t === 'wifi'));
 });
 
+test('USB firmware follows fresh handshakes on the same port while Bluetooth delivers notifications', t => {
+  for (const model of ['waveshare-amoled-2.16', 'folotoy-passport']) {
+    const hub = new Hub({ pairedDevices: [{ id, key, board: model, wifiHost: 'agentreminder-aabbccddeeff.local' }] });
+    const sent = [];
+    const link = new Link('usb', id, line => sent.push(JSON.parse(line)), () => {}, hub);
+    const ble = board(hub, 'ble', id, id);
+    t.after(() => { link.close(); ble.link.close(); });
+    hub.add(link);
+    const first = { ...usbHello(sent[0].pairNonce), board: model, fw: '0.3.16' };
+    const firmware = () => hub.usbSetupStatus(null, new WeakSet())[0].fw;
+    hub.onMessage(link, first);
+    assert.equal(firmware(), '0.3.16');
+    for (const fw of ['0.3.34', 'bad', undefined, '0.3.35']) {
+      hub.heartbeat();
+      hub.onMessage(link, { ...usbHello(sent.at(-2).pairNonce), board: model, fw });
+      hub.onMessage(link, first);
+      assert.equal(firmware(), fw === 'bad' ? undefined : fw);
+      assert.deepEqual(hub.readyLinks(), [ble.link]);
+    }
+  }
+});
+
 test('a stale Waveshare USB enrollment pauses only that board’s wireless retries until verified', t => {
   const second = '112233445566';
   const hub = new Hub({ pairedDevices: [{ id, key }, { id: second, key }] });

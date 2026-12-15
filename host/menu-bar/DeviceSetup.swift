@@ -207,6 +207,7 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
     var deviceName: ((String) -> String?)?
     var onBackup: ((String) -> Void)?
     var packageReady: ((FirmwareBoard) -> Bool)?
+    var firmwareTarget: ((FirmwareBoard, String) -> String?)?
     private let english: Bool
     private let heading = NSTextField(labelWithString: "")
     private let detail = NSTextField(wrappingLabelWithString: "")
@@ -322,7 +323,15 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         let device = serialDevice
         let model = device.flatMap { FirmwareBoard(rawValue: $0.board) }
         if let device {
-            hint = [deviceName?(device.id) ?? model?.name, String(device.id.suffix(4)), device.fw].compactMap { $0 }.joined(separator: "  ·  ")
+            hint = [deviceName?(device.id) ?? model?.name, String(device.id.suffix(4))].compactMap { $0 }.joined(separator: "  ·  ")
+            if let version = device.reportedFirmware {
+                hint += text("  ·  固件 \(version)", "  ·  Firmware \(version)")
+                if let model, let target = firmwareTarget?(model, version) {
+                    hint += text("  ·  可更新至 \(target)", "  ·  Update to \(target)")
+                }
+            } else {
+                hint += text("  ·  未读到固件版本", "  ·  Firmware version unknown")
+            }
         }
         switch stage {
         case .connecting:

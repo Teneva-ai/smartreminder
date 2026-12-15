@@ -546,3 +546,21 @@ Show the active transport, keep Done as the default action and require a
 separate choice to replace the network. Mention unplugging only when the
 selected device has a USB connection. During a requested change, wait for
 that device, allow Escape to cancel and keep the saved connection intact.
+
+## 2026-12-15 — Read firmware on USB attachment
+
+Use the USB handshake for the matching board ID and model while keeping
+notification delivery on the preferred transport. A missing or invalid
+USB version cannot authorize a device update. Refresh the version on
+subsequent accepted handshakes in case a restart preserves the port.
+
+Compare locally on every menu refresh. A newly attached supported board
+can trigger the existing silent catalog check after a one-hour cooldown
+shared across boards. Respect the automatic check preference and failure
+backoff. Never send board details or start a flash on attachment.
+
+For updates to a paired board, carry the confirmed running version
+through the menu and flash script. The daemon must match it against
+the current handshake before releasing USB and acknowledge the version
+to the script. First-time installation without a handshake remains a
+separate, explicit setup action.

@@ -628,7 +628,7 @@ printf "%s\\n" "$@" > "$FLASH_MARKER"
   assert((await fromHost('/notify', { info: { title: 'Keep this notification' } })).ok);
   // A per-device request must never fall back to an unidentified board.
   await assert.rejects(run('bash', ['flash.sh', '--menu-update', '--board', 'waveshare-amoled-2.16',
-    '--lang', 'en', '--device-id', 'AABBCCDDEEFF'], { cwd: root, env }), /USB target changed/);
+    '--lang', 'en', '--device-id', 'AABBCCDDEEFF', '--expected-firmware', '0.3.30'], { cwd: root, env }), /USB target changed/);
   assert(!fs.existsSync(flashMarker));
   await run('bash', ['flash.sh', '--menu-update', '--board', 'waveshare-amoled-2.16'], { cwd: root, env });
   const argumentsByLine = fs.readFileSync(flashMarker, 'utf8').trim().split('\n');
