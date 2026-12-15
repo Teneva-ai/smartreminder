@@ -1,6 +1,8 @@
-# AgentReminder
+# SmartReminder
 
 [English](README.en.md)
+
+> GitHub 在线安装命令需等 0.6.0 正式包发布后使用。发布前请从本地源码构建。
 
 从 Mac 菜单栏查看 agent 的通知和待审批事项。配对微雪 ESP32-S3-Touch-AMOLED-2.16 或 FoloToy AI Passport 后，也可以在设备上收卡、审批和回答二选一问题。
 
@@ -17,14 +19,14 @@ bash install.sh
 也可以直接从 GitHub 安装，无需登录。安装器从选定提交读取 SHA-256，下载一份包含主机、菜单源码和两套固件的 Release 安装包，校验通过后才解包。若附件尚未发布或下载失败，请稍后重试。
 
 ```bash
-repo=popomars/agentreminder
+repo=Teneva-ai/smartreminder
 revision="$(curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/main")" &&
 [[ $revision =~ ^[a-f0-9]{40}$ ]] &&
-curl -q -fsSL --max-redirs 0 "https://raw.githubusercontent.com/$repo/$revision/install.sh" -o agentreminder-install.sh &&
-  bash agentreminder-install.sh --ref "$revision"
+curl -q -fsSL --max-redirs 0 "https://raw.githubusercontent.com/$repo/$revision/install.sh" -o smartreminder-install.sh &&
+  bash smartreminder-install.sh --ref "$revision"
 ```
 
-安装完成后，点击菜单栏的 **AgentReminder 铃铛**。安装器把完整的 `AgentReminder.app` 放在用户的「应用程序」文件夹（`~/Applications`），并通过 macOS 启动。现在可以关掉终端。安装器默认注册 macOS 登录启动，可在铃铛的「设置 → 登录时启动」查看或更改。退出应用后，可从访达选择「前往 → 前往文件夹」，输入 `~/Applications`，双击 **AgentReminder**。
+安装完成后，点击菜单栏的 **SmartReminder 铃铛**。安装器把完整的 `AgentReminder.app` 放在用户的「应用程序」文件夹（`~/Applications`），并通过 macOS 启动。现在可以关掉终端。安装器默认注册 macOS 登录启动，可在铃铛的「设置 → 登录时启动」查看或更改。退出应用后，可从访达选择「前往 → 前往文件夹」，输入 `~/Applications`，双击 **SmartReminder**。
 
 ### 2. 从铃铛配对设备
 
@@ -37,13 +39,13 @@ curl -q -fsSL --max-redirs 0 "https://raw.githubusercontent.com/$repo/$revision/
 
 本机开发构建默认使用临时签名，更新后 macOS 可能要求重新授权定位。如有开发者签名证书，可在安装时指定环境变量 `AGENTREMINDER_SIGN_IDENTITY` 为证书完整的 40 位 SHA-1 指纹。安装器会核对并沿用选定的签名身份，签名失败会停止更新。首次切换签名后需重新确认系统授权。
 
-**微雪和 AI Passport 都优先使用低功耗蓝牙**（微雪 0.3.34、Passport 0.3.33、主机 0.5.45）。首次使用按系统提示允许蓝牙。已配对的设备升级后，插一次 USB 即可沿用原配对。铃铛菜单会显示当前通知通道和 USB 接入状态。看到「低功耗蓝牙」或「备用 Wi-Fi」后可以拔线，请确保设备有电。
+**微雪和 AI Passport 都优先使用低功耗蓝牙**（微雪 0.3.34、Passport 0.3.33、主机 0.6.0）。首次使用按系统提示允许蓝牙。已配对的设备升级后，插一次 USB 即可沿用原配对。铃铛菜单会显示当前通知通道和 USB 接入状态。看到「低功耗蓝牙」或「备用 Wi-Fi」后可以拔线，请确保设备有电。
 
 两款设备有有效读数时会显示剩余电量。微雪的绿色闪电表示正在充电。Passport 的 USB 图标表示已接入 USB 主机，不能据此判断是否正在充电。电量计未就绪时，设备会隐藏电量。
 
 **换电脑时**，把设备用 USB 接到新 Mac，核对设备上的电脑名称后确认。微雪按右键，Passport 按中键。确认后会替换原电脑的配对，换回去也需要再次确认。拒绝或等待 60 秒会保留原配对。本次连接不会重复提醒，可从铃铛菜单点「继续配对…」重试。接回当前配对的 Mac 无需再确认。
 
-**一次配对，按需授权。** 手动点击「配对设备并同步 Wi-Fi…」后，按 macOS 提示分别确认蓝牙和定位。只有缺少账号或密码时才尝试交互式读取钥匙串，同一次配对对同一网络只尝试一次。已拒绝的权限需要在系统设置中打开。企业网络首次登录仍需本人确认服务器证书。只有菜单栏铃铛时，AgentReminder 不显示在程序坞里。
+**一次配对，按需授权。** 手动点击「配对设备并同步 Wi-Fi…」后，按 macOS 提示分别确认蓝牙和定位。只有缺少账号或密码时才尝试交互式读取钥匙串，同一次配对对同一网络只尝试一次。已拒绝的权限需要在系统设置中打开。企业网络首次登录仍需本人确认服务器证书。只有菜单栏铃铛时，SmartReminder 不显示在程序坞里。
 
 **配对时可一起设置备用 Wi-Fi。** 首次确认配对或从菜单手动配对时，服务会尝试同步 Mac 当前的 2.4 GHz 网络。需要选网络或补资料时，只打开一个窗口。点「跳过」即可继续用蓝牙。
 
@@ -64,7 +66,7 @@ Codex CLI 默认使用 `~/.codex/hooks.json`，Claude Code 默认使用 `~/.clau
 ```bash
 CODEX_HOME="$HOME/自定义目录/codex" \
 CLAUDE_CONFIG_DIR="$HOME/自定义目录/claude" \
-bash agentreminder-install.sh --ref "$revision"
+bash smartreminder-install.sh --ref "$revision"
 ```
 
 从仓库安装时，保留相同的环境变量，把最后一行改为 `bash install.sh`。后来才安装的 Agent 可以从 **本地 Agent 接入** 启用。
@@ -104,7 +106,7 @@ Codex 桌面端移到其他文件夹后，铃铛会从正在运行的应用和 m
 | **本地 Agent 接入** | 仅管理这台 Mac 上的接入。查看 Codex Hooks 的信任状态，并分别启停 Codex Hooks、Codex 桌面双端审批、Claude Code CLI、dsh 和 WorkBuddy。Codex 桌面设置在重开 ChatGPT 后生效。 |
 | **联机服务** | 显示在线节点数，展开可看本机和其他电脑的数量。**初始化**生成并复制新组密钥，**加入联机服务**使用现有组密钥，**查看联机密钥**可查看或复制本机已保存的密钥。 |
 | **设置 → 发送测试通知** | 快速验证菜单栏和本机设备是否能收卡。 |
-| **设置 → 登录时启动** | 在 macOS「登录项与扩展」中显示为 AgentReminder。它启动铃铛和后台服务，并恢复已启用的 Codex Dock 配置。 |
+| **设置 → 登录时启动** | 在 macOS「登录项与扩展」中显示为 SmartReminder。它启动铃铛和后台服务，并恢复已启用的 Codex Dock 配置。 |
 | **设置 → 阻止闲置睡眠** | macOS 后台服务启动时默认开启，让 Mac 在锁屏或熄屏后保持系统唤醒。手动关闭后，下次启动仍保持关闭。 |
 | **设置 → 自动检查更新** | 默认开启。首次启动和上次成功检查 24 小时后，静默检查 Mac 服务与两种固件包，失败后 1 小时重试。接入支持的 USB 设备时，如果距上次检查已满 1 小时，会提前联网检查。关闭自动检查仍会读取设备版本并与本机和缓存的版本比较。铃铛旁的 ↑ 表示有更新。设备信息不会上传。 |
 | **设置 → 检查更新…** | 一次查看 Mac 服务和各台设备的版本。离线设备连接后再检查。即使 Mac 版本相同，也能发现 GitHub `main` 上的新固件包。选择「安装固件包」会安装附带新固件的 Mac 服务并重开铃铛，保留配对和联机设置。设备不会自动刷写。 |
@@ -129,7 +131,7 @@ AI Passport 在空闲页或通知页长按下键约半秒，可按「大声 → 
 
 ## 更新或卸载
 
-- **0.5.44 过渡版**。旧版仍通过原仓库升级。此后铃铛优先检查 `Teneva-ai/smartreminder`，新仓库暂不可用或缺少有效版本时自动回查 `popomars/agentreminder`。无需重新配对或刷机。[迁移对接指南](docs/smartreminder-migration.md)
+- **从 AgentReminder 迁移**。打开铃铛的「检查更新」并确认安装。0.5.43 及更早版本需先安装原仓库的过渡版，再次检查更新。升级后只从本仓库更新。保留原有的 `AgentReminder.app`、Hooks 和 `~/.agentreminder`，无需刷机。
 - **更新 Mac 应用和 hooks**。可以从铃铛选择「设置 → 检查更新…」或直接点击第一层的新版提示，也可以重新运行安装脚本。升级会保留配对、联机配置和手动保存的休眠选项。手动运行脚本时可加 `--skip-hooks --no-pair` 仅更新应用及主机组件。升级保留未变更 Codex hook 的原条目及信任记录。定义变化时，按提示在「设置 → Hooks」或 `/hooks` 重新审核。其他 Agent 的 hooks 更新后，重开对应的 Agent。用 `--no-autostart` 安装时可跳过注册登录启动。
 - **更新设备固件**。只用 USB 连接目标设备。如果本机已有新版固件，可从检查结果或设备菜单进入刷写确认。GitHub 暂时不可用时仍可核对本机固件。
 - **卸载**。执行 `bash ~/.agentreminder/app/uninstall.sh`，移除应用、主机程序和安装器管理的 hooks，保留配对记录、日志及其他 hooks。
@@ -146,7 +148,7 @@ Linux 运行同一安装脚本，通过 USB 使用。macOS 无图形会话或纯
 
 先让各台 Mac 登录同一个 Tailnet。
 
-1. 在第一台 Mac 选择 **联机服务 → 初始化**。AgentReminder 生成并保存共享密钥，复制到剪贴板。
+1. 在第一台 Mac 选择 **联机服务 → 初始化**。SmartReminder 生成并保存共享密钥，复制到剪贴板。
 2. 在其他 Mac 选择 **联机服务 → 加入联机服务**，粘贴同一把密钥。
 3. 任意已配置的 Mac 都可以选择 **联机服务 → 查看联机密钥**，查看或重新复制。配置完成后，菜单显示联机状态和查看密钥的入口。
 

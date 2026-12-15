@@ -599,3 +599,12 @@ remote headless installs. Local checkout installs remain offline.
 Preserve protocol 1 and both legacy argument sets. A missing or invalid
 package stops before extraction or activation. Never fall back to a
 per-file download or prompt for GitHub login. See the [release steps](smartreminder-migration.md).
+
+## 2026-12-15 · Upgrade AgentReminder in place
+
+SmartReminder 0.6.0 changes the display name and restricts future downloads to
+Teneva-ai/smartreminder. Only the transition client needs the legacy repository.
+Keep the bundle ID, executable, app path, state, hooks, firmware and archive
+prefix compatible with AgentReminder so the existing updater can replace the
+installed app and reuse pairings. Preserve both repositories' histories with
+a merge commit. See the [migration guide](smartreminder-migration.md).

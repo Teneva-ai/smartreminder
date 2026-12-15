@@ -7,13 +7,9 @@ umask 077
 # only install.sh and pass --ref SHA without a repository.
 primary_repo=Teneva-ai/smartreminder
 primary_branch=main
-fallback_repo=popomars/agentreminder
-fallback_branch=main
-# This copy ships in the fallback repository. Its --ref-only entry point
-# must resolve against the publisher, independently of future check priority.
-publisher=$fallback_repo
+publisher=$primary_repo
 repo=
-ref=$fallback_branch
+ref=$primary_branch
 expected_version=
 plist_hash=
 pinned=false
@@ -44,7 +40,7 @@ while (( $# )); do
       case "${2:-}" in codex|claude|dsh|workbuddy) agents+=("$2");; *) usage >&2; exit 2;; esac
       shift 2;;
     --repository)
-      case "${2:-}" in "$primary_repo"|"$fallback_repo") repo=$2;; *) usage >&2; exit 2;; esac
+      case "${2:-}" in "$primary_repo") repo=$2;; *) usage >&2; exit 2;; esac
       pinned=true; shift 2;;
     --expected-version) expected_version=${2:-}; pinned=true; shift 2;;
     --plist-sha256) plist_hash=${2:-}; pinned=true; shift 2;;
@@ -344,11 +340,10 @@ JS
   menu_contents="$stage/$menu_app/Contents"
   mkdir -p "$menu_contents/MacOS" "$menu_contents/Resources"
   cp "$stage/menu-bar/Info.plist" "$menu_contents/Info.plist"
-  node - "$primary_repo" "$primary_branch" "$fallback_repo" "$fallback_branch" > "$menu_contents/Resources/UpdateSources.json" <<'JS'
-const [primary, branch, fallback, fallbackBranch] = process.argv.slice(2);
+  node - "$primary_repo" "$primary_branch" > "$menu_contents/Resources/UpdateSources.json" <<'JS'
+const [primary, branch] = process.argv.slice(2);
 console.log(JSON.stringify([
   { provider: 'github', repository: primary, branch },
-  { provider: 'github', repository: fallback, branch: fallbackBranch },
 ]));
 JS
   if grep -Fq 'AgentReminderLocalizedPrivacy' "$stage/menu-bar/Info.plist"; then
@@ -439,7 +434,7 @@ run_host() {
   if [[ "$lang" == en ]]; then
     local output
     if ! output="$(node "$host" "$@" 2>&1)"; then
-      printf 'AgentReminder setup failed (%s).\n%s\n' "$1" "$output" >&2
+      printf 'SmartReminder setup failed (%s).\n%s\n' "$1" "$output" >&2
       return 1
     fi
   else
@@ -483,7 +478,7 @@ if "$menu_bar"; then
   if "$init_tailnet"; then launch_args+=(--init-tailnet); fi
   if open -n "$menu_path" --args "${launch_args[@]}"; then
     rm -rf "$menu_stage/previous.app"
-    say '请从菜单栏的 AgentReminder 铃铛开始配对或发送测试通知。' 'Open the AgentReminder bell in the menu bar to pair a device or send a test notification.'
+    say '请从菜单栏的 SmartReminder 铃铛开始配对或发送测试通知。' 'Open the SmartReminder bell in the menu bar to pair a device or send a test notification.'
     say "应用程序：$menu_path" "Application: $menu_path"
   else
     if [[ -e "$menu_stage/previous.app" || -L "$menu_stage/previous.app" ]]; then
@@ -499,7 +494,7 @@ if "$menu_bar"; then
   fi
 fi
 
-say "AgentReminder 已安装到 $install_dir" "AgentReminder is installed in $install_dir"
+say "SmartReminder 已安装到 $install_dir" "SmartReminder is installed in $install_dir"
 if ! "$menu_bar"; then
   say "查看连接状态：node \"$host\" status" "Check connection: node \"$host\" status"
   if ! "$pair"; then say "连接设备后配对：node \"$host\" pair" "Pair after connecting by USB: node \"$host\" pair"; fi

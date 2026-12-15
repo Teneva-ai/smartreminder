@@ -4,10 +4,10 @@
 
 ## Project snapshot
 
-- Project: [Name]
-- Purpose: [One sentence; align with `docs/vision.md`]
-- Lifecycle stage: [Discovery / MVP / Growth / Maintenance]
-- Primary stack: [Languages, frameworks, infrastructure]
+- Project: SmartReminder
+- Purpose: Route coding agent notifications and approvals to a Mac menu and paired devices.
+- Lifecycle stage: In-place migration from AgentReminder
+- Primary stack: Node.js, Swift/AppKit, Bash, Python and ESP32 firmware
 - Default branch: `main`
 
 ## Source-of-truth map
@@ -24,36 +24,29 @@
 
 ## Repository map
 
-- `src/`: [Production code organization]
-- `tests/`: [Test organization]
-- `docs/`: Durable product and engineering knowledge
-- `.ai/`: AI collaboration and onboarding guidance
+- `host/agentreminder.js` runs the CLI and daemon. Keep this path for installed hooks.
+- `host/menu-bar/` contains the macOS app and update checker.
+- `install.sh` stages the host and app. `host/tools/release-package.py` builds the archive.
+- `firmware/release/` contains both device bundles.
+- `host/test/` contains Node, Swift and isolated migration tests.
 
 ## Current facts
 
-- [Fact that is useful across sessions and not obvious from code]
-- [Known constraint or compatibility requirement]
+Read [the migration guide](../docs/smartreminder-migration.md) before changing update or installation behavior.
+Only the AgentReminder bridge checks both repositories. SmartReminder checks Teneva-ai/smartreminder.
+Preserve the existing bundle identifier, executable, installation paths and firmware protocol.
 
-## Commands
+## Verification on macOS
 
 ```sh
-# Setup
-[command]
-
-# Run locally
-[command]
-
-# Verify
-[command]
+node --test host/test/*.test.js
+bash host/test/menu-bar.sh
+bash host/test/migration.sh
+python3 host/tools/release-package.py
 ```
 
-## Important boundaries
-
-- [Security, privacy, API compatibility, platform, or scope boundary]
-
-## Known uncertainties
-
-- [Unverified assumption or documentation/code mismatch]
+The migration test requires full Git history. It compiles and signs real apps while simulating GitHub responses and app launch.
+Regenerate the tracked checksum with `python3 host/tools/release-package.py --update` after changing packaged files.
 
 ## Maintenance
 

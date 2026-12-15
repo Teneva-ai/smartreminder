@@ -1,5 +1,11 @@
 # Current Sprint
 
+## SmartReminder 0.6.0
+
+The local candidate upgrades AgentReminder in place. Before publishing, verify actual app replacement, macOS permissions, login items, Tailnet and both devices on an isolated Mac. Follow the [release checklist](smartreminder-migration.md) and preserve both Git parents when merging.
+
+## Inherited AgentReminder work
+
 - Install app updates directly from the menu bar using the GitHub revision shown by the update check.
 
 - Distinguish Codex CLI hooks from desktop approval mirroring in the menu.

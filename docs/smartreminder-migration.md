@@ -1,6 +1,6 @@
 # SmartReminder 迁移对接指南
 
-适用于从 AgentReminder 0.5.44 和 0.5.45 接收更新的首个 SmartReminder 版本。示例版本 0.6.0 仅用于测试。
+适用于从 AgentReminder 0.5.44 和 0.5.45 接收更新的首个 SmartReminder 版本。当前候选版本为 0.6.0，构建号 47。
 
 ## 发布顺序
 
@@ -18,12 +18,11 @@
 
 ## 检查接口与信任边界
 
-`install.sh` 文件头定义发行策略（主、备用 owner/repo 和 branch），安装时生成应用签名资源 `Contents/Resources/UpdateSources.json`。顺序即检查优先级，分支承载稳定渠道。不要将来源放入用户偏好或远端清单。
+`install.sh` 文件头定义发行策略（owner/repo 和 branch），安装时生成应用签名资源 `Contents/Resources/UpdateSources.json`。仅过渡版允许回退至原仓库。0.6.0 的配置和内建默认值都只接受 Teneva-ai/smartreminder。不要将来源放入用户偏好或远端清单。
 
 ```json
 [
-  {"provider":"github","repository":"Teneva-ai/smartreminder","branch":"main"},
-  {"provider":"github","repository":"popomars/agentreminder","branch":"main"}
+  {"provider":"github","repository":"Teneva-ai/smartreminder","branch":"main"}
 ]
 ```
 
@@ -42,7 +41,7 @@
 | CFBundleVersion | 延续递增，0.5.45 为 46 |
 | AgentReminderFirmwareVersions | 字典，键 `waveshare-amoled-2.16`、`folotoy-passport`，版本格式同上，过渡版分别为 0.3.34 和 0.3.33 |
 
-3. 有升级时，0.5.45 读取 `release-package.sha256` 并查询 `releases/tags/v{version}`。仅接受公开正式版、uploaded 状态、文件名和 sha256 摘要完全一致的附件。随后从同一提交获取 `install.sh`。脚本必须使用 LF，前两行依次为 `#!/usr/bin/env bash` 和 `# AgentReminder-Update: 1`。仅允许更高主机版本，或同版本且至少一套固件包升版。不同提交本身不会触发重装。检查失败后从下一仓库重新解析，绝不混用清单和脚本。有效低版本不会触发安装。全失败时沿用静默冷却策略，缓存仅供提示。
+3. 有升级时，0.5.45 读取 `release-package.sha256` 并查询 `releases/tags/v{version}`。仅接受公开正式版、uploaded 状态、文件名和 sha256 摘要完全一致的附件。随后从同一提交获取 `install.sh`。脚本必须使用 LF，前两行依次为 `#!/usr/bin/env bash` 和 `# AgentReminder-Update: 1`。仅允许更高主机版本，或同版本且至少一套固件包升版。不同提交本身不会触发重装。检查失败后在过渡版可从下一仓库重新解析，SmartReminder 则停止本轮检查，绝不混用清单和脚本。有效低版本不会触发安装。全失败时沿用静默冷却策略，缓存仅供提示。
 4. 用户确认后运行本次检查取得的脚本。下载阶段不得切换仓库或分支。脚本从该 SHA 读取 `release-package.sha256`，通过 `https://github.com/{owner}/{repo}/releases/download/v{version}/{asset}` 下载整包，仅允许一次跳转至 GitHub 的 release-assets 或 objects 文件域名。解包前验证 SHA-256，解包后比对内外安装器。对照原始 plist 字节的 SHA-256、版本、主机常量和已安装版本。GitHub 仓库写权限属于信任边界，清单摘要不能认证发布者。应保护两个仓库的发布分支和维护者账号。
 
 ## 安装契约
@@ -68,4 +67,4 @@ bash install.sh --ref "$sha" --repository Teneva-ai/smartreminder \
 - 保留 `~/Applications/AgentReminder.app`、`Contents/MacOS/AgentReminder`、`~/.agentreminder` 或 `AGENTREMINDER_HOME` 及其 `app/host/agentreminder.js`、自定义路径和既有 CLI 子命令。保留 `Installation.json` 中的 statePath、node、python、language、signingIdentity（如有），记录实际 repository 和 revision。固件修复只从该来源取文件，核对签名包内的校验清单。无法确定提交的本地构建仅使用本地包。
 - 原样保留 config.json 的未知字段、配对 ID 和密钥、蓝牙、Wi-Fi、Tailnet 密钥和 peers、睡眠偏好、Agent 自定义目录、UserDefaults、登录项选择、服务标识、端口和硬件协议。沿用已有签名身份。不得要求重新配对或自动刷写。
 - 保留 Codex、Claude、dsh、WorkBuddy 的命令、顺序、路径和信任数据。只刷新已启用且需要变更的 Codex 定义。变更后提示用户在 Settings → Hooks 或 `/hooks` 审核，macOS 权限由用户在系统设置确认。禁止代写信任或授权。
-- 在带 `v0.5.43` 和 `v0.5.44` 标签的本仓库运行 `bash host/test/migration.sh`。测试用临时 HOME、真实编译签名和模拟 GitHub、open。上线前还需在隔离 Mac 上验证实际 GitHub 访问、Launch Services 接管、登录项、权限提示、跨主机通知、设备连接和固件修复。保留旧仓库供长期未升级用户使用。
+- 在有完整历史的本仓库运行 `bash host/test/migration.sh`。测试用临时 HOME、真实编译签名和模拟 GitHub、open。上线前还需在隔离 Mac 上验证实际 GitHub 访问、Launch Services 接管、登录项、权限提示、跨主机通知、设备连接和固件修复。保留旧仓库供长期未升级用户使用。

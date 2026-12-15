@@ -173,7 +173,7 @@ test('installer stages firmware, and its uninstaller removes only managed files 
   const { stdout } = await run('bash', ['install.sh', '--no-menu-bar', '--lang', 'en', '--flash', '--port', '/dev/null',
     '--no-pair', '--agent', 'codex', '--agent', 'claude', '--agent', 'dsh', '--agent', 'workbuddy'], { cwd: root, env });
   assert.match(stdout, /Firmware SHA-256 verification passed/);
-  assert.match(stdout, /AgentReminder is installed/);
+  assert.match(stdout, /SmartReminder is installed/);
   const app = path.join(state, 'app');
   const firmware = path.join(app, 'firmware/release/waveshare-amoled-2.16/firmware.bin');
   assert(fs.statSync(firmware).size > 1_000_000);
@@ -420,7 +420,7 @@ async function packageFixture(t) {
   const manifest = path.join(home, 'release-package.sha256');
   fs.copyFileSync(path.join(root, 'release-package.sha256'), manifest);
   const version = path.basename(asset).split('-')[1];
-  const repo = 'popomars/agentreminder';
+  const repo = 'Teneva-ai/smartreminder';
   const endpoints = [
     'https://raw.githubusercontent.com/' + repo + '/' + revision + '/release-package.sha256',
     'https://github.com/' + repo + '/releases/download/v' + version + '/' + path.basename(asset),
@@ -440,7 +440,7 @@ assert.equal(process.argv[2], '-q');
 assert(!process.argv.some(arg => /Authorization|must-not-be-sent/.test(arg)));
 assert(process.argv.includes('=https'));
 fs.appendFileSync(process.env.INSTALL_TEST_REQUESTS, url + '\\n');
-if (url === 'https://api.github.com/repos/popomars/agentreminder/commits/main') {
+if (url === 'https://api.github.com/repos/Teneva-ai/smartreminder/commits/main') {
   process.stdout.write(process.env.INSTALL_TEST_REV);
 } else if (url.endsWith('/release-package.sha256')) {
   process.stdout.write(fs.readFileSync(process.env.MANIFEST));
@@ -464,9 +464,13 @@ test('Release packages reproduce and fail closed before replacing an installed h
   const host = path.join(state, 'app/host/agentreminder.js');
   const install = (overrides = {}, ref = revision) => run('bash', [downloaded, '--ref', ref, '--lang', 'en',
     '--no-menu-bar', '--skip-hooks', '--no-pair'], { cwd: home, env: { ...env, ...overrides } });
+  await assert.rejects(run('bash', [downloaded, '--repository', 'popomars/agentreminder',
+    '--ref', revision, '--no-menu-bar', '--skip-hooks', '--no-pair'], { cwd: home, env }),
+    error => error.code === 2);
+  assert(!fs.existsSync(requests));
   await install({}, 'main');
   assert.deepEqual(fs.readFileSync(requests, 'utf8').trim().split('\n'),
-    ['https://api.github.com/repos/popomars/agentreminder/commits/main', ...endpoints]);
+    ['https://api.github.com/repos/Teneva-ai/smartreminder/commits/main', ...endpoints]);
   const original = fs.readFileSync(host);
   await install({ REDIRECT: 'https://release-assets.githubusercontent.com/fixture' });
   await assert.rejects(install({ REDIRECT: 'https://release-assets.githubusercontent.com.example.invalid/fixture' }), /package unavailable/);

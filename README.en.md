@@ -1,6 +1,8 @@
-# AgentReminder
+# SmartReminder
 
 [简体中文](README.md)
+
+> The GitHub installation command requires a published 0.6.0 release. For pre-release builds, use the local checkout.
 
 View agent notifications and pending approvals from the Mac menu bar. Pair a Waveshare ESP32-S3-Touch-AMOLED-2.16 or FoloToy AI Passport to receive cards, respond to approvals, and answer two-option questions on the device.
 
@@ -17,14 +19,14 @@ bash install.sh --lang en
 You can also install from GitHub without signing in. The installer reads the SHA-256 from the selected commit and verifies one Release archive containing the host, menu sources and both firmware bundles before extraction. If the asset is unavailable, retry later.
 
 ```bash
-repo=popomars/agentreminder
+repo=Teneva-ai/smartreminder
 revision="$(curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/main")" &&
 [[ $revision =~ ^[a-f0-9]{40}$ ]] &&
-curl -q -fsSL --max-redirs 0 "https://raw.githubusercontent.com/$repo/$revision/install.sh" -o agentreminder-install.sh &&
-  bash agentreminder-install.sh --ref "$revision" --lang en
+curl -q -fsSL --max-redirs 0 "https://raw.githubusercontent.com/$repo/$revision/install.sh" -o smartreminder-install.sh &&
+  bash smartreminder-install.sh --ref "$revision" --lang en
 ```
 
-After setup, click the **AgentReminder bell** in the menu bar. The installer puts a complete `AgentReminder.app` in your user Applications folder (`~/Applications`) and launches it through macOS. You can close Terminal. Setup registers the app to open when you sign in. Manage it under **Settings → Launch at login**. After quitting the app, choose Go → Go to Folder in Finder, enter `~/Applications`, and double-click **AgentReminder**.
+After setup, click the **SmartReminder bell** in the menu bar. The installer puts a complete `AgentReminder.app` in your user Applications folder (`~/Applications`) and launches it through macOS. You can close Terminal. Setup registers the app to open when you sign in. Manage it under **Settings → Launch at login**. After quitting the app, choose Go → Go to Folder in Finder, enter `~/Applications`, and double-click **SmartReminder**.
 
 ### 2. Pair from the bell
 
@@ -37,7 +39,7 @@ After setup, click the **AgentReminder bell** in the menu bar. The installer put
 
 Local builds use ad hoc signing by default, so macOS may ask for Location access again after updates. To opt into stable signing, set `AGENTREMINDER_SIGN_IDENTITY` to the full 40-digit SHA-1 fingerprint of a code signing certificate when installing. The installer verifies and reuses that identity for subsequent updates and stops if signing fails. Changing identities may require fresh consent.
 
-**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.34, Passport 0.3.33 and host 0.5.45. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
+**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.34, Passport 0.3.33 and host 0.6.0. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
 Both boards show the remaining battery percentage when available. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. Unavailable readings stay hidden.
 
@@ -60,7 +62,7 @@ Codex CLI defaults to `~/.codex/hooks.json` and Claude Code to `~/.claude/settin
 ```bash
 CODEX_HOME="$HOME/custom settings/codex" \
 CLAUDE_CONFIG_DIR="$HOME/custom settings/claude" \
-bash agentreminder-install.sh --ref "$revision" --lang en
+bash smartreminder-install.sh --ref "$revision" --lang en
 ```
 
 When installing from a checkout, keep the same environment variables and use `bash install.sh --lang en` as the final line. Use **Local agent integrations** to enable agents installed later.
@@ -71,7 +73,7 @@ For a relocated Codex Desktop app, the bell looks through running apps and apps 
 | --- | --- |
 | Codex Hooks | Review and trust the AgentReminder `PermissionRequest` and `Stop` hooks in desktop **Settings → Hooks** or CLI `/hooks`. Open **Local agent integrations → Codex Hooks** in the bell to see each hook’s trust status or refresh it. |
 | Codex Desktop | Choose **Local agent integrations → Codex Desktop approvals → Enable** from the bell, then choose **Restart Now** or **Reopen Later**. Use manual approval and set the reviewer to the user. |
-| Claude Code CLI | Start a new `claude` session. AgentReminder supports `AskUserQuestion` and, on version 2.1.76 or later, `Elicitation`. |
+| Claude Code CLI | Start a new `claude` session. SmartReminder supports `AskUserQuestion` and, on version 2.1.76 or later, `Elicitation`. |
 | dsh | Install the Claude Code hooks bridge in your profile, merge the Cordis example, and set `configPath` to the absolute path of `~/.agentreminder/dsh-hooks.json`. [Cordis configuration](integrations/dsh/cordis.patch.yml) |
 | WorkBuddy (macOS) | Reopen WorkBuddy. Task completions are forwarded automatically. When a command triggers WorkBuddy's local security approval, the device prompts you to return to WorkBuddy to confirm. Approval reminders appear under **Notifications**. |
 
@@ -100,7 +102,7 @@ Only the bell appears when idle. It shows unread groups as a number and flags pe
 | **Local agent integrations** | Manages integrations on this Mac only. Shows Codex hook trust and provides independent controls for Codex Hooks, Codex Desktop approvals, Claude Code CLI, dsh, and WorkBuddy. Codex Desktop changes apply after reopening ChatGPT. |
 | **Tailnet service** | Shows the online node count. Expand to see this Mac and other computers separately. **Initialize** creates and copies a new group key. **Join Tailnet service** uses an existing group key. **View shared key** displays or copies the saved key. |
 | **Settings → Send test notification** | Checks delivery to the menu and local devices. |
-| **Settings → Launch at login** | Appears as AgentReminder in macOS Login Items & Extensions. It starts the bell and local service, and restores the Codex Dock configuration when enabled. |
+| **Settings → Launch at login** | Appears as SmartReminder in macOS Login Items & Extensions. It starts the bell and local service, and restores the Codex Dock configuration when enabled. |
 | **Settings → Prevent idle sleep** | Defaults to on when the macOS service starts and keeps the system awake while the Mac is locked or the display is off. Turning it off is remembered across restarts. |
 | **Settings → Automatically check for updates** | Enabled by default. Checks the Mac service and both firmware packages at first launch and 24 hours after success. Failures retry after one hour. Connecting a supported USB board also refreshes the catalog if the last check was at least an hour ago. Turning this off still allows local comparisons against bundled and cached versions. An ↑ beside the bell indicates an update. No device information is uploaded. |
 | **Settings → Check for updates…** | Shows the Mac service and each device together. Reconnect offline boards to check them. New firmware packages on GitHub `main` are detected even at the same Mac version. **Install firmware package** installs the Mac service with the new images and reopens the bell, preserving pairings and Tailnet settings. It never flashes a board automatically. |
@@ -125,7 +127,7 @@ On Waveshare, Bluetooth, USB and Wi-Fi labels turn green when connected and gray
 
 ## Update or uninstall
 
-- **0.5.44 transition**. Older menus still update through the original repository. The new menu checks `Teneva-ai/smartreminder` first and falls back to `popomars/agentreminder` when the target is unavailable or lacks a compatible release. No pairing or flashing is required. See the [migration guide (Chinese)](docs/smartreminder-migration.md).
+- **Moving from AgentReminder**. Use Check for Updates and confirm installation. Versions through 0.5.43 need the original transition update first. After upgrading, only this repository supplies updates. Keep the existing `AgentReminder.app`, hooks and `~/.agentreminder` in place. No firmware flash is required.
 - **Update the Mac app and hooks**. Choose **Settings → Check for updates…** or select the new version in the main menu or rerun the installer. Updates retain pairings, Tailnet settings, and an explicitly saved sleep preference. Add `--skip-hooks --no-pair` when running the installer to update just the app and host components. Upgrades keep unchanged Codex hook entries and preserve their trust. When a definition changes, follow the prompt to review it in **Settings → Hooks** or `/hooks`. Reopen other agents after their hooks change. Add `--no-autostart` to skip registering launch at login.
 - **Update board firmware**. Connect just the target board over USB. When the newer image is already on this Mac, open the flash confirmation from the check results or device menu. Local firmware comparisons also work when GitHub is unavailable.
 - **Uninstall**. Run `bash ~/.agentreminder/app/uninstall.sh --lang en` to remove the app, host software, and installer-managed hooks while retaining pairings, logs, and unrelated hooks.
@@ -142,7 +144,7 @@ On Linux, run the same installer and connect by USB. Use `--no-menu-bar` for a h
 
 Connect the Macs to the same Tailnet.
 
-1. On the first Mac, choose **Tailnet service → Initialize**. AgentReminder creates and saves a shared key and copies it to the clipboard.
+1. On the first Mac, choose **Tailnet service → Initialize**. SmartReminder creates and saves a shared key and copies it to the clipboard.
 2. On each other Mac, choose **Tailnet service → Join Tailnet service** and paste the same key.
 3. On any configured Mac, choose **Tailnet service → View shared key** to display or copy the key again. Once configured, the submenu shows the group status and View shared key.
 

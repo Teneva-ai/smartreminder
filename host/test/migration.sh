@@ -1,22 +1,20 @@
 #!/bin/bash
-# macOS integration test. Requires v0.5.43 and v0.5.44 tags. No live GitHub, app launch or USB.
+# macOS integration test. Use full history so the original commits are available without upstream tags. No live GitHub, app launch or USB.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-root=$PWD
+future_root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir "$work"/{old,bridge,future,bin,home}
-git archive v0.5.44 | tar -xf - -C "$work/bridge"
-git archive v0.5.43 | tar -xf - -C "$work/old"
-cp -R host integrations firmware/release "$work/future/"
-mkdir "$work/future/firmware"
-mv "$work/future/release" "$work/future/firmware/"
-cp install.sh flash.sh uninstall.sh "$work/future/"
-plutil -replace CFBundleName -string SmartReminder "$work/future/host/menu-bar/Info.plist"
-plutil -replace CFBundleShortVersionString -string 0.6.0 "$work/future/host/menu-bar/Info.plist"
-sed -i '' 's/0\.5\.45/0.6.0/g' "$work/future/host/agentreminder.js"
-original=$(python3 host/tools/release-package.py --output "$work/assets")
-future=$(python3 "$work/future/host/tools/release-package.py" --update --output "$work/assets")
+mkdir "$work"/{old,bridge,transition,bin,home}
+# AgentReminder v0.5.44
+git archive e17afb059b85be96f978f7222eb9fe689abda23b | tar -xf - -C "$work/bridge"
+# AgentReminder v0.5.43
+git archive fa70b953096bbe69c91820ee0139f8b9387ee31f | tar -xf - -C "$work/old"
+root=$work/transition
+# AgentReminder v0.5.45
+git archive d29d4abcfc8e2a02861e995a9882c9e3c03d2df8 | tar -xf - -C "$root"
+original=$(python3 "$root/host/tools/release-package.py" --output "$work/assets")
+future=$(python3 host/tools/release-package.py --output "$work/assets")
 cat > "$work/Query.swift" <<'SWIFT'
 import Foundation
 @main struct Query {
@@ -42,7 +40,7 @@ import Foundation
     }
 }
 SWIFT
-xcrun swiftc -parse-as-library host/menu-bar/{DeviceSetup,UpdateCheck}.swift "$work/Query.swift" -o "$work/query"
+xcrun swiftc -parse-as-library "$root/host/menu-bar/"{DeviceSetup,UpdateCheck}.swift "$work/Query.swift" -o "$work/query"
 xcrun swiftc -parse-as-library "$work/bridge/host/menu-bar/"{DeviceSetup,UpdateCheck}.swift "$work/Query.swift" -o "$work/bridge-query"
 export HOME=$work/home PATH="$work/bin:$PATH" CODEX_HOME=$work/home/.codex CLAUDE_CONFIG_DIR=$work/home/.claude
 export AGENTREMINDER_HOME=$HOME/.agentreminder
@@ -104,7 +102,7 @@ verify 0.5.45
 resources=$bundle/Contents/Resources
 [[ $(plutil -extract repository raw "$resources/Installation.json") == "$REPO" ]]
 [[ $(plutil -extract 0.repository raw "$resources/UpdateSources.json") == Teneva-ai/smartreminder ]]
-export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$work/future ASSET=$future VERSION=0.6.0
+export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.0
 result=$("$work/query" "$FIXTURE" 0.5.45)
 read -ra args <<< "$result"
 update() { bash install.sh "${args[@]}" "${flags[@]}" "$@"; }
@@ -117,9 +115,12 @@ echo 'Rolling back after failed launch'
 if FAIL_OPEN=1 update 2>"$work/error"; then exit 1; fi
 grep 'previous app was restored' "$work/error"
 verify 0.5.45
-echo 'Installing simulated SmartReminder'
+echo 'Installing SmartReminder 0.6.0'
 update
 verify 0.6.0
+[[ $(plutil -extract CFBundleDisplayName raw "$bundle/Contents/Info.plist") == SmartReminder ]]
+[[ $(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist") == io.github.popomars.agentreminder.menu ]]
+node -e 'require("assert").deepStrictEqual(require(process.argv[1]), [{provider:"github", repository:process.env.REPO, branch:"main"}])' "$resources/UpdateSources.json"
 [[ $(plutil -extract CFBundleName raw "$bundle/Contents/Info.plist") == SmartReminder ]]
 [[ $(plutil -extract repository raw "$resources/Installation.json") == "$REPO" ]]
 [[ $(plutil -extract revision raw "$resources/Installation.json") == "$SHA" ]]
@@ -129,7 +130,7 @@ grep 'Refusing stale update' "$work/error"
 verify 0.6.0
 echo 'Rejecting downgrade via legacy arguments'
 export REPO=popomars/agentreminder SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa FIXTURE=$root ASSET=$original VERSION=0.5.45
-if bash install.sh --ref "$SHA" "${flags[@]}" 2>"$work/error"; then exit 1; fi
+if bash "$root/install.sh" --ref "$SHA" "${flags[@]}" 2>"$work/error"; then exit 1; fi
 grep 'Refusing stale update' "$work/error"
 verify 0.6.0
 echo 'Migration passed'

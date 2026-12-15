@@ -241,7 +241,7 @@ private enum DialogDock {
         NSColor(calibratedRed: 0.21, green: 0.30, blue: 0.77, alpha: 1).setFill()
         NSBezierPath(roundedRect: NSRect(x: 30, y: 30, width: 452, height: 452),
                      xRadius: 108, yRadius: 108).fill()
-        let symbol = NSImage(systemSymbolName: "bell.fill", accessibilityDescription: "AgentReminder")?
+        let symbol = NSImage(systemSymbolName: "bell.fill", accessibilityDescription: "SmartReminder")?
             .withSymbolConfiguration(.init(paletteColors: [.white]))
         symbol?.draw(in: NSRect(x: 122, y: 112, width: 268, height: 288))
         image.unlockFocus()
@@ -386,8 +386,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
             showAlert(label("新版已安装", "Update installed"),
-                      label("旧版铃铛还在运行。设备操作结束后，退出铃铛，再从访达打开 AgentReminder。",
-                            "The previous bell is still running. When device operations finish, quit it and reopen AgentReminder from Finder."))
+                      label("旧版铃铛还在运行。设备操作结束后，退出铃铛，再从访达打开 SmartReminder。",
+                            "The previous bell is still running. When device operations finish, quit it and reopen SmartReminder from Finder."))
             NSApp.terminate(nil)
         }
     }
@@ -402,10 +402,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 do {
                     let result = try await runCodexCommand("restore", app: installation.codexApp)
                     if result.exitCode != 0 {
-                        NSLog("AgentReminder could not restore Codex Dock configuration: %@",
+                        NSLog("SmartReminder could not restore Codex Dock configuration: %@",
                               String(decoding: result.output, as: UTF8.self))
                     }
-                } catch { NSLog("AgentReminder could not run Codex Dock setup: %@", error.localizedDescription) }
+                } catch { NSLog("SmartReminder could not run Codex Dock setup: %@", error.localizedDescription) }
             }
             refreshCodexStatus()
         }
@@ -853,7 +853,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let symbol = parts.isEmpty ? "bell" : "bell.badge"
         if bellSymbol != symbol {
             bellSymbol = symbol
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "AgentReminder")
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "SmartReminder")
         }
         if updates.available != nil || updates.hasPackageUpdate || inbox?.boards?.contains(where: { updates.target(for: $0) != nil }) == true {
             parts.append("↑")
@@ -862,7 +862,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let title = parts.joined(separator: "  ")
         if button.title != title { button.title = title }
         button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
-        button.toolTip = inbox.map { "AgentReminder · " + connectedTitle($0) }
+        button.toolTip = inbox.map { "SmartReminder · " + connectedTitle($0) }
             ?? label("正在连接服务", "Connecting to service")
     }
 
@@ -908,7 +908,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         notificationMenuItem = nil
         approvalMenuItem = nil
         if installingUpdate {
-            menu.addItem(action(label("正在安装 AgentReminder 更新…", "Installing AgentReminder update…"), enabled: false))
+            menu.addItem(action(label("正在安装 SmartReminder 更新…", "Installing SmartReminder update…"), enabled: false))
             return
         }
         if let inbox {
@@ -988,7 +988,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 inbox = try await request("inbox")
             } catch {
                 showAlert(label("无法更改闲置睡眠设置", "Could not change the idle sleep setting"),
-                          label("请检查本机 AgentReminder 服务。", "Check the local AgentReminder service."))
+                          label("请检查本机 SmartReminder 服务。", "Check the local SmartReminder service."))
             }
         }
     }
@@ -997,7 +997,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let service = SMAppService.mainApp
         if service.status == .notRegistered || service.status == .notFound {
             do { try service.register() } catch {
-                NSLog("AgentReminder login item registration failed: %@", error.localizedDescription)
+                NSLog("SmartReminder login item registration failed: %@", error.localizedDescription)
             }
         }
         if service.status == .enabled || service.status == .requiresApproval {
@@ -1023,8 +1023,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             registerAtLogin()
             if service.status != .enabled {
                 showAlert(label("请检查登录项", "Check Login Items"),
-                          label("在系统设置的「登录项与扩展」中允许 AgentReminder。",
-                                "Allow AgentReminder in System Settings under Login Items & Extensions."))
+                          label("在系统设置的「登录项与扩展」中允许 SmartReminder。",
+                                "Allow SmartReminder in System Settings under Login Items & Extensions."))
             }
         }
         redraw()
@@ -1766,7 +1766,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let _: ReadResult = try await request("inbox/decision", method: "POST", body: body)
             } catch {
                 showAlert(label("审批提交失败", "Could not submit decision"),
-                          label("请检查 AgentReminder 服务后重试。", "Check the AgentReminder service and try again."))
+                          label("请检查 SmartReminder 服务后重试。", "Check the SmartReminder service and try again."))
             }
         }
     }
@@ -1802,7 +1802,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 refresh()
             } catch {
                 showAlert(label("清除失败", "Could not clear the inbox"),
-                          label("请检查 AgentReminder 服务后重试。", "Check the AgentReminder service and try again."))
+                          label("请检查 SmartReminder 服务后重试。", "Check the SmartReminder service and try again."))
             }
         }
     }
@@ -2322,7 +2322,7 @@ private struct AgentReminderApp {
               let data = try? Data(contentsOf: config),
               let installation = try? JSONDecoder().decode(Installation.self, from: data) else {
             let error = NSAlert()
-            error.messageText = "AgentReminder installation is incomplete."
+            error.messageText = "SmartReminder installation is incomplete."
             DialogDock.run(error)
             exit(1)
         }

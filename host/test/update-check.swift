@@ -28,18 +28,16 @@ struct UpdateCheckTest {
             return try PropertyListSerialization.data(fromPropertyList: fixture, format: .xml, options: 0)
         }
         let defaultsList = UpdateSource.sources(nil)
-        precondition(defaultsList.map(\.repository) == [.smart, .legacy])
-        for bad in ["{", "[]", "other/repo", "Teneva-ai/smartreminder/../other"] {
+        precondition(defaultsList.map(\.repository) == [.smart])
+        for bad in ["popomars/agentreminder", "{", "[]", "other/repo", "Teneva-ai/smartreminder/../other"] {
             let config = """
-            [{"provider":"github","repository":"\(bad)","branch":"stable"},
-             {"provider":"github","repository":"popomars/agentreminder","branch":"main"}]
+            [{"provider":"github","repository":"\(bad)","branch":"stable"}]
             """
             precondition(UpdateSource.sources(Data(config.utf8)).first?.branch == "main")
         }
         precondition(UpdateSource.sources(Data("{".utf8)).first?.repository == .smart)
         let config = """
-        [{"provider":"github","repository":"Teneva-ai/smartreminder","branch":"release/stable"},
-         {"provider":"github","repository":"popomars/agentreminder","branch":"main"}]
+        [{"provider":"github","repository":"Teneva-ai/smartreminder","branch":"release/stable"}]
         """
         let sources = UpdateSource.sources(Data(config.utf8))
         for wrong in [reference(sha), reference("abc", branch: "release/stable")] {
@@ -77,20 +75,16 @@ struct UpdateCheckTest {
         precondition(result.installer == script && result.repository == .smart && result.metadataHash.count == 64)
         for fault in ["empty", "README", "offline", "bad catalog", "missing installer", "draft", "preview",
                       "missing package", "bad checksum", "wrong digest", "wrong tag"] {
-            let fallback = try await UpdateCheck.query(installed: updates.installed) { repo, path, _ in
-                if repo == .smart {
-                    if fault == "offline" { throw URLError(.timedOut) }
-                    if fault == "empty" { return Data() }
-                    if path == "git/ref/heads/main" { return reference(String(repeating: "b", count: 40)) }
-                    if fault == "README" { throw URLError(.fileDoesNotExist) }
-                    if fault == "bad catalog" { return try catalog("preview") }
-                    return try package("0.5.11", path: path, fault: fault)
-                }
-                if path == "git/ref/heads/main" { return reference(sha) }
-                precondition(path.hasPrefix("raw/\(sha)/") || path == "releases/tags/v0.5.10")
-                return try package("0.5.10", path: path)
+            let failed = try? await UpdateCheck.query(installed: updates.installed) { repo, path, _ in
+                precondition(repo == .smart)
+                if fault == "offline" { throw URLError(.timedOut) }
+                if fault == "empty" { return Data() }
+                if path == "git/ref/heads/main" { return reference(String(repeating: "b", count: 40)) }
+                if fault == "README" { throw URLError(.fileDoesNotExist) }
+                if fault == "bad catalog" { return try catalog("preview") }
+                return try package("0.5.11", path: path, fault: fault)
             }
-            precondition(fallback.repository == .legacy && fallback.revision == sha && fallback.installer == script)
+            precondition(failed == nil)
         }
         for old in ["0.5.8", "0.5.9"] {
             let release = try await UpdateCheck.query(installed: updates.installed) { _, path, _ in

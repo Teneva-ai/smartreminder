@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * AgentReminder host: one zero-dependency file that is
+ * SmartReminder host: one zero-dependency file that is
  *   - the hook entry point called by supported agents   (`hook ...`)
  *   - the background daemon that talks to the ESP32-S3           (`daemon`)
  *   - a small CLI                                                 (`status`, `test`, `wifi`, `install` ...)
@@ -29,7 +29,7 @@ const workbuddy = require('./workbuddy');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.5.45';
+const VERSION = '0.6.0';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const UNKNOWN_CONVERSATION = '未命名对话';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
@@ -127,7 +127,7 @@ function log(...args) {
 const clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 function inboxCard(payload) {
   const { id, title, detail, reason, host, project, conversation, receivedTime, kind } = payload;
-  return { id, title: clip(title, 180) || 'AgentReminder',
+  return { id, title: clip(title, 180) || 'SmartReminder',
     detail: clip(payload.t === 'approval' ? reason || detail : detail || reason, 500),
     host: clip(host, 120), project: clip(project, 120), conversation: clip(conversation, 180),
     receivedTime: clip(receivedTime, 24), kind: clip(kind, 24) };
@@ -989,10 +989,10 @@ function runDaemon() {
       }
       if (req.url === '/inbox/test') {
         const english = body.lang === 'en';
-        const info = { agent: 'test', kind: 'test', project: 'AgentReminder',
+        const info = { agent: 'test', kind: 'test', project: 'SmartReminder',
           sessionId: 'agentreminder-menu-test', conversation: english ? 'Connection test' : '连接测试',
           title: english ? 'Test notification' : '测试通知',
-          detail: english ? 'AgentReminder received your test notification.' : 'AgentReminder 已收到测试通知。' };
+          detail: english ? 'SmartReminder received your test notification.' : 'SmartReminder 已收到测试通知。' };
         // A single-board sound check must never replay on the other board.
         if (body.deviceId !== undefined) {
           if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
@@ -1267,7 +1267,7 @@ async function stopLocalDaemon() {
   const running = await status();
   if (running?.pid !== pid || !Array.isArray(running.pending)) return false;
   const result = await call('POST', '/shutdown', {}, 1000);
-  if (!result.ok) throw new Error('The local AgentReminder daemon did not accept the shutdown request.');
+  if (!result.ok) throw new Error('The local SmartReminder daemon did not accept the shutdown request.');
   for (let attempt = 0; attempt < 20; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 100));
     try {
@@ -1276,7 +1276,7 @@ async function stopLocalDaemon() {
       if (error.code !== 'ECONNRESET') throw error;
     }
   }
-  throw new Error('The local AgentReminder daemon is still running.');
+  throw new Error('The local SmartReminder daemon is still running.');
 }
 
 function spawnDaemon() {
@@ -1313,7 +1313,7 @@ async function preparePairing(autoSetup = false, replacedMenu = false) {
     let localPid;
     try { localPid = Number(fs.readFileSync(path.join(HOME_DIR, 'daemon.pid'), 'utf8')); } catch (_) { /* remote daemon */ }
     if (!localPid || localPid !== status.pid || !Array.isArray(status.pending)) {
-      throw new Error('请在设备连接的电脑更新 AgentReminder 守护进程后再配对。');
+      throw new Error('请在设备连接的电脑更新 SmartReminder 守护进程后再配对。');
     }
     if (status.pending.length) throw new Error('请先处理当前审批，再重新运行配对。');
     const inbox = await call('GET', '/inbox', null, 800);
@@ -1327,7 +1327,7 @@ async function preparePairing(autoSetup = false, replacedMenu = false) {
     const shutdown = await call('POST', '/shutdown', {}, 1000);
     if (!shutdown.ok) {
       if (saved) fs.unlinkSync(INBOX_HANDOFF_PATH);
-      throw new Error('无法重启本机 AgentReminder 守护进程。');
+      throw new Error('无法重启本机 SmartReminder 守护进程。');
     }
     for (let attempt = 0; attempt < 20 && status; attempt++) {
       await new Promise(resolve => setTimeout(resolve, 150));
@@ -1335,7 +1335,7 @@ async function preparePairing(autoSetup = false, replacedMenu = false) {
     }
     if (status) throw new Error('旧版守护进程仍在运行，请停止后重试。');
   }
-  if (!(await ensureDaemon())) throw new Error(`无法启动 AgentReminder。日志：${LOG_PATH}`);
+  if (!(await ensureDaemon())) throw new Error(`无法启动 SmartReminder。日志：${LOG_PATH}`);
   if (autoSetup) {
     const result = await call('POST', '/setup-usb', {}, 2000);
     if (!result.ok) throw new Error(result.error || '无法启用自动配对。');
@@ -1827,7 +1827,7 @@ async function main() {
     case 'status': try { console.log(JSON.stringify(await call('GET', '/status', null, 1000), null, 2)); } catch (_) { console.log('daemon not running'); } return;
     case 'test': {
       await ensureDaemon();
-      await call('POST', '/notify', { background: true, info: { agent: 'test', project: 'agentreminder', kind: 'done', title: '测试通知', detail: 'Hello from AgentReminder' } }, 3000);
+      await call('POST', '/notify', { background: true, info: { agent: 'test', project: 'agentreminder', kind: 'done', title: '测试通知', detail: 'Hello from SmartReminder' } }, 3000);
       console.log('已发送测试通知；现在发一个测试审批，请在设备上点 同意/拒绝 …');
       const r = await call('POST', '/approval', { timeoutSec: 60, info: { agent: 'test', project: 'agentreminder', title: 'Bash', detail: 'rm -rf ./build && npm run build' } }, 70000);
       console.log('结果:', r.decision || `无 (${r.reason})`);

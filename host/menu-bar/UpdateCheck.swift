@@ -5,7 +5,6 @@ import CryptoKit
 // resource sets priority and branches, never an arbitrary host or URL.
 enum UpdateRepository: String, Decodable {
     case smart = "Teneva-ai/smartreminder"
-    case legacy = "popomars/agentreminder"
 
     func url(_ path: String) -> URL {
         if path.hasPrefix("raw/") {
@@ -39,11 +38,11 @@ struct UpdateSource: Decodable {
 
     static func sources(_ data: Data?) -> [UpdateSource] {
         guard let data, let sources = try? JSONDecoder().decode([UpdateSource].self, from: data),
-              sources.count == 2, sources[0].repository != sources[1].repository,
+              sources.count == 1,
               sources.allSatisfy({ $0.provider == "github" &&
                   $0.branch.range(of: #"^[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*\z"#,
                                   options: .regularExpression) != nil }) else {
-            return [UpdateRepository.smart, .legacy].map { UpdateSource(provider: "github", repository: $0, branch: "main") }
+            return [UpdateSource(provider: "github", repository: .smart, branch: "main")]
         }
         return sources
     }
