@@ -467,10 +467,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if let notice = inbox?.wifiSetupNotice, notice.id != shownWifiSetupNotice, firmwareUpdate == nil {
                     shownWifiSetupNotice = notice.id
                     let board = inbox?.passports?.first { $0.id == notice.deviceId }
-                    if !pairing, !(guide != nil && board?.bluetooth == true), WifiSetupPresentation.shouldPresent(bluetooth: board?.bluetooth == true,
-                            enrollment: notice.enrollment == true, attached: board?.usb ?? (notice.enrollment != true)),
+                    if let board, !pairing, !(guide != nil && board.bluetooth), board.needsPairing != true,
+                       WifiSetupPresentation.shouldPresent(bluetooth: board.bluetooth, enrollment: notice.enrollment == true,
+                                                           attached: board.usb, saved: board.wifiSaved, usingWifi: board.transport == "wifi"),
                        wifiSettings?.window?.isVisible != true, wifiSettings?.window?.isMiniaturized != true {
-                        presentWifiSettings(deviceID: notice.deviceId, optionalBackup: board?.bluetooth == true)
+                        presentWifiSettings(deviceID: notice.deviceId, optionalBackup: board.bluetooth)
                     }
                 }
                 promptForCodexHookReview()

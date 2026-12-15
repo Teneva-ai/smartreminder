@@ -538,3 +538,11 @@ It installs from the freshly checked commit. Flashing remains a separate,
 explicit USB operation. Recheck the target and signed checksum manifest
 before starting the flasher. A failed check retains passive hints but can
 only offer local firmware in its results.
+
+## 2026-12-15 — Separate Wi-Fi completion from changing the network
+
+A saved backup and a live Bluetooth connection are a successful outcome.
+Show the active transport, keep Done as the default action and require a
+separate choice to replace the network. Mention unplugging only when the
+selected device has a USB connection. During a requested change, wait for
+that device, allow Escape to cancel and keep the saved connection intact.

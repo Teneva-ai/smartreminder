@@ -744,3 +744,17 @@ Bilingual AppKit fixtures cover package-only releases, concurrent app
 and device updates, disconnected devices, single and multiple USB targets,
 pending approvals, changed targets and refusal to downgrade. No hardware
 was flashed for this release.
+
+## 2026-12-15 — 0.5.42 Wi-Fi window
+
+A single-device completion view now identifies the device and the active
+transport without a USB selector. Network changes use a separate action.
+When the selected device is wireless, the window waits for its USB
+connection and offers cancellation. Ordinary reconnects and stale setup
+notices for an already saved Bluetooth backup stay quiet. Bilingual AppKit
+tests cover completion, cancellation, cable changes and reconnection.
+A regression test reproduced a stale Change Network button after a
+background lookup. The button now follows the lookup state independently
+of layout caching. Tests also cover cancellation followed by attachment
+and waiting for the selected device when another board is connected.
+Both firmware archives match the 0.5.41 release byte for byte.

@@ -14,13 +14,14 @@ enum WifiSetupViewMode: Equatable {
 }
 
 enum WifiDismissAction {
-    case disabled, skip, done
+    case disabled, skip, done, cancelChange
 
     @MainActor func apply(to button: NSButton, save: NSButton, window: NSWindow?, allowSaveKey: Bool) {
         window?.defaultButtonCell = nil
         button.isEnabled = self != .disabled
         save.keyEquivalent = allowSaveKey ? "\r" : ""
-        button.keyEquivalent = self == .done ? "\r" : ""
+        button.keyEquivalent = self == .done ? "\r" : self == .cancelChange ? "\u{1b}" : ""
+        button.bezelColor = self == .done ? .controlAccentColor : nil
         if self == .done { window?.defaultButtonCell = button.cell as? NSButtonCell }
     }
 }
@@ -52,8 +53,9 @@ struct WifiSetupPresentation {
         modal || visible || minimized
     }
 
-    static func shouldPresent(bluetooth: Bool, enrollment: Bool, attached: Bool) -> Bool {
-        attached && (!bluetooth || enrollment)
+    static func shouldPresent(bluetooth: Bool, enrollment: Bool, attached: Bool,
+                              saved: Bool = false, usingWifi: Bool = false) -> Bool {
+        attached && !usingWifi && (!bluetooth || (enrollment && !saved))
     }
 
     static func backupReady(bluetooth: Bool, saved: Bool) -> Bool {
@@ -90,6 +92,9 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     private let saveButton = NSButton()
     private let advancedButton = NSButton()
     private let doneButton = NSButton()
+    private let changeButton = NSButton()
+    private let checkmark = NSImageView()
+    private var changeRequestedID: String?
     private var headerLabel: NSTextField?
     private var descriptionLabel: NSTextField?
     private var noteLabel: NSTextField?
@@ -106,6 +111,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     private var formGrid: NSGridView?
     private var gridWidth: NSLayoutConstraint?
     private var renderedDeviceCount = -1
+    private var renderedTarget: String?
+    private var renderedUSB = false
     private var contentWidth: NSLayoutConstraint?
     private var advanced = false
     private var profilePhase = "loading"
@@ -171,6 +178,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     func selectDevice(_ id: String, optionalBackup: Bool, manualPairing: Bool) {
         keychain = PairingKeychain(deviceID: manualPairing ? id : nil)
         networkGeneration += 1
+        changeRequestedID = nil
         selectedDeviceID = id
         refreshDeviceTitle()
         requestedDeviceID = id
@@ -196,6 +204,11 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     func macNetworkChanged() {
         // A new association invalidates the old form and all loaded secrets.
         networkGeneration += 1
+        if changeRequestedID != nil {
+            applyingProfile = true; network.stringValue = ""; applyingProfile = false
+            clearLoadedSecrets()
+            return
+        }
         hasConnected = false; serviceConnected = false; editingConfiguration = pairingDeviceID != nil; awaitingConnection = false
         applyingProfile = true; network.stringValue = ""; applyingProfile = false
         clearLoadedSecrets(); pendingConnect = Date()
@@ -211,6 +224,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         renderedViewMode = nil
         requestedDeviceID = nil
         selectedDeviceID = nil
+        changeRequestedID = nil
         refreshDeviceTitle()
         keychain = PairingKeychain()
         if pairingDeviceID != nil {
@@ -260,7 +274,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         let certificateRow = NSStackView(views: [certificate, certificateButton]); certificateRow.spacing = 8
         certificate.widthAnchor.constraint(greaterThanOrEqualToConstant: 280).isActive = true
         let grid = NSGridView(views: [
-            [NSTextField(labelWithString: text("USB 设备", "USB device")), device],
+            [NSTextField(labelWithString: text("设备", "Device")), device],
             [NSTextField(labelWithString: text("Wi-Fi 名称", "Wi-Fi name")), networkRow],
             [NSTextField(labelWithString: text("认证方式", "Authentication")), auth],
             [NSTextField(labelWithString: text("用户名", "Username")), username],
@@ -285,13 +299,22 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         certificate.stringValue = text("尚未读取服务器信任信息", "Server trust has not been loaded")
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let buttons = NSStackView(views: [advancedButton, readButton, spacer, saveButton, doneButton])
+        configure(changeButton, text("更换网络…", "Change network…"), #selector(changeNetwork))
+        changeButton.isBordered = false
+        changeButton.contentTintColor = .secondaryLabelColor
+        changeButton.setContentHuggingPriority(.required, for: .horizontal)
+        let buttons = NSStackView(views: [advancedButton, readButton, changeButton, spacer, saveButton, doneButton])
         buttons.spacing = 10
         for button in [advancedButton, readButton, saveButton, doneButton] {
             button.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
         doneButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 76).isActive = true
-        let layout = NSStackView(views: [title, description, grid, note, status, feedback, buttons])
+        checkmark.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)
+        checkmark.symbolConfiguration = .init(pointSize: 22, weight: .medium)
+        checkmark.contentTintColor = .systemGreen
+        let heading = NSStackView(views: [checkmark, title])
+        heading.alignment = .centerY
+        let layout = NSStackView(views: [heading, description, grid, note, status, feedback, buttons])
         layout.orientation = .vertical; layout.alignment = .leading; layout.spacing = 18
         layout.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(layout)
@@ -324,7 +347,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         let compact = viewMode != .configuration
         let width: CGFloat = compact ? 460 : 640
         let needsAccount = formGrid?.row(at: 3).isHidden == false || formGrid?.row(at: 5).isHidden == false
-        let height: CGFloat = compact ? (ids.count > 1 ? 242 : 195) : (advanced ? 640 : needsAccount ? 446 : 390)
+        let summaryHeight: CGFloat = viewMode == .connected ? 180 : 202
+        let height: CGFloat = compact ? summaryHeight + (ids.count > 1 ? 48 : 0) : (advanced ? 640 : needsAccount ? 446 : 390)
         let old = window.frame
         contentWidth?.constant = width
         window.contentMinSize = NSSize(width: width, height: 180)
@@ -336,35 +360,60 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     }
 
     private var dismissAction: WifiDismissAction {
-        viewMode.dismissAction(optionalBackup: pairingDeviceID != nil, saving: saving, waiting: awaitingConnection)
+        if changeRequestedID != nil && viewMode != .configuration { return .cancelChange }
+        return viewMode.dismissAction(optionalBackup: pairingDeviceID != nil, saving: saving, waiting: awaitingConnection)
     }
     private func updateFields() {
-        if viewMode != .configuration && renderedViewMode == viewMode && renderedDeviceCount == ids.count { return }
-        doneButton.title = dismissAction == .skip ? text("跳过", "Skip") : text("完成", "Done")
+        let id = ids.indices.contains(device.indexOfSelectedItem) ? ids[device.indexOfSelectedItem] : nil
+        let attached = id.map { usbIds.contains($0) } == true
+        let target = device.titleOfSelectedItem
+        // A profile lookup can finish after the compact layout is already visible.
+        changeButton.isEnabled = id != nil && !busy
+        if viewMode != .configuration && renderedViewMode == viewMode && renderedDeviceCount == ids.count &&
+            renderedUSB == attached && renderedTarget == target { return }
+        let waitingForUSB = dismissAction == .cancelChange
+        let complete = viewMode == .connected
+        checkmark.isHidden = !complete || waitingForUSB
+        status.isHidden = complete || waitingForUSB
+        saveButton.isHidden = viewMode != .configuration
+        changeButton.isHidden = viewMode == .configuration || waitingForUSB
+        doneButton.title = waitingForUSB ? text("取消更换", "Cancel change")
+            : dismissAction == .skip ? text("跳过", "Skip") : text("完成", "Done")
         dismissAction.apply(to: doneButton, save: saveButton, window: window,
                             allowSaveKey: viewMode == .configuration && !saving && !awaitingConnection)
         if viewMode != .configuration {
             renderedViewMode = viewMode
             renderedDeviceCount = ids.count
+            renderedUSB = attached
+            renderedTarget = target
             // A grid with every row hidden collapses to the label column's width.
             // Detach it entirely instead of letting it size the completion window.
             gridWidth?.isActive = false
-            formGrid?.isHidden = ids.count <= 1
             formGrid?.row(at: 0).isHidden = false
             noteLabel?.isHidden = true
             feedback.isHidden = true
             for row in 1...7 { formGrid?.row(at: row).isHidden = true }
             advancedButton.isHidden = true; readButton.isHidden = true
-            saveButton.title = text("更换网络…", "Change network…")
-            saveButton.isEnabled = !ids.isEmpty
-            headerLabel?.stringValue = viewMode == .connected ? text("Wi-Fi 配置已完成", "Wi-Fi setup complete") : text("正在重新连接", "Reconnecting")
-            descriptionLabel?.stringValue = viewMode == .connected
-                ? text("可以拔掉 USB 线，设备会通过 Wi-Fi 接收通知。", "You can unplug USB. Notifications will arrive over Wi-Fi.")
-                : text("关闭窗口后，服务仍会在后台重试。", "The service keeps retrying after you close this window.")
-            if viewMode == .connected && bluetoothConnected {
-                headerLabel?.stringValue = text("蓝牙已连接", "Bluetooth connected")
-                descriptionLabel?.stringValue = text("可以拔掉 USB。蓝牙断开后，设备会尝试备用 Wi-Fi。", "You can unplug USB. Backup Wi-Fi starts if Bluetooth disconnects.")
-                saveButton.title = text("更换备用网络…", "Change backup network…")
+            formGrid?.isHidden = ids.count <= 1
+            changeButton.title = bluetoothConnected ? text("更换备用网络…", "Change backup network…") : text("更换网络…", "Change network…")
+            let name = target ?? text("设备", "the device")
+            if waitingForUSB {
+                headerLabel?.stringValue = text("请连接 USB", "Connect USB to change networks")
+                descriptionLabel?.stringValue = text("请用 USB 数据线将 \(name) 接到这台 Mac。\n连接后即可选择新的 2.4 GHz 网络。",
+                    "Connect \(name) to this Mac with a USB data cable. Then choose a new 2.4 GHz network.")
+            } else if complete {
+                headerLabel?.stringValue = bluetoothConnected ? text("备用 Wi-Fi 已保存", "Backup Wi-Fi saved")
+                    : text("Wi-Fi 已连接", "Wi-Fi connected")
+                let channel = bluetoothConnected ? text("蓝牙", "Bluetooth") : "Wi-Fi"
+                let subject = ids.count == 1 ? name : text("设备", "The device")
+                let active = text("\(subject) 正通过\(channel)接收通知。", "\(subject) is receiving notifications over \(channel).")
+                let detail = attached ? text("现在可以拔掉 USB 线。", "You can unplug USB now.")
+                    : bluetoothConnected ? text("蓝牙断开时，设备会自动尝试备用 Wi-Fi。", "The device will try backup Wi-Fi if Bluetooth disconnects.")
+                    : text("可以关闭此窗口。", "You can close this window.")
+                descriptionLabel?.stringValue = active + "\n" + detail
+            } else {
+                headerLabel?.stringValue = text("正在重新连接", "Reconnecting")
+                descriptionLabel?.stringValue = text("关闭窗口后，服务仍会在后台重试。", "The service keeps retrying after you close this window.")
             }
             fitWindow()
             return
@@ -382,7 +431,9 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         descriptionLabel?.stringValue = text("优先读取已有设置，只需补填缺少的信息。", "Existing settings are read first. Fill in only missing information.")
         noteLabel?.stringValue = text("自动监测 Mac 网络变化；仅支持 2.4 GHz。公司网络首次使用时需先在 Mac 登录并确认服务器证书。", "Mac network changes are detected automatically; 2.4 GHz is required. For a new enterprise network, first sign in and confirm server trust on the Mac.")
         if bluetoothConnected {
-            headerLabel?.stringValue = text("设置备用 Wi-Fi", "Set up backup Wi-Fi")
+            headerLabel?.stringValue = hasConnected && editingConfiguration
+                ? text("更换备用 Wi-Fi", "Change backup Wi-Fi")
+                : text("设置备用 Wi-Fi", "Set up backup Wi-Fi")
             descriptionLabel?.stringValue = text("蓝牙已连接。仅在蓝牙断开时使用 Wi-Fi。", "Bluetooth connected. Wi-Fi is used when Bluetooth disconnects.")
         }
         if let id = pairingDeviceID {
@@ -411,6 +462,12 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     }
     @objc private func finish() {
         guard dismissAction != .disabled else { return }
+        if dismissAction == .cancelChange {
+            changeRequestedID = nil
+            renderedViewMode = nil
+            updateFields()
+            return
+        }
         close()
     }
     private func finishConnection() {
@@ -431,6 +488,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
     }
     @objc private func deviceChanged() {
+        changeRequestedID = nil
         networkGeneration += 1
         keychain = PairingKeychain()
         hasConnected = false; serviceConnected = false; editingConfiguration = false
@@ -531,6 +589,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             if info["usbPairVerified"] as? Bool == false {
                 if profilePhase != "pair-first" {
                     networkGeneration += 1
+                    changeRequestedID = nil
                     serviceConnected = false; hasConnected = false; awaitingConnection = false
                     clearLoadedSecrets()
                     profilePhase = "pair-first"
@@ -557,6 +616,10 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             serviceConnected = service || backup
             if serviceConnected && (!editingConfiguration || awaitingConnection) { finishConnection() }
             if viewMode != .configuration {
+                if resumeNetworkChange() {
+                    await prepareProfile(refresh: false)
+                    return
+                }
                 let value: String
                 if backup { value = text("备用 Wi-Fi 已保存，当前通过蓝牙接收通知。", "Backup saved. Notifications use Bluetooth.") }
                 else if service { value = text("Wi-Fi 和服务已连接 ✓", "Wi-Fi and service connected ✓") }
@@ -569,7 +632,11 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                 return
             }
             status.textColor = .labelColor
-            if bluetooth {
+            if bluetooth && hasConnected && editingConfiguration && !awaitingConnection {
+                status.stringValue = usbIds.contains(id)
+                    ? text("请选择或输入新的 2.4 GHz 网络。", "Choose or enter a new 2.4 GHz network.")
+                    : text("请重新连接 USB 后再保存。", "Reconnect USB before saving.")
+            } else if bluetooth {
                 status.stringValue = usbIds.contains(id)
                     ? text("蓝牙已连接。备用网络可稍后设置。", "Bluetooth connected. Backup Wi-Fi is optional.")
                     : text("蓝牙已连接。设置备用网络需要接入 USB。", "Bluetooth connected. Attach USB to set up backup Wi-Fi.")
@@ -751,11 +818,31 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         edited.insert("trust")
         certificate.stringValue = url.lastPathComponent
     }
-    @objc private func save() {
-        if viewMode != .configuration {
-            editingConfiguration = true; profilePhase = "loading"; prepareKey = ""
-            updateFields(); Task { await prepareProfile(refresh: false) }; return
+    @objc private func changeNetwork() {
+        guard viewMode != .configuration, !busy, ids.indices.contains(device.indexOfSelectedItem) else { return }
+        changeRequestedID = ids[device.indexOfSelectedItem]
+        guard resumeNetworkChange() else {
+            renderedViewMode = nil
+            updateFields()
+            return
         }
+        Task { await prepareProfile(refresh: false) }
+    }
+
+    private func resumeNetworkChange() -> Bool {
+        guard let id = changeRequestedID, !busy, usbIds.contains(id),
+              ids.indices.contains(device.indexOfSelectedItem), ids[device.indexOfSelectedItem] == id else { return false }
+        changeRequestedID = nil
+        pairingDeviceID = nil
+        editingConfiguration = true
+        applyingProfile = true; network.stringValue = ""; applyingProfile = false
+        status.textColor = .labelColor
+        status.stringValue = text("请选择或输入新的 2.4 GHz 网络。", "Choose or enter a new 2.4 GHz network.")
+        clearLoadedSecrets()
+        return true
+    }
+    @objc private func save() {
+        guard viewMode == .configuration else { return }
         guard !busy, ids.indices.contains(device.indexOfSelectedItem) else { return }
         if ["login-required", "certificate-pending"].contains(profilePhase) && caPem.isEmpty {
             pendingConnect = Date(); openLoginSettings(); return

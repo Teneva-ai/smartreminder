@@ -33,6 +33,9 @@ struct WifiSetupPresentationTest {
         precondition(!WifiSetupPresentation.shouldPresent(bluetooth: true, enrollment: false, attached: true))
         precondition(!WifiSetupPresentation.shouldPresent(bluetooth: true, enrollment: true, attached: false))
         precondition(WifiSetupPresentation.shouldPresent(bluetooth: false, enrollment: false, attached: true))
+        precondition(!WifiSetupPresentation.shouldPresent(bluetooth: true, enrollment: true, attached: true, saved: true))
+        precondition(!WifiSetupPresentation.shouldPresent(bluetooth: false, enrollment: false, attached: true, usingWifi: true))
+        precondition(!WifiSetupPresentation.shouldPresent(bluetooth: false, enrollment: false, attached: false))
         precondition(WifiSetupPresentation.backupReady(bluetooth: true, saved: true))
         precondition(!WifiSetupPresentation.backupReady(bluetooth: false, saved: true))
         precondition(!WifiSetupPresentation.backupReady(bluetooth: true, saved: false))
@@ -65,10 +68,10 @@ struct WifiSetupPresentationTest {
         let done = NSButton(), save = NSButton()
         window.contentView?.addSubview(done)
         window.contentView?.addSubview(save)
-        for action in [WifiDismissAction.done, .disabled, .done, .skip, .disabled] {
+        for action in [WifiDismissAction.done, .cancelChange, .done, .disabled, .done, .skip, .disabled] {
             action.apply(to: done, save: save, window: window, allowSaveKey: action == .skip)
             precondition(done.isEnabled == (action != .disabled))
-            precondition(done.keyEquivalent == (action == .done ? "\r" : ""))
+            precondition(done.keyEquivalent == (action == .done ? "\r" : action == .cancelChange ? "\u{1b}" : ""))
             precondition(save.keyEquivalent == (action == .skip ? "\r" : ""))
             precondition((window.defaultButtonCell === done.cell) == (action == .done))
         }
