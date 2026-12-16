@@ -416,6 +416,8 @@ test('installer detects CLI binaries on custom paths and remembers their setting
   delete loginEnv.CLAUDE_CONFIG_DIR;
   const host = path.join(state, 'app/host/agentreminder.js');
   const help = (...args) => run(process.execPath, [host, ...args], { env: loginEnv });
+  assert.match((await help('help', '06')).stdout, /no voice is detected/i);
+  fs.writeFileSync(path.join(state, 'app/language'), 'zh\n');
   assert.match((await help('help', '06')).stdout, /未听到声音/);
   assert.match((await help('--help', '--lang', 'en', '2')).stdout, /USB pairing/);
   await assert.rejects(help('help', '99', '--lang', 'en'), /Choose a topic/);
@@ -440,7 +442,24 @@ test('installer honors a new custom config directory before the CLI is on PATH',
 });
 
 
-test('macOS installs and launches the menu bar app by default', { skip: process.platform !== 'darwin', timeout: 45000 }, async t => {
+test('headless install remembers an explicit language and recovers from invalid preferences', async t => {
+  const { state, env } = fixture(t);
+  const install = (...args) => run('bash', ['install.sh', '--no-menu-bar', '--no-pair', '--skip-hooks', ...args], { cwd: root, env });
+  const preference = path.join(state, 'app/language');
+  const language = () => fs.readFileSync(preference, 'utf8').trim();
+  await install();
+  assert.equal(language(), 'en');
+  await install('--lang', 'zh');
+  await install();
+  assert.equal(language(), 'zh');
+  await install('--lang', 'en');
+  assert.equal(language(), 'en');
+  fs.writeFileSync(preference, 'invalid');
+  await install();
+  assert.equal(language(), 'en');
+});
+
+test('macOS installs and launches the menu bar app by default', { skip: process.platform !== 'darwin', timeout: process.env.GITHUB_ACTIONS ? 150000 : 45000 }, async t => {
   const { home, state, env } = fixture(t);
   delete env.AGENTREMINDER_HOME;
   const applications = path.join(home, 'Applications');
@@ -466,6 +485,7 @@ test('macOS installs and launches the menu bar app by default', { skip: process.
   assert(fs.existsSync(path.join(app, 'firmware/release/waveshare-amoled-2.16/firmware.bin')));
   const originalBundle = fs.statSync(bundle).ino;
   const metadata = JSON.parse(fs.readFileSync(path.join(bundle, 'Contents/Resources/Installation.json')));
+  assert.equal(metadata.language, 'en');
   assert.equal(metadata.signingIdentity, undefined);
   fs.unlinkSync(shim);
   assert.equal(metadata.node, process.execPath);
@@ -586,7 +606,7 @@ test('package checkout rejects unsupported Tailnet setup and a stale release dig
   const build = () => run('python3', ['host/tools/release-package.py', '--update'], { cwd: checkout, env });
   const guide = path.join(checkout, 'host/help.en.md');
   const manual = fs.readFileSync(guide, 'utf8');
-  fs.writeFileSync(guide, manual.replace('SmartReminder 0.6.3', 'SmartReminder 0.6.2'));
+  fs.writeFileSync(guide, manual.replace('SmartReminder 0.6.4', 'SmartReminder 0.6.2'));
   await assert.rejects(build(), /Stale help versions/);
   fs.writeFileSync(guide, manual.replace('## 02 ·', '## 99 ·'));
   await assert.rejects(build(), /misplaced topic/);
@@ -599,7 +619,7 @@ test('package checkout rejects unsupported Tailnet setup and a stale release dig
 });
 
 test('downloaded macOS installer uses two anonymous downloads for one SHA and launches setup',
-  { skip: process.platform !== 'darwin', timeout: 60000 }, async t => {
+  { skip: process.platform !== 'darwin', timeout: process.env.GITHUB_ACTIONS ? 180000 : 60000 }, async t => {
   const { home, state, codex, env, downloaded, revision, opened, requests, endpoints } = await packageFixture(t);
   delete env.GH_TOKEN;
   delete env.GITHUB_TOKEN;
@@ -730,7 +750,7 @@ test('Codex CLI and other hook agents can be configured and paused independently
     if (notes.some(note => note.kind === 'input')) break;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  assert(notes.some(note => note.kind === 'input' && note.detail === '请回到 WorkBuddy 确认'));
+  assert(notes.some(note => note.kind === 'input' && note.detail === 'Confirm in WorkBuddy'));
   assert(notes.some(note => note.kind === 'done' && note.detail === 'workbuddy'));
   assert.deepEqual((await get('/status')).pending, []);
   assert.deepEqual(await (await toggle('workbuddy', false)).json(), { status: 'disabled' });

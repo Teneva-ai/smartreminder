@@ -48,6 +48,21 @@ extension MenuBar {
         inbox = nil
         redraw()
         precondition(menu.item(withTitle: help)?.isEnabled == true)
+        let original = installation.language
+        try FileManager.default.createDirectory(at: installation.languageFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: installation.languageFile) }
+        for code in [original == "en" ? "zh" : "en", original] {
+            let settings = menu.item(withTitle: label("设置", "Settings"))!.submenu!
+            let options = settings.item(withTitle: label("语言", "Language"))!.submenu!
+            let item = options.item(withTitle: code == "en" ? "English" : "简体中文")!
+            precondition(item.isEnabled && item.state == .off)
+            chooseLanguage(item)
+            precondition(installation.language == code && menu.item(withTitle: label("帮助…", "Help…")) != nil)
+            var reopened = installation
+            reopened.language = "invalid"
+            reopened.loadLanguage()
+            precondition(reopened.language == code)
+        }
         let manual = HelpController(english: installation.language == "en", resources: URL(fileURLWithPath: "host"))
         let views = manual.window!.contentView!.subviews
         let topics = views.compactMap { $0 as? NSPopUpButton }.first!

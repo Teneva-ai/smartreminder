@@ -6,21 +6,21 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
-const { call, ensureDaemon, loadConfig, describeSession, questionCard, formCard } = require('./agentreminder');
+const { localize, call, ensureDaemon, loadConfig, describeSession, questionCard, formCard } = require('./agentreminder');
 
 const approvalTypes = {
-  'item/commandExecution/requestApproval': '执行命令',
-  'item/fileChange/requestApproval': '修改文件',
+  'item/commandExecution/requestApproval': () => localize('Run command', '执行命令'),
+  'item/fileChange/requestApproval': () => localize('Change files', '修改文件'),
 };
 
 function approvalCard(message) {
-  const title = Object.hasOwn(approvalTypes, message.method) ? approvalTypes[message.method] : null;
+  const title = Object.hasOwn(approvalTypes, message.method) ? approvalTypes[message.method]() : null;
   if (!title || (typeof message.id !== 'number' && typeof message.id !== 'string')) return null;
   const params = message.params || {};
   // The device has two choices. Leave prompts with other required choices in Codex.
   if (!approvalChoices(message)) return null;
   const network = params.networkApprovalContext;
-  const reason = params.reason || (network?.host ? `访问网络：${network.host}` : params.command);
+  const reason = params.reason || (network?.host ? `${localize('Network access: ', '访问网络：')}${network.host}` : params.command);
   return {
     agent: 'codex', title,
     ...describeSession({ thread_id: params.threadId, cwd: params.cwd }, 'codex'),
@@ -59,8 +59,8 @@ function inputRequest(message) {
     case 'execCommandApproval':
     case 'item/commandExecution/requestApproval':
     case 'item/fileChange/requestApproval':
-      request = { card: { title: '请在电脑上审批', interaction: true,
-        reason: typeof params.reason === 'string' ? params.reason.slice(0, 600) : '有一条审批需要在电脑上处理。' } };
+      request = { card: { title: localize('Approve on computer', '请在电脑上审批'), interaction: true,
+        reason: typeof params.reason === 'string' ? params.reason.slice(0, 600) : localize('Review this request on your computer.', '有一条审批需要在电脑上处理。') } };
       break;
     default: return null;
   }

@@ -1,4 +1,5 @@
 #pragma once
+#include "ui_language.h"
 #include "passport_keys.h"
 #include <stddef.h>
 
@@ -8,7 +9,7 @@ enum class MenuAction {
   deny, allow, handoff, up, down
 };
 
-enum class PassportSetting { volume, font, orientation, details, screenTimeout, count };
+enum class PassportSetting { volume, font, orientation, details, screenTimeout, language, count };
 constexpr unsigned settingCount = static_cast<unsigned>(PassportSetting::count);
 
 inline PassportSetting nextSetting(PassportSetting item) {
@@ -34,7 +35,7 @@ struct HoldControl {
 };
 
 inline HoldControl scrollHold(bool landscape) {
-  return {PassportKey::bottom, landscape ? "长按右键滚动" : "长按下键滚动"};
+  return {PassportKey::bottom, landscape ? uiText("Hold right to scroll", "长按右键滚动") : uiText("Hold bottom: scroll", "长按下键滚动")};
 }
 
 inline MenuControl menuControl(PassportMenu screen, PassportKey key, size_t count, bool showDetails) {
@@ -45,30 +46,30 @@ inline MenuControl menuControl(PassportMenu screen, PassportKey key, size_t coun
     switch (screen) {
       case M::home: return {A::none, ""};
       case M::cards:
-      case M::settings: return {A::back, "返回"};
-      case M::approval: return {A::deny, "拒绝"};
-      case M::choices: return {A::deny, "第一项"};
-      case M::question: return {A::up, "向上"};
+      case M::settings: return {A::back, uiText("Back", "返回")};
+      case M::approval: return {A::deny, uiText("Deny", "拒绝")};
+      case M::choices: return {A::deny, uiText("First", "第一项")};
+      case M::question: return {A::up, uiText("Up", "向上")};
     }
   } else if (key == PassportKey::middle) {
     switch (screen) {
-      case M::home: return {A::settings, "设置"};
+      case M::home: return {A::settings, uiText("Settings", "设置")};
       case M::cards:
-        if (showDetails) return {A::detail, "详情"};
+        if (showDetails) return {A::detail, uiText("Details", "详情")};
         return {A::none, ""};
-      case M::settings: return {A::adjust, "调整"};
-      case M::approval: return {A::allow, "同意"};
-      case M::choices: return {A::allow, "第二项"};
-      case M::question: return {A::down, "向下"};
+      case M::settings: return {A::adjust, uiText("Adjust", "调整")};
+      case M::approval: return {A::allow, uiText("Allow", "同意")};
+      case M::choices: return {A::allow, uiText("Second", "第二项")};
+      case M::question: return {A::down, uiText("Down", "向下")};
     }
   } else if (key == PassportKey::bottom) {
     switch (screen) {
-      case M::home: return {count ? A::notifications : A::none, "通知"};
-      case M::cards: return {count > 1 ? A::cycle : A::none, "下一条"};
-      case M::settings: return {A::nextSetting, "下一条"};
+      case M::home: return {count ? A::notifications : A::none, uiText("Alerts", "通知")};
+      case M::cards: return {count > 1 ? A::cycle : A::none, uiText("Next", "下一条")};
+      case M::settings: return {A::nextSetting, uiText("Next", "下一条")};
       case M::approval:
       case M::choices:
-      case M::question: return {A::handoff, "回电脑"};
+      case M::question: return {A::handoff, uiText("To Mac", "回电脑")};
     }
   }
   return {A::none, ""};

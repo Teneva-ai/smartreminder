@@ -52,7 +52,7 @@ function changedRecords(file, signatures) {
   } finally { fs.closeSync(fd); }
 }
 
-function createApprovalMonitor(directory, notify, log, clock = Date.now) {
+function createApprovalMonitor(directory, notify, log, clock = Date.now, localize = en => en) {
   const signatures = new Map();
   const seen = new Map();
   let activeSince;
@@ -89,10 +89,10 @@ function createApprovalMonitor(directory, notify, log, clock = Date.now) {
       if (seen.has(key)) continue;
       seen.set(key, timestamp);
       // Only send the action needed. Audit records can contain command arguments and secrets.
-      const reason = '请回到 WorkBuddy 确认';
+      const reason = localize('Confirm in WorkBuddy', '请回到 WorkBuddy 确认');
       Promise.resolve(notify({
         agent: 'workbuddy', project: 'WorkBuddy', sessionId, kind: 'input',
-        title: 'WorkBuddy 命令待确认', reason, detail: reason,
+        title: localize('WorkBuddy command pending', 'WorkBuddy 命令待确认'), reason, detail: reason,
       })).catch(() => log('WorkBuddy approval reminder delivery failed'));
     }
   }

@@ -26,7 +26,7 @@ class VoiceHistory {
   get crossEnabled() {
     return this.peerRepliesAvailable && this.hub.cfg.codexVoiceReplies === true && this.hub.cfg.codexVoicePeers === true;
   }
-  open(file, write, log) {
+  open(file, write, log, restoredTitle = 'Codex task complete') {
     this.file = file;
     this.write = write;
     this.log = log;
@@ -46,7 +46,7 @@ class VoiceHistory {
         if (origin !== 'local' && !(this.crossEnabled && address(origin) && scopeId.test(scope))) continue;
         if (!this.hub.deviceMessages.has(id)) {
           this.hub.storeNotification({ id, sessionId, host, conversation, project, ts, sequence, receivedTime,
-            agent, kind, title: 'Codex 任务已完成', unread: saved.unread === true });
+            agent, kind, title: restoredTitle, unread: saved.unread === true });
         }
         const note = this.hub.deviceMessages.get(id);
         if (!completion(note) || note.sessionId !== sessionId || note.host !== host || note.ts !== ts) continue;

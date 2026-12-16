@@ -1,48 +1,56 @@
 # SmartReminder
 
-[English](README.en.md)
+[简体中文](README.zh.md)
 
-从 Mac 菜单栏查看 agent 的通知和待审批事项。配对微雪 ESP32-S3-Touch-AMOLED-2.16 或 FoloToy AI Passport 后，也可以在设备上收卡、审批和回答二选一问题。
+View agent notifications and pending approvals from the Mac menu bar. Pair a Waveshare ESP32-S3-Touch-AMOLED-2.16 or FoloToy AI Passport to receive cards, respond to approvals, and answer two-option questions on the device.
 
-## 0.6.3 有什么变化
+## Language and updates
 
-[中英文版本说明](docs/release-0.6.3.md) · [操作指南](host/help.zh.md) · [English help](host/help.en.md)
+New installs start in English. Close the setup guide and choose **Settings → Language → English / 简体中文** in the bell menu. CLI help follows the Mac setting. Pass `--lang zh` or `--lang en` for a specific language.
 
-| 组件 | 功能变化 | 如何使用 |
+Each board remembers its own language. On Home press **Settings** (middle), then **Next** five times to reach **Language**, then **Adjust** (middle) to switch. In Chinese use **设置 → 下一条 → 语言 → 调整**. Waveshare also accepts touch. New boards start in English. Previously paired boards keep Chinese on first upgrade. Notification content stays in its original language.
+
+[Release checklist](docs/release-checklist.md) · [GitHub Actions and publishing](docs/smartreminder-migration.md)
+
+## What changes in 0.6.4
+
+[Bilingual release notes](docs/release-0.6.4.md) · [Operating guide](host/help.en.md) · [中文帮助](host/help.zh.md)
+
+| Component | What you get | What to do |
 | --- | --- | --- |
-| Mac 服务 0.6.3 | 离线帮助、升级前后功能说明、独立固件检查，后续使用 updates.teneva.ai 签名更新 | 从铃铛检查更新，重启后可在「设置 → 本版新功能」回看 |
-| AI Passport 0.3.51 | 最近 10 条通知、未读计数、自动已读、详情翻页、本机 Codex 语音回复 | 通过 USB 单独升级。需要语音时再到 Mac 设置开启 |
-| 微雪 0.3.36 | 与 Passport 共用通知、设置、审批和本机语音操作，支持触屏 | 单独升级。升级后配对、审批改为中键同意，审批右键回电脑 |
+| Mac service 0.6.4 | English by default, persistent language selection and bilingual help | Open Settings → Language |
+| AI Passport 0.3.52 | Bilingual controls and voice prompts | Update firmware separately, then select Language |
+| Waveshare 0.3.37 | Same controls, including touch in both orientations | Update separately. Middle approves and right returns to the Mac |
 
-本机通知、审批和语音回复无需注册 Teneva 账户。跨电脑同步可单独开启，语音回复仅限本机。
+Local notifications, approvals and voice replies work without a Teneva account. Multi-Mac sync is optional. Voice replies are limited to the paired Mac.
 
-## 操作说明与常见问题
+## Help and troubleshooting
 
-从**铃铛 → 帮助**打开离线指南。可搜索主题或屏幕上的提示，例如「未听到声音」。清空搜索框可恢复全部 10 个主题。设备向导右上角的「？」直接打开配对说明。本机服务暂时断开时也能查看。
+Open **Bell → Help** for offline instructions. Search by topic or message, then clear the search to restore all ten topics. The **?** button in Device setup opens the pairing instructions. Help works even when the local service is disconnected.
 
-| 遇到的情况 | 先做什么 |
+| Symptom | First step |
 | --- | --- |
-| 没有设备或暂时不想注册 | 选择「稍后设置」，在「设置 → 发送测试通知」验证铃铛。单机直接使用。 |
-| 安装后找不到铃铛 | 从访达打开 `~/Applications/AgentReminder.app`。确认没有旧铃铛正在执行设备操作，再重试连接。 |
-| 新板只亮屏，或已有设备被提示首次安装 | 换 USB 数据线并直连一台，等待约 9 秒。旧设备先重插核对。首次写入会覆盖原程序，先备份并确认型号。 |
-| 同时接了两块板 | 能分别查看版本。配对、刷写时只保留目标板，用编号末四位确认。没有配对记录时，从「检查设备固件」进入向导。 |
-| 测试正常，真实任务没有提醒 | 检查「本地 Agent 接入」和 Hooks 信任，再重开对应客户端。测试通知不支持语音。 |
-| 回复变灰或没听到声音 | 中键查看原因。用新的本机 Codex 完成通知测试，看到录音提示后再说话。状态不明先查原会话。 |
-| 提示固件版本未确认 | 保持供电，重插原设备，完成配对后重新检查。不要直接重复刷写。 |
+| No board or account | Choose Set up later and try Settings → Send test notification. Local use needs no sign-in. |
+| Bell missing after installation | Open `~/Applications/AgentReminder.app` in Finder. Finish active device operations before quitting an older bell and retrying. |
+| New board only lights up, or a known board shows First firmware installation | Connect one board directly using a data cable. Wait about nine seconds. Reconnect known boards first. A first flash overwrites the existing program. Back it up and verify the model. |
+| Two boards attached | Compare versions together. Use the last four characters of the device ID and leave only the target attached for pairing or flashing. With no pairings, Check device firmware links to setup. |
+| Test arrives, real task does not | Check Local agent integrations and hook trust, then reopen the client. Test cards are read-only. |
+| Reply is gray or the microphone seems silent | Press middle to see the reason. Try a fresh local Codex completion. Wait for recording to start. If delivery is uncertain, check the original conversation first. |
+| Firmware version unconfirmed | Keep the board powered, reconnect the original device, complete pairing and check its version before considering another flash. |
 
-终端可用 `node ~/.agentreminder/app/host/agentreminder.js help` 查看完整说明，追加 `02` 查看配对，`06` 查看语音，`08` 查看升级。自定义安装请替换路径。
+In Terminal, run `node ~/.agentreminder/app/host/agentreminder.js help --lang en`. Add `02` for pairing, `06` for voice or `08` for updates. Adjust the path for a custom installation.
 
-## macOS 快速开始
+## macOS quick start
 
-### 1. 运行安装脚本
+### 1. Run the installer
 
-需要 macOS 13 或更新版本、Node.js 18 或更新版本、Python 3 和 Xcode 命令行工具。在已经登录桌面的 Mac 上打开终端，从项目根目录运行：
+You need macOS 13 or later, Node.js 18 or later, Python 3, and Xcode Command Line Tools. Sign in to the Mac desktop, open Terminal, and run this command from the repository root:
 
 ```bash
 bash install.sh
 ```
 
-也可以直接从 GitHub 安装，无需登录。安装器从选定提交读取 SHA-256，下载一份包含主机、菜单源码和两套固件的 Release 安装包，校验通过后才解包。若附件尚未发布或下载失败，请稍后重试。
+You can also install from GitHub without signing in. The installer reads the SHA-256 from the selected commit and verifies one Release archive containing the host, menu sources and both firmware bundles before extraction. If the asset is unavailable, retry later.
 
 ```bash
 repo=Teneva-ai/smartreminder
@@ -52,189 +60,183 @@ curl -q -fsSL --max-redirs 0 "https://raw.githubusercontent.com/$repo/$revision/
   bash smartreminder-install.sh --ref "$revision"
 ```
 
-安装完成后，点击菜单栏的 **SmartReminder 铃铛**。安装器把完整的 `AgentReminder.app` 放在用户的「应用程序」文件夹（`~/Applications`），并通过 macOS 启动。现在可以关掉终端。安装器默认注册 macOS 登录启动，可在铃铛的「设置 → 登录时启动」查看或更改。退出应用后，可从访达选择「前往 → 前往文件夹」，输入 `~/Applications`，双击 **SmartReminder**。
+After setup, click the **SmartReminder bell** in the menu bar. The installer puts a complete `AgentReminder.app` in your user Applications folder (`~/Applications`) and launches it through macOS. You can close Terminal. Setup registers the app to open when you sign in. Manage it under **Settings → Launch at login**. After quitting the app, choose Go → Go to Folder in Finder, enter `~/Applications`, and double-click **SmartReminder**.
 
-### 2. 从铃铛配对设备
+### 2. Pair from the bell
 
-首次启动且尚无配对时，**设备设置向导** 会自动打开一次。可以选「稍后设置」，以后从铃铛菜单的「添加设备…」重新打开。已配对的 Mac 升级时不会自动弹出。即使本机服务暂时连不上，也可以打开「添加设备…」查看原因并重试。连接恢复后向导自动继续，单机配对无需登录 Teneva Hub。
+**Device setup** opens once on first launch if no devices are paired. Choose **Set up later** to skip it and reopen it from **Add device…** in the bell menu. Macs with existing pairings skip automatic setup. If the local service is unavailable, open **Add device…** to see the issue and retry. Setup resumes when the service connects. Local pairing works without signing in to Teneva Hub.
 
-1. 用 USB 数据线接入一台设备。向导会用约 9 秒检查已有固件。首次使用可在倒计时期间选择型号，两款设备共用 USB 标识，请按实物选择。检测到已有固件会自动进入配对。首次刷写前请备份原固件。优先使用已下载的固件，缺失或损坏时点 **下载并校验固件**。确认刷写后保持 USB 连接，等待重启和配对提示。
-2. 如果设备已经显示「配对这台电脑」，直接在设备上确认。如果配对超时，在向导里选择 **重新配对**，或从铃铛菜单选择 **继续配对…**，再在设备上确认。两款新固件均按中键同意。微雪 0.3.34／0.3.35 仍按右键，按屏幕标签操作。
-3. 配对完成后，在向导里点 **发送测试通知**，只向当前设备发送，请在设备屏幕上确认。若要测试全部本机设备，在铃铛里选择 **设置 → 发送测试通知**。在 **通知** 子菜单查看，也可以到设备上确认收到了同一条卡片。这个测试只发到本机和本机已连接的设备。
-4. 微雪如需拔线使用，请允许 macOS 的蓝牙权限，并等设备上的「蓝牙」变绿。用电池或 USB 电源给设备供电。以后也可以插回 USB 使用。
+1. Connect one board with a USB data cable. Choose your model during the nine-second check. Both boards share a USB identifier, so check the actual board. If existing firmware responds, setup goes straight to pairing. Back up the original firmware before the first write. Setup uses the bundled firmware or offers **Download and verify** if files are missing or damaged. Confirm the write and keep USB connected through restart.
+2. If the pairing prompt is already on the device screen, confirm it there. If pairing times out, choose **Retry pairing** in the guide or **Continue pairing…** from the bell menu, then confirm on the board. Press middle on both current builds. On Waveshare 0.3.34 or 0.3.35 press right. Check the labels on screen.
+3. After pairing, choose **Send test notification** in the guide to test just that device. Check its screen. To test all local devices, choose **Settings → Send test notification**. Check **Notifications** in the bell menu and look for the same card on the board. This test goes to the local service and its connected devices.
+4. For wireless use on Waveshare, allow Bluetooth access when macOS asks and wait for the board to show a Bluetooth connection. Keep the board powered with a battery or USB power supply. You can reconnect the data cable at any time.
 
-本机开发构建默认使用临时签名，更新后 macOS 可能要求重新授权定位。如有开发者签名证书，可在安装时指定环境变量 `AGENTREMINDER_SIGN_IDENTITY` 为证书完整的 40 位 SHA-1 指纹。安装器会核对并沿用选定的签名身份，签名失败会停止更新。首次切换签名后需重新确认系统授权。
+Local builds use ad hoc signing by default, so macOS may ask for Location access again after updates. To opt into stable signing, set `AGENTREMINDER_SIGN_IDENTITY` to the full 40-digit SHA-1 fingerprint of a code signing certificate when installing. The installer verifies and reuses that identity for subsequent updates and stops if signing fails. Changing identities may require fresh consent.
 
-**微雪和 AI Passport 都优先使用低功耗蓝牙**（微雪 0.3.36、Passport 0.3.51、主机 0.6.3）。首次使用按系统提示允许蓝牙。已配对的设备升级后，插一次 USB 即可沿用原配对。铃铛菜单会显示当前通知通道和 USB 接入状态。看到「低功耗蓝牙」或「备用 Wi-Fi」后可以拔线，请确保设备有电。
+**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.37, Passport 0.3.52 and host 0.6.4. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
-两款设备在机器名右侧显示剩余电量。微雪的绿色闪电表示正在充电。Passport 的 USB 图标表示已接入 USB 主机，不能据此判断是否正在充电。电量计未就绪时，Passport 显示「--%」并保留 USB 接入提示，微雪隐藏电量。
+Both boards display battery status to the right of the computer name. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. When a reading is unavailable, Passport shows “--%” and retains its USB indicator. Waveshare hides the battery.
 
-**换电脑时**，把设备用 USB 接到新 Mac，核对设备上的电脑名称后确认。两款新固件均按中键同意。确认后会替换原电脑的配对，换回去也需要再次确认。拒绝或等待 60 秒会保留原配对。本次连接不会重复提醒，可从铃铛菜单点「继续配对…」重试。接回当前配对的 Mac 无需再确认。
+**Switching computers** — Connect the board to the new Mac over USB. Check the computer name on the device. To replace the previous pairing, press the middle button on either current firmware. Switching back also requires confirmation. Decline or wait 60 seconds to keep the current pairing. To retry on the same connection, use **Continue pairing…** in the bell menu. Reconnecting to the paired Mac needs no confirmation.
 
-**一次配对，按需授权。** 手动点击「配对设备并同步 Wi-Fi…」后，按 macOS 提示分别确认蓝牙和定位。只有缺少账号或密码时才尝试交互式读取钥匙串，同一次配对对同一网络只尝试一次。已拒绝的权限需要在系统设置中打开。企业网络首次登录仍需本人确认服务器证书。只有菜单栏铃铛时，SmartReminder 不显示在程序坞里。
+**Pair once and grant access as needed.** Choose Pair device and sync Wi-Fi… and respond to the separate macOS Bluetooth and Location prompts. If credentials are missing, pairing can request Keychain access once per network. Restore denied permissions in System Settings. First-time enterprise login still requires you to confirm server trust. When only the bell is visible, the app stays out of the Dock.
 
-**配对时可一起设置备用 Wi-Fi。** 首次确认配对或从菜单手动配对时，服务会尝试同步 Mac 当前的 2.4 GHz 网络。需要选网络或补资料时，只打开一个窗口。点「跳过」即可继续用蓝牙。
+**Pairing includes optional backup Wi-Fi.** On first confirmation or manual pairing, the service tries to sync the current 2.4 GHz network. If you need to choose a network or fill in missing details, one window opens. Choose Skip to use Bluetooth alone.
 
-蓝牙稳定连接 2 秒后设备关闭 Wi-Fi。蓝牙断开 8 秒仍未恢复时，设备会尝试已保存的 2.4 GHz 网络。有线连接可在无线不可用时继续收卡。换网后接入 USB，服务会尝试静默同步 Mac 当前的 2.4 GHz 网络。需要选择网络或填写密码时，从铃铛菜单进入「设备 → 备用 Wi-Fi 设置…」。缺少备用网络不会打断蓝牙使用。
+After two seconds of authenticated Bluetooth, the board shuts down Wi-Fi. After eight seconds without Bluetooth, it tries the saved 2.4 GHz network. USB carries cards while both wireless links are unavailable. Reconnect USB after changing networks to try a silent 2.4 GHz sync. Use backup Wi-Fi settings in the bell menu to choose another access point or fill in missing details.
 
-一台 Mac 可同时连接两块板。铃铛菜单分别显示名称或型号、设备编号末四位和当前通知通道。从设备行打开备用 Wi-Fi 设置时，窗口会锁定该设备。
+You can connect both boards to one Mac. Check the model and last four digits of the board ID in the bell menu before setting up backup Wi-Fi. Both boards support personal networks and PEAP/MSCHAPv2 enterprise networks.
 
-看到「备用 Wi-Fi 已保存」后，点**完成**或按回车即可关闭窗口，设备会继续接收通知。需要换网时，从 **铃铛菜单 → 设备 → 备用 Wi-Fi 设置…** 点「更换备用网络…」，用 USB 数据线连接所选设备。等待接线时可按 Esc 取消更换。
+### 3. Connect your agent
 
-密码通过 USB 写入设备，不写入主机配置或日志。两款新版固件都支持个人网络和 PEAP/MSCHAPv2 企业网络，暂不支持网页认证或访客隔离。详见 [Passport 说明](firmware/release/folotoy-ai-passport/README.md)。
+The installer detects Codex CLI, Claude Code CLI, dsh, and WorkBuddy and merges the required hooks. For a CLI installed in a custom location, run the installer from a terminal that can run the command. If you use an alias, add the executable's directory to `PATH`, or use `--agent codex`, `--agent claude`, or `--agent dsh` to write the hooks explicitly. The installer remembers the Claude executable it finds so the menu bar service can check its version after login.
 
-### 3. 接入你的 agent
-
-安装器会自动检测 Codex CLI、Claude Code CLI、dsh 和 WorkBuddy，并合并所需 hooks。CLI 装在自定义位置时，从能运行对应命令的终端执行安装。如果命令只在别名里可用，可以先把实际可执行文件所在目录加到 `PATH`，或用 `--agent codex`、`--agent claude`、`--agent dsh` 显式写入 hooks。安装器会记住找到的 Claude 可执行文件，菜单服务登录后也能用它检查版本。
-
-Codex CLI 默认使用 `~/.codex/hooks.json`，Claude Code 默认使用 `~/.claude/settings.json`。如果客户端使用自定义配置目录，按上面的 GitHub 下载步骤取得脚本，再把最后一行替换为下面的命令。菜单服务会记住这些目录。只改了一个客户端的目录，就只传相应变量。
+Codex CLI defaults to `~/.codex/hooks.json` and Claude Code to `~/.claude/settings.json`. If either client uses a custom configuration directory, follow the GitHub download steps above and replace the final line with the command below. The menu service remembers the directories you pass. Set only the variable for each directory you customized.
 
 ```bash
-CODEX_HOME="$HOME/自定义目录/codex" \
-CLAUDE_CONFIG_DIR="$HOME/自定义目录/claude" \
+CODEX_HOME="$HOME/custom settings/codex" \
+CLAUDE_CONFIG_DIR="$HOME/custom settings/claude" \
 bash smartreminder-install.sh --ref "$revision"
 ```
 
-从仓库安装时，保留相同的环境变量，把最后一行改为 `bash install.sh`。后来才安装的 Agent 可以从 **本地 Agent 接入** 启用。
+When installing from a checkout, keep the same environment variables and use `bash install.sh` as the final line. Use **Local agent integrations** to enable agents installed later.
 
-Codex 桌面端移到其他文件夹后，铃铛会从正在运行的应用和 macOS 注册的应用中查找。如果有多个副本或未找到，在 **本地 Agent 接入 → Codex 双端审批（桌面端）→ 选择桌面应用…** 中选实际使用的 `.app`。WorkBuddy 搬动后，可先打开一次，再从 **本地 Agent 接入** 启用。dsh 按表中的方法配置实际使用的 profile。
+For a relocated Codex Desktop app, the bell looks through running apps and apps registered with macOS. If there are multiple copies or none is detected, use **Local agent integrations → Codex Desktop approvals → Choose Desktop App…** and select the `.app` you use. After relocating WorkBuddy, open it once and enable its integration from the bell. Configure the dsh profile you actually use as shown below.
 
-| Agent | 安装后要做什么 |
+| Agent | After installation |
 | --- | --- |
-| Codex Hooks | 在桌面端「设置 → Hooks」或 CLI `/hooks` 审核并信任 AgentReminder 的 `PermissionRequest` 和 `Stop`。在 **本地 Agent 接入 → Codex Hooks** 可分别查看两个 hook 的信任状态，也可立即重新检查。 |
-| Codex 桌面端 | 从铃铛选择 **本地 Agent 接入 → Codex 双端审批（桌面端）→ 启用**，再选择「现在重启」或「稍后重开」。需要审批时用手动审批，审核人设为用户。 |
-| Claude Code CLI | 开启新的 `claude` 会话。支持 `AskUserQuestion`，2.1.76 及更新版本还支持 `Elicitation`。 |
-| dsh | 在 profile 中安装 Claude Code hooks 桥接，合并 Cordis 示例，并将 `configPath` 指向 `~/.agentreminder/dsh-hooks.json` 的绝对路径。 [Cordis 配置示例](integrations/dsh/cordis.patch.yml) |
-| WorkBuddy（macOS） | 重开 WorkBuddy。任务完成自动通知；命令触发 WorkBuddy 本地安全审批时，设备会提醒回 WorkBuddy 确认。审批提醒显示在「通知」。 |
+| Codex Hooks | Review and trust the AgentReminder `PermissionRequest` and `Stop` hooks in desktop **Settings → Hooks** or CLI `/hooks`. Open **Local agent integrations → Codex Hooks** in the bell to see each hook’s trust status or refresh it. |
+| Codex Desktop | Choose **Local agent integrations → Codex Desktop approvals → Enable** from the bell, then choose **Restart Now** or **Reopen Later**. Use manual approval and set the reviewer to the user. |
+| Claude Code CLI | Start a new `claude` session. SmartReminder supports `AskUserQuestion` and, on version 2.1.76 or later, `Elicitation`. |
+| dsh | Install the Claude Code hooks bridge in your profile, merge the Cordis example, and set `configPath` to the absolute path of `~/.agentreminder/dsh-hooks.json`. [Cordis configuration](integrations/dsh/cordis.patch.yml) |
+| WorkBuddy (macOS) | Reopen WorkBuddy. Task completions are forwarded automatically. When a command triggers WorkBuddy's local security approval, the device prompts you to return to WorkBuddy to confirm. Approval reminders appear under **Notifications**. |
 
-### 4. 在 CLI 处理审批
+### 4. Handle approvals in the CLI
 
-1. 从铃铛选择「设置 → 发送测试通知」。也可以运行 `node ~/.agentreminder/app/host/agentreminder.js test`，在铃铛和已连接的设备中查看模拟审批。
-2. 在项目目录打开新会话。Codex CLI 可用 `codex --sandbox read-only --ask-for-approval on-request` 测试，先在 `/hooks` 完成信任。Claude Code CLI 可用 `claude --permission-mode default`。请 Agent 执行一个需要批准的无害操作，例如创建临时测试文件。当前权限已允许的操作会直接执行。
-3. 收到真实审批卡后，在铃铛或设备上选择「同意」或「拒绝」。选「回原 Agent 处理」或等待超时后，可回原终端处理提示。CLI 先等待审批 hook 返回，再显示原生确认。同一时间也能在原窗口审批的功能由 Codex 桌面双端审批提供。
-4. 任务结束后，在铃铛的「通知」查看完成卡。若 Codex 启动失败或没有 `/hooks`，先用 `codex --version` 检查 CLI，再安装支持 hooks 的版本。
+1. Choose **Settings → Send test notification** from the bell. To send a sample approval to the bell and any connected boards, run `node ~/.agentreminder/app/host/agentreminder.js test`.
+2. Start a new session in your project. To test with Codex CLI, run `codex --sandbox read-only --ask-for-approval on-request` and complete the trust review in `/hooks`. For Claude Code, run `claude --permission-mode default`. Ask the agent to perform a harmless operation that requires permission, such as creating a temporary test file. Operations already allowed by the active policy run directly.
+3. Approve or deny from the bell or a board. If you hand the request back to the agent or the wait expires, handle it in the original terminal. The CLI waits for the approval hook before showing its own prompt. Simultaneous prompts are available through Codex Desktop approvals.
+4. After the task finishes, look for its completion in the bell's **Notifications**. If Codex cannot start or has no `/hooks` command, check `codex --version` and install a version that supports hooks.
 
-[Codex hooks 官方说明](https://learn.chatgpt.com/docs/hooks) · [Claude Code hooks 官方说明](https://code.claude.com/docs/en/hooks)
+[Codex hooks documentation](https://learn.chatgpt.com/docs/hooks) · [Claude Code hooks documentation](https://code.claude.com/docs/en/hooks)
 
-## 铃铛菜单怎么用
+## Use the bell menu
 
-空闲时只显示铃铛。数字表示未读通知组数，待审批和可用更新有单独提示。将指针停在铃铛上可查看在线设备数。直接展开设备行即可重命名、配置 Wi-Fi 或更新固件。「添加设备…」会打开设置向导，遇到待配对设备时显示「继续配对…」。
+Only the bell appears when idle. It shows unread groups as a number and flags pending approvals and updates separately. Hover over the bell for the online count. Open a device row to rename it, configure Wi-Fi or update firmware. **Add device…** opens the guide and changes to **Continue pairing…** when pairing is pending.
 
-| 入口 | 功能 |
+| Item | What it does |
 | --- | --- |
-| **通知** | 按主机、项目、对话分组，每组保留最新一条并显示接收时间。打开通知会标为已读，铃铛显示未读组数。两款设备自动标为已读后保留卡片。支持「清除」的设备会将该通知从菜单栏和其他设备一并移除。子菜单里可以全部标为已读或清除所有通知。批量操作针对打开菜单时列出的卡片。清除当前会话卡片时也会移除本机设备历史中的同会话旧消息，后来收到的通知会保留。 |
-| **待审批** | 即使设备离线，铃铛也能显示审批和问题。打开卡片可以同意、拒绝、回答二选一或交回原 Agent。Codex 桌面双端审批在原窗口、铃铛或设备任一处处理后，其余位置会撤下卡片。「交回全部审批并清除通知…」需再次确认，审批交回原客户端，通知从本机和已连接设备上移除。 |
-| **设备状态** | 每台配对设备显示名称或型号、编号末四位、通知通道、USB 接入和可用的电量读数。微雪充电时显示闪电和「充电中」。Passport 仅能确认 USB 主机接入。熄屏时保留最近读数，离线时隐藏电量。 |
-| **添加设备…** | 自动检测 USB，按需下载、校验和安装固件，再引导配对。已配对的设备可以直接查看结果。 |
-| **设备 → 重命名…** | 名称只在本机显示，最多 24 个字符。留空可恢复默认名。同名设备可看编号末四位区分。 |
-| **设备 → 配对设备并同步 Wi-Fi…** | 仅在检测到该设备的 USB 连接后显示，可重新配对或主动同步当前网络。 |
-| **设备 → 更新固件…** | 接入 USB 后自动读取固件版本，即使正在用蓝牙收通知，设备行也会显示 USB 上报的版本。有更新时显示「当前版本 → 可用版本」。未读到版本时请重插 USB。已配对的旧版 AI Passport（0.3.0–0.3.21）若支持蓝牙且没有 USB 验证，可点「升级旧固件…」打开向导。请开启蓝牙并保持单台 USB 连接，等向导核对设备后确认升级。只写入应用分区，重启后按屏幕提示确认配对。其他无法验证的设备不能直接更新。只用 USB 接入这一台，确认后才写入。同版本可重新刷写，设备版本更高时不降级。写入期间保持 USB 连接。 |
-| **本地 Agent 接入** | 仅管理这台 Mac 上的接入。查看 Codex Hooks 的信任状态，并分别启停 Codex Hooks、Codex 桌面双端审批、Claude Code CLI、dsh 和 WorkBuddy。Codex 桌面设置在重开 ChatGPT 后生效。 |
-| **Teneva Hub** | 单机免注册。注册或登录后可查看在线节点、复制账户密钥或退出登录。 |
-| **设置 → 发送测试通知** | 快速验证菜单栏和本机设备是否能收卡。 |
-| **设置 → 登录时启动** | 在 macOS「登录项与扩展」中显示为 SmartReminder。它启动铃铛和后台服务，并恢复已启用的 Codex Dock 配置。 |
-| **设置 → 阻止闲置睡眠** | macOS 后台服务启动时默认开启，让 Mac 在锁屏或熄屏后保持系统唤醒。手动关闭后，下次启动仍保持关闭。 |
-| **设置 → 自动检查更新** | 默认开启。首次启动和上次成功检查 24 小时后，静默检查 Mac 服务与两种固件包，失败后 1 小时重试。接入支持的 USB 设备时，如果距上次检查已满 1 小时，会提前联网检查。关闭自动检查仍会读取设备版本并与本机和缓存的版本比较。铃铛旁的 ↑ 表示有更新。设备信息不会上传。 |
-| **帮助…** | 本地搜索安装、两款设备按键、连接、语音回复、升级和故障处理。 |
-| **设置 → 本版新功能…** | 回看当前服务的功能变化和配对设备的升级要求。 |
-| **设置 → 检查设备固件…** | 直接对比设备与本机固件包，无需联网。可同时查看多台设备，每次只刷一台。 |
-| **设置 → Codex 语音回复（试用）** | 允许 AI Passport 和微雪回复本机 Codex 会话。默认关闭，需使用 ChatGPT 内置 Codex 和支持音频的模型。 |
-| **设置 → 检查更新…** | 一次查看 Mac 服务和各台设备的版本。离线设备连接后再检查。即使 Mac 版本相同，也能发现更新服务上的新固件包。选择「安装固件包」会安装附带新固件的 Mac 服务并重开铃铛，保留配对和联机设置。设备不会自动刷写。 |
+| **Notifications** | Keeps the latest notice per host, project, and conversation with its receipt time. Opening a notice marks it read, and the bell counts unread groups. Both devices keep cards after marking them read automatically. Dismissal on supported boards removes the card from the bell and other boards. Bulk actions apply to cards listed when you opened the menu. Clearing a current group also removes older turns from local device history. Later arrivals stay unread. |
+| **Pending approvals** | Shows approvals and questions even when the board is offline. Open a card to approve, deny, answer a two-choice question, or hand it back to its agent. With Codex Desktop approvals enabled, settling a request in Codex, the menu, or on a board clears the other copies. **Hand back all approvals and clear notifications…** asks for confirmation before returning approvals to the originating clients and clearing notifications locally and on connected boards. |
+| **Device status** | Shows each paired device, ID suffix, active connection, USB attachment and available battery percentage. A bolt and Charging indicate charge on Waveshare. Passport reports USB host presence only. Sleeping boards keep their last reading. Offline rows hide battery data. |
+| **Add device…** | Detects USB boards, guides firmware download, verification and installation when needed, and shows pairing progress. |
+| **Device → Rename…** | Set a local name of up to 24 characters. Clear it to restore the default. The ID suffix helps distinguish devices with identical names. |
+| **Device → Pair device and sync Wi-Fi…** | Appears when this device is detected over USB. Pair again or sync its backup network. |
+| **Device → Update firmware…** | Connecting USB automatically shows the firmware version reported over USB, even when notifications use Bluetooth. The device row shows “installed → available” for updates. Reconnect USB if the version is unknown. On a paired pre-Wi-Fi AI Passport (0.3.0–0.3.21) without USB verification, select **Upgrade legacy firmware…**. Enable Bluetooth, leave just this board connected by USB and confirm the upgrade in the guide. Only the application partition is written. Confirm pairing after restart if prompted. Other unverified devices cannot update directly. Connect only that device over USB and confirm before flashing. You can reinstall the same version. Downgrades are disabled. Keep USB connected during the update. |
+| **Local agent integrations** | Manages integrations on this Mac only. Shows Codex hook trust and provides independent controls for Codex Hooks, Codex Desktop approvals, Claude Code CLI, dsh, and WorkBuddy. Codex Desktop changes apply after reopening ChatGPT. |
+| **Teneva Hub** | Register or sign in for multi-Mac sync, view online nodes, copy the account key or sign out. |
+| **Settings → Send test notification** | Checks delivery to the menu and local devices. |
+| **Settings → Launch at login** | Appears as SmartReminder in macOS Login Items & Extensions. It starts the bell and local service, and restores the Codex Dock configuration when enabled. |
+| **Settings → Prevent idle sleep** | Defaults to on when the macOS service starts and keeps the system awake while the Mac is locked or the display is off. Turning it off is remembered across restarts. |
+| **Settings → Automatically check for updates** | Enabled by default. Checks the Mac service and both firmware packages at first launch and 24 hours after success. Failures retry after one hour. Connecting a supported USB board also refreshes the catalog if the last check was at least an hour ago. Turning this off still allows local comparisons against bundled and cached versions. An ↑ beside the bell indicates an update. No device information is uploaded. |
+| **Help…** | Search offline instructions for setup, both boards, connectivity, voice replies, upgrades and troubleshooting. |
+| **Settings → What’s new…** | Reopen the change summary for the installed service and check whether a paired board needs newer firmware. |
+| **Settings → Check device firmware…** | Compare devices with the firmware on this Mac without an online catalog request. More than one board can be checked. Flash only one at a time. |
+| **Settings → Codex voice replies (preview)** | Allow local replies on AI Passport and Waveshare. Off by default. Requires the Codex runtime bundled with ChatGPT and a model that accepts audio. |
+| **Settings → Check for updates…** | Shows the Mac service and each device together. Reconnect offline boards to check them. New firmware packages on the update service are detected even at the same Mac version. **Install firmware package** installs the Mac service with the new images and reopens the bell, preserving pairings and Tailnet settings. It never flashes a board automatically. |
 
-设备一次显示一张审批，默认等待 5 分钟。两个预设选项可以在设备上选择。多选项、文字输入和登录验证可回原对话完成。两款新固件短按右键（竖屏下键），可把问题交回电脑。
+The board shows one approval at a time with a five-minute default deadline. For a question with two preset answers, use the indicated buttons. Return to the original conversation for extra choices, text input, or authentication. Press right (bottom in portrait) on either current build to hand a question back.
 
-同步清除需将各台主机升级到 0.5.11、微雪升级到 0.3.17、Passport 升级到 0.3.21 或更新版本。启用了 Tailnet 的电脑也会同步清除。
+Synced dismissal requires host 0.5.11, Waveshare firmware 0.3.17, and Passport firmware 0.3.21 or later. It also works across hosts with the Tailnet service enabled.
 
-主机 0.5.13 起，设备蓝牙重连后会收到仍在等待的审批和最近 20 条未读通知。配合 0.6.3 Mac 服务，Passport 0.3.45 至 0.3.47 静默恢复最近 10 个会话的通知，Passport 0.3.48 起和微雪 0.3.36 起按消息恢复最近 10 条，包含已读。重连保留原接收时间，跳过已清除的通知。
+Starting with host 0.5.13, Bluetooth reconnection restores pending approvals and up to 20 unread notifications. With the matching Mac service, Passport 0.3.45 through 0.3.47 silently restore ten recent conversation groups. Passport 0.3.48+ and Waveshare 0.3.36+ restore the latest ten individual messages, including read cards. Replays preserve receipt times and skip cleared notifications.
 
-关闭「阻止闲置睡眠」或停止后台服务会释放防睡眠状态。合盖、手动睡眠和低电量时仍遵循 macOS 的电源管理。无菜单栏的 Mac 可在 `~/.agentreminder/config.json` 中设置 `"preventIdleSleep": false`，再重启服务以关闭这项功能。
+Turning off **Prevent idle sleep** or stopping the host service releases the sleep assertion. macOS still manages lid closure, manual sleep, and low battery. To turn it off on a headless Mac, set `"preventIdleSleep": false` in `~/.agentreminder/config.json` and restart the service.
 
-离开 Mac 时，可以按 **Control–Command–Q** 锁屏，让菜单栏和 Agent 继续在登录会话内运行。**Shift–Command–Q** 会退出登录并关闭菜单栏应用。「阻止闲置睡眠」只管理闲置睡眠。重新登录时，已允许的「登录时启动」会重新打开铃铛。接收端主机离线期间错过的审批不会补发，请回原 Agent 查看。 [Apple 键盘快捷键](https://support.apple.com/102650)
+Press **Control–Command–Q** to lock the screen while keeping the menu and agents in your signed-in session. **Shift–Command–Q** signs you out and closes the menu bar app. **Prevent idle sleep** only controls idle sleep. At the next login, **Launch at login** reopens the bell if macOS has granted permission. If the receiving host was offline when an approval was sent, check the originating agent for it. [Apple keyboard shortcuts](https://support.apple.com/102650)
 
-刷机时只接一块板。微雪串口若未出现，按住 **BOOT/−** 接入 USB，再松开。Passport 首刷前先备份原固件，刷机脚本会检查原有分区表。首次刷机时脚本会按需安装 esptool。 [微雪刷机说明](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16/Instructions-For-Use) · [Passport 备份和恢复](firmware/release/folotoy-ai-passport/README.md#安装与恢复)
+Connect only one board when flashing. When the Waveshare USB port is missing, hold **BOOT/−** while plugging in USB, then release it. Back up your Passport before its first flash. The flasher checks the existing partition layout and installs esptool when needed. [Waveshare flashing guide](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16/Instructions-For-Use) · [Passport backup and recovery](firmware/release/folotoy-ai-passport/README.md#安装与恢复)
 
-## 设备按键
+## Board controls
 
-### Codex 语音回复（本地试用版）
+### Codex voice replies (local preview)
 
-配对后，在 SmartReminder 0.6.3 的铃铛菜单中打开「设置」，开启「Codex 语音回复（试用）」。已发布的 0.6.1 和 0.6.2 没有这个开关。Passport 0.3.51 或微雪 0.3.36 搭配新版服务时，最近 10 条中的 Codex 完成通知可以分别回复。已读、同一会话的早期通知、已经回复过的通知都可以继续使用。每次确认都会在原会话末尾追加一轮，不能回退到通知当时的上下文。
+Enable **Settings → Codex voice replies (preview)** in SmartReminder 0.6.3 with the matching firmware. The public 0.6.1 and 0.6.2 clients lack this switch. With Passport 0.3.51 or Waveshare 0.3.36 and the matching service, open any eligible Codex completion in the latest ten cards. Read cards, earlier messages in a conversation and previously used cards can all accept a fresh reply at the end of the original conversation.
 
-语音回复仅支持配对 Mac 上的 Codex 会话，单机使用无需注册。其他电脑发来的通知仍可查看，卡片显示「只读」。跨电脑审批继续按原有授权处理。
+When the card shows “Reply in details”, press middle for details, then middle again for Reply and check the destination computer and conversation. Hold right (bottom in portrait) to record for up to 30 seconds. **Release to send.** Audio streams to the paired Mac’s memory while held. Release commits the recording. Cancel before recording with the left key. If the board shows Record and Stop, use the six-second compatibility flow and press middle to confirm.
 
-看到「进入详情可回复」时，按中键进入详情，再按中键「回复」，先核对目标电脑和对话名。灰色「回复」可以按下查看原因。看到「按住」时，按住右键（竖屏下键），出现「录音中」再说话。最长 30 秒，松手即发送。设备分段传给配对 Mac 暂存，松手后才会提交给本机 Codex。「会话忙，请稍后」可能表示另一处 Codex 正在使用原会话。请等待任务完成或在原窗口继续。若提示「请在电脑核对」，先检查原会话。详见[录音方式与适用范围](docs/passport-voice.md)。
+Voice replies are available for Codex conversations on the paired Mac. Local use requires no account registration. Notifications from other computers remain readable. Cross-computer approvals keep their existing permissions.
 
-| 设备 | 录音 | 确认发送 | 取消 |
+The board shows a green input meter and prompts you to retry if the recording is silent. Notifications never start a Codex conversation. Confirming adds an audio attachment to the original conversation and its history. If that conversation cannot be resumed, sending stops. This requires an audio-capable model in the Codex runtime bundled with ChatGPT. The voice turn runs read-only. A sent receipt means Codex accepted the turn. A busy thread may still be open for writing in another Codex process. Wait for the task to finish or continue in the original window. Check the original thread after an interrupted upload.
+
+### Other controls
+
+On both devices, top, middle and bottom correspond to left, middle and right in landscape. The first press wakes a dark screen.
+
+| Screen | Left (top in portrait) | Middle | Right (bottom in portrait) |
 | --- | --- | --- | --- |
-| Passport 和微雪 | 按住右键（竖屏下键）说话 | 松手发送 | 录音前按左键（竖屏上键） |
-| 兼容模式 | 短按「录音」，再按「停止」，最多 6 秒 | 按中键「发送」 | 确认页按「取消」 |
+| Home | — | Settings | Notifications |
+| Notifications | Back | Details, blank when Show Details is off | Next card |
+| Settings | Back | Adjust | Next item |
+| Details | Back | Reply | Next page |
 
-设备通知不会新建 Codex 对话。确认发送后，录音会作为音频附件进入原对话，可能随会话历史保留。无法恢复原对话时会停止发送。仅支持 ChatGPT 桌面端内置 Codex 提供音频输入的模型。本次回复使用只读环境。「已发到原会话」表示 Codex 接受了这条消息。若连接中断，请先在电脑核对会话，避免重复发送。
+On Home, the light blue number beside Notifications counts unread cards and hides at zero. Press right to open the newest unread notification, or the latest card when all are read. Right cycles through the ten latest messages from newest to oldest, including multiple messages from the same conversation.
 
-### 常用操作
+A live arrival wakes the display and shows the new card. During an approval or voice reply, the latest arrival waits until the interaction ends. Press left to return from Details to the list and again to return home. After an ordinary browsing timeout, waking returns to Home.
 
-两款设备竖屏的上、中、下键对应横屏的左、中、右键。熄屏后首次按键只唤醒。
+Opening Details marks a card read immediately. Otherwise the card must remain visible for two continuous seconds, including automatic previews and cards with Show Details off. A quick skip leaves it unread. The current card stays on screen. The Mac service syncs read status and keeps grouping its menu by conversation. The board keeps history in memory. With voice enabled, the Mac saves eligible Codex records from the last ten notifications, including source, conversation name, IDs, time and read status. These records exclude audio and notification bodies. Turning off voice deletes the records. Older cards without a trusted origin stay read-only.
 
-| 页面 | 左键（竖屏上键） | 中键 | 右键（竖屏下键） |
-| --- | --- | --- | --- |
-| 首页 | — | 设置 | 通知 |
-| 通知列表 | 返回 | 详情，关闭「显示详情」后留空 | 下一条（循环） |
-| 设置 | 返回 | 调整 | 下一条（循环） |
-| 通知详情 | 返回 | 回复 | 下一页 |
-| 审批 | 拒绝 | 同意 | 回电脑，长按滚动 |
+Press middle on Home to open Settings. Press Next (下一条) to highlight Volume, Font, Layout, Details, Sleep or Language. Adjust (调整) cycles through values. The device remembers all six settings. Passport defaults to 24 px with 21 px available. Waveshare defaults to 35 px with 40 px available. Choose 15, 30 (default) or 60 seconds for the screen timeout. Pending approvals keep the screen on.
 
-首页「通知」旁的浅蓝色数字表示未读条数，为 0 时隐藏。右键进入最近 10 条通知，同一会话的多条消息会分别保留。优先打开最新的未读消息，全部已读时打开最新一条。右键按从新到旧的顺序循环浏览。
+Show Details defaults to on. Turning it off hides voice indicators and disables replies on this device. Approvals still work. Turning it back on still requires Mac authorization. Tap a gray Reply to see why it is unavailable.
 
-新通知会点亮屏幕并切到新卡片。审批或语音回复进行时，操作结束后再显示新卡片。按左键从详情回到列表，再按一次回首页。普通浏览超时熄屏后，下次唤醒回到首页。
+On Waveshare with USB facing down, the keys are BOOT/−, PWR and + from left to right. Tap the on-screen controls or swipe the text. Hold the on-screen recording button, release in place to send or slide off to cancel. On both current builds, left denies, middle approves and right returns an approval to the Mac. Hold right to scroll. Waveshare 0.3.34 and 0.3.35 used right for approval. Volume and rotation are now in Settings on Home. [Waveshare firmware guide](firmware/release/waveshare-amoled-2.16/README.md) · [Passport controls](firmware/release/folotoy-ai-passport/README.md)
 
-**自动已读**　卡片连续显示 2 秒或打开详情即算已读，自动弹出的卡片也适用。快速翻过不会标为已读。读完后仍停在当前消息。关闭详情时同样按 2 秒计时。已读状态与连接的 Mac 服务同步，Mac 菜单仍按会话分组。「进入详情可回复」仅指当前卡片。设备历史保存在内存中。启用语音后，Mac 会保存最近 10 条中的可恢复会话记录，包括来源、对话名、编号、接收时间和已读状态，不保存录音或通知正文。关闭语音会删除这份记录。旧版没有保存来源的历史通知仍是只读。
+## Update or uninstall
 
-从首页按中键进入设置。按「下一条」依次选中音量、字体、方向、显示详情、自动熄屏，按「调整」切换高亮项的值。五项都在设备上保存。Passport 正文字号默认 24 像素，可选 21。微雪默认 35 像素，可选 40。自动熄屏可选 15、30（默认）或 60 秒，待审批时保持亮屏。
-
-「显示详情」默认开启。关闭后只看通知卡片，同时隐藏语音提示并停用设备回复，审批不受影响。重新开启仍需电脑授权才能语音回复，按灰色「回复」可查看原因。
-
-微雪 USB 口朝下时，左、中、右分别是 BOOT/−、PWR、+。可点按屏幕按键，滑动正文，或按住屏幕录音键，原地松开发送，滑出取消。旧版 0.3.34／0.3.35 的审批键位不同，升级后按中键同意、右键回电脑。音量和方向都在首页「设置」里。 [微雪固件说明](firmware/release/waveshare-amoled-2.16/README.md) · [Passport 按键](firmware/release/folotoy-ai-passport/README.md)
-
-## 更新或卸载
-
-1. **升级前看变化。** SmartReminder 0.6.1、0.6.2 通过 GitHub 发现新版。AgentReminder 0.5.46 和 SmartReminder 0.6.3 使用 updates.teneva.ai 的签名清单。旧菜单由安装器在替换服务前补充说明，可选「稍后」取消。服务更新不会自动刷写设备。
-2. **重启后看结果。** 新版服务响应且待审批事项处理完毕后，铃铛会显示一次功能变化。可从「设置 → 本版新功能」回看。如果提示审核 hooks，请按提示处理。
-3. **对比每台设备。** 从「设置 → 检查设备固件」核对编号尾号和版本。读不到版本时，重新插入 USB 数据线。设备版本较高时保留原版本。要更新时只连接目标设备，查看新增功能后确认，保持 USB 连接直到重启。
-4. **确认生效。** 已配对设备会按编号、型号和目标版本核对 USB 响应。若超时未确认，先重新连接，按提示完成配对并再次检查版本，避免直接重复刷写。从「设置 → 发送测试通知」验证收卡。测试通知只读，语音请用真实的本机 Codex 完成通知验证。
+1. **Review the Mac changes.** SmartReminder 0.6.1 and 0.6.2 discover this release on GitHub. AgentReminder 0.5.46 and SmartReminder 0.6.3 use the signed feed at updates.teneva.ai. Older menus show the change summary through the installer before replacement. Choose **Later** to cancel. The service update leaves the board untouched.
+2. **Verify the restart.** Once the new service responds and approvals are clear, the bell shows the changes once. Open **Settings → What’s new** to see them again. Review any hook trust prompts.
+3. **Check the actual board.** Open **Settings → Check device firmware**. Match the ID suffix and version on each row. If the version is unknown, reconnect with a data cable. A newer device is left alone. For an upgrade, connect just the target, review the features, and confirm. Keep USB connected through restart.
+4. **Check the result.** For an existing paired board the bell waits for the same ID, model and target version over USB. If verification times out, reconnect the board, finish pairing if prompted and check again before considering another flash. Choose **Settings → Send test notification** to check delivery. Test notifications are read-only. Test voice with a real local Codex completion.
 
 
-- **从 AgentReminder 迁移**。打开铃铛的「检查更新」并确认安装。正式安装包发布后，0.5.44 和 0.5.45 可直接升级到 SmartReminder。0.5.43 及更早版本需先安装原仓库的过渡版，再次检查更新。升级到 0.6.3 后，铃铛使用签名更新服务。保留原有的 `AgentReminder.app`、Hooks 和 `~/.agentreminder`，无需刷机。
-- **更新 Mac 应用和 hooks**。可以从铃铛选择「设置 → 检查更新…」或直接点击第一层的新版提示，也可以重新运行安装脚本。升级会保留配对、联机配置和手动保存的休眠选项。手动运行脚本时可加 `--skip-hooks --no-pair` 仅更新应用及主机组件。升级保留未变更 Codex hook 的原条目及信任记录。定义变化时，按提示在「设置 → Hooks」或 `/hooks` 重新审核。其他 Agent 的 hooks 更新后，重开对应的 Agent。用 `--no-autostart` 安装时可跳过注册登录启动。
-- **更新设备固件**。只用 USB 连接目标设备。如果本机已有新版固件，可从检查结果或设备菜单进入刷写确认。更新服务暂时不可用时仍可核对本机固件。
-- **卸载**。执行 `bash ~/.agentreminder/app/uninstall.sh`，移除应用、主机程序和安装器管理的 hooks，保留配对记录、日志及其他 hooks。
+- **Moving from AgentReminder**. Use Check for Updates and confirm installation. Once the release package is available, 0.5.44 and 0.5.45 can upgrade directly to SmartReminder. Versions through 0.5.43 need the original transition update first, followed by a second update check. After upgrading, the menu uses the signed update feed. Keep the existing `AgentReminder.app`, hooks and `~/.agentreminder` in place. No firmware flash is required.
+- **Update the Mac app and hooks**. Choose **Settings → Check for updates…** or select the new version in the main menu or rerun the installer. Updates retain pairings, Tailnet settings, and an explicitly saved sleep preference. Add `--skip-hooks --no-pair` when running the installer to update just the app and host components. Upgrades keep unchanged Codex hook entries and preserve their trust. When a definition changes, follow the prompt to review it in **Settings → Hooks** or `/hooks`. Reopen other agents after their hooks change. Add `--no-autostart` to skip registering launch at login.
+- **Update board firmware**. Connect just the target board over USB. When the newer image is already on this Mac, open the flash confirmation from the check results or device menu. Local firmware comparisons also work when the update service is unavailable.
+- **Uninstall**. Run `bash ~/.agentreminder/app/uninstall.sh --lang en` to remove the app, host software, and installer-managed hooks while retaining pairings, logs, and unrelated hooks.
 
-## Linux、SSH 与命令行
+## Linux, SSH, and command line
 
-Linux 运行同一安装脚本，通过 USB 使用。macOS 无图形会话或纯转发的场合可加 `--no-menu-bar`。远端只装 hooks 并转发至本机时，加 `--no-menu-bar --no-pair`。 [SSH 接入说明](docs/protocol.md#ssh-远程-agent)
+On Linux, run the same installer and connect by USB. Use `--no-menu-bar` for a headless macOS installation. For a remote host that only forwards hooks, use `--no-menu-bar --no-pair`. [SSH setup](docs/protocol.md#ssh-远程-agent)
 
-- `node ~/.agentreminder/app/host/agentreminder.js pair` 通过 USB 手动配对。
-- `node ~/.agentreminder/app/host/agentreminder.js status` 检查连接。可在 `~/.agentreminder/config.json` 中调整 `approvalTimeoutSec`，再重跑对应 agent 的安装并重开 agent。
-- 从仓库运行 `bash flash.sh` 刷微雪或 `bash flash.sh --board folotoy-passport` 刷 Passport。加 `--check` 只校验镜像，加 `--port DEVICE` 指定串口。
+- Use `node ~/.agentreminder/app/host/agentreminder.js pair` to pair manually over USB.
+- Use `node ~/.agentreminder/app/host/agentreminder.js status` to check connections. To change the approval wait, set `approvalTimeoutSec` in `~/.agentreminder/config.json`, rerun the installer for your agent, and reopen it.
+- From a checkout, run `bash flash.sh` for Waveshare or `bash flash.sh --board folotoy-passport` for Passport. Use `--check` to verify the images or `--port DEVICE` to select a specific serial port.
 
-## 多台电脑与多个设备
+## Multiple computers and devices
 
-单机模式可直接使用。跨电脑同步需要 Teneva 账户，无需安装 Tailscale 或注册 Tailscale 账号。
+Local use requires no account. To sync Macs, register with Teneva. SmartReminder includes the network client and does not require a Tailscale account.
 
-1. 在第一台 Mac 的铃铛菜单中选择 **Teneva Hub → 注册账户**，保存生成的账户密钥。
-2. 在其他 Mac 选择 **Teneva Hub → 用账户密钥登录**，粘贴同一把密钥。每个账户最多连接 8 台设备。
-3. 注册时可勾选「新电脑加入需确认」，之后可在 **Teneva Hub → 新电脑加入需确认** 更改。新账户默认关闭，旧账户保持开启。关闭时，新电脑凭密钥直接登录，未处理的申请会取消。
-4. 若已开启，在已登录的 Mac 上核对两台电脑显示的 8 位核对码，一致后选择「允许」。申请 10 分钟有效，等待期间可从 Teneva Hub 菜单撤回。已有电脑离线时仍需确认。所有电脑均已退出登录后，可用密钥重新登录。
-5. 打开铃铛查看在线节点数。选择 **查看账户密钥** 可再次复制。退出最后一台 Mac 前请保存密钥。
+1. On the first Mac, choose **Teneva Hub → Register** and save your account key.
+2. On each additional Mac, choose **Teneva Hub → Sign in with key**. Each account supports eight devices.
+3. Choose **Require approval for new Macs** at registration or change it in **Teneva Hub**. New accounts default to off. Existing accounts keep approval enabled. Turning it off cancels outstanding requests and allows new sign-ins with the account key alone.
+4. If enabled, on a signed-in Mac, compare the eight-character code on both computers before choosing **Allow**. Requests expire after ten minutes. Use the Teneva Hub menu to withdraw. An offline enrolled Mac still requires confirmation. After all Macs sign out, the account key alone restores access.
+5. Open the bell to check connected peers. Use **View account key** to copy the key again. Save it before signing out on your last Mac.
 
-账户密钥和设备令牌保存在 macOS 钥匙串。后台服务重启后需要菜单栏应用解锁联机凭据。退出时如服务暂时不可用，请恢复连接后重试退出。
+The menu stores both credentials in the macOS Keychain and restores the network session after a daemon restart. Retry sign-out if the control service is unavailable.
 
-旧版联机设置保留在本机。升级后需要用 Teneva 账户重新启用跨电脑同步。安装参数 `--init-tailnet` 打开注册或查看账户密钥。注册需要菜单栏应用，注册后只要本机服务运行即可联机。Hub 管理注册和组网，通知与审批通过内嵌的加密网络发送。直连失败时可能使用 DERP 中继。
+Older network settings stay on disk. Sign in with Teneva after upgrading to enable sync. The installer flag `--init-tailnet` opens registration or displays the saved account key. Enrollment uses the menu. The daemon then maintains the connection independently. Hub coordinates registration and discovery. Cards travel over the embedded encrypted network, with DERP relaying when direct connections fail.
 
-在 **Teneva Hub → 账户设备** 查看电脑名称、编号和在线状态。最早加入且仍在账户内的电脑是管理员。管理员可移除其他电脑。移除后，对方仍可能用原密钥重新登录。如果密钥可能泄露，请选择 **更换账户密钥**，保存新密钥。其他电脑会退出，已有的审批授权和待加入申请会清空。
+Open **Teneva Hub → Account devices** to see names, identifiers and presence. The earliest remaining Mac manages the account and can remove other Macs. A removed computer could sign back in with the key. If the key may have leaked, choose **Rotate account key** and save the new key. Other Macs sign out, and all remote permissions and pending requests are cleared.
 
-远程审批默认关闭。在发起审批的 Mac 上选择 **账户设备 → 目标电脑 → 允许处理本机的审批**。授权仅对这个方向有效。请更新所有发起审批的电脑。服务会在发送和采纳答复时核验权限，无法核验时保留本地审批。普通通知仍同步到同账户在线电脑。各台 Mac 的铃铛和已绑定设备都可接收，发起电脑可以没有设备。最先到达发起服务的有效答复生效，其余铃铛和设备会撤卡。「回电脑继续」会把请求交回原对话。蓝牙重连可补发本机已收到的卡片，Tailnet 主机离线期间漏掉的事件会跳过。每台电脑可绑定多块板。
+Remote approvals are off by default. On the originating Mac, choose **Account devices → target Mac → Allow approvals for this Mac**. Grants apply in one direction. Update all originating Macs. The service verifies the grant before sending a request and before accepting a reply. Local decisions remain available when verification fails. Ordinary notifications still sync to online members. Each Mac's bell and its paired boards can receive them, and the originating computer can have no device. The first valid response to reach the origin wins and clears the other copies. **Continue on computer** hands the request back to the original conversation. Bluetooth reconnect can replay cards already received by the local host. Events missed while a Tailnet host is offline are skipped. Each computer can pair with multiple boards.
 
-## 开发
+## Development
 
-运行 `node --test host/test/*.test.js`。在已登录桌面的 Mac 上运行 `bash host/test/menu-bar.sh` 可验证中英文菜单。微雪固件可用 `pio run -d firmware` 构建；Passport 用 `bash firmware/build-passport.sh` 生成固件和校验文件。 [协议与远程接入](docs/protocol.md)
+Run `node --test host/test/*.test.js`. On a logged-in Mac, run `bash host/test/menu-bar.sh` to check both menu languages. Build Waveshare firmware with `pio run -d firmware` and regenerate Passport binaries and checksums with `bash firmware/build-passport.sh`. [Protocol and remote integration](docs/protocol.md)
 
-Passport 企业 Wi-Fi：USB 配网可同步 Mac 当前已认证的 PEAP/MSCHAPv2 账号和服务器信任信息。钥匙串不提供账号时，会出现本机安全输入框。设备同时验证 CA 链和服务器证书指纹；公司更换服务器证书后需重新 USB 配网。EAP-TLS、TTLS 和 MFA 暂不支持。详见 [协议](docs/protocol.md)。
+Enterprise setup reuses the current Mac’s authenticated PEAP/MSCHAPv2 session and network-specific Keychain account, with a local secure-input fallback. The board validates the CA chain and pins the accepted server certificate. A server certificate rotation requires USB resync. EAP-TLS, TTLS and MFA are not implemented. See the [protocol](docs/protocol.md).
+
+When you see **Backup Wi-Fi saved**, choose **Done** or press Return. Notifications continue after you close the window. To switch networks, open **Bell menu → Device → Backup Wi-Fi settings…**, choose **Change backup network…** and connect that board with a USB data cable. Press Esc to cancel while waiting for USB.
+
+Passwords go to the device over USB and stay out of host settings and logs. Passport 0.3.23 and later support personal and PEAP/MSCHAPv2 enterprise networks. Captive portals and guest isolation are unsupported. See the [Passport guide](firmware/release/folotoy-ai-passport/README.md).

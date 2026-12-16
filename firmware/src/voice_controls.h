@@ -1,4 +1,5 @@
 #pragma once
+#include "ui_language.h"
 #include "passport_keys.h"
 
 enum class ReplyMode { idle, prepare, recording, review, uploading, result };
@@ -13,17 +14,17 @@ struct VoiceControl {
 inline VoiceControl voiceControl(ReplyMode mode, PassportKey key, bool available) {
   using A = VoiceAction;
   if (key == PassportKey::top) {
-    if (mode == ReplyMode::idle || mode == ReplyMode::result) return {A::back, "返回"};
-    if (mode != ReplyMode::uploading) return {A::cancel, "取消"};
+    if (mode == ReplyMode::idle || mode == ReplyMode::result) return {A::back, uiText("Back", "返回")};
+    if (mode != ReplyMode::uploading) return {A::cancel, uiText("Cancel", "取消")};
   } else if (key == PassportKey::middle) {
-    if (mode == ReplyMode::idle) return {available ? A::enter : A::explain, "回复"};
-    if (mode == ReplyMode::review) return {A::send, "发送"};
+    if (mode == ReplyMode::idle) return {available ? A::enter : A::explain, uiText("Reply", "回复")};
+    if (mode == ReplyMode::review) return {A::send, uiText("Send", "发送")};
   } else if (key == PassportKey::bottom) {
     switch (mode) {
-      case ReplyMode::idle: return {A::page, "下一页"};
-      case ReplyMode::prepare: return {A::record, "录音"};
-      case ReplyMode::recording: return {A::stop, "停止"};
-      case ReplyMode::review: return {A::redo, "重录"};
+      case ReplyMode::idle: return {A::page, uiText("Page", "下一页")};
+      case ReplyMode::prepare: return {A::record, uiText("Record", "录音")};
+      case ReplyMode::recording: return {A::stop, uiText("Stop", "停止")};
+      case ReplyMode::review: return {A::redo, uiText("Retry", "重录")};
       default: break;
     }
   }

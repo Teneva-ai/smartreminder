@@ -1,0 +1,104 @@
+name: Verify and prepare release
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      draft_version:
+        description: 'Optional version (x.y.z) to stage as a draft from main'
+        required: false
+        type: string
+      acceptance:
+        description: 'Bilingual docs, real Mac update and both service-driven firmware upgrades passed and are recorded in the PR'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: macOS service, menu and upgrade paths
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: bash host/tools/verify.sh mac
+
+  firmware:
+    name: Both ESP32 builds, controls and fonts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install platformio==6.2.0
+      - run: bash host/tools/verify.sh firmware
+
+  package:
+    name: Validate and package both languages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash host/tools/verify.sh package
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: candidate
+          path: dist/candidate
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    name: Stage a verified draft on main
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_version != ''
+    needs: [mac, firmware, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: smartreminder-draft
+    permissions:
+      contents: write
+    steps:
+      - name: Require accepted main build
+        env:
+          ACCEPTED: ${{ inputs.acceptance }}
+          VERSION: ${{ inputs.draft_version }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main && "$ACCEPTED" == true ]]
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: candidate
+      - name: Create draft and compare uploaded digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.draft_version }}
+        run: |
+          [[ "$(cat version)" == "$VERSION" ]]
+          [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
+          ! grep -Fx "refs/tags/v$VERSION" <<< "$refs" || exit 1
+          cd assets
+          sha256sum -c SHA256SUMS
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "SmartReminder $VERSION" --notes-file ../notes.md ./*
+          gh release view "v$VERSION" --json assets,isDraft,targetCommitish > ../draft.json
+          jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha and (.assets | length == 4)' ../draft.json
+          for file in *; do
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg file "$file" --arg digest "sha256:$digest" 'any(.assets[]; .name == $file and .digest == $digest)' ../draft.json
+          done

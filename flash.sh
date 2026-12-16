@@ -11,7 +11,7 @@ menu_update=false
 mode=normal
 device_id=
 expected_firmware=
-lang=${AGENTREMINDER_LANG:-zh}
+lang=${AGENTREMINDER_LANG:-en}
 say() { if [[ "$lang" == en ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
 usage() {
   say '用法：bash flash.sh [--board waveshare-amoled-2.16|folotoy-passport] [--port DEVICE] [--baud RATE] [--check] [--lang zh|en]' \

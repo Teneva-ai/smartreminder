@@ -1,4 +1,5 @@
 // AgentReminder firmware: USB CDC, BLE, and optional Wi-Fi transport for the same cards.
+#include "ui_language.h"
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <mbedtls/base64.h>
@@ -23,10 +24,10 @@ extern "C" esp_err_t __wrap_nvs_flash_init(void) {
 #include "passport_history.h"
 #ifdef AGENTREMINDER_PASSPORT
 static constexpr size_t usbRxBuffer = 4096;
-static constexpr char fwVersion[] = "0.3.51";
+static constexpr char fwVersion[] = "0.3.52";
 #else
 static constexpr size_t usbRxBuffer = 16384;
-static constexpr char fwVersion[] = "0.3.36";
+static constexpr char fwVersion[] = "0.3.37";
 #endif
 
 static uint8_t historyLinks, sessionLinks;
@@ -218,7 +219,7 @@ static void handle(const String &line, uint8_t ch) {
     Item it;
     it.id = m["id"] | ""; it.agent = m["agent"] | "agent";
     it.sessionId = m["sessionId"] | "";
-    it.conversation = m["conversation"] | "未命名对话"; it.reason = m["reason"] | "";
+    it.conversation = m["conversation"] | uiText("Untitled chat", "未命名对话"); it.reason = m["reason"] | "";
     it.voiceReply = (m["voiceReply"] | false) && it.agent == "codex" && it.id.length() == 36;
     if (!strcmp(t, "notify")) it.detail = m["detail"] | "";
     it.title = m["title"] | ""; it.channels = ch; it.at = millis();
@@ -239,14 +240,14 @@ static void handle(const String &line, uint8_t ch) {
       if (it.id.isEmpty() || strlen(candidate) != 64 || strspn(candidate, "0123456789abcdef") != 64) return;
       if (pairingId.length()) ui_remove(pairingId);
       pairingId = it.id; pairingKey = candidate; pairingAt = millis();
-      it.title = ble_paired() ? "重新配对这台电脑" : "配对这台电脑";
+      it.title = ble_paired() ? uiText("Pair this Mac again?", "重新配对这台电脑") : uiText("Pair this Mac?", "配对这台电脑");
       it.timeoutMs = 60000;
     } else if (it.agent != "setup") {
       it.host = m["host"] | "";
       if (it.host.isEmpty()) it.host = ui_connected_host(ch);
-      if (it.host.isEmpty()) it.host = "未知主机";
+      if (it.host.isEmpty()) it.host = uiText("Unknown Mac", "未知主机");
       it.project = m["project"] | "";
-      if (it.project.isEmpty()) it.project = "未命名项目";
+      if (it.project.isEmpty()) it.project = uiText("Untitled project", "未命名项目");
     }
     if (pairing || !strcmp(t, "approval")) ui_add_approval(it, !pairing);
     else {

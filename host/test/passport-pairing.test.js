@@ -11,7 +11,8 @@ const net = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 
 for (const model of ['folotoy-passport', 'waveshare-amoled-2.16']) {
-test(model + ' A → B → A: confirm replacement once, verify the new key before Wi-Fi, then reattach silently',
+for (const language of ['en', 'zh'])
+test(model + ' ' + language + ' A → B → A: confirm replacement once, verify the new key before Wi-Fi, then reattach silently',
   { timeout: 18000 }, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'passport-swap-'));
   const id = 'AABBCCDDEEFF', key = 'ab'.repeat(32), other = { id: '112233445566', key: 'cd'.repeat(32) };
@@ -53,7 +54,7 @@ test(model + ' A → B → A: confirm replacement once, verify the new key befor
     base = 'http://127.0.0.1:' + cfg(name).httpPort;
     child = spawn(process.execPath, ['--require', path.resolve(__dirname, 'fixtures/passport-usb.cjs'),
       path.resolve(__dirname, '../agentreminder.js'), 'daemon'], { stdio: ['ignore', 'ignore', 'inherit'],
-      env: { ...process.env, HOME: home, AGENTREMINDER_HOME: home, AGENTREMINDER_TEST_MODEL: model, AGENTREMINDER_TEST_BOARD: root } });
+      env: { ...process.env, HOME: home, AGENTREMINDER_HOME: home, AGENTREMINDER_LANG: language, AGENTREMINDER_TEST_MODEL: model, AGENTREMINDER_TEST_BOARD: root } });
     for (let n = 0; n < 120; n++) {
       if (events().includes(expected) && !(await status()).pending.length) break;
       await delay(30);
@@ -61,7 +62,7 @@ test(model + ' A → B → A: confirm replacement once, verify the new key befor
     assert(events().includes(expected), events().join(','));
     token = read(name + '/menu-setup.token').trim();
   }
-  const replace = '重新配对会替换原电脑';
+  const replace = language === 'en' ? 'Pairing replaces the previous Mac.' : '重新配对会替换原电脑';
   await attach('B', 'allow', 'wifi');
   const menu = async () => (await fetch(base + '/inbox', { headers: { 'X-AgentReminder-Setup': token } })).json();
   assert.equal((await (await fetch(base + '/inbox')).json()).setupDevices, undefined);

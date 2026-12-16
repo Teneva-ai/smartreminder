@@ -11,7 +11,7 @@ const defaultState = path.join(os.homedir(), '.agentreminder');
 const customInstallation = path.resolve(HOME_DIR) !== defaultState;
 const installedCommandPath = shellQuote(path.resolve(HOME_DIR, 'app', 'host', 'agentreminder.js'));
 
-let english = false;
+let english = require('./agentreminder').serviceLanguage() === 'en';
 function say(chinese, translation) { console.log(english ? translation : chinese); }
 
 function hookEdits(agent, file) {
@@ -53,7 +53,7 @@ function writeHooks({ target, mode, settings, removed }) {
 }
 
 const installedFiles = [
-  'device-guide-shown', 'host/help.zh.md', 'host/help.en.md',
+  'language', 'device-guide-shown', 'host/help.zh.md', 'host/help.en.md',
   ...['help.zh.md', 'help.en.md', 'waveshare-amoled-2.16.sha256', 'folotoy-ai-passport.sha256', 'en.lproj/InfoPlist.strings', 'zh-Hans.lproj/InfoPlist.strings']
     .map(file => 'AgentReminder.app/Contents/Resources/' + file),
   'host/agentreminder.js', 'host/tailnet.js', 'host/smart-mesh', 'host/workbuddy.js', 'host/bluetooth.js', 'host/wifi.js', 'host/bluetooth/agentreminder-bluetooth',

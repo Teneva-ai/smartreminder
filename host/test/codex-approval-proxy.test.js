@@ -165,3 +165,17 @@ test('native file approval uses the chat working directory when the request has 
   assert(card.host);
   assert.equal(approvalCard({ ...request, params: { ...request.params, cwd: '/tmp/项目二' } }).project, '项目二');
 });
+
+test('Codex labels follow the current service language without translating user content', t => {
+  const previous = process.env.AGENTREMINDER_LANG;
+  t.after(() => {
+    if (previous === undefined) delete process.env.AGENTREMINDER_LANG;
+    else process.env.AGENTREMINDER_LANG = previous;
+  });
+  const body = JSON.parse(request());
+  process.env.AGENTREMINDER_LANG = 'en';
+  assert.equal(approvalCard(body).title, 'Run command');
+  assert.equal(approvalCard(body).reason, body.params.reason);
+  process.env.AGENTREMINDER_LANG = 'zh';
+  assert.equal(approvalCard(body).title, '执行命令');
+});

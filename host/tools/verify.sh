@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Run the same checks locally and on GitHub Actions.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export AGENTREMINDER_HOME="$work/home"
+mkdir "$AGENTREMINDER_HOME"
+
+case "${1:-}" in
+  mac)
+    node --test --test-concurrency=2 host/test/*.test.js
+    bash host/test/menu-bar.sh
+    for test in device-setup update-check; do
+      xcrun swiftc -parse-as-library host/menu-bar/{DeviceSetup,UpdateCheck}.swift "host/test/$test.swift" -o "$work/$test"
+      "$work/$test"
+    done
+    bash host/test/migration.sh
+    ;;
+  firmware)
+    for file in firmware/test/*.cpp; do
+      "${CXX:-c++}" -std=c++17 -O2 "$file" -o "$work/test"
+      "$work/test"
+    done
+    "${PLATFORMIO:-pio}" run -d firmware -e folotoy-passport -e esp32s3
+    grep -qxF 'static constexpr const uint8_t *passportCell = nullptr;' firmware/.pio/build/folotoy-passport/generated/passport_cell.inc
+    for board in folotoy-passport esp32s3; do
+      python3 firmware/test/passport_font.py "$board"
+    done
+    sh firmware/test/passport_sizes.sh
+    sh firmware/test/waveshare_font.sh
+    ;;
+  package)
+    git ls-files --error-unmatch host/help.{en,zh}.md README{,.zh}.md
+    for model in folotoy-passport waveshare-amoled-2.16; do
+      bash flash.sh --check --board "$model"
+    done
+    python3 host/tools/release-assets.py "${2:-dist/candidate}"
+    ;;
+  *) echo "Usage: bash host/tools/verify.sh mac|firmware|package [output]" >&2; exit 2;;
+esac

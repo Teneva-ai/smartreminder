@@ -1,31 +1,31 @@
-# 发布前核对帮助与功能
+# Before merging or releasing SmartReminder
 
-每次准备发布 SmartReminder 服务或更新任一固件包，都要先核对帮助。即使只改了一种设备，也请核对另一个型号的说明仍适用于随包固件。把检查结果、未覆盖场景和已知限制记入当次发布记录。
+[简体中文](release-checklist.zh.md) · [Build, migration and publishing](smartreminder-migration.md)
 
-## 1. 按交付内容核对
+Record the source and target versions, actual hardware, results and issues in the PR. Keep it open until all checks pass. Repeat relevant checks whenever the candidate changes.
 
-- [ ] 对照上次发布的差异、实际菜单和命令行、设备按键与屏幕提示，列出新增、改名、默认值变化、停用和仍在试用的功能。核对即将发出的二进制版本，单独列出源码里的预览功能。
-- [ ] 同步 [中文帮助](../host/help.zh.md)、[英文帮助](../host/help.en.md)、[中文 README](../README.md)、[英文 README](../README.en.md)、两款固件目录的说明、当版中英文版本说明和升级提示。必要时同步协议与迁移指南。
-- [ ] 两份帮助第一行的三个版本分别匹配服务、AI Passport 和微雪。中英文按同一主题编号配对，保留 02 为配对与 06 为语音。新增主题时同步更新菜单搜索、命令行范围、打包检查和测试。
-- [ ] 实机验收一律通过候选版 SmartReminder 服务更新固件。从铃铛「设置 → 检查设备固件」进入，只连接目标板，核对型号、编号尾号、当前版本、目标版本和升级说明后确认。首次安装走「添加设备」向导。记录重启后服务确认的版本、配对保留、蓝牙重连和定向测试通知结果。直接调用刷写脚本或烧录工具不能算作服务升级验收。
+## Review the shipped behavior
 
-| 主题 | 发布前实际核对的操作 |
+- [ ] Compare the previous release with the actual candidate, including defaults, renamed actions, recovery and preview features. Check both models even when only one changed.
+- [ ] Align the [English](../README.md) and [Chinese](../README.zh.md) READMEs, both board manuals, [English](../host/help.en.md) and [Chinese](../host/help.zh.md) offline guides, release notes and upgrade prompts. Check protocol and migration notes. Match all three version numbers and keep topics 01–10 in the same order.
+- [ ] Verify the installed bell Help and setup question mark offline in both languages. Search, clear a failed search, switch topics and copy text. Check installed CLI help including `help 06 --lang en` and `help 06 --lang zh`.
+
+| Topic | Verify on the candidate |
 | --- | --- |
-| 01 首次安装 | 无账号、无设备、跳过后重开、铃铛找回、本地服务不可用时仍可查帮助 |
-| 02 新设备 | 新板与已有固件、两板同时接入、换线、确认键、换电脑和原配对保留 |
-| 03 连接 | 蓝牙授权拒绝后恢复、跳过 Wi-Fi、备用网络、断线和重连 |
-| 04 Agent 与审批 | 区分测试通知与真实任务、Hooks 信任、双端审批、退回电脑和已读 |
-| 05 双板操作 | 两种方向、按键提示、最近通知、未读、详情开关、字号、音量和熄屏 |
-| 06 语音 | 两款板横竖屏的「进入详情可回复」、默认开关、按住与松开、时限、静音、目标会话、重复提交及不支持的通知 |
-| 07 微雪 | 核对升级前右键同意、升级后中键同意，按键与触摸、旋转后点按、滑出取消、35／40 像素与麦克风 |
-| 08 更新 | 升级前说明与取消、重启后回看、离线检查、单板写入保护、旧固件引导、版本未确认和不降级 |
-| 09 联机 | 注册、登录、加入确认、密钥保护、审批授权、离线限制和退出 |
-| 10 命令行 | help、单主题检索、语言、状态、测试与卸载路径 |
+| 01 · First use | No account or board, skip and resume setup, missing bell, service offline |
+| 02 · Pairing | New and existing boards, multiple boards, cable changes, correct confirmation key, changing Macs |
+| 03 · Connectivity | Bluetooth permission recovery, optional Wi-Fi, fallback and reconnection |
+| 04 · Integrations | Test and actual tasks, hook trust, both approval surfaces, handoff and read state |
+| 05 · Both boards | Portrait and landscape, hints, history, unread count, details, font, volume, sleep, language and persistence |
+| 06 · Voice | Eligibility, opt-in, press and release, limits, silence, original conversation and duplicate prevention |
+| 07 · Waveshare | Old right and new middle approval keys, touch after rotation, slide to cancel, 35/40 px and microphone |
+| 08 · Updates | Review, cancellation, restart notice, offline check, one-board guard, legacy guidance, timeout and downgrade refusal |
+| 09 · Networking | Sign-up, login, confirmation, keys, grants, offline behavior and sign-out |
+| 10 · CLI | Language overrides, topic selection, status, test and uninstall |
 
-## 2. 核对安装包和 Git
+## Validate the package and upgrade paths
 
-- [ ] 按 [迁移与发布指南](smartreminder-migration.md) 生成候选包并验证摘要。打包的自动检查只核对版本、主题编号、正文是否存在及固件校验信息。按钮、描述、默认值和异常行为需逐项对照实际功能。
-- [ ] 运行 `node --test host/test/*.test.js`、`bash host/test/menu-bar.sh`、`bash host/test/migration.sh` 和涉及板型的固件测试。记录哪些使用了模拟服务、模拟启动或真实设备。
-- [ ] 断网打开铃铛「帮助」和设备向导「？」。切换主题、搜索故障提示、清空无结果的搜索、选中复制说明。用中英文各检查一次。安装后验证 `node ~/.agentreminder/app/host/agentreminder.js help 06 --lang en`。
-- [ ] 将两份帮助和有关功能、测试、版本说明一并纳入发布提交。用 `git ls-files --error-unmatch host/help.zh.md host/help.en.md` 确认文件受 Git 管理。用 `git diff --exit-code HEAD -- host/help.zh.md host/help.en.md` 确认没有漏交修改。
-- [ ] 从最终提交重新生成安装包和签名更新目录，核对帮助文件确实进入应用资源和命令行目录。保留旧客户端需要的归档。上线后按发布指南核对真实下载、提示和版本。
+- [ ] Run the three verification commands in the publishing guide. Confirm Git tracks all help and manuals. Check the final archive and installed copies against the exact commit. Automation checks structure and integrity. Review the meaning of each instruction on the actual devices.
+- [ ] Upgrade a released service through the normal updater on a real Mac. Verify preview, cancellation, install, restart, handoff, post-update notice, running version, settings, pairings and notifications.
+- [ ] Upgrade one physical board of **each** type through the candidate bell’s Settings → Check device firmware. Verify ID, versions, preview, reboot, pairing, reconnection, test notification and old and new features. Use Add device for first setup. Direct flashing and simulated upgrades do not satisfy these checks.
+- [ ] Keep historical update files, sign only the reviewed commit and verify both public distribution paths after publication.
