@@ -35,7 +35,7 @@ struct HoldControl {
 };
 
 inline HoldControl scrollHold(bool landscape) {
-  return {PassportKey::bottom, landscape ? uiText("Hold right to scroll", "长按右键滚动") : uiText("Hold bottom to scroll", "长按下键滚动")};
+  return {PassportKey::bottom, landscape ? uiText("Hold right to scroll", "长按右键滚动") : uiText("Hold bottom: scroll", "长按下键滚动")};
 }
 
 inline MenuControl menuControl(PassportMenu screen, PassportKey key, size_t count, bool showDetails) {

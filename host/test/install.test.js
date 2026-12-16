@@ -459,7 +459,7 @@ test('headless install remembers an explicit language and recovers from invalid 
   assert.equal(language(), 'en');
 });
 
-test('macOS installs and launches the menu bar app by default', { skip: process.platform !== 'darwin', timeout: 45000 }, async t => {
+test('macOS installs and launches the menu bar app by default', { skip: process.platform !== 'darwin', timeout: process.env.GITHUB_ACTIONS ? 150000 : 45000 }, async t => {
   const { home, state, env } = fixture(t);
   delete env.AGENTREMINDER_HOME;
   const applications = path.join(home, 'Applications');
@@ -619,7 +619,7 @@ test('package checkout rejects unsupported Tailnet setup and a stale release dig
 });
 
 test('downloaded macOS installer uses two anonymous downloads for one SHA and launches setup',
-  { skip: process.platform !== 'darwin', timeout: 60000 }, async t => {
+  { skip: process.platform !== 'darwin', timeout: process.env.GITHUB_ACTIONS ? 180000 : 60000 }, async t => {
   const { home, state, codex, env, downloaded, revision, opened, requests, endpoints } = await packageFixture(t);
   delete env.GH_TOKEN;
   delete env.GITHUB_TOKEN;
@@ -750,7 +750,7 @@ test('Codex CLI and other hook agents can be configured and paused independently
     if (notes.some(note => note.kind === 'input')) break;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  assert(notes.some(note => note.kind === 'input' && note.detail === '请回到 WorkBuddy 确认'));
+  assert(notes.some(note => note.kind === 'input' && note.detail === 'Confirm in WorkBuddy'));
   assert(notes.some(note => note.kind === 'done' && note.detail === 'workbuddy'));
   assert.deepEqual((await get('/status')).pending, []);
   assert.deepEqual(await (await toggle('workbuddy', false)).json(), { status: 'disabled' });

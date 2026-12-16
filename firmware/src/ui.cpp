@@ -590,7 +590,8 @@ static void updateApprovalCount() {
   const bool hasInput = std::any_of(approvals.begin(), approvals.end(), [](const Item &item) { return item.interaction; });
   const unsigned count = static_cast<unsigned>(approvals.size());
 #ifdef AGENTREMINDER_PASSPORT
-  lv_label_set_text_fmt(approvalCountLabel, hasInput ? uiText("Tasks %u", "待办 %u") : uiText("Requests %u", "审批 %u"), count);
+  if (uiEnglish()) lv_obj_set_style_text_font(approvalCountLabel, &lv_font_montserrat_14, 0);
+  lv_label_set_text_fmt(approvalCountLabel, hasInput ? uiText("Tasks %u", "待办 %u") : uiText("Req %u", "审批 %u"), count);
 #else
   lv_label_set_text_fmt(approvalCountLabel, hasInput ? uiText("Pending: %u", "待处理 %u 项") : uiText("Approvals: %u", "待审批 %u 项"), count);
 #endif
@@ -846,10 +847,14 @@ static void buildReply(const Item &note) {
   auto *pane = cardBody();
   voiceCues();
   if (replyMode == ReplyMode::prepare) {
+    auto instructionLabel = [pane](const char *text) {
+      auto *line = metaLabel(pane, text, lv_color_white());
+      if (compactScreen && uiEnglish() && !ui_landscape()) lv_obj_set_style_text_font(line, &passportHintFont, 0);
+    };
     label(pane, replyText.length() ? replyText : String(uiText("Voice reply", "语音回复")), lv_color_hex(0xFFD369));
     if (note.voiceStream) {
-      metaLabel(pane, ui_landscape() ? uiText("Hold right to talk", "按住右键说话") : uiText("Hold bottom to talk", "按住下键说话"), lv_color_white());
-      auto *hint = metaLabel(pane, uiText("Release to send · 30 s", "松开发送 · 30 秒"), lv_color_hex(0xA8DAFF));
+      instructionLabel(ui_landscape() ? uiText("Hold right to talk", "按住右键说话") : uiText("Hold bottom to talk", "按住下键说话"));
+      auto *hint = metaLabel(pane, uiText("Release sends · 30 s", "松开发送 · 30 秒"), lv_color_hex(0xA8DAFF));
       lv_obj_set_style_text_font(hint, &passportHintFont, 0);
       voiceTarget(pane, note);
       return;
@@ -857,7 +862,7 @@ static void buildReply(const Item &note) {
     const char *instruction = ui_landscape()
       ? (replyText.length() ? uiText("Right to retry", "按右键重录") : uiText("Right to record", "按右键开始录音"))
       : (replyText.length() ? uiText("Bottom to retry", "按下键重录") : uiText("Bottom to record", "按下键开始录音"));
-    metaLabel(pane, instruction, lv_color_white());
+    instructionLabel(instruction);
     metaLabel(pane, uiText("Up to 6 s", "最长 6 秒"), lv_color_hex(0xB5B5B5));
     voiceTarget(pane, note);
     return;

@@ -213,7 +213,7 @@ flashed before it can pair, while Passport requires its compatible factory
 partition layout. The installer verifies both firmware sets. The daemon keeps
 its inbox and releases the USB port until the flasher exits.
 
-See [Chinese setup](../README.md), [English setup](../README.en.md), [protocol](protocol.md), and [progress](progress.md).
+See [Chinese setup](../README.zh.md), [English setup](../README.md), [protocol](protocol.md), and [progress](progress.md).
 
 The FoloToy branch adds AI Passport community-play and application-only images.
 On a Passport with identities and assets adjacent to the factory app, the

@@ -913,7 +913,7 @@ function runDaemon() {
     cfg.pairedDevices = saved.pairedDevices;
   });
   const notify = async info => mesh ? await mesh.notify(info) : hub.notify(info);
-  const workbuddyApprovals = workbuddy.createApprovalMonitor(path.join(WORKBUDDY_DIR, 'audit-log'), notify, log);
+  const workbuddyApprovals = workbuddy.createApprovalMonitor(path.join(WORKBUDDY_DIR, 'audit-log'), notify, log, Date.now, localize);
   const sleepPrevention = createSleepPrevention();
   const authorizedSetup = req => {
     const token = req.headers['x-agentreminder-setup'];
@@ -1003,9 +1003,9 @@ function runDaemon() {
     const key = canPairWifi || canPairBluetooth ? crypto.randomBytes(32).toString('hex') : null;
     const replacing = canPairWifi && target.info.ble_paired;
     const { id, promise } = hub.requestApproval({
-      agent: 'setup', conversation: hostName, title: replacing ? '重新配对这台电脑' : '配对这台电脑',
-      ...(replacing ? { reason: '重新配对会替换原电脑' } : {}),
-      detail: `主机：${hostName}\n请按屏幕「同意」或「拒绝」对应的按键。`,
+      agent: 'setup', conversation: hostName, title: replacing ? localize('Pair this Mac again?', '重新配对这台电脑') : localize('Pair this Mac?', '配对这台电脑'),
+      ...(replacing ? { reason: localize('Pairing replaces the previous Mac.', '重新配对会替换原电脑') } : {}),
+      detail: serviceLanguage() === 'en' ? `Mac: ${hostName}\nFollow the Allow or Deny labels on the board.` : `主机：${hostName}\n请按屏幕「同意」或「拒绝」对应的按键。`,
     }, 60000, target, key);
     response?.on('close', () => { if (!response.writableEnded) hub.cancel(id, 'pairing-client-gone'); });
     const result = await promise;
@@ -1335,7 +1335,7 @@ function runDaemon() {
       writePrivateFile(path.join(HOME_DIR, 'menu-setup.token'), token + '\n');
       setupToken = token;
     } catch (error) { log('could not create local menu setup token', error.code || 'write failed'); }
-    hub.voice.open(path.join(HOME_DIR, 'codex-voice-history.json'), writePrivateFile, log);
+    hub.voice.open(path.join(HOME_DIR, 'codex-voice-history.json'), writePrivateFile, log, localize('Codex task complete', 'Codex 任务已完成'));
     // Only the process that owns the HTTP port may open the device transports.
     ble = bluetooth.startBluetooth(hub, Link, log);
     usb = startUsb(hub, cfg);
@@ -2054,4 +2054,4 @@ if (require.main === module) {
   main().catch(e => { console.error(e.message); process.exitCode = 1; });
 }
 
-module.exports = { serviceLanguage, Hub, Link, passportPairing, mergeHooks, describeTool, describeSession, transcriptTitle, questionCard, formCard, shellQuote, call, ensureDaemon, stopLocalDaemon, loadConfig, HOME_DIR, hookSettings, managedHookAgent };
+module.exports = { localize, serviceLanguage, Hub, Link, passportPairing, mergeHooks, describeTool, describeSession, transcriptTitle, questionCard, formCard, shellQuote, call, ensureDaemon, stopLocalDaemon, loadConfig, HOME_DIR, hookSettings, managedHookAgent };

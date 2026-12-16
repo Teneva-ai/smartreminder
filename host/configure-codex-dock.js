@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { shellQuote } = require('./agentreminder');
+const { localize, shellQuote } = require('./agentreminder');
 
 const label = 'com.agentreminder.codex-dock';
 const domain = `gui/${process.getuid()}`;
@@ -33,7 +33,7 @@ function mustRun(...args) {
 function currentOverride() {
   // The invoking terminal can belong to a different bootstrap context.
   const gui = launchctl('print', domain);
-  if (gui.status !== 0) throw new Error('无法读取当前用户的 macOS 图形会话。');
+  if (gui.status !== 0) throw new Error(localize('Cannot read the macOS desktop session.', '无法读取当前用户的 macOS 图形会话。'));
   const environment = gui.stdout.match(/^\s*environment = \{([\s\S]*?)^\s*\}/m)?.[1] || '';
   return environment.match(/^\s*CODEX_CLI_PATH\s*=>\s*(.+)$/m)?.[1].trim() || '';
 }
@@ -45,7 +45,7 @@ function running() {
 function owned(file) {
   if (!fs.existsSync(file)) return false;
   if (!fs.lstatSync(file).isFile() || !fs.readFileSync(file, 'utf8').includes(ownerMarker)) {
-    throw new Error(`已存在其他配置：${file}`);
+    throw new Error(`${localize('Existing configuration: ', '已存在其他配置：')}${file}`);
   }
   return true;
 }
@@ -80,12 +80,12 @@ function editGuiEnvironment(...args) {
 function applyOverride() {
   if (currentOverride()) return;
   editGuiEnvironment('setenv', 'CODEX_CLI_PATH', shim);
-  if (currentOverride() !== shim) throw new Error('无法设置 Codex 的启动路径。');
+  if (currentOverride() !== shim) throw new Error(localize('Cannot set the Codex launch path.', '无法设置 Codex 的启动路径。'));
 }
 
 function removeLegacyAgent(exists) {
   if (running()) {
-    if (!exists) throw new Error(`发现同名登录项：${label}`);
+    if (!exists) throw new Error(`${localize('Conflicting login item: ', '发现同名登录项：')}${label}`);
     mustRun('bootout', target);
   }
   if (exists) fs.unlinkSync(plist);
@@ -98,7 +98,7 @@ function restore() {
   const hasShim = owned(shim);
   if (legacy && !enabled && hasShim) {
     const disabled = launchctl('print-disabled', domain);
-    if (disabled.status !== 0) throw new Error('无法读取旧版 Codex 登录项状态。');
+    if (disabled.status !== 0) throw new Error(localize('Cannot read the previous Codex login item.', '无法读取旧版 Codex 登录项状态。'));
     const explicitlyDisabled = /^\s*"com\.agentreminder\.codex-dock"\s*=>\s*(disabled|true)\b/m.test(disabled.stdout);
     if (!explicitlyDisabled && (running() || currentOverride() === shim)) saveEnabled();
   }
@@ -118,14 +118,14 @@ function restore() {
 function install() {
   const override = currentOverride();
   if (override && override !== shim) {
-    throw new Error(`CODEX_CLI_PATH 已有其他设置：${override}`);
+    throw new Error(`${localize('Existing CODEX_CLI_PATH: ', 'CODEX_CLI_PATH 已有其他设置：')}${override}`);
   }
   fs.accessSync(cli, fs.constants.X_OK);
   fs.accessSync(proxy, fs.constants.R_OK);
   const shimExists = owned(shim);
   const legacy = owned(plist);
   const enabled = owned(enabledFile);
-  if (!legacy && running()) throw new Error(`发现同名登录项：${label}`);
+  if (!legacy && running()) throw new Error(`${localize('Conflicting login item: ', '发现同名登录项：')}${label}`);
   const node = findNode();
   fs.mkdirSync(path.dirname(shim), { mode: 0o700, recursive: true });
 
@@ -144,7 +144,7 @@ exec "$cli" "$@"
   try {
     if (!shimExists || fs.readFileSync(shim, 'utf8') !== shimBody) writePrivate(shim, shimBody, 0o700);
     applyOverride();
-    if (currentOverride() !== shim) throw new Error('CODEX_CLI_PATH 已有其他设置。');
+    if (currentOverride() !== shim) throw new Error(localize('CODEX_CLI_PATH is already set.', 'CODEX_CLI_PATH 已有其他设置。'));
     if (!enabled) saveEnabled();
   } catch (error) {
     if (!enabled && override !== shim && currentOverride() === shim) {
@@ -174,11 +174,11 @@ function uninstallIfInstalled() {
 }
 
 function main() {
-  if (process.platform !== 'darwin') throw new Error('Dock 集成仅支持 macOS。');
+  if (process.platform !== 'darwin') throw new Error(localize('Dock integration requires macOS.', 'Dock 集成仅支持 macOS。'));
   switch (process.argv[2]) {
     case 'install':
       install();
-      console.log('已配置。退出 ChatGPT 后，可从原来的 Dock 图标启动。');
+      console.log(localize('Configured. Quit ChatGPT and reopen it from the Dock.', '已配置。退出 ChatGPT 后，可从原来的 Dock 图标启动。'));
       break;
     case 'status':
       console.log(JSON.stringify({
@@ -192,10 +192,10 @@ function main() {
       break;
     case 'uninstall':
       uninstall();
-      console.log('已关闭。下次从 Dock 启动时会使用原来的配置。');
+      console.log(localize('Disabled. The next Dock launch will use the previous settings.', '已关闭。下次从 Dock 启动时会使用原来的配置。'));
       break;
     default:
-      throw new Error('用法：node host/configure-codex-dock.js install|status|restore|uninstall');
+      throw new Error(localize('Usage: node host/configure-codex-dock.js install|status|restore|uninstall', '用法：node host/configure-codex-dock.js install|status|restore|uninstall'));
   }
 }
 
