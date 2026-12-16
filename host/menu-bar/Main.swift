@@ -14,7 +14,14 @@ private struct Installation: Decodable {
     let revision: String?
     var repository: String?
     let statePath: String
-    let language: String
+    var language: String
+    var languageFile: URL { stateDirectory.appendingPathComponent("app/language") }
+
+    mutating func loadLanguage() {
+        if let code = try? String(contentsOf: languageFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+           ["en", "zh"].contains(code) { language = code }
+        if language != "zh" { language = "en" }
+    }
 
     var stateDirectory: URL { URL(fileURLWithPath: statePath, isDirectory: true) }
 
@@ -437,7 +444,7 @@ private enum DialogDock {
 
 @MainActor
 private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private let installation: Installation
+    private var installation: Installation
     private lazy var item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private let session: URLSession
@@ -504,6 +511,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     init(installation: Installation) {
         self.installation = installation
+        self.installation.loadLanguage()
         deviceNames = DeviceNames(statePath: installation.statePath)
         updates = UpdateCheck(installed: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                               statePath: installation.statePath)
@@ -1197,7 +1205,31 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
+    @objc private func chooseLanguage(_ sender: NSMenuItem) {
+        guard let code = sender.representedObject as? String, ["en", "zh"].contains(code),
+              code != installation.language, guide == nil, !deviceBusy, !installingUpdate else { return }
+        do {
+            try (code + "\n").write(to: installation.languageFile, atomically: true, encoding: .utf8)
+        } catch {
+            NSAlert(error: error).runModal()
+            return
+        }
+        installation.language = code
+        let showingHelp = helpController?.window?.isVisible == true
+        helpController?.close()
+        helpController = nil
+        redraw()
+        if showingHelp { openHelp() }
+    }
+
     private func addSettings(to menu: NSMenu) {
+        let languages = submenu(action(label("语言", "Language")), in: menu)
+        for (code, title) in [("en", "English"), ("zh", "简体中文")] {
+            let choice = action(title, #selector(chooseLanguage(_:)), enabled: guide == nil && !deviceBusy && !installingUpdate)
+            choice.representedObject = code
+            choice.state = installation.language == code ? .on : .off
+            languages.addItem(choice)
+        }
         let test = action(label("发送测试通知", "Send test notification"), #selector(sendTest),
                           enabled: inbox?.canSendTest == true && firmwareUpdate == nil)
         test.toolTip = label("只发送到本机和本机连接的设备", "Only this Mac and its connected devices receive the test")

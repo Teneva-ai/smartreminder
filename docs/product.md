@@ -1,8 +1,10 @@
 # SmartReminder product requirements
 
-SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.3 release notes](release-0.6.3.md) describe the candidate and how to upgrade.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.4 release notes](release-0.6.4.md) describe the candidate and how to upgrade.
 
-## What to verify in 0.6.3
+## What to verify in 0.6.4
+
+New installations use English. The bell’s Settings → Language changes menu and help language. AI Passport 0.3.52 and Waveshare 0.3.37 offer the same independent setting. Existing paired Chinese-only firmware migrates to Chinese. Switching languages preserves original messages and existing controls.
 
 | User task | Expected result | Limits and recovery |
 | --- | --- | --- |

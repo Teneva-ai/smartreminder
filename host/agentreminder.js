@@ -30,11 +30,23 @@ const voice = require('./codex-voice');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.6.3';
+const VERSION = '0.6.4';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const PASSPORT_BOARD = 'folotoy-passport';
-const UNKNOWN_CONVERSATION = '未命名对话';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
+
+function serviceLanguage() {
+  if (['zh', 'en'].includes(process.env.AGENTREMINDER_LANG)) return process.env.AGENTREMINDER_LANG;
+  try {
+    if (fs.readFileSync(path.join(HOME_DIR, 'app/language'), 'utf8').trim() === 'zh') return 'zh';
+  } catch { /* New installs and standalone CLI use English. */ }
+  return 'en';
+}
+
+function localize(english, chinese) {
+  return serviceLanguage() === 'zh' ? chinese : english;
+}
+
 const CONFIG_PATH = path.join(HOME_DIR, 'config.json');
 const LOG_PATH = path.join(HOME_DIR, 'daemon.log');
 const INTEGRATION_AGENTS = ['codex', 'claude', 'dsh', 'workbuddy'];
@@ -141,7 +153,7 @@ function notificationOrder(a, b) {
 function sameNotificationGroup(candidate, note) {
   if (candidate.host !== note.host || candidate.project !== note.project) return false;
   if (candidate.sessionId && note.sessionId) return candidate.sessionId === note.sessionId;
-  return Boolean(note.conversation) && note.conversation !== UNKNOWN_CONVERSATION &&
+  return Boolean(note.conversation) && !["未命名对话", "Untitled chat"].includes(note.conversation) &&
     candidate.conversation === note.conversation;
 }
 function interactionChoices({ choices }) {
@@ -1444,13 +1456,13 @@ async function preparePairing(autoSetup = false, replacedMenu = false) {
   // when the version hasn't changed. Reuse the guarded upgrade handoff.
   const refreshWifi = replacedMenu && [...registeredDevices(loadConfig()).values()].some(d => d.wifiHost);
   if (status && (status.version !== VERSION || refreshWifi)) {
-    if (firmwareUpdateActive()) throw new Error('请等待固件更新完成。');
+    if (firmwareUpdateActive()) throw new Error(localize("Wait for the firmware update to finish.", '请等待固件更新完成。'));
     let localPid;
     try { localPid = Number(fs.readFileSync(path.join(HOME_DIR, 'daemon.pid'), 'utf8')); } catch (_) { /* remote daemon */ }
     if (!localPid || localPid !== status.pid || !Array.isArray(status.pending)) {
-      throw new Error('请在设备连接的电脑更新 SmartReminder 守护进程后再配对。');
+      throw new Error(localize("Update SmartReminder on the connected Mac before pairing.", '请在设备连接的电脑更新 SmartReminder 守护进程后再配对。'));
     }
-    if (status.pending.length) throw new Error('请先处理当前审批，再重新运行配对。');
+    if (status.pending.length) throw new Error(localize("Resolve pending approvals before pairing again.", '请先处理当前审批，再重新运行配对。'));
     const inbox = await call('GET', '/inbox', null, 800);
     let saved = false;
     if (inbox.notifications?.length) {
@@ -1462,30 +1474,30 @@ async function preparePairing(autoSetup = false, replacedMenu = false) {
     const shutdown = await call('POST', '/shutdown', {}, 1000);
     if (!shutdown.ok) {
       if (saved) fs.unlinkSync(INBOX_HANDOFF_PATH);
-      throw new Error('无法重启本机 SmartReminder 守护进程。');
+      throw new Error(localize("Could not restart the local SmartReminder service.", '无法重启本机 SmartReminder 守护进程。'));
     }
     for (let attempt = 0; attempt < 20 && status; attempt++) {
       await new Promise(resolve => setTimeout(resolve, 150));
       status = await call('GET', '/status', null, 500).catch(() => null);
     }
-    if (status) throw new Error('旧版守护进程仍在运行，请停止后重试。');
+    if (status) throw new Error(localize("Stop the previous service and retry.", '旧版守护进程仍在运行，请停止后重试。'));
   }
-  if (!(await ensureDaemon())) throw new Error(`无法启动 SmartReminder。日志：${LOG_PATH}`);
+  if (!(await ensureDaemon())) throw new Error(`${localize("Cannot start SmartReminder. See ", "无法启动 SmartReminder。日志：")}${LOG_PATH}`);
   if (autoSetup) {
     const result = await call('POST', '/setup-usb', {}, 2000);
-    if (!result.ok) throw new Error(result.error || '无法启用自动配对。');
+    if (!result.ok) throw new Error(result.error || localize("Could not enable automatic pairing.", '无法启用自动配对。'));
   }
 }
 
 async function setupUsb(replacedMenu = false) {
   if (!registeredDevices(loadConfig()).size) savePairingConfig({ enabled: true, autoPair: true });
   await preparePairing(true, replacedMenu);
-  console.log('插入已烧录的设备，出现配对卡片后按屏幕提示同意。');
+  console.log(localize("Connect a board with firmware installed. Follow the on-screen pairing prompts.", '插入已烧录的设备，出现配对卡片后按屏幕提示同意。'));
 }
 
 async function pairDevice() {
   await preparePairing();
-  console.log('请连接一台已烧录 AgentReminder 的 USB 设备。出现配对卡片后，按屏幕提示同意。');
+  console.log(localize("Connect one board by USB and confirm pairing on its screen.", '请连接一台已烧录 AgentReminder 的 USB 设备。出现配对卡片后，按屏幕提示同意。'));
   let result;
   for (let attempt = 0; attempt < 40; attempt++) {
     result = await call('POST', '/pair', {}, 250000);
@@ -1493,17 +1505,17 @@ async function pairDevice() {
     await new Promise(resolve => setTimeout(resolve, 500));
   }
   if (result?.deviceId) {
-    console.log(`${result.bluetoothPaired ? '蓝牙配对完成，请等待蓝牙连接后拔线' : result.wifi?.ok ? 'Wi-Fi 已同步，请等待 Wi-Fi 连接后拔线' : 'USB 配对完成'}：${result.deviceId}`);
-    if (!result.bluetoothPaired && result.wifi && !result.wifi.ok && result.wifi.error !== 'wifi-unsupported') console.log('无法自动读取 Wi-Fi 信息。可连接 USB 后运行 wifi <SSID> <密码> 手动配置。');
+    console.log(`${result.bluetoothPaired ? localize("Paired. Wait for Bluetooth before unplugging", '蓝牙配对完成，请等待蓝牙连接后拔线') : result.wifi?.ok ? localize("Wi-Fi synced. Wait for connection before unplugging", 'Wi-Fi 已同步，请等待 Wi-Fi 连接后拔线') : localize("USB paired", 'USB 配对完成')}：${result.deviceId}`);
+    if (!result.bluetoothPaired && result.wifi && !result.wifi.ok && result.wifi.error !== 'wifi-unsupported') console.log(localize("Automatic Wi-Fi setup failed. Connect USB and run wifi <SSID> <password>.", '无法自动读取 Wi-Fi 信息。可连接 USB 后运行 wifi <SSID> <密码> 手动配置。'));
     return;
   }
   const message = {
-    'no-usb': '未收到设备握手。请检查 USB 数据线、设备固件和本机串口权限，再运行 pair。',
-    'multiple-usb': '检测到多个设备。请只保留要配对的设备，再运行 pair。',
-    'approval-pending': '有待处理的审批。请结束后再配对。',
-    'device-disconnected': '设备已断开，请重新连接再配对。',
+    'no-usb': localize("No handshake. Check the USB cable, firmware and serial permissions, then retry pair.", '未收到设备握手。请检查 USB 数据线、设备固件和本机串口权限，再运行 pair。'),
+    'multiple-usb': localize("Connect only the target board and retry pair.", '检测到多个设备。请只保留要配对的设备，再运行 pair。'),
+    'approval-pending': localize("Resolve pending approvals before pairing.", '有待处理的审批。请结束后再配对。'),
+    'device-disconnected': localize("Reconnect the device before pairing.", '设备已断开，请重新连接再配对。'),
   };
-  throw new Error(message[result?.error] || `配对未完成：${result?.error || '未知错误'}`);
+  throw new Error(message[result?.error] || `${localize("Pairing failed. ", "配对未完成：")}${result?.error || localize("Unknown error", "未知错误")}`);
 }
 
 /* ------------------------------- Hook ------------------------------- */
@@ -1581,7 +1593,7 @@ function describeSession(input, agent, fallbackCwd = '') {
   const title = explicit || thread.title || transcriptTitle(input.transcript_path, sessionId);
   return {
     sessionId: clip(sessionId, 128),
-    conversation: clip(String(title || (sessionId ? `对话 ${sessionId.slice(0, 8)}` : UNKNOWN_CONVERSATION)).replace(/\s+/g, ' ').trim(), 100),
+    conversation: clip(String(title || (sessionId ? `${localize("Chat", "对话")} ${sessionId.slice(0, 8)}` : localize("Untitled chat", "未命名对话"))).replace(/\s+/g, ' ').trim(), 100),
     host: hostName,
     project: clip(path.basename(cwd || thread.cwd || fallbackCwd), 80),
   };
@@ -1605,17 +1617,17 @@ function questionCard(questions, canAnswer = true, { allowOptionalOther = false 
     options.length === 2 && options.every(label => typeof label === 'string' && label.trim()) && options[0] !== options[1]
     ? options : null;
   const reason = list.map(q => {
-    if (q.isSecret) return '请在电脑上安全输入答案。';
+    if (q.isSecret) return localize("Enter the answer securely on your computer.", '请在电脑上安全输入答案。');
     const labels = Array.isArray(q.options) ? q.options.filter(option => typeof option?.label === 'string') : [];
     return [q.question, ...labels.map((option, index) => `${index + 1}. ${option.label}${option.description ? ` · ${option.description}` : ''}`)].join('\n');
   }).join('\n\n');
-  return { card: { title: '等待回答', reason: clip(reason || '请在电脑上查看问题。', 1200), interaction: true,
+  return { card: { title: localize("Answer requested", '等待回答'), reason: clip(reason || localize("Review the question on your computer.", '请在电脑上查看问题。'), 1200), interaction: true,
     ...(choices ? { choices: choices.map(label => clip(label, 80)) } : {}) }, question: first, choices };
 }
 
 function formCard(mode, message, schema) {
-  const card = { title: '等待填写', interaction: true,
-    reason: mode === 'url' ? '请在电脑上打开浏览器完成验证。' : clip(message || '请在电脑上查看表单。', 700) };
+  const card = { title: localize("Form requested", '等待填写'), interaction: true,
+    reason: mode === 'url' ? localize("Complete verification in your browser.", '请在电脑上打开浏览器完成验证。') : clip(message || localize("Review the form on your computer.", '请在电脑上查看表单。'), 700) };
   if (mode !== 'form' || schema?.type !== 'object' || !schema.properties) return { card };
   const fields = Object.entries(schema.properties);
   const details = fields.map(([name, field]) => `${field?.title || name}${field?.description ? ` · ${field.description}` : ''}`);
@@ -1629,7 +1641,7 @@ function formCard(mode, message, schema) {
   const values = binaryBoolean ? [false, true] : field?.type === 'string' ? (field.enum || titled.map(option => option?.const)) : null;
   if (!Array.isArray(values) || values.length !== 2 || values[0] === values[1] ||
       !values.every(value => binaryBoolean || (typeof value === 'string' && value.trim()))) return { card };
-  const labels = binaryBoolean ? ['否', '是'] : values.map((value, index) =>
+  const labels = binaryBoolean ? (serviceLanguage() === 'en' ? ['No', 'Yes'] : ['否', '是']) : values.map((value, index) =>
     String(field.enum ? field.enumNames?.[index] || value : titled[index]?.title || value));
   if (!labels.every(label => label.trim()) || labels[0] === labels[1]) return { card };
   card.choices = labels.map(label => clip(label, 80));
@@ -1698,7 +1710,7 @@ async function runHook(argv) {
     if (event === 'stop') {
       if (!cfg.notify.stop || input.stop_hook_active) return;
       if (!(await ensureDaemon())) return;
-      await call('POST', '/notify', { background: true, info: { agent, ...session, kind: 'done', title: '任务完成',
+      await call('POST', '/notify', { background: true, info: { agent, ...session, kind: 'done', title: localize("Task complete", '任务完成'),
         detail: clip(input.last_assistant_message || '', 400) } }, 3000);
       return;                                          // never block stopping
     }
@@ -1709,9 +1721,9 @@ async function runHook(argv) {
       if (!cfg.notify.idle) return;
       if (!(await ensureDaemon())) return;
       const needsInput = ['agent_needs_input', 'elicitation_dialog', 'elicitation_url_dialog', 'auth_storage_failure', 'quota_auto_resume_disabled'].includes(type);
-      const detail = type === 'elicitation_url_dialog' ? '请在电脑上打开浏览器完成验证。' : clip(input.message || '', 400);
+      const detail = type === 'elicitation_url_dialog' ? localize("Complete verification in your browser.", '请在电脑上打开浏览器完成验证。') : clip(input.message || '', 400);
       await call('POST', '/notify', { background: true, info: { agent, ...session, kind: needsInput ? 'input' : type === 'idle_prompt' ? 'idle' : 'info',
-        title: type === 'idle_prompt' ? '等待你的输入' : (input.title || '通知'), detail, ...(needsInput ? { reason: detail } : {}) } }, 3000);
+        title: type === 'idle_prompt' ? localize("Input requested", '等待你的输入') : (input.title || localize("Notification", '通知')), detail, ...(needsInput ? { reason: detail } : {}) } }, 3000);
     }
   } catch (e) {
     log('hook error', agent, event, e.message);       // never break the agent
@@ -1833,7 +1845,7 @@ function installCodexHooks(file, approvalTimeout, existingOnly) {
 
 function reportCodexInstall(changed, report) {
   if (!changed) return;
-  const english = process.env.AGENTREMINDER_LANG === 'en';
+  const english = serviceLanguage() === 'en';
   if (!changed.length) {
     report(english ? 'Codex hooks are unchanged. Existing trust settings are preserved.'
       : 'Codex hooks 定义未变，保留现有信任。');
@@ -1899,7 +1911,7 @@ function install(target, report = console.log, claudeExecutable) {
       Notification: [{ matcher: 'agent_needs_input|elicitation_dialog|elicitation_url_dialog', hooks: [t({ cmd: hookCmd('dsh', 'notification'), timeout: 10 })] }],
       Stop: [{ hooks: [t({ cmd: hookCmd('dsh', 'stop'), timeout: 10 })] }],
     }, target);
-    report(`已写入 ${f}\n把 integrations/dsh/cordis.patch.yml 里的 configPath 指向它（见 README）。`);
+    report(serviceLanguage() === 'en' ? `Saved ${f}. See the README for client setup and restart instructions.` : `已写入 ${f}\n把 integrations/dsh/cordis.patch.yml 里的 configPath 指向它（见 README）。`);
   } else if (target === 'claude') {
     const savedExecutable = loadConfig().claudeExecutable;
     const executable = claudeExecutable || (typeof savedExecutable === 'string' && path.isAbsolute(savedExecutable)
@@ -1914,19 +1926,19 @@ function install(target, report = console.log, claudeExecutable) {
         hooks: [t({ cmd: hookCmd('claude', 'notification'), timeout: 10 })] }],
       Stop: [{ hooks: [t({ cmd: hookCmd('claude', 'stop'), timeout: 10 })] }],
     }, target);
-    report(`已写入 ${f}（推荐改用插件方式安装，见 README）`);
+    report(serviceLanguage() === 'en' ? `Saved ${f}. See the README for client setup and restart instructions.` : `已写入 ${f}（推荐改用插件方式安装，见 README）`);
   } else if (target === 'workbuddy') {
     const f = mergeHooks(hookSettings.workbuddy, {
       Stop: [{ hooks: [t({ cmd: hookCmd(target, 'stop'), timeout: 10 })] }],
     }, target);
-    report(`已写入 ${f}。请重开 WorkBuddy。`);
+    report(serviceLanguage() === 'en' ? `Saved ${f}. See the README for client setup and restart instructions.` : `已写入 ${f}。请重开 WorkBuddy。`);
   } else {
-    report('用法: agentreminder install codex|dsh|claude|workbuddy');
+    report(localize('Usage', '用法') + ': agentreminder install codex|dsh|claude|workbuddy');
   }
 }
 
 function showHelp(args) {
-  const english = arg(args, 'lang', 'zh') === 'en';
+  const english = arg(args, 'lang', serviceLanguage()) === 'en';
   const file = path.join(__dirname, english ? 'help.en.md' : 'help.zh.md');
   if (!fs.existsSync(file)) throw Error(english ? 'Reinstall SmartReminder to restore offline help.' : '离线帮助文件缺失，请重新安装 SmartReminder。');
   const manual = fs.readFileSync(file, 'utf8');
@@ -1979,18 +1991,18 @@ async function main() {
     case 'status': try { console.log(JSON.stringify(await call('GET', '/status', null, 1000), null, 2)); } catch (_) { console.log('daemon not running'); } return;
     case 'test': {
       await ensureDaemon();
-      await call('POST', '/notify', { background: true, info: { agent: 'test', project: 'agentreminder', kind: 'done', title: '测试通知', detail: 'Hello from SmartReminder' } }, 3000);
-      console.log('已发送测试通知；现在发一个测试审批，请在设备上点 同意/拒绝 …');
+      await call('POST', '/notify', { background: true, info: { agent: 'test', project: 'agentreminder', kind: 'done', title: localize('Test notification', '测试通知'), detail: 'Hello from SmartReminder' } }, 3000);
+      console.log(localize("Test sent. Allow or deny the test request on the device.", '已发送测试通知；现在发一个测试审批，请在设备上点 同意/拒绝 …'));
       const r = await call('POST', '/approval', { timeoutSec: 60, info: { agent: 'test', project: 'agentreminder', title: 'Bash', detail: 'rm -rf ./build && npm run build' } }, 70000);
-      console.log('结果:', r.decision || `无 (${r.reason})`);
+      console.log(localize("Result", '结果:'), r.decision || `${localize("None", "无")} (${r.reason})`);
       return;
     }
     case 'wifi': {
       const [ssid, pass] = rest;
-      if (!ssid) return console.log('用法: agentreminder wifi <SSID> <密码>   （设备需先用 USB 连着）');
+      if (!ssid) return console.log(localize("Connect USB and run agentreminder wifi <SSID> <password>", '用法: agentreminder wifi <SSID> <密码>   （设备需先用 USB 连着）'));
       await ensureDaemon();
       const r = await call('POST', '/raw', { t: 'wifi', ssid, pass: pass || '' }, 15000);
-      console.log(r.delivered ? '已发送 Wi-Fi 配置，设备会自动重连。' : `Wi-Fi 配置失败：${r.error || '请先连接 USB 并配对。'}`);
+      console.log(r.delivered ? localize("Wi-Fi sent. The device will reconnect.", '已发送 Wi-Fi 配置，设备会自动重连。') : `${localize("Wi-Fi setup failed. ", "Wi-Fi 配置失败：")}${r.error || localize("Connect USB and pair first.", '请先连接 USB 并配对。')}`);
       return;
     }
     case 'codex-hook-status': {
@@ -2019,7 +2031,14 @@ async function main() {
     case 'log': process.stdout.write(fs.existsSync(LOG_PATH) ? fs.readFileSync(LOG_PATH, 'utf8').split('\n').slice(-60).join('\n') + '\n' : ''); return;
     case '-v': case 'version': console.log(VERSION); return;
     default:
-      console.log(`agentreminder ${VERSION}
+      console.log(serviceLanguage() === 'en' ? `agentreminder ${VERSION}
+  help [01-10] [--lang en|zh]       Offline help
+  start | stop | status | log      Manage the local service
+  pair                              Confirm USB pairing on the device
+  test                              Send a test notification and approval
+  wifi <SSID> <password>            Set up Wi-Fi over USB
+  install codex|dsh|claude|workbuddy Configure hooks
+  hook --agent <a> --event <e>      Called by the agent` : `agentreminder ${VERSION}
   help [01-10] [--lang zh|en]       操作指南 / Offline help
   start | stop | status | log      守护进程
   pair                              通过 USB 配对，需在设备上确认
@@ -2035,4 +2054,4 @@ if (require.main === module) {
   main().catch(e => { console.error(e.message); process.exitCode = 1; });
 }
 
-module.exports = { Hub, Link, passportPairing, mergeHooks, describeTool, describeSession, transcriptTitle, questionCard, formCard, shellQuote, call, ensureDaemon, stopLocalDaemon, loadConfig, HOME_DIR, hookSettings, managedHookAgent };
+module.exports = { serviceLanguage, Hub, Link, passportPairing, mergeHooks, describeTool, describeSession, transcriptTitle, questionCard, formCard, shellQuote, call, ensureDaemon, stopLocalDaemon, loadConfig, HOME_DIR, hookSettings, managedHookAgent };

@@ -1,10 +1,35 @@
-# AgentReminder · FoloToy AI Passport
+# SmartReminder · AI Passport 0.3.52
 
-[0.3.51 功能变化与升级步骤](../../../docs/release-0.6.3.md) · [Changes and upgrade steps in English](../../../docs/release-0.6.3.md#english)
+[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.4.md)
 
-可同时接入多块板核对版本。刷写时请只保留这一台，通过「设置 → 检查设备固件」核对 USB 编号和升级说明。刷写后保持连接，等待同一设备报告 0.3.51。若超时先重插检查，不要立即再次刷写。
+With SmartReminder 0.6.4, connect only the target over USB and use **Settings → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
 
-适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.51 配合主机 0.6.3 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
+From Home press middle for **Settings**. Press **Next** five times for **Language** and **Adjust** to switch. In Chinese use 设置 → 下一条 → 语言 → 调整. New boards start in English. Previously paired boards keep Chinese on upgrade. Switching affects this board alone and survives a restart.
+
+| Screen | Left / top | Middle | Right / bottom |
+| --- | --- | --- | --- |
+| Home | — | Settings | Alerts |
+| Alert | Back | Details if enabled | Next |
+| Details | Back | Reply or explanation | Page |
+| Settings | Back | Adjust | Next |
+| Approval | Deny | Allow | To Mac |
+| Two choices | First | Second | To Mac |
+
+The first press wakes the display. Opening details or viewing a card for two seconds marks it read. Alerts opens the newest unread of ten. In Settings adjust volume, font, layout, details, screen timeout (15, 30 or 60 seconds) and language. Disabling details hides voice replies. Hold right or bottom to scroll long requests.
+
+Enable local Codex voice replies on the Mac. On eligible cards choose Details → Reply. Check the destination, hold the recording control, speak after Recording appears and release to send to the original conversation. The limit is 30 seconds. No new conversation is created. If the result is uncertain, check the Mac before retrying.
+
+The ESP32-C3 has 8 MB flash and a 240 × 320 display. Body text defaults to 24 px with 21 px available. Back up the original flash before installing a community image. Prefer the setup guide. The app-only image starts at `0x10000` on the supported partition layout. Never use the full image for routine upgrades. The public build does not program a battery profile. Use `bash firmware/build-passport.sh` to build without a cell profile.
+
+## 简体中文
+
+首页中键进设置，按五次「下一条」选到「语言」，中键「调整」切换。英文界面用 Settings → Next → Language → Adjust。新设备默认英文，已配对设备首次升级保留中文。与 Mac 分开保存，重启后保持。
+
+[0.3.52 功能变化与升级步骤](../../../docs/release-0.6.4.md) · [Changes and upgrade steps in English](../../../docs/release-0.6.4.md#english)
+
+可同时接入多块板核对版本。刷写时请只保留这一台，通过「设置 → 检查设备固件」核对 USB 编号和升级说明。刷写后保持连接，等待同一设备报告 0.3.52。若超时先重插检查，不要立即再次刷写。
+
+适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.52 配合主机 0.6.4 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
 
 设备从 CW2017 读取电量。USB 图标表示接入 USB 主机，单独接充电器时可能不显示。公开固件沿用电量计已有的电芯参数，读数无效时在机器名右侧显示「--%」，USB 接入提示独立显示。请勿仅凭电池容量选择其他电芯参数。
 
@@ -14,7 +39,7 @@
 
 无待审批时，默认 30 秒无操作后关闭背光。可在设置中选择 15、30 或 60 秒。短按任一键唤醒，首次短按只唤醒屏幕。新通知和审批会自动点亮屏幕。开机或断开后，蓝牙前 30 秒快速广播，未连接时再降低广播频率。认证完成后，设备向 Mac 请求省电连接参数，实际参数由双方协商。
 
-Firmware 0.3.51 and host 0.6.3 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. Reconnecting USB retries silently. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. With no pending approval, the backlight turns off after 15, 30 (default) or 60 seconds of inactivity. Tap once to wake the screen.
+Firmware 0.3.52 and host 0.6.4 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. Reconnecting USB retries silently. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. With no pending approval, the backlight turns off after 15, 30 (default) or 60 seconds of inactivity. Tap once to wake the screen.
 
 The USB symbol indicates host presence. The public build preserves the CW2017 cell profile and hides invalid readings. A blank gauge may need a vendor-confirmed profile before it can report a percentage.
 
@@ -40,7 +65,7 @@ The USB symbol indicates host presence. The public build preserves the CW2017 ce
 | 二选一 | 第一项 | 第二项 | 回电脑 |
 | 仅电脑可回答的问题 | 向上 | 向下 | 回电脑 |
 
-**设置**　仅从首页按中键进入。右键「下一条」依次选中音量、字体、方向、显示详情、自动熄屏。中键「调整」切换高亮项的值，左键「返回」。五项设置在重启后保留。
+**设置**　仅从首页按中键进入。右键「下一条」依次选中音量、字体、方向、显示详情、自动熄屏、语言。中键「调整」切换高亮项的值，左键「返回」。六项设置在重启后保留。
 
 **显示详情**　默认开启。关闭后只显示通知卡片，隐藏语音标记和「只读」提示，同时停用设备回复。中键留空。审批、配对和问题不受影响。重新开启详情后，仍需电脑授权才能回复。通知不会创建 Codex 对话。确认发送的语音只追加到原对话，无法恢复原对话时停止发送。
 

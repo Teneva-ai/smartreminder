@@ -1,10 +1,10 @@
-# SmartReminder 0.6.3 · AI Passport 0.3.51 · Waveshare 0.3.36
+# SmartReminder 0.6.4 · AI Passport 0.3.52 · Waveshare 0.3.37
 
 ## 01 · First install and local use
 
 1. Install from a signed-in Mac desktop. You need macOS 13 or later, Node.js 18 or later, Python 3 and Xcode Command Line Tools. Open the bell in the menu bar.
 2. Local use requires no Teneva account. You can read notifications and handle approvals without a board. Choose Set up later and return through Add device.
-3. Choose Settings → Send test notification. Then enable your client under Local agent integrations, reopen its session and finish a real task.
+3. Choose Settings → Send test notification. Then enable your client under Local agent integrations, reopen its session and finish a real task. The default is English. Close the setup guide before switching languages. Choose Settings → Language → English or 简体中文 on the Mac. CLI help follows this setting. Use --lang zh or --lang en to override it.
 4. If the bell is missing, open ~/Applications/AgentReminder.app in Finder. Upgrades keep this filename. If the local service is unavailable, choose Retry connection. For a port conflict, finish any device operation and quit the previous bell before reopening the app.
 
 ## 02 · New devices, USB pairing and switching Macs
@@ -32,7 +32,7 @@ Previously granted operations may proceed directly. Read each request before dec
 
 ## 05 · Controls and notification history on both boards
 
-On AI Passport 0.3.51 and Waveshare 0.3.36, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
+On AI Passport 0.3.52 and Waveshare 0.3.37, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
 
 Battery status appears to the right of the computer name. A green bolt on Waveshare means charging. Passport shows a USB icon when connected to a USB host and “--%” when the battery reading is unavailable.
 
@@ -40,7 +40,7 @@ Home. Press middle for Settings or right to open the newest unread message among
 
 Notifications. Left returns, middle opens details and right advances. Opening details or viewing for two seconds marks a card read. A quick skip leaves it unread. The blue count on Home shows unread cards. The Mac groups by conversation while the board keeps separate messages.
 
-Details. Left returns, middle opens Reply and right turns the page. In Settings, left returns, middle adjusts and right selects the next item. Set volume, font (Passport defaults to 24 px with 21 available, Waveshare to 35 px with 40 available), orientation, Show Details and screen timeout (15, 30 or 60 seconds). Turning off details hides replies.
+Details. Left returns, middle opens Reply and right (Page) turns the page. In Settings, left returns, middle adjusts and right selects the next item. Set volume, font (Passport defaults to 24 px with 21 available, Waveshare to 35 px with 40 available), orientation (Layout), Show Details (Details) and screen timeout (Sleep) (15, 30 or 60 seconds). Turning off details hides replies. Choose Language with Next, then press Adjust to switch immediately. Each board saves its own choice. Paired boards keep Chinese on the first upgrade. New boards start in English. The Mac setting is independent. Messages retain their original text.
 
 Approvals. Left denies, middle approves and right returns to the Mac. For a two-choice question, left selects the first option and middle the second. Follow the labels on screen.
 

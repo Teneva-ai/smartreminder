@@ -1,4 +1,5 @@
 // LVGL UI: approval card with 拒绝 / 同意 / 回电脑, otherwise a list of recent notifications.
+#include "ui_language.h"
 #include "ui.h"
 #include "notification_sound.h"
 #include "note_view.h"
@@ -75,7 +76,7 @@ struct Connection {
   bool active;
   String host;
 };
-static Connection connections[] = {{CH_BLE, "蓝牙", false, {}}, {CH_USB, "USB", false, {}}, {CH_WIFI, "Wi-Fi", false, {}}};
+static Connection connections[] = {{CH_BLE, "BT", false, {}}, {CH_USB, "USB", false, {}}, {CH_WIFI, "Wi-Fi", false, {}}};
 
 #ifdef AGENTREMINDER_PASSPORT
 LV_FONT_DECLARE(agentreminder_passport_24);
@@ -270,16 +271,16 @@ static void cardMetadata(lv_obj_t *parent, const Item &item) {
   if (item.host.isEmpty()) return;
   auto color = lv_color_hex(0xC5C5C5);
   if (compactScreen && !ui_landscape()) hostWithBattery(parent, item.host, color, &passportHintFont);
-  else hostWithBattery(parent, "主机 " + item.host, color, &fontMeta);
-  auto *project = metaLabel(parent, "项目 " + item.project, color);
+  else hostWithBattery(parent, uiText("Mac ", "主机 ") + item.host, color, &fontMeta);
+  auto *project = metaLabel(parent, uiText("Project ", "项目 ") + item.project, color);
   lv_label_set_long_mode(project, LV_LABEL_LONG_SCROLL_CIRCULAR);
 }
 
 static const char *soundText() {
   const auto level = notification_sound_level();
-  if (level == SoundLevel::loud) return "音量：大声";
-  if (level == SoundLevel::soft) return "音量：小声";
-  return "音量：静音";
+  if (level == SoundLevel::loud) return uiText("Vol: High", "音量：大声");
+  if (level == SoundLevel::soft) return uiText("Vol: Low", "音量：小声");
+  return uiText("Vol: Off", "音量：静音");
 }
 
 static void toggleDetail() {
@@ -355,7 +356,7 @@ static void keyCue(PassportKey key, const char *text, uint32_t color, bool enabl
   lv_obj_set_style_border_color(cue, lv_color_hex(enabled ? 0xD5D5D5 : 0x383838), 0);
 
   String captionText;
-  if (landscape) captionText = text;
+  if (landscape || uiEnglish()) captionText = text;
   else {
     for (const char *glyph = text; *glyph;) {
       const char *next = glyph + 1;
@@ -369,11 +370,24 @@ static void keyCue(PassportKey key, const char *text, uint32_t color, bool enabl
   lv_obj_set_width(caption, landscape && badgeCount ? 48 : w - (landscape ? 4 : 8));
   lv_obj_set_style_text_line_space(caption, 0, 0);
   lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
-  if (!badgeCount) {
+  if (uiEnglish()) {
+    lv_obj_set_style_text_font(caption, compactScreen ? &lv_font_montserrat_14 : &lv_font_montserrat_16, 0);
+    // Rotate the word as a unit on the narrow portrait key strip.
+    const int length = span - (badgeCount ? 30 : 6);
+    lv_obj_set_width(caption, length);
+    if (!landscape) {
+      lv_obj_set_style_transform_pivot_x(caption, lv_pct(50), 0);
+      lv_obj_set_style_transform_pivot_y(caption, lv_pct(50), 0);
+      lv_obj_set_style_transform_rotation(caption, 900, 0);
+    }
+    const int offset = badgeCount ? -12 : 0;
+    lv_obj_align(caption, LV_ALIGN_CENTER, landscape ? offset : 0, landscape ? 0 : offset);
+    if (!badgeCount) return;
+  } else if (!badgeCount) {
     lv_obj_center(caption);
     return;
   }
-  if (landscape) lv_obj_align(caption, LV_ALIGN_LEFT_MID, compactScreen ? 3 : 30, 0);
+  else if (landscape) lv_obj_align(caption, LV_ALIGN_LEFT_MID, compactScreen ? 3 : 30, 0);
   else lv_obj_align(caption, LV_ALIGN_TOP_MID, 0, 4);
   auto *badge = lv_label_create(cue);
   lv_label_set_text_fmt(badge, "%u", badgeCount);
@@ -447,19 +461,20 @@ static String settingValue(PassportSetting item) {
   switch (item) {
     case PassportSetting::volume: {
       const auto sound = notification_sound_level();
-      return sound == SoundLevel::loud ? "大声" : sound == SoundLevel::soft ? "小声" : "静音";
+      return sound == SoundLevel::loud ? uiText("High", "大声") : sound == SoundLevel::soft ? uiText("Low", "小声") : uiText("Mute", "静音");
     }
     case PassportSetting::font: return compactScreen ? (largeFont ? "24" : "21") : (largeFont ? "40" : "35");
-    case PassportSetting::orientation: return ui_landscape() ? "横屏" : "竖屏";
-    case PassportSetting::details: return showDetails ? "开启" : "关闭";
-    case PassportSetting::screenTimeout: return String(unsigned(screenTimeout)) + " 秒";
+    case PassportSetting::orientation: return ui_landscape() ? uiText("Wide", "横屏") : uiText("Tall", "竖屏");
+    case PassportSetting::details: return showDetails ? uiText("On", "开启") : uiText("Off", "关闭");
+    case PassportSetting::screenTimeout: return String(unsigned(screenTimeout)) + uiText(" s", " 秒");
+    case PassportSetting::language: return uiText("English", "中文");
     case PassportSetting::count: break;
   }
   return "";
 }
 
 static void buildSettings() {
-  static const char *const names[] = {"音量", "字体", "方向", "显示详情", "自动熄屏"};
+  const char *const names[] = {uiText("Volume", "音量"), uiText("Font", "字体"), uiText("Layout", "方向"), uiText("Details", "显示详情"), uiText("Sleep", "自动熄屏"), uiText("Language", "语言")};
   static_assert(sizeof(names) / sizeof(names[0]) == settingCount, "Missing setting label");
   lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
   auto *pane = cardBody();
@@ -467,12 +482,14 @@ static void buildSettings() {
   const bool wide = ui_landscape();
   lv_obj_set_flex_align(pane, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(pane, wide ? 2 : 6, 0);
-  const char *title = settingSaved ? "设备设置" : "未保存";
+  const char *title = settingSaved ? uiText("Settings", "设备设置") : uiText("Not saved", "未保存");
   auto *header = metaLabel(pane, title, lv_color_hex(settingSaved ? 0xA8DAFF : 0xFFD369));
   lv_obj_set_style_text_font(header, &passportHintFont, 0);
   lv_obj_set_style_text_align(header, LV_TEXT_ALIGN_CENTER, 0);
 
-  for (unsigned i = 0; i < settingCount; ++i) {
+  // Keep the original five-row footprint on the smaller panel.
+  const unsigned start = selectedSetting == PassportSetting::language ? 1 : 0;
+  for (unsigned i = start; i < start + 5; ++i) {
     const auto item = static_cast<PassportSetting>(i);
     const bool selected = item == selectedSetting;
     auto *row = horizontalRow(pane);
@@ -487,7 +504,7 @@ static void buildSettings() {
     auto *value = metaLabel(row, settingValue(item), lv_color_hex(selected ? 0xFFFFFF : 0x79D6AE));
     for (auto *part : {name, value}) {
       lv_obj_set_width(part, LV_SIZE_CONTENT);
-      lv_obj_set_style_text_font(part, selected || !wide ? &fontMeta : &passportHintFont, 0);
+      lv_obj_set_style_text_font(part, uiEnglish() && compactScreen ? &lv_font_montserrat_16 : selected || !wide ? &fontMeta : &passportHintFont, 0);
     }
     if (item == PassportSetting::font && selected)
       lv_obj_set_style_text_font(value, FONT, 0);
@@ -502,7 +519,7 @@ static void linkRow(lv_obj_t *body, const String &host) {
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   // Keep all three labels in place, even when backup Wi-Fi goes to sleep.
   for (const auto &link : connections) {
-    auto *state = metaLabel(row, link.name, lv_color_hex(link.active ? 0x64DEAD : 0x919191));
+    auto *state = metaLabel(row, (link.channel == CH_BLE ? uiText("BT", "蓝牙") : link.name), lv_color_hex(link.active ? 0x64DEAD : 0x919191));
     lv_obj_set_style_text_align(state, LV_TEXT_ALIGN_CENTER, 0);
     if (!compactScreen || ui_landscape()) {
       lv_obj_set_width(state, 0);
@@ -517,7 +534,7 @@ static void linkRow(lv_obj_t *body, const String &host) {
   }
   for (const auto &link : connections) {
     if (!link.active || link.host == host) continue;
-    auto *other = metaLabel(body, String(link.name) + " · " + link.host, lv_color_hex(0xD5D5D5));
+    auto *other = metaLabel(body, String((link.channel == CH_BLE ? uiText("BT", "蓝牙") : link.name)) + " · " + link.host, lv_color_hex(0xD5D5D5));
     lv_label_set_long_mode(other, LV_LABEL_LONG_SCROLL_CIRCULAR);
   }
 }
@@ -562,8 +579,8 @@ static void buildIdle() {
     lv_obj_set_style_text_align(sound, LV_TEXT_ALIGN_CENTER, 0);
   }
   const unsigned unread = unreadCount(notes);
-  String status = notes.empty() ? String("暂无通知") :
-    String("最近 ") + String(unsigned(notes.size())) + " 条  未读 " + String(unread);
+  String status = notes.empty() ? String(uiText("No alerts", "暂无通知")) :
+    String(uiText("Recent: ", "最近 ")) + String(unsigned(notes.size())) + uiText("  New: ", " 条  未读 ") + String(unread);
   auto *count = metaLabel(body, status, lv_color_hex(unread ? 0xA8DAFF : 0xB5B5B5));
   lv_obj_set_style_text_font(count, &passportHintFont, 0);
   lv_obj_set_style_text_align(count, LV_TEXT_ALIGN_CENTER, 0);
@@ -573,9 +590,9 @@ static void updateApprovalCount() {
   const bool hasInput = std::any_of(approvals.begin(), approvals.end(), [](const Item &item) { return item.interaction; });
   const unsigned count = static_cast<unsigned>(approvals.size());
 #ifdef AGENTREMINDER_PASSPORT
-  lv_label_set_text_fmt(approvalCountLabel, hasInput ? "待办 %u" : "审批 %u", count);
+  lv_label_set_text_fmt(approvalCountLabel, hasInput ? uiText("Tasks %u", "待办 %u") : uiText("Requests %u", "审批 %u"), count);
 #else
-  lv_label_set_text_fmt(approvalCountLabel, hasInput ? "待处理 %u 项" : "待审批 %u 项", count);
+  lv_label_set_text_fmt(approvalCountLabel, hasInput ? uiText("Pending: %u", "待处理 %u 项") : uiText("Approvals: %u", "待审批 %u 项"), count);
 #endif
 }
 
@@ -671,19 +688,19 @@ static void beginReply() {
   replyId = detailId;
   replyLink = notes[selectedNote].channels;
   const bool stream = notes[selectedNote].voiceStream;
-  if (!voiceStart(stream)) { setReply(ReplyMode::result, "录音不可用", 3000); return; }
+  if (!voiceStart(stream)) { setReply(ReplyMode::result, uiText("Mic unavailable", "录音不可用"), 3000); return; }
   if (stream) {
     streamActive = true;
     talkReleased = partPending = finalSent = false;
     replySeq = 0;
     voiceTransport(replyLink, true);
   }
-  setReply(ReplyMode::recording, "录音中", stream ? 40000 : 7000);
+  setReply(ReplyMode::recording, uiText("Recording", "录音中"), stream ? 40000 : 7000);
 }
 
 static void uploadPart() {
   const unsigned offset = replySeq * 1024;
-  if (offset >= voiceLength()) { setReply(ReplyMode::result, "发送失败", 3000); return; }
+  if (offset >= voiceLength()) { setReply(ReplyMode::result, uiText("Send failed", "发送失败"), 3000); return; }
   const unsigned size = std::min(1024U, voiceLength() - offset);
   const bool final = offset + size == voiceLength();
   replyUntil = millis() + (final ? 80000 : 10000);
@@ -691,22 +708,22 @@ static void uploadPart() {
 }
 
 static const char *voiceMessage(const String &status) {
-  if (status == "slow") return "传输慢，已取消";
-  if (status == "busy") return "会话忙，请稍后";
-  if (status == "changed") return "会话有更新";
-  if (status == "missing") return "找不到原会话";
-  if (status == "expired") return "回复授权已失效";
-  if (status == "disabled") return "语音回复未开启";
-  if (status == "peer-disabled") return "跨电脑回复未开启";
-  if (status == "peer-unavailable") return "原电脑未启用";
-  if (status == "offline") return "原电脑未连接";
-  if (status == "denied") return "原电脑未授权";
-  if (status == "unavailable") return "请检查电脑";
-  if (status == "unsupported") return "模型不支持语音";
-  if (status == "unknown") return "请在电脑核对";
-  if (status == "silent") return "未听到声音";
-  if (status == "sent") return "已发到原会话";
-  return "发送失败";
+  if (status == "slow") return uiText("Too slow. Canceled", "传输慢，已取消");
+  if (status == "busy") return uiText("Chat busy. Retry later", "会话忙，请稍后");
+  if (status == "changed") return uiText("Chat changed", "会话有更新");
+  if (status == "missing") return uiText("Chat not found", "找不到原会话");
+  if (status == "expired") return uiText("Reply expired", "回复授权已失效");
+  if (status == "disabled") return uiText("Voice replies off", "语音回复未开启");
+  if (status == "peer-disabled") return uiText("Remote replies off", "跨电脑回复未开启");
+  if (status == "peer-unavailable") return uiText("Remote Mac disabled", "原电脑未启用");
+  if (status == "offline") return uiText("Remote Mac offline", "原电脑未连接");
+  if (status == "denied") return uiText("Access denied", "原电脑未授权");
+  if (status == "unavailable") return uiText("Check Mac", "请检查电脑");
+  if (status == "unsupported") return uiText("No audio support", "模型不支持语音");
+  if (status == "unknown") return uiText("Check on Mac", "请在电脑核对");
+  if (status == "silent") return uiText("No voice heard", "未听到声音");
+  if (status == "sent") return uiText("Sent to original chat", "已发到原会话");
+  return uiText("Send failed", "发送失败");
 }
 
 void ui_voice_result(uint8_t ch, const String &id, unsigned seq, const String &status) {
@@ -716,7 +733,7 @@ void ui_voice_result(uint8_t ch, const String &id, unsigned seq, const String &s
     partPending = false;
     if (status == "next" && !finalSent) { ++replySeq; return; }
     const bool unexpected = status == "next" || (status == "sent" && !finalSent);
-    setReply(ReplyMode::result, unexpected ? "请在电脑核对" : voiceMessage(status), status == "sent" ? 3000 : 5000);
+    setReply(ReplyMode::result, unexpected ? uiText("Check on Mac", "请在电脑核对") : voiceMessage(status), status == "sent" ? 3000 : 5000);
     return;
   }
   if (replyMode != ReplyMode::uploading) return;
@@ -729,7 +746,7 @@ static void confirmReply(bool send) {
   if (replyMode == ReplyMode::result) { setReply(ReplyMode::idle); return; }
   if (replyMode != ReplyMode::review || !canReply() || detailId != replyId) return;
   if (!send) { setReply(ReplyMode::idle); return; }
-  setReply(ReplyMode::uploading, "发送中");
+  setReply(ReplyMode::uploading, uiText("Sending", "发送中"));
   replySeq = 0;
   uploadPart();
 }
@@ -740,29 +757,29 @@ static void pollSpeech(uint32_t now) {
   if (inputMeter) lv_bar_set_value(inputMeter, voiceLevel(), LV_ANIM_OFF);
   if (voiceClock && shownSeconds != produced / speechBytesPerSecond) {
     shownSeconds = produced / speechBytesPerSecond;
-    if (voiceHeading && shownSeconds == speechSeconds) lv_label_set_text(voiceHeading, "已录满");
-    const String text = String(shownSeconds) + " / 30 秒";
+    if (voiceHeading && shownSeconds == speechSeconds) lv_label_set_text(voiceHeading, uiText("Limit reached", "已录满"));
+    const String text = String(shownSeconds) + uiText(" / 30 s", " / 30 秒");
     lv_label_set_text(voiceClock, text.c_str());
   }
-  if (voiceOverflow()) { setReply(ReplyMode::result, "录音中断，已取消", 4000); return; }
+  if (voiceOverflow()) { setReply(ReplyMode::result, uiText("Audio interrupted", "录音中断，已取消"), 4000); return; }
   if (partPending && int32_t(now - partDeadline) >= 0) {
     setReply(ReplyMode::result, finalSent ? voiceMessage("unknown") : voiceMessage("slow"), 4000);
     return;
   }
   if (!talkReleased && int32_t(now - replyUntil) >= 0) {
-    setReply(ReplyMode::result, "超时已取消", 3500);
+    setReply(ReplyMode::result, uiText("Timed out", "超时已取消"), 3500);
     return;
   }
   if (talkReleased && !ready && int32_t(now - replyUntil) >= 0) {
-    setReply(ReplyMode::result, "录音中断，已取消", 4000);
+    setReply(ReplyMode::result, uiText("Audio interrupted", "录音中断，已取消"), 4000);
     return;
   }
   if (ready && talkReleased && replyMode == ReplyMode::recording) {
     if (produced < 1600 || !voiceHasSignal()) {
-      setReply(ReplyMode::prepare, produced < 1600 ? "按住时间太短" : "未听到声音");
+      setReply(ReplyMode::prepare, produced < 1600 ? uiText("Hold longer", "按住时间太短") : uiText("No voice heard", "未听到声音"));
       return;
     }
-    setReply(ReplyMode::uploading, "发送中");
+    setReply(ReplyMode::uploading, uiText("Sending", "发送中"));
   }
   if (partPending || finalSent) return;
   const unsigned offset = replySeq * speechChunk;
@@ -789,12 +806,12 @@ static void pollReply(uint32_t now) {
     if (inputMeter) lv_bar_set_value(inputMeter, voiceLevel(), LV_ANIM_OFF);
     if (int32_t(now - replyUntil) >= 0) voiceStop();
     if (voiceReady()) {
-      if (voiceLength() < 2400) setReply(ReplyMode::result, "录音失败或太短", 3000);
-      else if (!voiceHasSignal()) setReply(ReplyMode::prepare, "未听到声音");
-      else setReply(ReplyMode::review, String("录音 ") + String(voiceLength() / 8000.0, 1) + " 秒");
+      if (voiceLength() < 2400) setReply(ReplyMode::result, uiText("Retry recording", "录音失败或太短"), 3000);
+      else if (!voiceHasSignal()) setReply(ReplyMode::prepare, uiText("No voice heard", "未听到声音"));
+      else setReply(ReplyMode::review, String(uiText("Audio ", "录音 ")) + String(voiceLength() / 8000.0, 1) + uiText(" s", " 秒"));
     }
   } else if (int32_t(now - replyUntil) >= 0) {
-    if (replyMode == ReplyMode::uploading) setReply(ReplyMode::result, "请在电脑核对", 3500);
+    if (replyMode == ReplyMode::uploading) setReply(ReplyMode::result, uiText("Check on Mac", "请在电脑核对"), 3500);
     else setReply(ReplyMode::idle);
   }
 }
@@ -805,9 +822,9 @@ static void voiceCues() {
     auto cue = voiceControl(replyMode, key, canReply());
     if (talkControl() && replyMode == ReplyMode::recording) {
       if (key != PassportKey::bottom) continue;
-      cue.caption = "松手";
+      cue.caption = uiText("Release", "松手");
     }
-    if (talkControl() && cue.action == VoiceAction::record) cue.caption = "按住";
+    if (talkControl() && cue.action == VoiceAction::record) cue.caption = uiText("Hold", "按住");
     if (cue.action == VoiceAction::none) continue;
     const uint32_t color = cue.action == VoiceAction::send ? 0x216343 :
       cue.action == VoiceAction::stop ? 0x993C36 :
@@ -817,7 +834,7 @@ static void voiceCues() {
 }
 
 static void voiceTarget(lv_obj_t *pane, const Item &note) {
-  const String host = (note.voiceRemote ? String("远程 ") : String("电脑 ")) + note.host;
+  const String host = (note.voiceRemote ? String(uiText("Remote ", "远程 ")) : String(uiText("Mac ", "电脑 "))) + note.host;
   hostWithBattery(pane, host, lv_color_white(), &passportHintFont);
   auto *line = metaLabel(pane, note.conversation, lv_color_white());
   lv_obj_set_style_text_font(line, &passportHintFont, 0);
@@ -829,41 +846,41 @@ static void buildReply(const Item &note) {
   auto *pane = cardBody();
   voiceCues();
   if (replyMode == ReplyMode::prepare) {
-    label(pane, replyText.length() ? replyText : String("语音回复"), lv_color_hex(0xFFD369));
+    label(pane, replyText.length() ? replyText : String(uiText("Voice reply", "语音回复")), lv_color_hex(0xFFD369));
     if (note.voiceStream) {
-      metaLabel(pane, ui_landscape() ? "按住右键说话" : "按住下键说话", lv_color_white());
-      auto *hint = metaLabel(pane, "松开发送 · 30 秒", lv_color_hex(0xA8DAFF));
+      metaLabel(pane, ui_landscape() ? uiText("Hold right to talk", "按住右键说话") : uiText("Hold bottom to talk", "按住下键说话"), lv_color_white());
+      auto *hint = metaLabel(pane, uiText("Release to send · 30 s", "松开发送 · 30 秒"), lv_color_hex(0xA8DAFF));
       lv_obj_set_style_text_font(hint, &passportHintFont, 0);
       voiceTarget(pane, note);
       return;
     }
     const char *instruction = ui_landscape()
-      ? (replyText.length() ? "按右键重录" : "按右键开始录音")
-      : (replyText.length() ? "按下键重录" : "按下键开始录音");
+      ? (replyText.length() ? uiText("Right to retry", "按右键重录") : uiText("Right to record", "按右键开始录音"))
+      : (replyText.length() ? uiText("Bottom to retry", "按下键重录") : uiText("Bottom to record", "按下键开始录音"));
     metaLabel(pane, instruction, lv_color_white());
-    metaLabel(pane, "最长 6 秒", lv_color_hex(0xB5B5B5));
+    metaLabel(pane, uiText("Up to 6 s", "最长 6 秒"), lv_color_hex(0xB5B5B5));
     voiceTarget(pane, note);
     return;
   }
   if (replyMode == ReplyMode::recording) {
-    voiceHeading = label(pane, "录音中", lv_color_hex(0xFF8274));
+    voiceHeading = label(pane, uiText("Recording", "录音中"), lv_color_hex(0xFF8274));
     if (streamActive) {
       voiceClock = metaLabel(pane, "", lv_color_white());
       shownSeconds = 31;
-    } else metaLabel(pane, "请说话", lv_color_white());
+    } else metaLabel(pane, uiText("Speak now", "请说话"), lv_color_white());
     inputMeter = lv_bar_create(pane);
     lv_obj_set_size(inputMeter, lv_pct(100), 14);
     lv_bar_set_range(inputMeter, 0, 9);
     lv_obj_set_style_bg_color(inputMeter, lv_color_hex(0x383838), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(inputMeter, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(inputMeter, lv_color_hex(0x79D6AE), LV_PART_INDICATOR);
-    if (streamActive) metaLabel(pane, "松开发送", lv_color_hex(0xA8DAFF));
-    else metaLabel(pane, ui_landscape() ? "按右键停止" : "按下键停止", lv_color_white());
+    if (streamActive) metaLabel(pane, uiText("Release to send", "松开发送"), lv_color_hex(0xA8DAFF));
+    else metaLabel(pane, ui_landscape() ? uiText("Right to stop", "按右键停止") : uiText("Bottom to stop", "按下键停止"), lv_color_white());
     return;
   }
   auto *message = label(pane, replyText, lv_color_hex(0xFFD369));
   if (replyMode == ReplyMode::result && !ui_landscape()) lv_obj_set_style_text_font(message, &passportHintFont, 0);
-  if (review) metaLabel(pane, "追加到原会话？", lv_color_white());
+  if (review) metaLabel(pane, uiText("Send to this chat?", "追加到原会话？"), lv_color_white());
   voiceTarget(pane, note);
 }
 
@@ -872,7 +889,7 @@ static void buildDetail(const Item &note) {
   auto *pane = cardBody();
   voiceCues();
   Serial.printf("{\"t\":\"log\",\"msg\":\"detail reply %u\"}\n", unsigned(canReply()));
-  timedMetadata(pane, !note.voiceReply ? "只读" : "详情", note.receivedTime, lv_color_hex(0xB5B5B5));
+  timedMetadata(pane, !note.voiceReply ? uiText("Read only", "只读") : uiText("Details", "详情"), note.receivedTime, lv_color_hex(0xB5B5B5));
   readingArea = cardScrollArea(pane, compactScreen ? 6 : 12);
   label(readingArea, note.title, lv_color_hex(0xFFD369));
   if (note.detail.length() && note.detail != note.title) label(readingArea, note.detail, lv_color_white());
@@ -887,13 +904,13 @@ static void buildDetail(const Item &note) {
 
 // Updating only the status keeps key presses and the scroll position intact.
 static void updateNoteBadge(const Item &note) {
-  String state = note.unread ? "未读" : "已读";
+  String state = note.unread ? uiText("New", "未读") : uiText("Read", "已读");
   if (showDetails) {
     if (note.voiceReply && !note.voiceOffline) {
       state += compactScreen && !ui_landscape() ? "\n" : " · ";
-      state += note.voiceRemote ? "远程回复" : "进入详情可回复";
-    } else if (note.voiceOffline || note.voiceReason == "offline") state += " · 电脑离线";
-    else state += " · 只读";
+      state += note.voiceRemote ? uiText("Remote reply", "远程回复") : uiText("Reply in details", "进入详情可回复");
+    } else if (note.voiceOffline || note.voiceReason == "offline") state += uiText(" · Offline", " · 电脑离线");
+    else state += uiText(" · Read only", " · 只读");
   }
   lv_label_set_text(noteBadge, state.c_str());
   lv_obj_set_style_text_color(noteBadge, lv_color_hex(showDetails && note.voiceReply ? 0x79D6AE :
@@ -930,7 +947,7 @@ static void buildNotes() {
   if (note.interaction && note.reason.length()) label(card, note.reason, lv_color_white());
   if (note.conversation.length()) label(card, note.conversation, lv_color_hex(0xD2D2D2));
   cardMetadata(card, note);
-  if (note.interaction) metaLabel(card, "请在电脑上继续", lv_color_hex(0xC5C5C5));
+  if (note.interaction) metaLabel(card, uiText("Continue on Mac", "请在电脑上继续"), lv_color_hex(0xC5C5C5));
 }
 
 static void rebuild(bool force = false) {
@@ -990,7 +1007,15 @@ void ui_init() {
   notification_sound_init();
   lcd.init();
   Preferences prefs;
-  if (prefs.begin("ar", true)) {
+  if (prefs.begin("ar", false)) {
+    // Remember the first boot before pairing. Older paired units used Chinese.
+    if (prefs.isKey("english")) uiEnglish() = prefs.getBool("english", true);
+    else {
+      uiEnglish() = !prefs.isKey("ble-key") && !prefs.isKey("largeFont") &&
+                    !prefs.isKey("showDetails") && !prefs.isKey("screenTimeout") &&
+                    !prefs.isKey("sideKeys") && !prefs.isKey("landscape");
+      prefs.putBool("english", uiEnglish());
+    }
 #ifdef AGENTREMINDER_PASSPORT
     lcd.setLandscape(prefs.getBool("landscape", false));
 #endif
@@ -1152,12 +1177,15 @@ static void adjustSetting(uint32_t now) {
       screenTimeout = nextScreenSeconds(screenTimeout);
       wake();
       break;
+    case PassportSetting::language: uiEnglish() = !uiEnglish(); break;
     case PassportSetting::count: return;
   }
   Preferences prefs;
   settingSaved = false;
   if (prefs.begin("ar", false)) {
-    settingSaved = selectedSetting == PassportSetting::details
+    settingSaved = selectedSetting == PassportSetting::language
+      ? prefs.putBool("english", uiEnglish()) == sizeof(bool)
+      : selectedSetting == PassportSetting::details
       ? prefs.putBool("showDetails", showDetails) == sizeof(bool)
       : prefs.putUChar("screenTimeout", screenTimeout) == sizeof(uint8_t);
     prefs.end();
@@ -1222,17 +1250,17 @@ static void handleDetailKey(const PassportKeyEvent &event, uint32_t now) {
       talkReleased = true;
       replyUntil = now + 2000;
       voiceStop();
-    } else if (event.talk == TalkGesture::cancel) setReply(ReplyMode::result, "录音已取消", 3000);
+    } else if (event.talk == TalkGesture::cancel) setReply(ReplyMode::result, uiText("Canceled", "录音已取消"), 3000);
     return;
   }
   if (event.held || event.talk != TalkGesture::none) return;
   const Item &note = notes[selectedNote];
   switch (voiceControl(replyMode, event.key, canReply()).action) {
     case VoiceAction::explain:
-      showDetailHint(note.voiceOffline ? "连接已断开" :
-                     note.agent != "codex" ? "仅限 Codex" :
-                     !note.completed ? "仅限完成通知" :
-                     note.voiceReason.length() ? voiceMessage(note.voiceReason) : "此条为只读", now);
+      showDetailHint(note.voiceOffline ? uiText("Disconnected", "连接已断开") :
+                     note.agent != "codex" ? uiText("Codex only", "仅限 Codex") :
+                     !note.completed ? uiText("Completed tasks only", "仅限完成通知") :
+                     note.voiceReason.length() ? voiceMessage(note.voiceReason) : uiText("Read only", "此条为只读"), now);
       break;
     case VoiceAction::enter:
       replyId = detailId;
@@ -1242,7 +1270,7 @@ static void handleDetailKey(const PassportKeyEvent &event, uint32_t now) {
     case VoiceAction::page:
       if (!readingArea) break;
       if (lv_obj_get_scroll_bottom(readingArea) <= 0 && lv_obj_get_scroll_y(readingArea) <= 0)
-        showDetailHint("仅一页", now);
+        showDetailHint(uiText("One page", "仅一页"), now);
       else scrollReading(-std::max<int>(54, lv_obj_get_height(readingArea) - 32), now, true);
       break;
     case VoiceAction::back:
@@ -1359,7 +1387,7 @@ void ui_add_approval(const Item &it, bool audible) {
 static bool sameCompletion(const Item &a, const Item &b) {
   if (!a.completed || !b.completed || a.host != b.host || a.project != b.project) return false;
   if (a.sessionId.length() || b.sessionId.length()) return a.sessionId == b.sessionId;
-  return a.conversation.length() && a.conversation != "未命名对话" && a.conversation == b.conversation;
+  return a.conversation.length() && a.conversation != "Untitled chat" && a.conversation != "未命名对话" && a.conversation == b.conversation;
 }
 
 void ui_add_notify(const Item &it) {
@@ -1443,7 +1471,7 @@ void ui_remove(const String &id) {
 void ui_set_connected_host(uint8_t channel, const String &host) {
   for (auto &connection : connections) {
     if (connection.channel != channel) continue;
-    const String name = host.isEmpty() ? String("未知主机") : host;
+    const String name = host.isEmpty() ? String(uiText("Unknown Mac", "未知主机")) : host;
     if (!connection.active || connection.host != name) {
       connection.active = true;
       connection.host = name;
@@ -1484,7 +1512,7 @@ void ui_restore_voice(uint8_t channel, const String &id) {
 
 void ui_remove_channel(uint8_t channel) {
   if (replyMode != ReplyMode::idle && replyMode != ReplyMode::result && replyLink == channel)
-    setReply(ReplyMode::result, replyMode == ReplyMode::uploading ? "请在电脑核对" : "连接中断", 3000);
+    setReply(ReplyMode::result, replyMode == ReplyMode::uploading ? uiText("Check on Mac", "请在电脑核对") : uiText("Disconnected", "连接中断"), 3000);
   for (auto &note : notes) {
     if (note.voiceReply && note.channels == channel) {
       Serial.printf("{\"t\":\"log\",\"msg\":\"voice offline %u\"}\n", unsigned(channel));

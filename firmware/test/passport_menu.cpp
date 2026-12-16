@@ -4,6 +4,8 @@
 #include <cstring>
 
 int main() {
+  assert(uiEnglish());
+  uiEnglish() = false;
   using A = MenuAction;
   using K = PassportKey;
   using M = PassportMenu;
@@ -31,10 +33,17 @@ int main() {
   check(M::settings, K::middle, A::adjust, "调整");
   check(M::settings, K::bottom, A::nextSetting, "下一条");
   S selected = S::volume;
-  for (auto next : {S::font, S::orientation, S::details, S::screenTimeout, S::volume}) {
+  for (auto next : {S::font, S::orientation, S::details, S::screenTimeout, S::language, S::volume}) {
     selected = nextSetting(selected);
     assert(selected == next);
   }
+  uiEnglish() = true;
+  check(M::home, K::middle, A::settings, "Settings");
+  check(M::settings, K::middle, A::adjust, "Adjust");
+  check(M::settings, K::bottom, A::nextSetting, "Next");
+  check(M::approval, K::middle, A::allow, "Allow");
+  check(M::approval, K::bottom, A::handoff, "To Mac");
+  uiEnglish() = false;
   assert(screenSeconds(0) == 30 && screenSeconds(255) == 30);
   assert(screenSeconds(15) == 15 && screenSeconds(30) == 30 && screenSeconds(60) == 60);
   assert(nextScreenSeconds(15) == 30 && nextScreenSeconds(30) == 60 && nextScreenSeconds(60) == 15);

@@ -763,3 +763,9 @@ Keep the native body size on each board. Show “进入详情可回复” only o
 ## 2026-12-16 — Firmware acceptance through SmartReminder
 
 Use the candidate service and its menu to update paired devices during hardware acceptance. This exercises the bundled image, version notes, USB identity checks, user confirmation and post-restart verification together. Use the setup guide for first installation. Direct flashing cannot establish that the service update flow works. Record the results in the sprint log and follow the [release checklist](release-checklist.md).
+
+## 2026-12-16 · Language preferences and release checks
+
+Accepted. Use English as the default for new installations and unqualified document paths. Preserve Chinese documentation and independent settings per Mac and board. Keep the Mac preference in app/language outside the signed bundle. Use the prior installation language for migration. Boards with a prior pairing or saved display settings retain Chinese. Persist a new board’s initial language before pairing.
+
+PR checks run with read access. Only an explicit main-branch run after recorded acceptance may stage a draft. Keep signing keys and Cloudflare deployment on the publisher’s Mac. Verify public assets anonymously after publication. Manual upgrades on real hardware remain required before merge.

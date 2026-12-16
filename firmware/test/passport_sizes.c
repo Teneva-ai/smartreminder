@@ -36,6 +36,10 @@ int main(void) {
         assert(measure(&PACKED_FONT, U"下一条") == 72);
         assert(measure(&PACKED_FONT, U"下一页") == 72);
         // Portrait leaves 178 px, including two 5 px insets and a 4 px gap.
+        assert(measure(&PACKED_FONT, U"语言中文") <= 164);
+        assert(measure(&hint, U"Reply in details") <= 162);
+        assert(measure(&hint, U"Hold right to scroll") <= 178);
+        assert(measure(&hint, U"Recent: 10  New: 10") <= 178);
         assert(measure(&PACKED_FONT, U"自动熄屏60 秒") <= 164);
         assert(measure(&PACKED_FONT, U"显示详情关闭") <= 164);
         assert(measure(&hint, U"设备设置") <= 178);

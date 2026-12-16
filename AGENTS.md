@@ -8,6 +8,12 @@ These instructions apply to the entire repository.
 
 Create and switch to a dedicated branch from the latest `origin/main` before editing any file for a new task, including documentation and configuration. Continue related work on that branch. Never edit or commit directly on `main` or reuse a merged branch.
 
+## Language / 语言
+
+Use English by default for new installations and primary documentation. Keep Simplified Chinese available and preserve existing preferences. Keep `README.md` and `README.zh.md` in sync.
+
+新安装和主文档默认英文，保留简体中文和已有语言偏好。同步维护两种语言的 README。
+
 ## Before changing code
 
 1. Read `.ai/context.md` for the project map and current facts.
@@ -40,7 +46,7 @@ Follow `docs/release-checklist.md`. Record results, source and target versions, 
 
 1. **双语文档。** 对照实际功能、默认值、按键、提示和故障恢复流程，检查并同步中英文 README、使用说明、各机型固件说明、帮助、版本说明和升级提示。确认两种语言内容一致，并验证菜单和命令行安装包中的帮助。
 
-   **Bilingual documentation.** Check both READMEs (`README.md`, `README.en.md`), user guides, device manuals, Git-tracked help (`host/help.zh.md`, `host/help.en.md`), release notes and upgrade prompts against actual features, defaults, controls and recovery paths. Keep Chinese and English complete and equivalent. Verify packaged help in both languages in the app and CLI.
+   **Bilingual documentation.** Check both READMEs (`README.md`, `README.zh.md`), user guides, device manuals, Git-tracked help (`host/help.zh.md`, `host/help.en.md`), release notes and upgrade prompts against actual features, defaults, controls and recovery paths. Keep Chinese and English complete and equivalent. Verify packaged help in both languages in the app and CLI.
 2. **真实服务升级。** 在真实 Mac 上通过正常更新流程从已发布旧版升级到待合并版本。验证升级前说明、取消、安装、重启接管、升级后提示、版本、设置、配对和通知保留。
 
    **Real service upgrade.** On a real Mac, use the normal updater to upgrade a released version to the PR build. Verify the change summary, cancellation, installation, restart, service handoff, post-upgrade notice, running version and retention of settings, pairings and notifications.

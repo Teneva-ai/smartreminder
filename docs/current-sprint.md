@@ -1,5 +1,9 @@
 # Current Sprint
 
+## 0.6.4 candidate · 2026-12-16
+
+English-first documentation, persistent Mac and device languages, automated PR checks, draft packaging and public download verification. Firmware targets are AI Passport 0.3.52 and Waveshare 0.3.37. Pending before merge are a normal service update on a real Mac and both physical upgrades through the bell, including portrait, landscape and touch checks in both languages.
+
 ## 0.6.3 release preparation — 2026-12-16
 
 Rebuilt the install archive from the PR branch after both hardware runs. The package SHA-256 begins with `523caac8ba52`. Migration tests passed with isolated downloads and simulated app launch. A separate handoff between the real 0.6.1 and 0.6.3 daemons retained all six synthetic notification IDs and exactly three unread flags with device transports disabled. The earlier read-state difference with connected hardware remains unexplained.

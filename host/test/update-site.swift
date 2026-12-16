@@ -6,11 +6,12 @@ import Foundation
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
         let key = try Data(contentsOf: root.appendingPathComponent("test-public-key"))
         let site = root.appendingPathComponent("v1")
-        let release = try await UpdateCheck.query(installed: "0.5.46", key: key) { repo, path, _ in
+        let installed = CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : "0.5.46"
+        let release = try await UpdateCheck.query(installed: installed, key: key) { repo, path, _ in
             precondition(repo.url(path).absoluteString == "https://updates.teneva.ai/v1/" + path)
             return try Data(contentsOf: site.appendingPathComponent(path))
         }
-        precondition(release.version == "0.6.3" && release.chunks.count > 1)
+        precondition(release.version == "0.6.4" && release.chunks.count > 1)
         let source = URL(fileURLWithPath: CommandLine.arguments[2])
         let installer = try Data(contentsOf: source.appendingPathComponent("install.sh"))
         precondition(release.installer == installer)

@@ -28,7 +28,13 @@ flash=false
 board=
 flash_port=
 flash_baud=
-lang=zh
+lang=en
+language_explicit=false
+preference="${AGENTREMINDER_HOME:-"$HOME/.agentreminder"}/app/language"
+if [[ -f "$preference" ]]; then
+  saved=$(cat "$preference")
+  case "$saved" in en|zh) lang=$saved; language_explicit=true;; esac
+fi
 agents=()
 auto_workbuddy=false
 say() { if [[ "$lang" == en ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
@@ -58,7 +64,7 @@ while (( $# )); do
       shift 2;;
     --port) [[ -n ${2:-} ]] || { usage >&2; exit 2; }; flash_port=$2; shift 2;;
     --baud) [[ ${2:-} =~ ^[0-9]+$ ]] || { usage >&2; exit 2; }; flash_baud=$2; shift 2;;
-    --lang) case "${2:-}" in zh|en) lang=$2;; *) usage >&2; exit 2;; esac; shift 2;;
+    --lang) case "${2:-}" in zh|en) lang=$2; language_explicit=true;; *) usage >&2; exit 2;; esac; shift 2;;
     --menu-bar) menu_bar=true; shift;;
     --no-menu-bar) menu_bar=false; shift;;
     --skip-hooks) install_hooks=false; shift;;
@@ -335,6 +341,11 @@ if "$menu_bar"; then
     fi
   fi
   # Verify the checked catalog and host before compiling or changing live files.
+  # Migrate the language from pre-0.6.4 signed bundles without modifying them.
+  if ! "$language_explicit" && [[ -f "$menu_path/Contents/Resources/Installation.json" ]]; then
+    saved=$(node -p 'require(process.argv[1]).language' "$menu_path/Contents/Resources/Installation.json" 2>/dev/null || true)
+    case "$saved" in en|zh) lang=$saved;; esac
+  fi
   staged_plist="$stage/menu-bar/Info.plist"
   if "$pinned"; then
     [[ "$(shasum -a 256 "$staged_plist" | cut -d' ' -f1)" == "$plist_hash" ]] || {
@@ -488,6 +499,8 @@ if [[ -f "$stage/current.plist" ]] && ! cmp -s "$stage/current.plist" "$menu_pat
   echo 'Installed version changed. Check for updates again.' >&2
   exit 1
 fi
+printf '%s\n' "$lang" > "$stage/language"
+files+=(language)
 for file in "${files[@]}"; do
   mkdir -p "$install_dir/$(dirname "$file")"
   if [[ -e "$install_dir/$file" || -L "$install_dir/$file" ]]; then

@@ -4,6 +4,8 @@
 #include <cstring>
 
 int main() {
+  assert(uiEnglish());
+  uiEnglish() = false;
   using M = ReplyMode;
   using K = PassportKey;
   using A = VoiceAction;
@@ -32,4 +34,7 @@ int main() {
   check(M::result, K::bottom, A::none, "");
   for (auto key : {K::top, K::middle, K::bottom})
     check(M::uploading, key, A::none, "");
+  uiEnglish() = true;
+  check(M::idle, K::middle, A::enter, "Reply");
+  check(M::prepare, K::top, A::cancel, "Cancel");
 }
