@@ -2,12 +2,11 @@
 
 [English](README.en.md)
 
-
 从 Mac 菜单栏查看 agent 的通知和待审批事项。配对微雪 ESP32-S3-Touch-AMOLED-2.16 或 FoloToy AI Passport 后，也可以在设备上收卡、审批和回答二选一问题。
 
 ## 0.6.3 有什么变化
 
-**候选版** · [中英文版本说明](docs/release-0.6.3.md) · [操作指南](host/help.zh.md) · [English help](host/help.en.md)
+[中英文版本说明](docs/release-0.6.3.md) · [操作指南](host/help.zh.md) · [English help](host/help.en.md)
 
 | 组件 | 功能变化 | 如何使用 |
 | --- | --- | --- |

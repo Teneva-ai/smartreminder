@@ -4,7 +4,7 @@
 
 ## 简体中文
 
-**候选版。** 本次更新分两步。先升级 Mac 服务，再按需逐台升级设备。单机使用无需注册，已有配对和联机设置随服务升级保留。
+本次更新分两步。先升级 Mac 服务，再按需逐台升级设备。单机使用无需注册，已有配对和联机设置随服务升级保留。
 
 | 组件 | 版本 | 功能变化 |
 | --- | --- | --- |
@@ -26,7 +26,6 @@ SmartReminder 0.6.1 和 0.6.2 仍需通过 GitHub 获取这次升级。AgentRemi
 ### 两款设备的操作
 
 - 电量显示在机器名右侧。微雪的绿色闪电表示正在充电。Passport 的 USB 图标表示已连接 USB 主机，电量暂时读不到时显示「--%」。
-
 - **微雪按键变化**　配对和审批改为中键同意，右键将审批交回电脑。音量和方向移到设置。可直接点屏幕按键，滑动正文，按住录音键后原地松开发送，滑出取消。
 
 - 首页右键打开通知，优先显示最新未读。停留两秒或进入详情即为已读。每条通知单独保存，铃铛仍按会话分组。
@@ -38,7 +37,7 @@ SmartReminder 0.6.1 和 0.6.2 仍需通过 GitHub 获取这次升级。AgentRemi
 
 ## English
 
-**Release candidate.** Update the Mac service first, then upgrade one device at a time if needed. Local use requires no SmartReminder account. Existing pairings and networking preferences carry over.
+Update the Mac service first, then upgrade one device at a time if needed. Local use requires no SmartReminder account. Existing pairings and networking preferences carry over.
 
 | Component | Version | Changes |
 | --- | --- | --- |

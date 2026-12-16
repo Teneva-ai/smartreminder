@@ -6,7 +6,7 @@ View agent notifications and pending approvals from the Mac menu bar. Pair a Wav
 
 ## What changes in 0.6.3
 
-**Release candidate** · [Bilingual release notes](docs/release-0.6.3.md#english) · [Operating guide](host/help.en.md) · [中文帮助](host/help.zh.md)
+[Bilingual release notes](docs/release-0.6.3.md#english) · [Operating guide](host/help.en.md) · [中文帮助](host/help.zh.md)
 
 | Component | What you get | What to do |
 | --- | --- | --- |

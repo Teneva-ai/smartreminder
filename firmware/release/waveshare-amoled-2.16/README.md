@@ -1,6 +1,6 @@
 # 微雪 ESP32-S3-Touch-AMOLED-2.16 固件
 
-**SmartReminder 0.6.3 候选版搭配微雪 0.3.36。** 升级前只连接目标板，核对编号和版本。0.3.34／0.3.35 右键同意，升级后中键同意、右键回电脑。等待重启后向导确认版本，再发送测试通知。
+**SmartReminder 0.6.3 搭配微雪 0.3.36。** 升级前只连接目标板，核对编号和版本。0.3.34／0.3.35 右键同意，升级后中键同意、右键回电脑。等待重启后向导确认版本，再发送测试通知。
 
 **Waveshare 0.3.36 for SmartReminder 0.6.3.** Press middle to confirm pairing or approve. Press right to hand an approval back to the Mac. Use [Help 05–07](../../../host/help.en.md) for notification history, local Codex voice replies and touch controls.
 

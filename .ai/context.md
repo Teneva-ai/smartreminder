@@ -34,7 +34,7 @@
 ## Current facts
 
 Read [the migration guide](../docs/smartreminder-migration.md) before changing update or installation behavior.
-SmartReminder through 0.6.2 checks GitHub. The 0.6.3 candidate uses the signed updates.teneva.ai feed only. It bundles Passport 0.3.51 and Waveshare 0.3.36. Both use middle to approve. Waveshare through 0.3.35 used right. Test both pairing instructions and both hardware targets. See host/tools/update-site.mjs for the Pages build.
+SmartReminder through 0.6.2 checks GitHub. Version 0.6.3 uses the signed updates.teneva.ai feed only. It bundles Passport 0.3.51 and Waveshare 0.3.36. Both use middle to approve. Waveshare through 0.3.35 used right. Test both pairing instructions and both hardware targets. See host/tools/update-site.mjs for the Pages build.
 Preserve the existing bundle identifier, executable, installation paths and firmware protocol.
 
 The app and CLI share Git-tracked host/help.zh.md and host/help.en.md. Follow docs/release-checklist.md before every service or firmware release. Package checks cover version headers and topic IDs. Compare instructions with real controls and defaults separately.

@@ -1,5 +1,11 @@
 # Current Sprint
 
+## 0.6.3 release preparation — 2026-12-16
+
+Rebuilt the install archive from the PR branch after both hardware runs. The package SHA-256 begins with `523caac8ba52`. Migration tests passed with isolated downloads and simulated app launch. A separate handoff between the real 0.6.1 and 0.6.3 daemons retained all six synthetic notification IDs and exactly three unread flags with device transports disabled. The earlier read-state difference with connected hardware remains unexplained.
+
+Before switching the update service, verified the public archive manifest, four chunks, complete tar, installer and six firmware files against the retained 0.6.1 site. Keep that release directory and all old chunks when publishing. Verify public updates with both client generations after publication.
+
 ## 0.6.3 hardware acceptance — 2026-12-16
 
 The candidate retains the unreleased Waveshare 0.3.36 and Passport 0.3.51 versions. Both builds put power at the right of the host row.
