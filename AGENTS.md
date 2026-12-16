@@ -17,6 +17,10 @@ These instructions apply to the entire repository.
 - Never add secrets, credentials, or sensitive user data.
 - Surface contradictions between code, tests, and documentation instead of silently choosing one.
 
+## Before preparing any service or firmware release
+
+- Follow `docs/release-checklist.md`. Compare the actual shipped behavior, defaults, controls and recovery paths with both Git-tracked help files (`host/help.zh.md` and `host/help.en.md`), both READMEs, release notes and upgrade prompts. Update them together and verify packaged help in both languages.
+
 ## Before finishing
 
 - Run the relevant checks and report their results.
