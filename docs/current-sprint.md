@@ -2,7 +2,17 @@
 
 ## 0.6.3 hardware acceptance — 2026-12-16
 
-The candidate retains the unreleased Waveshare 0.3.36 and Passport 0.3.51 versions. Both builds put power at the right of the host row. Passport keeps the USB indicator when the gauge cannot provide a percentage. The paired Passport still runs 0.3.50 and did not report a percentage over BLE. Verify the gauge and USB indicator on hardware after upgrading Passport through the service. No cell profile was changed.
+The candidate retains the unreleased Waveshare 0.3.36 and Passport 0.3.51 versions. Both builds put power at the right of the host row.
+
+### Passport
+
+- Backed up the attached board’s factory application partition and verified it against flash. The partition spans `0x10000` to `0x800000` (exclusive). The 3 MiB figure in earlier testing was the application budget. Through the temporary 0.6.3 menu (`523caac8ba52`), updated one authenticated Passport from 0.3.50 to 0.3.51. The service wrote 3,118,432 bytes at `0x10000` and verified the hash. USB and BLE reconnected with the expected firmware, pairing, font self-test, voice streaming and message history capabilities.
+- The board reported no percentage before the upgrade. On 0.3.51 the tester saw the USB icon and `--%`. A RAM diagnostic found all 80 CW2017 profile bytes blank, the update flag clear, about 4.15 V and invalid SOC. The cause of the profile loss is unknown.
+- With the owner's approval, restored the previously verified Wanli profile on this board alone after rechecking identity and blank status. Verified all 80 bytes and the update flag. A separate read after restart yielded five samples at 97.37% and about 4.145 V. The public firmware remained unchanged. The tester confirmed USB, battery and 97% on both the landscape home screen and a BLE test card. Long-term retention after loss of battery power and charge accuracy remain unverified.
+- The tester confirmed opening details, returning to the list and home, navigating settings and reopening notifications. Five native tests passed for the gauge, keys, menu, history and voice controls. Voice recording was outside this run.
+- All six notifications were present after switching to the candidate, but the read-state comparison differed and all six appeared read. A displayed card can become read after two seconds. The exact cause was not isolated. Restoring the installed 0.6.1 service preserved the candidate's six IDs and read states, pairing records and preference. Verified both BLE connections, Passport USB authentication, 97% on both links and the Tailnet listener.
+
+### Waveshare
 
 - Verified one authenticated Waveshare 0.3.35 over USB. The application partition backup matched the chip and differed from another preview carrying the same version. Retain the device backup for recovery. The bootloader, partition table and boot_app0 matched the candidate.
 - Used the temporary 0.6.3 menu to update Waveshare to 0.3.36. The same paired board returned on authenticated USB and BLE, passed the font self-test and reported charging. The tester confirmed the percentage and green lightning bolt on the host row. Wi-Fi was not tested.
@@ -10,7 +20,7 @@ The candidate retains the unreleased Waveshare 0.3.36 and Passport 0.3.51 versio
 - Restored the installed 0.6.1 menu and daemon. Verified the original pairing records, voice preference, all six notification IDs and read states, BLE on both boards, authenticated USB on Waveshare and the Tailnet listener. The installed version does not enable local voice replies.
 - The tested menu package digest began with `1ac7f340f15b`. The follow-up candidate (`523caac8ba52`) maps an active writer at resume to the busy hint. Its regression test checks that the service does not start a turn. This change was tested in software only. All 131 Node tests passed. Both device builds, 15 native C++ programs, font rendering, Swift updates, bilingual AppKit fixtures and isolated migration passed before the busy hint change.
 
-Remaining hardware checks include full-length capture and release, touch after rotation and approval controls on Waveshare, and the Passport checks above. A live Mac upgrade with both prompts and verification of the published signed feed are still pending.
+Remaining hardware checks include full-length capture and release, touch after rotation and approval controls on Waveshare. A live Mac upgrade with both prompts and verification of the published signed feed are still pending.
 
 ## 0.6.3 build 50 release candidate before hardware acceptance — 2026-12-16
 
