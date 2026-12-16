@@ -42,7 +42,7 @@ initializing. `charging` indicates confirmed charging on Waveshare.
 `usb-host` on Passport indicates host presence only. The device samples
 while awake, so sleeping devices can return their last measurement.
 Host 0.5.35 refreshes both fields on each accepted handshake or
-heartbeat. Missing or invalid readings clear the cached values.
+heartbeat. Missing or invalid readings clear the cached percentage. From 0.6.3 a missing percentage can still accompany a valid `usb-host` signal.
 
 ## Passport USB pairing verification
 

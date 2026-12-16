@@ -34,6 +34,8 @@ Previously granted operations may proceed directly. Read each request before dec
 
 On AI Passport 0.3.51 and Waveshare 0.3.36, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
 
+Battery status appears to the right of the computer name. A green bolt on Waveshare means charging. Passport shows a USB icon when connected to a USB host and “--%” when the battery reading is unavailable.
+
 Home. Press middle for Settings or right to open the newest unread message among the last ten. New cards appear automatically. An active approval or reply takes priority.
 
 Notifications. Left returns, middle opens details and right advances. Opening details or viewing for two seconds marks a card read. A quick skip leaves it unread. The blue count on Home shows unread cards. The Mac groups by conversation while the board keeps separate messages.

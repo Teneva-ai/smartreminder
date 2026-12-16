@@ -1,5 +1,13 @@
 # Current Sprint
 
+## 0.6.3 hardware acceptance — 2026-12-16
+
+The updated candidate retains the unreleased 0.3.36 and 0.3.51 firmware versions. The package digest now begins with `1ac7f340f15b`. Both boards show power at the right of the host row. On Passport the USB host indicator remains visible if the gauge cannot provide a percentage. The existing 0.3.50 Passport did not report a percentage during this check. Its previously verified 0.3.33 reading needs another hardware check. No cell profile was changed.
+
+Built both images, verified both installed manifests and offline guides, and exercised both orientations in the local LVGL harness. Tests passed for 66 Node cases, 15 native C++ programs, font rendering, Swift updates and bilingual AppKit setup and menus. The installed 0.6.1 app remains on disk. The temporary candidate menu uses a separate installation directory. The local acceptance daemon enables voice in memory and limits it to the test Waveshare.
+
+Before writing, the service verified a single paired Waveshare 0.3.35. The device application partition was backed up and checked against the chip. Its bytes differ from another preview with the same version, so retain the device backup for recovery. The bootloader, partition table and boot_app0 matched the candidate. Menu upgrade, version confirmation and hands-on tests are pending.
+
 ## 0.6.3 build 50 release candidate — 2026-12-16
 
 [Release notes in both languages](release-0.6.3.md) · [Feature acceptance criteria](product.md) · [Upgrade checks](smartreminder-migration.md)
@@ -8,7 +16,7 @@
 - The live 0.6.1 archive signature, four chunks, installer and six firmware downloads matched the original release. The original AgentReminder 0.5.46 update checker and the candidate checker skipped this archive and produced identical installer arguments against a separate ephemeral-key 0.6.3 test site. Both firmware repair packages were restored into a temporary folder. This checked the 0.5.46 client code path without installing or publishing a new app.
 - Mac upgrades show bilingual changes before replacement and once the matching service responds. Settings can reopen the summary and check firmware offline. A paired firmware write now waits for the same device, model and exact version to return over USB.
 - The revised candidate bundles Passport 0.3.51 and Waveshare 0.3.36. Both show “进入详情可回复” for eligible local cards. Waveshare now shares the ten-card history, automatic read state, five settings, confirmation layout and local voice protocol. The wizard accounts for the old Waveshare right-button confirmation through 0.3.35.
-- Passed 131 Node tests, 15 native C++ tests, both PlatformIO builds, packed font checks with both text sizes, Swift update and setup checks and bilingual AppKit fixtures. The updated archive reproduced with digest prefix `8f04c16e6121`. Both firmware manifests and all 20 packaged help topics matched the working tree. Isolated migration exercised original 0.6.1 and 0.6.2 update checkers, a test-key Pages feed, simulated download and launch, rollback and the 0.6.2 upgrade.
+- Passed 131 Node tests, 15 native C++ tests, both PlatformIO builds, packed font checks with both text sizes, Swift update and setup checks and bilingual AppKit fixtures. The first draft archive reproduced with digest prefix `8f04c16e6121`. Both firmware manifests and all 20 packaged help topics matched the working tree. Isolated migration exercised original 0.6.1 and 0.6.2 update checkers, a test-key Pages feed, simulated download and launch, rollback and the 0.6.2 upgrade.
 - A local LVGL harness used simulated input, audio and acknowledgements. On Waveshare it exercised touch wake, all three approval actions, rotation, disabling details, automatic and immediate reads, and a single commit on release. On Passport it checked portrait and landscape hints, both text sizes and offline/read-only states. The two attached devices still reported Passport 0.3.50 and Waveshare 0.3.35 during inspection. Check real touch alignment, PWR short press, audio levels, a full clip and one reply to the original thread on Waveshare before release.
 - Remaining release checks include a live menu upgrade with both prompts, a paired USB upgrade from older firmware and confirmation after reboot. Verify a release built from the final commit and its published signed feed before announcing availability. This candidate has not been published. No device was flashed during this check.
 

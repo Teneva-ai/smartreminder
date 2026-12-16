@@ -67,7 +67,7 @@ Local builds use ad hoc signing by default, so macOS may ask for Location access
 
 **Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.36, Passport 0.3.51 and host 0.6.3. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
-Both boards show the remaining battery percentage when available. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. Unavailable readings stay hidden.
+Both boards display battery status to the right of the computer name. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. When a reading is unavailable, Passport shows “--%” and retains its USB indicator. Waveshare hides the battery.
 
 **Switching computers** — Connect the board to the new Mac over USB. Check the computer name on the device. To replace the previous pairing, press the middle button on either current firmware. Switching back also requires confirmation. Decline or wait 60 seconds to keep the current pairing. To retry on the same connection, use **Continue pairing…** in the bell menu. Reconnecting to the paired Mac needs no confirmation.
 

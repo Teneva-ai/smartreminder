@@ -205,6 +205,10 @@ class Link {
 function updateBattery(info, { batteryPercent, batteryPower }) {
   delete info.batteryPercent;
   delete info.batteryPower;
+  if (batteryPercent === undefined && batteryPower === 'usb-host') {
+    info.batteryPower = batteryPower;
+    return;
+  }
   if (!Number.isInteger(batteryPercent) || batteryPercent < 0 || batteryPercent > 100) return;
   info.batteryPercent = batteryPercent;
   if (batteryPower === 'charging' || batteryPower === 'usb-host') info.batteryPower = batteryPower;

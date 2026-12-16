@@ -759,3 +759,7 @@ For each release, compare both manuals, READMEs and version notes with the shipp
 The 0.6.3 candidate now includes Waveshare 0.3.36 and Passport 0.3.51. Both use the same menu, notification and voice actions. Use the middle button for acceptance and the right button for handoff so switching boards does not change which action grants approval. The setup guide checks the reported version because Waveshare through 0.3.35 accepted on the right. If the version is unknown, follow the device label.
 
 Keep the native body size on each board. Show “进入详情可回复” only on eligible local cards with details enabled. Keep the entire phrase on one line, placing it below read status on the narrow Passport screen. Waveshare touch buttons share the physical actions. Sliding away or losing a touch report during recording cancels the attempt. Restore history and voice permission only for a known model on a paired link advertising the required capabilities. Remote voice remains deferred.
+
+## 2026-12-16 — Firmware acceptance through SmartReminder
+
+Use the candidate service and its menu to update paired devices during hardware acceptance. This exercises the bundled image, version notes, USB identity checks, user confirmation and post-restart verification together. Use the setup guide for first installation. Direct flashing cannot establish that the service update flow works. Record the results in the sprint log and follow the [release checklist](release-checklist.md).

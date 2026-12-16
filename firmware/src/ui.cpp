@@ -1,4 +1,4 @@
-// LVGL UI: approval card with 拒绝 / 终端 / 同意, otherwise a list of recent notifications.
+// LVGL UI: approval card with 拒绝 / 同意 / 回电脑, otherwise a list of recent notifications.
 #include "ui.h"
 #include "notification_sound.h"
 #include "note_view.h"
@@ -197,7 +197,7 @@ const char *ui_battery_power() {
 
 static void updateBatteryLabel() {
   if (!batteryLabel) return;
-  if (batteryPercent < 0) {
+  if (batteryPercent < 0 && power == BatteryPower::unknown && !compactScreen) {
     lv_obj_add_flag(batteryLabel, LV_OBJ_FLAG_HIDDEN);
     return;
   }
@@ -207,9 +207,10 @@ static void updateBatteryLabel() {
                      batteryPercent >= 15 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
   const char *hint = power == BatteryPower::charging ? LV_SYMBOL_CHARGE " " :
                      power == BatteryPower::usbHost ? LV_SYMBOL_USB " " : "";
-  lv_label_set_text_fmt(batteryLabel, "%s%s %d%%", hint, icon, batteryPercent);
+  if (batteryPercent < 0) lv_label_set_text_fmt(batteryLabel, "%s--%%", hint);
+  else lv_label_set_text_fmt(batteryLabel, "%s%s %d%%", hint, icon, batteryPercent);
   const uint32_t color = power == BatteryPower::charging ? 0x64DEAD :
-                         batteryPercent <= 15 ? 0xFF936E : 0xD5D5D5;
+                         batteryPercent >= 0 && batteryPercent <= 15 ? 0xFF936E : 0xD5D5D5;
   lv_obj_set_style_text_color(batteryLabel, lv_color_hex(color), 0);
   lv_obj_remove_flag(batteryLabel, LV_OBJ_FLAG_HIDDEN);
 }
@@ -229,7 +230,7 @@ static void pollBattery(uint32_t now) {
     // First SOC calculation can take several seconds after a cold boot.
     nextBatteryPoll = now + (batteryPercent >= 0 ? 30000 : now < 6000 ? 1000 : 10000);
   }
-  power = batteryPercent < 0 ? BatteryPower::unknown : lcd.batteryPower();
+  power = compactScreen || batteryPercent >= 0 ? lcd.batteryPower() : BatteryPower::unknown;
   nextPowerPoll = now + 1000;
   if (previous != batteryPercent || previousPower != power) updateBatteryLabel();
 }
@@ -247,24 +248,30 @@ static lv_obj_t *timedMetadata(lv_obj_t *parent, const String &text, const Strin
     if (compactScreen) lv_obj_set_style_text_font(timestamp, &lv_font_montserrat_16, 0);
   }
   if (status) lv_obj_set_width(metaLabel(row, status, color), LV_SIZE_CONTENT);
-  if (!compactScreen) addBatteryLabel(row);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   return leading;
+}
+
+// Reserve the power indicator's natural width. Only the host text scrolls.
+static lv_obj_t *hostWithBattery(lv_obj_t *parent, const String &text, lv_color_t color,
+                                 const lv_font_t *font) {
+  auto *row = horizontalRow(parent);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  auto *host = label(row, text, color);
+  lv_obj_set_style_text_font(host, font, 0);
+  lv_obj_set_width(host, 0);
+  lv_obj_set_flex_grow(host, 1);
+  lv_label_set_long_mode(host, LV_LABEL_LONG_SCROLL_CIRCULAR);
+  addBatteryLabel(row);
+  return row;
 }
 
 static void cardMetadata(lv_obj_t *parent, const Item &item) {
   if (item.host.isEmpty()) return;
   auto color = lv_color_hex(0xC5C5C5);
-  auto *hostRow = compactScreen ? horizontalRow(parent) : parent;
-  auto *host = metaLabel(hostRow, "主机 " + item.host, color);
-  if (compactScreen) {
-    lv_obj_set_width(host, 0);
-    lv_obj_set_flex_grow(host, 1);
-    lv_obj_set_flex_align(hostRow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    addBatteryLabel(hostRow);
-  }
+  if (compactScreen && !ui_landscape()) hostWithBattery(parent, item.host, color, &passportHintFont);
+  else hostWithBattery(parent, "主机 " + item.host, color, &fontMeta);
   auto *project = metaLabel(parent, "项目 " + item.project, color);
-  lv_label_set_long_mode(host, LV_LABEL_LONG_SCROLL_CIRCULAR);
   lv_label_set_long_mode(project, LV_LABEL_LONG_SCROLL_CIRCULAR);
 }
 
@@ -520,21 +527,15 @@ static void buildWideIdle(lv_obj_t *body, const String &host) {
   lv_obj_set_style_pad_top(body, 8, 0);
   lv_obj_set_style_pad_row(body, 9, 0);
 #ifdef AGENTREMINDER_PASSPORT
-  auto *title = label(body, host.isEmpty() ? String("AI Passport") : host, lv_color_white());
-  lv_obj_set_style_text_font(title, &passportHostFont, 0);
+  auto *title = hostWithBattery(body, host.isEmpty() ? String("AI Passport") : host,
+                                lv_color_white(), &passportHostFont);
 #else
-  auto *title = label(body, host.isEmpty() ? String("Waveshare ESP32-S3") : host, lv_color_white());
+  auto *title = hostWithBattery(body, host.isEmpty() ? String("Waveshare ESP32-S3") : host,
+                                lv_color_white(), FONT);
 #endif
   lv_obj_set_style_pad_hor(title, 8, 0);
-  lv_label_set_long_mode(title, LV_LABEL_LONG_SCROLL_CIRCULAR);
-
   linkRow(body, host);
-  auto *status = horizontalRow(body);
-  lv_obj_set_flex_align(status, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  auto *sound = metaLabel(status, soundText(), lv_color_hex(0xD5D5D5));
-  lv_obj_set_width(sound, 0);
-  lv_obj_set_flex_grow(sound, 1);
-  addBatteryLabel(status);
+  auto *sound = metaLabel(body, soundText(), lv_color_hex(0xD5D5D5));
   lv_obj_set_style_pad_left(sound, 8, 0);
   lv_obj_set_style_text_align(sound, LV_TEXT_ALIGN_LEFT, 0);
 }
@@ -553,15 +554,12 @@ static void buildIdle() {
     lv_obj_set_style_pad_row(body, compactScreen ? 6 : 16, 0);
   } else {
     lv_obj_set_flex_align(body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    auto *title = label(body, host.isEmpty() ? String("AI Passport") : host, lv_color_white());
-    lv_label_set_long_mode(title, LV_LABEL_LONG_SCROLL_CIRCULAR);
-    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+    auto *title = hostWithBattery(body, host.isEmpty() ? String("AI Passport") : host, lv_color_white(), &passportHintFont);
     lv_obj_set_style_margin_bottom(title, 12, 0);
     linkRow(body, host);
     auto *sound = metaLabel(body, soundText(), lv_color_hex(0xD5D5D5));
     lv_obj_set_style_margin_top(sound, 8, 0);
     lv_obj_set_style_text_align(sound, LV_TEXT_ALIGN_CENTER, 0);
-    addBatteryLabel(body);
   }
   const unsigned unread = unreadCount(notes);
   String status = notes.empty() ? String("暂无通知") :
@@ -820,11 +818,10 @@ static void voiceCues() {
 
 static void voiceTarget(lv_obj_t *pane, const Item &note) {
   const String host = (note.voiceRemote ? String("远程 ") : String("电脑 ")) + note.host;
-  for (const auto &text : {host, note.conversation}) {
-    auto *line = metaLabel(pane, text, lv_color_white());
-    lv_obj_set_style_text_font(line, &passportHintFont, 0);
-    lv_label_set_long_mode(line, LV_LABEL_LONG_SCROLL_CIRCULAR);
-  }
+  hostWithBattery(pane, host, lv_color_white(), &passportHintFont);
+  auto *line = metaLabel(pane, note.conversation, lv_color_white());
+  lv_obj_set_style_text_font(line, &passportHintFont, 0);
+  lv_label_set_long_mode(line, LV_LABEL_LONG_SCROLL_CIRCULAR);
 }
 
 static void buildReply(const Item &note) {
