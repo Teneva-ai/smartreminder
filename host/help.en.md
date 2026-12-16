@@ -1,4 +1,4 @@
-# SmartReminder 0.6.3 · AI Passport 0.3.50 · Waveshare 0.3.34
+# SmartReminder 0.6.3 · AI Passport 0.3.51 · Waveshare 0.3.36
 
 ## 01 · First install and local use
 
@@ -11,7 +11,7 @@
 
 1. Choose Add device or Continue pairing. Connect one board using a USB data cable. If only the screen lights up, try another cable or a direct Mac port. For an unresponsive Waveshare, hold BOOT/− while connecting, then release.
 2. Wait about nine seconds. Existing firmware should proceed to pairing. If the board worked before, reconnect and check again. A first flash replaces the existing application. Back it up and check the physical model first. Both boards share a USB identifier. Cancel if the model looks wrong.
-3. Check the Mac name on the board. Press middle on AI Passport or right on Waveshare. Pairing with another Mac replaces the old pairing. Reconnecting to the paired Mac normally needs no confirmation.
+3. Check the Mac name on the board. Press middle on AI Passport and Waveshare 0.3.36 or later. On Waveshare 0.3.34 or 0.3.35 press right. Follow the screen labels. Pairing with another Mac replaces the old pairing. Reconnecting to the paired Mac normally needs no confirmation.
 4. Leave USB connected and send a test notification from the guide. You can use both boards together after setup. Identify them by the last four ID characters. Pair or flash one at a time.
 
 ## 03 · Bluetooth, backup Wi-Fi and offline boards
@@ -30,35 +30,35 @@ If tests work but real tasks are silent, check Local agent integrations. Review 
 
 Previously granted operations may proceed directly. Read each request before deciding. When unsure, continue on the computer. The first valid decision wins. Reading a card never grants permission.
 
-## 05 · AI Passport controls and notification history
+## 05 · Controls and notification history on both boards
 
-For 0.3.50, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
+On AI Passport 0.3.51 and Waveshare 0.3.36, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
 
 Home. Press middle for Settings or right to open the newest unread message among the last ten. New cards appear automatically. An active approval or reply takes priority.
 
-Notifications. Left returns, middle opens details and right advances. Opening details or viewing for two seconds marks a card read. A quick skip leaves it unread. The blue count on Home shows unread cards. The Mac groups by conversation while Passport keeps separate messages.
+Notifications. Left returns, middle opens details and right advances. Opening details or viewing for two seconds marks a card read. A quick skip leaves it unread. The blue count on Home shows unread cards. The Mac groups by conversation while the board keeps separate messages.
 
-Details. Left returns, middle opens Reply and right turns the page. In Settings, left returns, middle adjusts and right selects the next item. Set volume, font (24 by default or 21), orientation, Show Details and screen timeout (15, 30 or 60 seconds). Turning off details hides replies.
+Details. Left returns, middle opens Reply and right turns the page. In Settings, left returns, middle adjusts and right selects the next item. Set volume, font (Passport defaults to 24 px with 21 available, Waveshare to 35 px with 40 available), orientation, Show Details and screen timeout (15, 30 or 60 seconds). Turning off details hides replies.
 
 Approvals. Left denies, middle approves and right returns to the Mac. For a two-choice question, left selects the first option and middle the second. Follow the labels on screen.
 
 ## 06 · Codex voice replies and recording problems
 
-1. You need AI Passport 0.3.50, an audio-capable model and the Codex runtime bundled with ChatGPT on this Mac. Enable Show Details on Passport and Settings → Codex voice replies (preview) on the Mac. Voice is off by default.
-2. Open a local Codex completion, press middle for Reply and verify the destination. Left cancels before recording. Hold right, or bottom in portrait. Speak once recording starts. Release to send. Capture stops at 30 seconds. Release promptly when full. Later speech will be lost.
+1. You need AI Passport 0.3.50+ or Waveshare 0.3.36+, an audio-capable model and the Codex runtime bundled with ChatGPT on this Mac. Enable Show Details on the device and Settings → Codex voice replies (preview) on the Mac. Voice is off by default.
+2. When you see “进入详情可回复” (open details to reply), press middle to open the local Codex completion, press middle again for Reply and verify the destination. Left cancels before recording. Hold right, or bottom in portrait. Speak once recording starts. Release to send. Capture stops at 30 seconds. Release promptly when full. Later speech will be lost.
 3. Audio is appended to the original conversation and may stay in its history. The turn runs read-only. No new thread is created. If the older Record and Stop controls appear, follow the confirmation prompt.
 
 Press middle on a gray Reply to see why it is unavailable. Test notifications, remote messages and older cards with no trusted destination are read-only. Try a fresh local Codex completion.
 
 If no voice is detected, speak a full sentence near the microphone and watch the level meter. Short or silent clips are discarded. If resuming fails, check the original conversation, model and voice setting. Check the conversation before resending after an uncertain result.
 
-## 07 · Waveshare 2.16-inch controls
+## 07 · Waveshare 2.16-inch touch and buttons
 
-For bundled firmware 0.3.34, hold the board with USB facing down. Tap or press once to wake. On notifications, left goes back one card, middle clears and right advances. The touch buttons work too. Clearing syncs to connected devices.
+For 0.3.36 and later, follow sections 05 and 06. With USB facing down the buttons are BOOT/−, PWR and + from left to right. Tap PWR briefly. After rotation, follow the labels from top to bottom. The first touch wakes a dark display.
 
-On idle and notification screens, hold left to rotate. Hold right or tap the volume icon for Loud, Soft or Mute. During approval, press left to deny, middle to return to the Mac or right to approve. Hold left to scroll or right to rotate.
+Tap a control or swipe on the text to scroll. After choosing Reply, hold the on-screen recording control. Speak when recording starts and release in place to send. Sliding off the control cancels recording.
 
-Passport details and voice controls are unavailable on this version. Keep a newer board version installed.
+Before upgrading, note the change from 0.3.34 and 0.3.35. The middle button now accepts pairing and approvals. Right hands approvals back to the Mac. Find volume and rotation in Settings on Home.
 
 ## 08 · Service updates and device firmware
 
