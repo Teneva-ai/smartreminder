@@ -649,3 +649,7 @@ Use enrollment order to identify one manager. Manager logout transfers managemen
 ## 2026-12-15 — Ship embedded networking in 0.6.1
 
 The public 0.6.0 catalog and firmware versions are already installed on some Macs. Increment the host version to 0.6.1 and bundle build to 48 so existing clients can discover the networking release without a firmware change. Preserve the existing app identity, distribution filename prefix and installer entry point.
+
+## 2026-12-16 — Guided upgrade for pre-Wi-Fi Passports
+
+Accepted. A paired Passport on 0.3.0–0.3.21 can lack the USB challenge protocol. Keep ordinary USB updates and pairing checks intact. A separate user-confirmed migration requires matching live authenticated BLE and USB reports, then compares the ESP32-C3 base MAC with the paired ID in the same serial session used for the partition check and application write. This limits accidental targeting without treating a serial hello as proof of pairing. Exclude devices with a USB challenge protocol, Wi-Fi enrollment or conflicting identities. The ROM ID check is not cryptographic attestation. Never fall back to a full-image write.

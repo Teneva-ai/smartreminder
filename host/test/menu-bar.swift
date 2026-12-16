@@ -291,7 +291,17 @@ extension MenuBar {
         let legacyMenu = boardRows[passportID]!.submenu!
         precondition(!legacyMenu.items.last!.isEnabled && !boardRows[passportID]!.title.contains("→"))
         precondition(legacyMenu.items.allSatisfy { $0.isHidden || !$0.title.contains("Wi-Fi") })
-        precondition(updateSummary(same).1.isEmpty)
+        let (legacySummary, legacyActions) = updateSummary(same)
+        precondition(legacyActions.isEmpty && legacySummary.messageText == label("更新检查结果", "Update check results"))
+        precondition(legacySummary.informativeText.contains(label("不支持 USB 验证", "USB verification unavailable")))
+        legacy["legacyUpgrade"] = "ready"
+        try render([legacy], usb: [["id": passportID, "board": FirmwareBoard.passport.rawValue,
+                                   "fw": "0.3.21", "phase": "paired"]])
+        let (migration, options) = updateSummary(same)
+        guard options.count == 1, case .guide = options.first else { fatalError("Expected upgrade guide") }
+        precondition(migration.informativeText.contains(FirmwareBoard.passport.version))
+        precondition(boardRows[passportID]!.submenu!.items.last!.isEnabled)
+        precondition(!canFlash(inbox!.boards!.first!, model: .passport))
         var wiredPassport = passport
         wiredPassport["usb"] = true
         try render([wiredPassport], usb: [newPassport[0].merging(["phase": "paired"]) { _, next in next }])

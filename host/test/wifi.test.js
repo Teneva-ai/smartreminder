@@ -391,11 +391,24 @@ test('legacy Passport reports its model without Wi-Fi enrollment over BLE and US
   assert.equal(status().fw, hello.fw);
   assert.equal(status().wifiSupported, false);
   assert.equal(status().usbUpdateSupported, false);
+  assert.equal(status().legacyUpgrade, 'ready');
+  assert.equal(hub.usbPaired(usb), false);
+  for (const change of [{ fw: '0.3.22' }, { fw: '0.3.20' }, { usbPairVersion: 1 },
+    { wifi: 1 }, { board: 'waveshare-amoled-2.16' }, { ble_paired: false }]) {
+    const old = usb.info;
+    usb.info = { ...old, ...change };
+    assert.equal(hub.legacyPassportUpgrade(usb), undefined);
+    usb.info = old;
+  }
+  const extra = connect('usb');
+  assert.equal(hub.legacyPassportUpgrade(usb), undefined);
+  extra.close();
   usb.info.wifiStatus = { configured: 1 };
   assert.equal(status().wifiSaved, false);
   assert.deepEqual(hub.usbSetupStatus(null, new WeakSet()), [{ id, board: hello.board, fw: hello.fw, phase: 'paired' }]);
   assert.equal(hub.pairings().get(id).wifiHost, undefined);
   ble.close();
+  assert.equal(status().legacyUpgrade, 'bluetooth');
   assert.equal(status().board, hello.board);
   connect('ble', { ...hello, board: 'waveshare-amoled-2.16' });
   assert.equal(status().board, 'unknown');

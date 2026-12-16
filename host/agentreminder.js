@@ -29,7 +29,7 @@ const workbuddy = require('./workbuddy');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.6.1';
+const VERSION = '0.6.2';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const PASSPORT_BOARD = 'folotoy-passport';
 const UNKNOWN_CONVERSATION = '未命名对话';
@@ -256,6 +256,21 @@ class Hub {
     }
     return links.filter(link => !paired.get(link.info.id)?.wifiHost || best.get(link.info.id) === link);
   }
+  // Pre-Wi-Fi Passport firmware cannot sign a USB challenge. Only the
+  // migration path may use a live authenticated BLE link plus a ROM ID check.
+  legacyPassportUpgrade(usb) {
+    const info = usb?.info;
+    const device = this.pairings().get(info?.id);
+    if (!device?.key || device.wifiHost || (device.board && device.board !== PASSPORT_BOARD) ||
+        usb.kind !== 'usb' || !usb.ready || usb.closed || info.board !== PASSPORT_BOARD ||
+        info.usbPairVersion !== undefined || info.wifi === 1 || info.ble_paired !== true ||
+        !/^0\.3\.([0-9]|1[0-9]|2[01])$/.test(info.fw)) return undefined;
+    const links = this.connectedLinks();
+    if (links.filter(link => link.kind === 'usb').length !== 1) return undefined;
+    const ble = links.find(link => link.kind === 'ble' && !link.closed && link.pairedDeviceId === info.id);
+    if (!ble || device.bluetooth === false) return 'bluetooth';
+    if (ble.info.id === info.id && ble.info.board === info.board && ble.info.fw === info.fw) return 'ready';
+  }
   passportStatus(bluetoothStates = []) {
     const ready = this.readyLinks();
     const connected = this.connectedLinks();
@@ -276,7 +291,9 @@ class Hub {
         .find(value => typeof value === 'boolean');
       const battery = {};
       if (active) updateBattery(battery, active.info);
+      const legacyUpgrade = board === PASSPORT_BOARD && usb && this.legacyPassportUpgrade(usb);
       return { id: device.id, ...(board ? { board } : {}),
+        ...(legacyUpgrade ? { legacyUpgrade } : {}),
         transport: active?.kind || 'offline', usb: !!usb, ...battery,
         ...(usb && !this.usbPaired(usb, device) ? { usbUpdateSupported: false } : {}),
         ...((usb ? usb.info.wifi !== 1 : active && !device.wifiHost && active.info.wifi !== 1)
@@ -1052,11 +1069,13 @@ function runDaemon() {
           return reply(409, { error: 'firmware-target-changed' });
         }
         // Recheck the live link after the menu confirmation and port discovery.
+        if (body?.legacyPassport && !body.deviceId) return reply(409, { error: 'firmware-target-changed' });
         if (body?.deviceId !== undefined) {
           const links = hub.connectedLinks().filter(link => link.kind === 'usb');
           const target = links[0];
           if (links.length !== 1 || target.info.id !== body.deviceId || target.info.board !== body.board ||
-              target.name !== body.port || !hub.usbPaired(target) ||
+              target.name !== body.port ||
+              (body.legacyPassport === true ? hub.legacyPassportUpgrade(target) !== 'ready' : !hub.usbPaired(target)) ||
               !validFirmwareVersion(body.expectedFirmware) || target.info.fw !== body.expectedFirmware) {
             return reply(409, { error: 'firmware-target-changed' });
           }
@@ -1807,8 +1826,9 @@ async function main() {
     case 'setup-usb': return setupUsb(rest.includes('--replace-existing'));
     case 'menu-start': return preparePairing(false, rest.includes('--replace-existing'));
     case 'firmware-prepare': {
-      const [language, deviceId, board, port, expectedFirmware] = rest;
+      const [language, deviceId, board, port, expectedFirmware, mode] = rest;
       const target = deviceId ? { deviceId, board, port: path.basename(port), expectedFirmware } : {};
+      if (mode === 'legacy-passport') target.legacyPassport = true;
       const result = await call('POST', '/firmware/prepare', target, 2000);
       if (!deviceId && result.error === 'firmware-target-changed') {
         throw new Error(language === 'en' ? 'Firmware detected. Return to device setup to pair or update.' : '已识别现有固件，请返回设备向导配对或从设备菜单更新。');

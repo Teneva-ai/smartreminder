@@ -48,8 +48,8 @@ struct DeviceSetupTest {
         for english in [true, false] {
             let guide = DeviceGuideController(english: english)
             guide.packageReady = { $0 == .waveshare }
-            guide.firmwareTarget = { board, version in
-                board == .waveshare && version == "0.3.34" ? "0.4.0" : nil
+            guide.firmwareTarget = { board in
+                board.model == .waveshare ? "0.4.0" : "0.3.33"
             }
             let content = guide.window!.contentView!
             let picker = content.subviews.compactMap { $0 as? NSPopUpButton }.first!
@@ -102,13 +102,51 @@ struct DeviceSetupTest {
             detect(30, 3)
             detect(42, 3)
             precondition(guide.stage == .reconnect && guide.action == nil && picker.isHidden)
+            var old = WirelessBoardStatus(board: FirmwareBoard.passport.rawValue, id: "00112233114C",
+                transport: "ble", usb: true, bluetooth: true, bluetoothState: "connected", wifiSaved: false,
+                wifiSupported: false, usbUpdateSupported: false, needsPairing: nil, batteryPercent: nil, batteryPower: nil)
+            old.fw = "0.3.21"
+            let legacy = SetupDevice(id: old.id, board: FirmwareBoard.passport.rawValue, fw: old.fw, phase: "paired")
+            guide.update(devices: [legacy], count: 1, writing: false, board: old)
+            let labels = content.subviews.compactMap { $0 as? NSTextField }.map(\.stringValue).joined()
+            precondition(guide.action == .finish && labels.contains("0.3.21") && !labels.contains("0.3.33"))
+            precondition(labels.contains(english ? "USB verification unavailable" : "不支持 USB 验证"))
+            precondition(labels.contains(english ? "Firmware found" : "已检测到固件") && !labels.contains("Wi-Fi"))
+            var upgrades: [String] = []
+            guide.onLegacyUpgrade = { upgrades.append($0.id) }
+            old.legacyUpgrade = "bluetooth"
+            guide.update(devices: [legacy], count: 1, writing: false, attachmentID: 4, board: old)
+            let upgrade = content.subviews.compactMap { $0 as? NSButton }.first {
+                $0.title == (english ? "Upgrade firmware…" : "升级旧固件…")
+            }!
+            precondition(!upgrade.isHidden && !upgrade.isEnabled)
+            old.legacyUpgrade = "ready"
+            guide.update(devices: [legacy], count: 1, writing: false, attachmentID: 4, board: old)
+            precondition(upgrade.isEnabled && !testButton.isHidden)
+            upgrade.performClick(nil)
+            precondition(upgrades == [old.id])
+            guide.update(devices: [legacy], count: 2, writing: false, board: old)
+            precondition(guide.stage == .multiple && guide.action == nil)
+            guide.flashed(migrationID: old.id)
+            precondition(guide.stage == .restarting)
+            var updated = old
+            updated.legacyUpgrade = nil
+            updated.usbUpdateSupported = nil
+            updated.fw = FirmwareBoard.passport.version
+            let rebooted = SetupDevice(id: old.id, board: legacy.board, fw: updated.fw, phase: "paired")
+            guide.update(devices: [rebooted], count: 1, writing: false, attachmentID: 5, board: updated)
+            precondition(upgrade.isHidden && content.subviews.compactMap { $0 as? NSTextField }.contains {
+                $0.stringValue.contains(english ? "Firmware updated" : "固件已升级")
+            })
+            var online = status
+            online.fw = "0.3.34"
             for phase in ["confirm", "retry", "syncing", "paired"] {
-                let d = SetupDevice(id: "ABCDEF001234", board: FirmwareBoard.waveshare.rawValue, fw: "0.3.34", phase: phase)
-                guide.update(devices: [d], count: 1, writing: false)
+                let d = SetupDevice(id: status.id, board: FirmwareBoard.waveshare.rawValue, fw: "0.3.34", phase: phase)
+                guide.update(devices: [d], count: 1, writing: false, board: online)
                 precondition(guide.action == (phase == "paired" ? .finish : phase == "retry" ? .pair : nil))
                 precondition(picker.isHidden)
                 precondition(content.subviews.compactMap { $0 as? NSTextField }.contains {
-                    $0.stringValue.contains(english ? "Firmware 0.3.34" : "固件 0.3.34") && $0.stringValue.contains("0.4.0")
+                    $0.stringValue.contains(english ? "Firmware 0.3.34" : "固件 0.3.34") && $0.stringValue.contains("0.4.0") == (phase == "paired")
                 })
                 let done = content.subviews.compactMap { $0 as? NSButton }.contains { !$0.isHidden && $0.keyEquivalent == "\r" }
                 precondition(done == (phase == "paired"))
@@ -117,7 +155,7 @@ struct DeviceSetupTest {
             for attempt in 1...2 {
                 testButton.performClick(nil)
                 for _ in 0..<50 where !testButton.isEnabled { await Task.yield() }
-                precondition(testIDs.count == attempt && testIDs.last == "ABCDEF001234")
+                precondition(testIDs.count == attempt && testIDs.last == status.id)
                 let expected = attempt == 1 ? (english ? "Sent." : "已发送") : (english ? "Could not send" : "未能发送")
                 precondition(content.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains(expected) })
             }

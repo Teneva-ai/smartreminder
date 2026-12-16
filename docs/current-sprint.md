@@ -1,5 +1,9 @@
 # Current Sprint
 
+## Legacy USB firmware guidance — 2026-12-16
+
+Paired pre-Wi-Fi Passports can open a guided upgrade from the device row, update results or setup guide. The guide waits for authenticated Bluetooth, requires confirmation and checks the version reported after restart. Simulated 0.3.21, mismatch, incompatible partition and bilingual AppKit checks passed. Prepared for 0.6.2 (49). Physical migration remains pending.
+
 ## SmartReminder 0.6.1
 
 The 0.6.1 release adds optional Teneva networking to the public 0.6.0 build. The firmware versions are unchanged. The 113 client tests, bilingual menu checks and update checks passed. Verify the public artifacts and both Macs after publishing.

@@ -100,6 +100,70 @@ test('idle sleep prevention defaults on and preserves an explicit choice across 
   assert.deepEqual((await started(true)).sleepPrevention, { supported: true, enabled: true, active: true });
 });
 
+test('legacy Passport migration binds the ROM ID and partition check to the write session', async t => {
+  const { home, state, env } = fixture(t);
+  const table = path.join(home, 'table');
+  const written = path.join(home, 'written');
+  const target = { deviceId: '112233445566', board: 'folotoy-passport', port: 'null',
+    expectedFirmware: '0.3.21', legacyPassport: true };
+  let allow = false;
+  const server = http.createServer(async (req, res) => {
+    let data = '';
+    for await (const chunk of req) data += chunk;
+    assert.equal(req.url, '/firmware/prepare');
+    assert.deepEqual(JSON.parse(data), target);
+    res.end(JSON.stringify(allow ? { ...target, ok: true } : { error: 'firmware-target-changed' }));
+  });
+  const httpPort = await listen(server);
+  t.after(() => server.close());
+  fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({ httpPort }));
+  const python = path.join(home, 'python');
+  fs.writeFileSync(python, `#!/bin/sh
+if [ "$1" = - ] && [ "$#" -eq 2 ]; then echo /dev/null; exit 0; fi
+exec python3 "$@"
+`, { mode: 0o700 });
+  fs.writeFileSync(path.join(home, 'serial.py'), '');
+  fs.writeFileSync(path.join(home, 'esptool.py'), `
+import os
+from pathlib import Path
+__version__ = '4.9.0'
+class Chip:
+    CHIP_NAME = 'ESP32-C3'
+    secure_download_mode = IS_STUB = False
+    def __init__(self): self._port = self
+    def close(self): pass
+    def hard_reset(self): pass
+    def read_mac(self): return bytes.fromhex(os.environ['CHIP_MAC'])
+    def flash_spi_attach(self, pins): assert pins == 0
+    def read_flash(self, addr, size):
+        assert (addr, size) == (0x8000, 0x1000)
+        return Path(os.environ['TABLE']).read_bytes()
+chip = Chip()
+def detect_chip(port):
+    assert port == '/dev/null'
+    return chip
+def main(args, esp):
+    assert esp is chip and 'write_flash' in args
+    assert [x for x in args if x.startswith('0x')] == ['0x10000']
+    assert args[-1].endswith('Passport-app.bin')
+    Path(os.environ['WRITTEN']).touch()
+`);
+  Object.assign(env, { PYTHONPATH: home, AGENTREMINDER_FLASH_PYTHON: python, TABLE: table,
+    WRITTEN: written, CHIP_MAC: '112233445566' });
+  const flash = () => run('bash', ['flash.sh', '--menu-update', '--legacy-passport', '--lang', 'en',
+    '--board', target.board, '--device-id', target.deviceId, '--expected-firmware', target.expectedFirmware], { cwd: root, env });
+  await assert.rejects(flash(), /USB target changed/);
+  allow = true;
+  await assert.rejects(flash(), /identity mismatch/);
+  env.CHIP_MAC = '665544332211';
+  fs.writeFileSync(table, partitionTable([[0, 0, 0x10000, 0x200000]]));
+  await assert.rejects(flash(), /Unsupported AI Passport partition/);
+  assert(!fs.existsSync(written));
+  fs.writeFileSync(table, partitionTable([[1, 2, 0x9000, 0x6000], [0, 0, 0x10000, 0x300000]]));
+  await flash();
+  assert(fs.existsSync(written));
+});
+
 test('Passport installer writes only the compatible factory application and uninstalls its files', { timeout: 15000 }, async t => {
   const { home, state, env } = fixture(t);
   const tableFile = path.join(home, 'device-partitions.bin');

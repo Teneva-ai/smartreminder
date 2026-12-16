@@ -31,6 +31,12 @@ struct WirelessBoardStatus: Decodable {
     let wifiSaved: Bool
     var wifiSupported: Bool? = nil
     var usbUpdateSupported: Bool? = nil
+    var legacyUpgrade: String? = nil
+    var offersLegacyUpgrade: Bool {
+        guard model == .passport, usb, usbUpdateSupported == false, needsPairing != true,
+              legacyUpgrade == "ready" || legacyUpgrade == "bluetooth", let fw, UpdateCheck.valid(fw) else { return false }
+        return UpdateCheck.newer(FirmwareBoard.passport.version, than: fw)
+    }
     let needsPairing: Bool?
     let batteryPercent: Int?
     let batteryPower: String?
@@ -220,6 +226,7 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
     var onAction: ((Action) -> Void)?
     var onClose: (() -> Void)?
     var deviceName: ((String) -> String?)?
+    var onLegacyUpgrade: ((WirelessBoardStatus) -> Void)?
     var onBackup: ((String) -> Void)?
     var onTest: ((String) async -> Bool)?
     private var testTask: Task<Void, Never>?
@@ -227,7 +234,8 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
     private var serviceIssue: String?
     private let testButton = NSButton()
     var packageReady: ((FirmwareBoard) -> Bool)?
-    var firmwareTarget: ((FirmwareBoard, String) -> String?)?
+    var firmwareTarget: ((WirelessBoardStatus) -> String?)?
+    private var pairedBoard: WirelessBoardStatus?
     private let english: Bool
     private let heading = NSTextField(labelWithString: "")
     private let detail = NSTextField(wrappingLabelWithString: "")
@@ -241,6 +249,7 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
     private var detectedAt: Date?
     private(set) var attachmentID: UInt64?
     private var remaining = 0
+    private var migrationID: String?
     private var restartUntil = Date.distantPast
     private(set) var stage = GuideStage.connecting
     private(set) var action: Action?
@@ -313,7 +322,9 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         render()
     }
     @objc private func dismissGuide() {
-        if stage == .done, offerBackup, let device = serialDevice { onBackup?(device.id) }
+        if stage == .done, let board = pairedBoard, board.offersLegacyUpgrade {
+            if board.legacyUpgrade == "ready", !downloading { onLegacyUpgrade?(board) }
+        } else if stage == .done, offerBackup, let device = serialDevice { onBackup?(device.id) }
         else { window?.close() }
     }
     @objc private func proceed() { if let action { onAction?(action) } }
@@ -327,10 +338,15 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
     func downloaded(_ success: Bool) {
         downloading = false
         ready = success
+        if pairedBoard?.offersLegacyUpgrade == true {
+            testMessage = success ? text("固件已校验，请再次点「升级旧固件」。", "Firmware verified. Click Upgrade firmware again.")
+                                  : text("下载或校验失败，请检查网络后重试。", "Download or verification failed. Check your connection and retry.")
+        }
         firmwareMessage = success ? nil : text("下载或校验失败，请检查网络后重试。", "Download or verification failed. Check your connection and retry.")
         render()
     }
-    func flashed() {
+    func flashed(migrationID: String? = nil) {
+        self.migrationID = migrationID
         restartUntil = Date().addingTimeInterval(25)
         detectedAt = nil
         update(devices: [], count: 0, writing: false)
@@ -338,7 +354,7 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
 
     func update(devices: [SetupDevice]?, count: Int, writing: Bool, offerBackup: Bool = false,
                 progress: String? = nil, now: Date = Date(), attachmentID: UInt64? = nil,
-                serviceIssue: String? = nil) {
+                serviceIssue: String? = nil, board: WirelessBoardStatus? = nil) {
         self.serviceIssue = serviceIssue
         let changed = self.attachmentID != attachmentID
         if changed {
@@ -353,6 +369,7 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
             testTask = nil
             testMessage = nil
         }
+        if writing || (devices?.first != nil && devices?.first?.id != migrationID) { migrationID = nil }
         serialDevice = devices?.first
         if serialDevice != nil && !writing { restartUntil = .distantPast }
         let elapsed = now.timeIntervalSince(detectedAt ?? now)
@@ -364,6 +381,12 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
             selected = nil
             picker.selectItem(at: 0)
             firmwareMessage = nil
+        }
+        if next == .done, let device = serialDevice, let board, board.id == device.id,
+           board.model?.rawValue == device.board, board.usb, board.needsPairing != true {
+            pairedBoard = board
+        } else {
+            pairedBoard = nil
         }
         stage = next
         render()
@@ -382,7 +405,8 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
             hint = [deviceName?(device.id) ?? model?.name, String(device.id.suffix(4))].compactMap { $0 }.joined(separator: "  ·  ")
             if let version = device.reportedFirmware {
                 hint += text("  ·  固件 \(version)", "  ·  Firmware \(version)")
-                if let model, let target = firmwareTarget?(model, version) {
+                if let board = pairedBoard, board.usbUpdateSupported != false,
+                   board.onlineFirmware == version, let target = firmwareTarget?(board) {
                     hint += text("  ·  可更新至 \(target)", "  ·  Update to \(target)")
                 }
             } else {
@@ -447,9 +471,27 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         case .done:
             title = text("设备已配对", "Device paired")
             message = text("可以发送一条测试通知，在设备屏幕上确认。蓝牙或 Wi-Fi 连上后就可以拔线。", "Send a test notification and check the device screen. Unplug after Bluetooth or Wi-Fi connects.")
-            if offerBackup {
+            if pairedBoard?.wifiSupported == false {
+                message = pairedBoard?.bluetooth == true
+                    ? text("可发送测试通知。蓝牙连上后再拔线。", "Send a test notification. Unplug once Bluetooth connects.")
+                    : text("请保持 USB 连接，可发送测试通知。", "Keep USB connected to send a test notification.")
+            } else if offerBackup {
                 message = text("蓝牙连上后就可以拔线。备用 Wi-Fi 尚未配置，可现在设置，也可稍后在铃铛菜单设置。",
                                "Unplug once Bluetooth connects. You can set up backup Wi-Fi now or later in the bell menu.")
+            }
+            if let migrationID, let board = pairedBoard, board.id == migrationID, board.model == .passport,
+               board.usbUpdateSupported != false, device?.reportedFirmware == FirmwareBoard.passport.version {
+                title = text("固件已升级，设备已配对", "Firmware updated and device paired")
+            }
+            if let board = pairedBoard, board.offersLegacyUpgrade {
+                let version = FirmwareBoard.passport.version
+                message = board.legacyUpgrade == "ready"
+                    ? text("可通过蓝牙验证这台设备，然后用 USB 升级至 \(version)。请保持连接。也可以点「完成」稍后升级。",
+                           "Bluetooth verifies this device for a USB upgrade to \(version). Keep it connected, or choose Done to upgrade later.")
+                    : text("要升级旧固件，请保持 USB 连接，打开 Mac 蓝牙并等待这台设备连上。连接后即可升级。",
+                           "Leave USB connected and enable Bluetooth on this Mac. The upgrade will be available when this device connects.")
+            } else if pairedBoard?.usbUpdateSupported == false {
+                message += text("\n当前固件不支持 USB 验证，无法直接更新。", "\nUSB verification unavailable. Direct update disabled.")
             }
             if let testMessage { hint += "\n" + testMessage }
             action = .finish
@@ -457,6 +499,7 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         }
         let step = [.connecting, .unplugged, .multiple, .detecting].contains(stage) ? 0 :
             [.choose, .flashing, .restarting, .reconnect].contains(stage) ? 1 : 2
+        steps[1].stringValue = step == 2 ? text("2   已检测到固件", "2   Firmware found") : text("2   安装固件", "2   Firmware")
         for (index, label) in steps.enumerated() {
             label.textColor = index < step || stage == .done ? .systemGreen : (index == step ? .controlAccentColor : .secondaryLabelColor)
             label.layer?.backgroundColor = label.textColor?.withAlphaComponent(0.10).cgColor
@@ -474,9 +517,11 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         primary.title = button
         primary.isHidden = action == nil
         primary.keyEquivalent = action == .finish ? "\r" : ""
-        later.isHidden = stage == .done && !offerBackup
+        let legacy = stage == .done && pairedBoard?.offersLegacyUpgrade == true
+        later.isHidden = stage == .done && !offerBackup && !legacy
+        later.isEnabled = !legacy || (attachmentID != nil && pairedBoard?.legacyUpgrade == "ready" && !downloading && testTask == nil)
         later.keyEquivalent = stage == .done ? "" : "\u{1b}"
-        later.title = stage == .done ? text("设置备用 Wi-Fi…", "Set up backup Wi-Fi…") :
+        later.title = legacy ? text("升级旧固件…", "Upgrade firmware…") : stage == .done ? text("设置备用 Wi-Fi…", "Set up backup Wi-Fi…") :
             stage == .flashing ? text("后台运行", "Run in background") : text("稍后设置", "Set up later")
     }
 }

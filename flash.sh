@@ -8,6 +8,7 @@ board=waveshare-amoled-2.16
 bootstrap_python=${AGENTREMINDER_BOOTSTRAP_PYTHON:-python3}
 check=false
 menu_update=false
+mode=normal
 device_id=
 expected_firmware=
 lang=${AGENTREMINDER_LANG:-zh}
@@ -25,6 +26,7 @@ while (( $# )); do
     --baud) [[ ${2:-} =~ ^[0-9]+$ ]] || { usage >&2; exit 2; }; baud=$2; shift 2;;
     --lang) case "${2:-}" in zh|en) lang=$2;; *) usage >&2; exit 2;; esac; shift 2;;
     --check) check=true; shift;;
+    --legacy-passport) mode=legacy-passport; shift;;
     --menu-update) menu_update=true; shift;;
     --device-id) [[ ${2:-} =~ ^[0-9A-Fa-f]{12}$ ]] || { usage >&2; exit 2; }; device_id=$2; shift 2;;
     --expected-firmware) [[ ${2:-} =~ ^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$ ]] || { usage >&2; exit 2; }; expected_firmware=$2; shift 2;;
@@ -34,6 +36,11 @@ while (( $# )); do
 done
 
 if [[ -n "$device_id$expected_firmware" ]] && { ! "$menu_update" || [[ -z "$device_id" || -z "$expected_firmware" ]]; }; then
+  usage >&2
+  exit 2
+fi
+
+if [[ "$mode" == legacy-passport && ( "$board" != folotoy-passport || -z "$device_id" || -n "$port" ) ]]; then
   usage >&2
   exit 2
 fi
@@ -145,7 +152,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 if "$menu_update"; then
-  node "$host" firmware-prepare "$lang" "$device_id" "$board" "$port" "$expected_firmware"
+  node "$host" firmware-prepare "$lang" "$device_id" "$board" "$port" "$expected_firmware" "$mode"
 elif [[ -f "$host" ]] && command -v node >/dev/null; then
   if node "$host" stop --if-running; then
     restart_daemon=true
@@ -160,42 +167,74 @@ if [[ "$board" == folotoy-passport ]]; then
   table_dir="$(mktemp -d "${TMPDIR:-/tmp}/agentreminder-partitions.XXXXXXXX")"
   application="$image_dir/AgentReminder-AI-Passport-app.bin"
   say "正在检查 AI Passport 的分区表：$port" "Checking the AI Passport partition table on $port"
-  "${esptool[@]}" read_flash 0x8000 0x1000 "$table_dir/partitions.bin" --no-progress
-  "$bootstrap_python" - "$table_dir/partitions.bin" "$application" "$lang" <<'PY'
+  validator="$bootstrap_python"
+  if [[ "$mode" == legacy-passport ]]; then
+    validator="$python"
+  else
+    "${esptool[@]}" read_flash 0x8000 0x1000 "$table_dir/partitions.bin" --no-progress
+  fi
+  "$validator" - "$table_dir/partitions.bin" "$application" "$lang" "$mode" "$port" "$device_id" "$baud" <<'PY_PASSPORT'
 from hashlib import md5
 from pathlib import Path
 from struct import unpack
 import sys
 
-table = Path(sys.argv[1]).read_bytes()
-size = Path(sys.argv[2]).stat().st_size
-english = sys.argv[3] == 'en'
-partitions = []
-verified = False
-if len(table) == 0x1000:
-    for offset in range(0, 0xC00, 32):
-        record = table[offset:offset + 32]
-        if record[:16] == b'\xeb\xeb' + b'\xff' * 14:
-            padding = table[offset + 32:]
-            verified = record[16:] == md5(table[:offset]).digest() and padding == b'\xff' * len(padding)
-            break
-        magic, kind, subtype, start, length, _, flags = unpack('<HBBII16sI', record)
-        if (magic != 0x50AA or start < 0x9000 or length == 0 or start + length > 0x800000
-                or start % 0x1000 or length % 0x1000):
-            break
-        partitions.append((start, start + length, kind, subtype, flags))
+table_path, image, lang, mode, port, device_id, baud = sys.argv[1:]
+size = Path(image).stat().st_size
+english = lang == 'en'
 
-partitions.sort()
-apps = [(start, end, subtype, flags) for start, end, kind, subtype, flags in partitions if kind == 0]
-overlap = any(left[1] > right[0] for left, right in zip(partitions, partitions[1:]))
-if (not verified or overlap or len(apps) != 1 or apps[0][0] != 0x10000
-        or apps[0][1] < 0x310000 or apps[0][2:] != (0, 0)
-        or size > apps[0][1] - apps[0][0]):
-    sys.exit("Unsupported AI Passport partition layout. No firmware was written."
-             if english else "AI Passport 分区布局不兼容，本次没有写入固件。")
-PY
-  say "正在写入 AI Passport 的应用分区：$port" "Flashing the AI Passport application partition on $port"
-  "${esptool[@]}" write_flash -z --flash_mode keep --flash_freq keep --flash_size keep 0x10000 "$application"
+def validate(table):
+    partitions = []
+    verified = False
+    if len(table) == 0x1000:
+        for offset in range(0, 0xC00, 32):
+            record = table[offset:offset + 32]
+            if record[:16] == b'\xeb\xeb' + b'\xff' * 14:
+                padding = table[offset + 32:]
+                verified = record[16:] == md5(table[:offset]).digest() and padding == b'\xff' * len(padding)
+                break
+            magic, kind, subtype, start, length, _, flags = unpack('<HBBII16sI', record)
+            if (magic != 0x50AA or start < 0x9000 or length == 0 or start + length > 0x800000
+                    or start % 0x1000 or length % 0x1000):
+                break
+            partitions.append((start, start + length, kind, subtype, flags))
+
+    partitions.sort()
+    apps = [(start, end, subtype, flags) for start, end, kind, subtype, flags in partitions if kind == 0]
+    overlap = any(left[1] > right[0] for left, right in zip(partitions, partitions[1:]))
+    if (not verified or overlap or len(apps) != 1 or apps[0][0] != 0x10000
+            or apps[0][1] < 0x310000 or apps[0][2:] != (0, 0)
+            or size > apps[0][1] - apps[0][0]):
+        sys.exit("Unsupported AI Passport partition layout. No firmware was written."
+                 if english else "AI Passport 分区布局不兼容，本次没有写入固件。")
+
+if mode == 'legacy-passport':
+    import esptool
+    # Keep one open serial session from chip identification through write.
+    # ESP.getEfuseMac() formats the six base MAC bytes as a little-endian integer.
+    esp = esptool.detect_chip(port)
+    try:
+        if (esp.CHIP_NAME != 'ESP32-C3' or esp.secure_download_mode or esp.IS_STUB
+                or bytes(esp.read_mac())[::-1].hex() != device_id.lower()):
+            sys.exit("USB chip identity mismatch. Nothing written." if english else "USB 芯片与配对设备不符，未写入固件。")
+        esp.flash_spi_attach(0)
+        validate(esp.read_flash(0x8000, 0x1000))
+        print("Identity verified. Updating the application…" if english else "设备身份已核对，正在更新应用分区…", flush=True)
+        esptool.main(['--chip', 'esp32c3', '--port', port, '--baud', baud, '--after', 'hard_reset',
+                      'write_flash', '-z', '--flash_mode', 'keep', '--flash_freq', 'keep',
+                      '--flash_size', 'keep', '0x10000', image], esp=esp)
+    except BaseException:
+        esp.hard_reset()
+        raise
+    finally:
+        esp._port.close()
+else:
+    validate(Path(table_path).read_bytes())
+PY_PASSPORT
+  if [[ "$mode" != legacy-passport ]]; then
+    say "正在写入 AI Passport 的应用分区：$port" "Flashing the AI Passport application partition on $port"
+    "${esptool[@]}" write_flash -z --flash_mode keep --flash_freq keep --flash_size keep 0x10000 "$application"
+  fi
 else
   say "正在为微雪 ESP32-S3-Touch-AMOLED-2.16 刷机：$port" "Flashing Waveshare ESP32-S3-Touch-AMOLED-2.16 on $port"
   "${esptool[@]}" write_flash -z --flash_mode dio --flash_freq 80m --flash_size 16MB \

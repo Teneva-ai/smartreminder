@@ -346,6 +346,7 @@ private final class AccountKeyField: NSSecureTextField {
 }
 
 private struct FirmwareUpdate {
+    var migrationID: String? = nil
     let board: FirmwareBoard
     let directory: URL
     let process: Process
@@ -948,6 +949,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     entry.isEnabled = false
                     continue
                 }
+                if board.offersLegacyUpgrade {
+                    entry.title = label("升级旧固件…", "Upgrade legacy firmware…")
+                    entry.isEnabled = !deviceBusy && firmwareTargetMatches(board.id, model: model)
+                    continue
+                }
                 if board.usbUpdateSupported == false && board.needsPairing != true {
                     entry.title = label("当前固件不支持 USB 验证，无法直接更新", "USB verification unavailable. Direct update disabled.")
                     entry.isEnabled = false
@@ -1288,6 +1294,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private enum UpdateAction {
         case install(UpdateCheck.Release)
+        case guide
         case flash(WirelessBoardStatus)
         case instructions(UpdateCheck.Release)
     }
@@ -1315,11 +1322,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lines.append(label("无法读取 GitHub 版本，以下仅核对本机已有的固件。", "GitHub is unavailable. Only firmware already on this Mac was checked."))
         }
         let boards = inbox?.boards ?? []
+        var incompleteCheck = false
         var hasDeviceUpdate = false
         var needsUSB = false
         for board in boards {
             let name = board.displayName(english: english, alias: deviceNames.name(for: board.id))
             guard let version = board.onlineFirmware, let model = board.model else {
+                incompleteCheck = true
                 let reason = board.needsPairing == true ? label("需重新配对", "Pair again")
                     : board.transport == "offline" ? label("离线，连接后检查", "Offline, check after reconnecting")
                     : label("无法确认固件版本", "Firmware version unknown")
@@ -1327,7 +1336,14 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 continue
             }
             let current = name + "  " + version
+            if board.offersLegacyUpgrade && firmwareTargetMatches(board.id, model: model) {
+                hasDeviceUpdate = true
+                lines.append(current + " → " + model.version + label("  ·  需蓝牙验证和 USB 连接", "  ·  Requires Bluetooth and USB"))
+                add(label("打开升级向导…", "Open upgrade guide…"), .guide)
+                continue
+            }
             if board.usbUpdateSupported == false {
+                incompleteCheck = true
                 lines.append(current + label("  ·  不支持 USB 验证，无法直接更新", "  ·  USB verification unavailable. Direct update disabled."))
                 continue
             }
@@ -1373,6 +1389,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             alert.messageText = label("有可用更新", "Updates available")
         } else if result == nil {
             alert.messageText = label("无法检查在线更新", "Could not check online")
+        } else if incompleteCheck {
+            alert.messageText = label("更新检查结果", "Update check results")
         } else {
             alert.messageText = label("未发现可用更新", "No updates found")
         }
@@ -1402,6 +1420,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if let url = URL(string: "https://github.com/\(release.repository.rawValue)/tree/\(release.revision)") {
                     NSWorkspace.shared.open(url)
                 }
+            case .guide: showGuide()
             case .flash(let board):
                 guard let model = board.model, canFlash(board, model: model) else {
                     showAlert(label("设备状态已变化", "Device state changed"),
@@ -2339,7 +2358,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guide.update(devices: inbox?.setupDevices, count: attachments.count, writing: firmwareUpdate != nil,
                      offerBackup: board?.wifiSupported != false && board?.bluetooth == true && board?.wifiSaved == false,
                      progress: firmwareUpdate?.latestLines.last, attachmentID: attachments.count == 1 ? attachments.first : nil,
-                     serviceIssue: guideServiceIssue)
+                     serviceIssue: guideServiceIssue, board: board)
     }
 
     private func package(_ board: FirmwareBoard) throws -> FirmwarePackage {
@@ -2374,7 +2393,16 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return result.delivered == 1
             } catch { return false }
         }
-        controller.firmwareTarget = { [weak self] model, current in self?.updates.target(for: model, current: current) }
+        controller.onLegacyUpgrade = { [weak self] board in
+            guard let self, self.canMigrate(board) else { return }
+            guard let guide = self.guide, !self.deviceBusy else { return }
+            guard (try? self.package(.passport).ready) == true else {
+                self.downloadFirmware(.passport, guide: guide)
+                return
+            }
+            self.confirmFirmware(.passport, target: board)
+        }
+        controller.firmwareTarget = { [weak self] board in self?.updates.target(for: board) }
         controller.packageReady = { [weak self] board in (try? self?.package(board).ready) == true }
         controller.onClose = { [weak self] in self?.guide = nil; DialogDock.closed() }
         controller.onAction = { [weak self] action in self?.guideAction(action) }
@@ -2393,26 +2421,38 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let id = inbox?.setupDevices?.first?.id { pair(deviceID: id) }
         case .install(let board): confirmFirmware(board, target: nil)
         case .download(let board):
-            downloadingFirmware = true
-            guide.downloading = true
-            refreshGuide()
-            redraw()
-            Task {
-                defer { downloadingFirmware = false; redraw() }
-                do {
-                    let bundle = try package(board)
-                    guard let repository = installation.repository.flatMap(UpdateRepository.init(rawValue:)),
-                          let revision = installation.revision,
-                          revision.range(of: #"^[0-9a-f]{40}\z"#, options: .regularExpression) != nil else {
-                        throw URLError(.badURL)
-                    }
-                    try await bundle.restore { file in
-                        try await self.fetchUpdateMetadata(repository, "raw/\(revision)/\(file)", accept: "*/*")
-                    }
-                    guide.downloaded(bundle.ready)
-                } catch { guide.downloaded(false) }
-            }
+            downloadFirmware(board, guide: guide)
         }
+    }
+
+    private func downloadFirmware(_ board: FirmwareBoard, guide: DeviceGuideController) {
+        downloadingFirmware = true
+        guide.downloading = true
+        refreshGuide()
+        redraw()
+        Task {
+            defer { downloadingFirmware = false; redraw() }
+            do {
+                let bundle = try package(board)
+                guard let repository = installation.repository.flatMap(UpdateRepository.init(rawValue:)),
+                      let revision = installation.revision,
+                      revision.range(of: #"^[0-9a-f]{40}\z"#, options: .regularExpression) != nil else {
+                    throw URLError(.badURL)
+                }
+                try await bundle.restore { file in
+                    try await self.fetchUpdateMetadata(repository, "raw/\(revision)/\(file)", accept: "*/*")
+                }
+                guide.downloaded(bundle.ready)
+            } catch { guide.downloaded(false) }
+        }
+    }
+
+    private func canMigrate(_ board: WirelessBoardStatus) -> Bool {
+        guard board.offersLegacyUpgrade, board.legacyUpgrade == "ready",
+              let current = inbox?.boards?.first(where: { $0.id == board.id }),
+              current.offersLegacyUpgrade, current.legacyUpgrade == "ready", current.fw == board.fw,
+              guide?.attachmentID != nil, guide?.stage == .done else { return false }
+        return firmwareTargetMatches(board.id, model: .passport)
     }
 
     private func canFlash(_ board: WirelessBoardStatus, model: FirmwareBoard) -> Bool {
@@ -2424,6 +2464,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func updateFirmware(_ sender: NSMenuItem) {
         guard let board = selectedBoard(sender), let model = board.model else { return }
+        if board.offersLegacyUpgrade { showGuide(); return }
         if updates.packageUpdate(for: model) != nil && updates.target(for: board) != nil {
             checkForUpdates()
             return
@@ -2443,6 +2484,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let confirm = NSAlert()
         let name = target.map { $0.displayName(english: installation.language == "en", alias: deviceNames.name(for: $0.id)) }
+        let migrating = target?.offersLegacyUpgrade == true
         let originalAttachment = guide?.attachmentID
         let destination = name ?? board.name
         confirm.messageText = label("为 \(destination) 刷写固件 \(board.version)？",
@@ -2458,16 +2500,18 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             setup = label("首次安装前请备份原固件。只有分区兼容的设备才会写入应用。",
                           "Back up the original firmware before your first installation. The app is written only when the partition layout is compatible.")
         }
-        confirm.informativeText = usb + "\n\n" + setup
+        let migration = label("旧固件不支持 USB 验证。将通过已配对的蓝牙连接和芯片 ID 核对设备，只写入应用分区，保留配对和配置。重启后如设备提示配对，请在设备上确认。",
+                              "We’ll check the paired Bluetooth connection and chip ID, then write only the application partition, preserving settings and pairing data. Confirm pairing on the device if prompted after restart.")
+        confirm.informativeText = usb + "\n\n" + (migrating ? migration : setup)
         confirm.alertStyle = .warning
         confirm.addButton(withTitle: label("取消", "Cancel"))
         confirm.addButton(withTitle: label("开始刷写", "Start flashing"))
 
         guard DialogDock.run(confirm) == .alertSecondButtonReturn else { return }
-        let valid = target.map { canFlash($0, model: board) }
+        let valid = target.map { migrating ? canMigrate($0) : canFlash($0, model: board) }
             ?? (guide?.action == .install(board) && self.inbox?.setupDevices?.isEmpty == true)
         let attachments = attachedEspressifIDs()
-        guard valid, attachments.count == 1, target != nil || originalAttachment == attachments.first, !deviceBusy, self.inbox?.approvals.isEmpty == true,
+        guard valid, attachments.count == 1, (target != nil && !migrating) || originalAttachment == attachments.first, !deviceBusy, self.inbox?.approvals.isEmpty == true,
               self.inbox?.canUpdateFirmware == true else {
             showAlert(label("设备状态已变化", "Device state changed"),
                       label("请检查 USB 连接后重试。", "Check the USB connection and retry."))
@@ -2492,11 +2536,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
             arguments += ["--device-id", target.id, "--expected-firmware", version]
+            if target.offersLegacyUpgrade { arguments.append("--legacy-passport") }
         }
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("agentreminder-update-" + UUID().uuidString, isDirectory: true)
         let process = Process()
-        let update = FirmwareUpdate(board: board, directory: directory, process: process)
+        let update = FirmwareUpdate(migrationID: target?.offersLegacyUpgrade == true ? target?.id : nil,
+                                    board: board, directory: directory, process: process)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                     attributes: [.posixPermissions: 0o700])
@@ -2532,7 +2578,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
         redraw()
         if code == 0 {
-            if let guide { guide.flashed(); return }
+            if let guide { guide.flashed(migrationID: update.migrationID); return }
             showAlert(label("固件刷写完成", "Firmware flashed"),
                       label("\(update.board.name) 正在重启。首次安装请保持 USB 连接，按设备提示确认配对。",
                             "\(update.board.name) is restarting. For a first installation, keep USB connected and confirm pairing on the device."))
