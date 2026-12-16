@@ -26,7 +26,12 @@ The candidate retains the unreleased Waveshare 0.3.36 and Passport 0.3.51 versio
 - Restored the installed 0.6.1 menu and daemon. Verified the original pairing records, voice preference, all six notification IDs and read states, BLE on both boards, authenticated USB on Waveshare and the Tailnet listener. The installed version does not enable local voice replies.
 - The tested menu package digest began with `1ac7f340f15b`. The follow-up candidate (`523caac8ba52`) maps an active writer at resume to the busy hint. Its regression test checks that the service does not start a turn. This change was tested in software only. All 131 Node tests passed. Both device builds, 15 native C++ programs, font rendering, Swift updates, bilingual AppKit fixtures and isolated migration passed before the busy hint change.
 
-Remaining hardware checks include full-length capture and release, touch after rotation and approval controls on Waveshare. A live Mac upgrade with both prompts and verification of the published signed feed are still pending.
+### Final acceptance follow-up
+
+- A real, isolated 0.6.2 menu and daemon used the 0.6.3 installer with local substitutes for the network downloads. Verified the pre-install summary and Later, then Install Update. Launch Services opened the replacement app, the new daemon reported 0.6.3 and the bilingual package showed the Chinese post-upgrade summary. The isolated configuration was unchanged. Public discovery must be verified after publishing.
+- The tester verified touch alignment after rotating Waveshare and returned to landscape. Two initial approval tests on host 0.6.1 both returned allow. With the physical positions called out, the right key and the on-screen handoff both returned skip, and left returned deny. Repeating the original middle-then-right sequence on host 0.6.3 returned allow then skip over BLE. The initial result did not recur and its cause was not established.
+- Sliding off the touchscreen recording control cancelled without adding a turn. Physical right-key recording reached 120,000 ADPCM bytes (30 seconds). The existing conversation was held by the desktop process, the device displayed the busy hint, and no audio turn was added. The longest clip verified inside a Waveshare destination conversation remains 27.92 seconds. The temporary voice test was restricted to one board and one existing test thread. The installed service, pairing, notification state, BLE and Tailnet listener were restored.
+- The release package and both independent firmware bundles passed checksum verification. The final release checks passed for 131 Node tests, 15 native firmware tests, bilingual AppKit menus and migration.
 
 ## 0.6.3 build 50 release candidate before hardware acceptance — 2026-12-16
 
