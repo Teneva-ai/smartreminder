@@ -52,6 +52,11 @@ struct DeviceSetupTest {
                 board.model == .waveshare ? "0.4.0" : "0.3.33"
             }
             let content = guide.window!.contentView!
+            var openedHelp = false
+            guide.onHelp = { openedHelp = true }
+            let help = content.subviews.compactMap { $0 as? NSButton }.first { $0.bezelStyle == .helpButton }!
+            help.performClick(nil)
+            precondition(openedHelp && guide.stage == .connecting)
             let picker = content.subviews.compactMap { $0 as? NSPopUpButton }.first!
             var testIDs: [String] = []
             guide.onTest = { id in testIDs.append(id); return testIDs.count == 1 }
@@ -139,14 +144,21 @@ struct DeviceSetupTest {
                 $0.stringValue.contains(english ? "Firmware updated" : "固件已升级")
             })
             var online = status
-            online.fw = "0.3.34"
+            for (version, button) in [("0.3.35", english ? "right button" : "右键"),
+                                      ("0.3.36", english ? "middle button" : "中键")] {
+                online.fw = version
+                let d = SetupDevice(id: status.id, board: FirmwareBoard.waveshare.rawValue, fw: version, phase: "confirm")
+                guide.update(devices: [d], count: 1, writing: false, board: online)
+                precondition(content.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains(button) })
+            }
+            online.fw = "0.3.35"
             for phase in ["confirm", "retry", "syncing", "paired"] {
-                let d = SetupDevice(id: status.id, board: FirmwareBoard.waveshare.rawValue, fw: "0.3.34", phase: phase)
+                let d = SetupDevice(id: status.id, board: FirmwareBoard.waveshare.rawValue, fw: "0.3.35", phase: phase)
                 guide.update(devices: [d], count: 1, writing: false, board: online)
                 precondition(guide.action == (phase == "paired" ? .finish : phase == "retry" ? .pair : nil))
                 precondition(picker.isHidden)
                 precondition(content.subviews.compactMap { $0 as? NSTextField }.contains {
-                    $0.stringValue.contains(english ? "Firmware 0.3.34" : "固件 0.3.34") && $0.stringValue.contains("0.4.0") == (phase == "paired")
+                    $0.stringValue.contains(english ? "Firmware 0.3.35" : "固件 0.3.35") && $0.stringValue.contains("0.4.0") == (phase == "paired")
                 })
                 let done = content.subviews.compactMap { $0 as? NSButton }.contains { !$0.isHidden && $0.keyEquivalent == "\r" }
                 precondition(done == (phase == "paired"))

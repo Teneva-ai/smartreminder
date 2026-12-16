@@ -8,6 +8,7 @@ import CryptoKit
 import Security
 
 private struct Installation: Decodable {
+    var previousVersion: String? = nil
     let node: String
     let python: String?
     let revision: String?
@@ -254,6 +255,7 @@ private struct WifiSetupNotice: Decodable {
     let enrollment: Bool?
 }
 private struct Inbox: Decodable {
+    var serviceVersion: String? = nil
     let wifiSetupNotice: WifiSetupNotice?
     let passports: [WirelessBoardStatus]?
     let setupDevices: [SetupDevice]?
@@ -284,6 +286,7 @@ private struct Inbox: Decodable {
     let tailnetError: Bool?
     let canManageIntegrations: Bool?
     let agentIntegrations: [String: String]?
+    var codexVoiceReplies: Bool? = nil
     let canManageSleepPrevention: Bool?
     let sleepPrevention: SleepPrevention?
 }
@@ -347,6 +350,8 @@ private final class AccountKeyField: NSSecureTextField {
 
 private struct FirmwareUpdate {
     var migrationID: String? = nil
+    let targetID: String?
+    let previous: String?
     let board: FirmwareBoard
     let directory: URL
     let process: Process
@@ -370,6 +375,7 @@ private struct FirmwareUpdate {
 private enum DialogDock {
     private static var modalDepth = 0
     private static weak var settings: NSWindow?
+    static weak var help: NSWindow?
 
     private static let bellIcon: NSImage = {
         let image = NSImage(size: NSSize(width: 512, height: 512))
@@ -385,7 +391,7 @@ private enum DialogDock {
     }()
 
     static func update(presenting: Bool = false) {
-        let visible = presenting || WifiSetupPresentation.showDock(modal: modalDepth > 0,
+        let visible = presenting || help?.isVisible == true || help?.isMiniaturized == true || WifiSetupPresentation.showDock(modal: modalDepth > 0,
             visible: settings?.isVisible == true, minimized: settings?.isMiniaturized == true)
         let policy: NSApplication.ActivationPolicy = visible ? .regular : .accessory
         if NSApp.activationPolicy() != policy {
@@ -486,7 +492,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var initTailnetOnLaunch = ProcessInfo.processInfo.arguments.contains("--init-tailnet")
     private var trackingMenu = false
     private var firmwareUpdate: FirmwareUpdate?
+    private var verifyingFirmware: FirmwareVerification?
     private var guide: DeviceGuideController?
+    private var helpController: HelpController?
     private var checkedGuide = false
     private var guideHint: NSMenuItem?
     private var downloadingFirmware = false
@@ -598,7 +606,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 request.setValue(String(ProcessInfo.processInfo.processIdentifier), forHTTPHeaderField: "X-AgentReminder-Menu-Pid")
                 if trackingMenu { request.setValue("1", forHTTPHeaderField: "X-AgentReminder-Menu-Open") }
             }
-        } else if requireSetup || ["pair", "agent-integrations", "sleep-prevention", "inbox/decision"].contains(path) {
+        } else if requireSetup || ["pair", "agent-integrations", "codex-voice", "sleep-prevention", "inbox/decision"].contains(path) {
             let token = try String(contentsOf: tokenFile, encoding: .utf8)
             request.setValue(token.trimmingCharacters(in: .whitespacesAndNewlines), forHTTPHeaderField: "X-AgentReminder-Setup")
         }
@@ -632,6 +640,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task {
             defer { refreshing = false }
             do {
+                let verification = verifyingFirmware
                 inbox = try await request("inbox")
                 if inbox?.tailnetConfigured == false {
                     hubAccount?.connect(in: hubFile.deletingLastPathComponent())
@@ -642,6 +651,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     checkUpdates(manual: false)
                 }
                 refreshGuide()
+                if verification != nil { checkFirmwareRestart() }
+                presentUpgradeNoticeIfReady()
                 if let notice = inbox?.wifiSetupNotice, notice.id != shownWifiSetupNotice, firmwareUpdate == nil {
                     shownWifiSetupNotice = notice.id
                     let board = inbox?.boards?.first { $0.id == notice.deviceId }
@@ -666,6 +677,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             catch {
                 inbox = nil
+                checkFirmwareRestart()
                 if error is DecodingError || (error as? URLError)?.code == .badServerResponse {
                     let port = installation.endpoint.port ?? 47321
                     connectionFailure = label("本机端口 \(port) 响应异常，请检查端口占用或服务版本",
@@ -874,7 +886,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         row.toolTip = details.isEmpty ? nil : details.joined(separator: " · ")
     }
 
-    private var deviceBusy: Bool { pairing || downloadingFirmware || firmwareUpdate != nil }
+    private var deviceBusy: Bool { pairing || downloadingFirmware || firmwareUpdate != nil || verifyingFirmware != nil }
 
     private func addDevices(_ inbox: Inbox) {
         let boards = inbox.boards ?? []
@@ -908,6 +920,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let line = update.latestLines.last {
                 menu.addItem(action(String(line.prefix(100)), enabled: false))
             }
+        } else if let pending = verifyingFirmware {
+            menu.addItem(action(label("等待设备重启并核对固件 \(pending.model.version)",
+                                      "Waiting for restart to verify firmware \(pending.model.version)"), enabled: false))
         } else if pairing {
             menu.addItem(action(label("配对中，请按设备提示确认", "Pairing… Check your device"), enabled: false))
         }
@@ -1155,9 +1170,31 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         let settings = submenu(action(label("设置", "Settings")), in: menu)
         addSettings(to: settings)
+        settings.addItem(action(label("检查设备固件…", "Check device firmware…"), #selector(checkDeviceFirmware),
+                                enabled: !deviceBusy && !installingUpdate))
+        settings.addItem(action(label("本版新功能…", "What’s new…"), #selector(showChanges)))
         addUpdateCheck(to: updates.available == nil && !updates.hasPackageUpdate ? settings : menu)
+        menu.addItem(action(label("帮助…", "Help…"), #selector(openHelp)))
         menu.addItem(action(label("退出菜单栏应用", "Quit menu bar app"), #selector(quit),
                             enabled: applicationShouldTerminate(NSApp) == .terminateNow))
+    }
+
+    @objc private func openHelp() { presentHelp(pairing: false) }
+
+    private func presentHelp(pairing: Bool) {
+        let controller = helpController ?? HelpController(english: installation.language == "en")
+        helpController = controller
+        controller.onClose = { [weak self] in
+            self?.helpController = nil
+            DialogDock.help = nil
+            DispatchQueue.main.async { DialogDock.update() }
+        }
+        if pairing { controller.openPairing() }
+        guard let window = controller.window else { return }
+        DialogDock.help = window
+        DialogDock.update(presenting: true)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
     }
 
     private func addSettings(to menu: NSMenu) {
@@ -1172,6 +1209,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sleep.state = prevention.active ? .on : .mixed
         }
         menu.addItem(sleep)
+        if let enabled = inbox?.codexVoiceReplies {
+            let voice = action(label("Codex 语音回复（试用）", "Codex voice replies (preview)"), #selector(toggleVoiceReplies))
+            voice.state = enabled ? .on : .off
+            menu.addItem(voice)
+        }
         let login = action(label("登录时启动", "Launch at login"), #selector(toggleLoginItem))
         switch SMAppService.mainApp.status {
         case .enabled: login.state = .on
@@ -1209,6 +1251,30 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         redraw()
     }
     @objc private func quit() { NSApp.terminate(nil) }
+
+    @objc private func toggleVoiceReplies() {
+        guard let enabled = inbox?.codexVoiceReplies else { return }
+        if !enabled {
+            let alert = NSAlert()
+            alert.messageText = label("允许配对设备回复本机 Codex 会话？", "Allow paired devices to reply to Codex on this Mac?")
+            alert.informativeText = label("在设备上按住录音键时会将音频暂存到本机内存，松开即发送到原会话，以只读方式处理。此 Mac 保存最近 10 条通知中的 Codex 对话名称、编号和来源，关闭后删除。回复记录不保存录音或通知正文。", "Both devices stream audio to Mac memory while held. Releasing the key sends it to the original thread in read-only mode. This Mac saves Codex conversation names, IDs and sources from the last ten notifications until disabled. Reply history excludes audio and message bodies.")
+            alert.addButton(withTitle: label("取消", "Cancel"))
+            alert.addButton(withTitle: label("启用", "Enable"))
+            guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
+        }
+        saveVoiceSettings(enabled: !enabled)
+    }
+
+    private func saveVoiceSettings(enabled: Bool) {
+        Task {
+            do {
+                let body = try JSONEncoder().encode(["enabled": enabled])
+                let result: ReadResult = try await request("codex-voice", method: "POST", body: body)
+                guard result.ok else { throw URLError(.badServerResponse) }
+                refresh()
+            } catch { showAlert("Codex", error.localizedDescription) }
+        }
+    }
 
     @objc private func toggleSleepPrevention() {
         guard inbox?.canManageSleepPrevention == true, let prevention = inbox?.sleepPrevention,
@@ -1292,6 +1358,42 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func checkForUpdates() { checkUpdates(manual: true) }
 
+    private func presentUpgradeNoticeIfReady() {
+        guard !serviceNeedsStartup, starting == nil, !trackingMenu, !deviceBusy, !installingUpdate,
+              NSApp.modalWindow == nil, guide == nil, inbox?.approvals.isEmpty == true,
+              updates.takeUpgradeNotice(from: installation.previousVersion, running: inbox?.serviceVersion)
+        else { return }
+        showChanges()
+    }
+
+    @objc private func showChanges() {
+        let english = installation.language == "en"
+        let alert = NSAlert()
+        alert.messageText = label("SmartReminder \(updates.installed) 新功能", "What’s new in SmartReminder \(updates.installed)")
+        var lines = [updates.notes.text(version: updates.installed, english: english)].compactMap { $0 }
+        let boards = inbox?.boards ?? []
+        for board in boards {
+            guard let model = board.model else { continue }
+            let name = board.displayName(english: english, alias: deviceNames.name(for: board.id))
+            guard let current = board.onlineFirmware else {
+                lines.append(name + label(" · 请连接设备并完成配对后检查固件。", " · Connect and pair to check firmware."))
+                continue
+            }
+            if UpdateCheck.newer(model.version, than: current) {
+                lines.append(name + "  " + current + " → " + model.version +
+                             label(" · 请连接 USB 单独升级。", " · Connect USB to upgrade separately."))
+            } else {
+                lines.append(name + "  " + current + label(" · 已满足语音固件要求。", " · Meets the voice firmware requirement."))
+            }
+        }
+        lines.append(label("支持 AI Passport 0.3.50 起、微雪 0.3.36 起。使用支持音频的 Codex 模型，在「设置」中开启「Codex 语音回复（试用）」。其他电脑的通知只读。",
+                           "Use AI Passport 0.3.50+ or Waveshare 0.3.36+ with an audio-capable Codex model. Turn on Settings → Codex voice replies (preview). Notifications from other computers are read-only."))
+        alert.informativeText = lines.joined(separator: "\n\n")
+        alert.addButton(withTitle: label("好", "OK"))
+        alert.addButton(withTitle: label("检查设备固件…", "Check device firmware…"))
+        if DialogDock.run(alert) == .alertSecondButtonReturn { checkDeviceFirmware() }
+    }
+
     private enum UpdateAction {
         case install(UpdateCheck.Release)
         case guide
@@ -1301,7 +1403,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // Only a fresh result can authorize a download. A failed request still lets
     // the user inspect and apply a verified firmware package already on this Mac.
-    private func updateSummary(_ result: UpdateCheck.Release?) -> (NSAlert, [UpdateAction]) {
+    private func updateSummary(_ result: UpdateCheck.Release?, localCheck: Bool = false) -> (NSAlert, [UpdateAction]) {
         let alert = NSAlert()
         var actions: [UpdateAction] = []
         var lines: [String] = []
@@ -1317,14 +1419,28 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let mac = label("Mac 服务", "Mac service") + "  " + updates.installed
         if let result {
             lines.append(appUpdate ? mac + " → " + result.version : mac + "  ·  " +
-                (result.version == updates.installed ? label("已是最新", "Up to date") : "GitHub " + result.version))
+                (result.version == updates.installed ? label("已是最新", "Up to date") : "SmartReminder " + result.version))
+            if appUpdate, let text = result.notes.text(version: result.version, english: english) {
+                lines.append(text)
+            }
+        } else if localCheck {
+            lines.append(label("对比设备当前版本和本机固件包。写入前会再次确认。",
+                               "Comparing device versions with this Mac’s firmware packages. Flashing requires confirmation."))
         } else {
-            lines.append(label("无法读取 GitHub 版本，以下仅核对本机已有的固件。", "GitHub is unavailable. Only firmware already on this Mac was checked."))
+            lines.append(label("无法读取在线版本，以下仅核对本机已有的固件。", "Update service unavailable. Only firmware already on this Mac was checked."))
         }
         let boards = inbox?.boards ?? []
         var incompleteCheck = false
         var hasDeviceUpdate = false
         var needsUSB = false
+        var described = Set<FirmwareBoard>()
+        func describe(_ model: FirmwareBoard, _ version: String) {
+            guard described.insert(model).inserted else { return }
+            let notes = version == model.version ? updates.notes : result?.notes
+            if let text = notes?.text(for: model, version: version, english: english) {
+                lines.append(text)
+            }
+        }
         for board in boards {
             let name = board.displayName(english: english, alias: deviceNames.name(for: board.id))
             guard let version = board.onlineFirmware, let model = board.model else {
@@ -1339,6 +1455,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if board.offersLegacyUpgrade && firmwareTargetMatches(board.id, model: model) {
                 hasDeviceUpdate = true
                 lines.append(current + " → " + model.version + label("  ·  需蓝牙验证和 USB 连接", "  ·  Requires Bluetooth and USB"))
+                describe(model, model.version)
                 add(label("打开升级向导…", "Open upgrade guide…"), .guide)
                 continue
             }
@@ -1350,6 +1467,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let target = updates.target(for: board, localOnly: result == nil) {
                 hasDeviceUpdate = true
                 lines.append(current + " → " + target)
+                describe(model, target)
                 if target == model.version {
                     if firmwareTargetMatches(board.id, model: model) {
                         if !deviceBusy && inbox?.canUpdateFirmware == true && inbox?.approvals.isEmpty == true {
@@ -1366,8 +1484,18 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         if inbox == nil { lines.append(label("本机服务未连接，暂时无法检查设备。", "Local service unavailable. Devices could not be checked.")) }
-        else if boards.isEmpty { lines.append(label("暂无已配对设备。", "No paired devices.")) }
-        if needsUSB {
+        else if boards.isEmpty {
+            lines.append(label("暂无已配对设备。用 USB 数据线接入一台设备，从「添加设备」检查或安装固件，再确认配对。",
+                               "No paired devices. Connect one board with a USB data cable. Use Add device to check or install firmware and confirm pairing."))
+        }
+        if localCheck, let inbox, !deviceBusy, inbox.approvals.isEmpty,
+           boards.isEmpty || inbox.setupDevices?.contains(where: { $0.phase != "paired" }) == true {
+            add(guideTitle(inbox), .guide)
+        }
+        if (inbox?.setupDevices?.count ?? 0) > 1 {
+            lines.append(label("检测到多台 USB 设备。可分别查看版本，刷写时请只连接目标设备。",
+                               "Multiple USB devices detected. You can compare versions now. Connect only the target before flashing."))
+        } else if needsUSB {
             lines.append(label("请用 USB 只连接一台待更新设备，然后从设备菜单更新。", "Connect one target by USB, then update it from its device menu."))
         }
         if let result, install {
@@ -1375,6 +1503,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let name = model == .waveshare ? label("微雪", "Waveshare") : "AI Passport"
                 if let version = updates.packageUpdate(for: model) {
                     lines.append(label("\(name) 固件包  \(model.version) → \(version)", "\(name) package  \(model.version) → \(version)"))
+                    describe(model, version)
                 }
             }
             lines.append(packages.isEmpty
@@ -1385,7 +1514,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add(title, .install(result))
             add(label("查看安装说明", "View installation instructions"), .instructions(result))
         }
-        if install || hasDeviceUpdate {
+        if localCheck {
+            alert.messageText = hasDeviceUpdate ? label("有可用固件", "Firmware available") : label("设备固件检查", "Device firmware check")
+        } else if install || hasDeviceUpdate {
             alert.messageText = label("有可用更新", "Updates available")
         } else if result == nil {
             alert.messageText = label("无法检查在线更新", "Could not check online")
@@ -1411,30 +1542,38 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             updates.record(result)
             guard manual else { return }
-            let (alert, actions) = updateSummary(result)
-            let index = DialogDock.run(alert).rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue - 1
-            guard actions.indices.contains(index) else { return }
-            switch actions[index] {
-            case .install(let release): await installUpdate(release)
-            case .instructions(let release):
-                if let url = URL(string: "https://github.com/\(release.repository.rawValue)/tree/\(release.revision)") {
-                    NSWorkspace.shared.open(url)
-                }
-            case .guide: showGuide()
-            case .flash(let board):
-                guard let model = board.model, canFlash(board, model: model) else {
-                    showAlert(label("设备状态已变化", "Device state changed"),
-                              label("请检查 USB 连接后重试。", "Check the USB connection and retry."))
-                    return
-                }
-                confirmFirmware(model, target: board)
+            await presentUpdates(result)
+        }
+    }
+
+    @objc private func checkDeviceFirmware() {
+        Task { await presentUpdates(nil, localCheck: true) }
+    }
+
+    private func presentUpdates(_ result: UpdateCheck.Release?, localCheck: Bool = false) async {
+        let (alert, actions) = updateSummary(result, localCheck: localCheck)
+        let index = DialogDock.run(alert).rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue - 1
+        guard actions.indices.contains(index) else { return }
+        switch actions[index] {
+        case .install(let release): await installUpdate(release)
+        case .instructions(let release):
+            if let url = URL(string: "https://github.com/\(release.repository.rawValue)/tree/\(release.revision)") {
+                NSWorkspace.shared.open(url)
             }
+        case .guide: showGuide()
+        case .flash(let board):
+            guard let model = board.model, canFlash(board, model: model) else {
+                showAlert(label("设备状态已变化", "Device state changed"),
+                          label("请检查 USB 连接后重试。", "Check the USB connection and retry."))
+                return
+            }
+            confirmFirmware(model, target: board)
         }
     }
 
     private func installUpdate(_ release: UpdateCheck.Release) async {
         guard !installingUpdate else { return }
-        guard firmwareUpdate == nil, !downloadingFirmware, !pairing, !configuringCodex, !hubBusy,
+        guard !deviceBusy, !configuringCodex, !hubBusy,
               updatingHookAgents.isEmpty, inbox?.approvals.isEmpty != false else {
             showAlert(label("暂时无法安装更新", "Update is temporarily unavailable"),
                       label("请先完成当前操作和待审批事项，再重试。", "Finish active operations and pending approvals, then try again."))
@@ -1479,6 +1618,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let output = try FileHandle(forWritingTo: log)
         defer { try? output.close() }
         var environment = installation.processEnvironment
+        if release.notes.text(version: release.version, english: installation.language == "en") != nil {
+            environment["SMARTREMINDER_REVIEWED_REVISION"] = release.revision
+        }
         if installation.usesDefaultStateDirectory { environment.removeValue(forKey: "AGENTREMINDER_HOME") }
         return try await withCheckedThrowingContinuation { continuation in
             let process = Process()
@@ -2379,6 +2521,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         wifiSettings?.window?.close()
         let controller = DeviceGuideController(english: installation.language == "en")
         guide = controller
+        controller.onHelp = { [weak self] in self?.presentHelp(pairing: true) }
         controller.deviceName = { [weak self] in self?.deviceNames.name(for: $0) }
         controller.onBackup = { [weak self] id in
             self?.presentWifiSettings(deviceID: id, optionalBackup: true, manualPairing: true)
@@ -2440,7 +2583,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     throw URLError(.badURL)
                 }
                 try await bundle.restore { file in
-                    try await self.fetchUpdateMetadata(repository, "raw/\(revision)/\(file)", accept: "*/*")
+                    try await self.fetchUpdateMetadata(repository, "releases/\(revision)/\(file)", accept: "*/*")
                 }
                 guide.downloaded(bundle.ready)
             } catch { guide.downloaded(false) }
@@ -2474,7 +2617,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func confirmFirmware(_ board: FirmwareBoard, target: WirelessBoardStatus?) {
-        guard firmwareUpdate == nil, !downloadingFirmware, !pairing,
+        guard !deviceBusy, !installingUpdate,
               let inbox, inbox.canUpdateFirmware == true else { return }
         guard inbox.approvals.isEmpty else {
             showAlert(label("有待审批的请求", "Pending approvals"),
@@ -2502,7 +2645,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let migration = label("旧固件不支持 USB 验证。将通过已配对的蓝牙连接和芯片 ID 核对设备，只写入应用分区，保留配对和配置。重启后如设备提示配对，请在设备上确认。",
                               "We’ll check the paired Bluetooth connection and chip ID, then write only the application partition, preserving settings and pairing data. Confirm pairing on the device if prompted after restart.")
-        confirm.informativeText = usb + "\n\n" + (migrating ? migration : setup)
+        let version = target?.onlineFirmware.map { $0 == board.version
+            ? label("重新安装相同版本，功能不变。", "Reinstalling the same version. Features will stay the same.")
+            : $0 + " → " + board.version }
+        let changes = updates.notes.text(for: board, version: board.version, english: installation.language == "en")
+        confirm.informativeText = [version, changes, usb, migrating ? migration : setup].compactMap { $0 }.joined(separator: "\n\n")
         confirm.alertStyle = .warning
         confirm.addButton(withTitle: label("取消", "Cancel"))
         confirm.addButton(withTitle: label("开始刷写", "Start flashing"))
@@ -2542,6 +2689,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .appendingPathComponent("agentreminder-update-" + UUID().uuidString, isDirectory: true)
         let process = Process()
         let update = FirmwareUpdate(migrationID: target?.offersLegacyUpgrade == true ? target?.id : nil,
+                                    targetID: target?.id, previous: target?.onlineFirmware,
                                     board: board, directory: directory, process: process)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -2575,11 +2723,16 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let details = update.latestLines.suffix(10).joined(separator: "\n")
         firmwareUpdate = nil
         try? FileManager.default.removeItem(at: update.directory)
+        if code == 0, let id = update.targetID {
+            verifyingFirmware = FirmwareVerification(id: id, model: update.board, previous: update.previous,
+                                                     deadline: Date().addingTimeInterval(45))
+        }
         refresh()
         redraw()
         if code == 0 {
             if let guide { guide.flashed(migrationID: update.migrationID); return }
-            showAlert(label("固件刷写完成", "Firmware flashed"),
+            if verifyingFirmware != nil { return }
+            showAlert(label("固件已写入，等待重启", "Firmware written. Waiting for restart"),
                       label("\(update.board.name) 正在重启。首次安装请保持 USB 连接，按设备提示确认配对。",
                             "\(update.board.name) is restarting. For a first installation, keep USB connected and confirm pairing on the device."))
         } else {
@@ -2587,13 +2740,38 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func checkFirmwareRestart() {
+        guard let pending = verifyingFirmware, !trackingMenu, NSApp.modalWindow == nil,
+              inbox?.approvals.isEmpty != false else { return }
+        let result = pending.result(devices: inbox?.setupDevices, now: Date())
+        guard result != .waiting else { return }
+        verifyingFirmware = nil
+        let model = pending.model
+        let target = model.name + "  " + model.version
+        if result == .timedOut {
+            showAlert(label("固件已写入，尚未确认版本", "Firmware written. Version unconfirmed"),
+                      target + "\n\n" + label("请重新连接原设备的 USB 数据线，完成配对，再到「设置 → 检查设备固件」核对版本。请勿直接重复刷写。",
+                                               "Reconnect the original board by USB, finish pairing and use Settings → Check device firmware. Check the version before flashing again."))
+            return
+        }
+        let version = pending.previous.map { $0 + " → " + model.version } ?? model.version
+        let changes = updates.notes.text(for: model, version: model.version, english: installation.language == "en")
+        let next = label("请从铃铛菜单发送测试通知，在设备上确认。", "Send a test notification from the bell and check the device.")
+        showAlert(label("已确认固件版本", "Firmware version verified"),
+                  [model.name + "  " + version, changes, next].compactMap { $0 }.joined(separator: "\n\n"))
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if let modal = sender.modalWindow {
             modal.makeKeyAndOrderFront(nil)
+        } else if let window = helpController?.window, window.isMiniaturized || window.isKeyWindow {
+            openHelp()
         } else if let window = guide?.window {
             DialogDock.present(window)
         } else if let window = wifiSettings?.window, window.isVisible || window.isMiniaturized {
             DialogDock.present(window)
+        } else if helpController != nil {
+            openHelp()
         } else {
             showWifiSettings()
         }

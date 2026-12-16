@@ -2,8 +2,35 @@
 
 [简体中文](README.md)
 
-
 View agent notifications and pending approvals from the Mac menu bar. Pair a Waveshare ESP32-S3-Touch-AMOLED-2.16 or FoloToy AI Passport to receive cards, respond to approvals, and answer two-option questions on the device.
+
+## What changes in 0.6.3
+
+[Bilingual release notes](docs/release-0.6.3.md#english) · [Operating guide](host/help.en.md) · [中文帮助](host/help.zh.md)
+
+| Component | What you get | What to do |
+| --- | --- | --- |
+| Mac service 0.6.3 | Offline help, release summaries, local firmware checks and signed updates from updates.teneva.ai | Open the bell and check for updates. After reopening, choose **Settings → What’s new** to review the changes. |
+| AI Passport 0.3.51 | Ten cards, unread count, automatic read status, paged details and local Codex voice replies | Upgrade separately over USB. Enable voice in the Mac settings if you want it. |
+| Waveshare 0.3.36 | The same history, settings, approvals and local Codex voice controls as Passport, plus touch | Upgrade separately. Middle now accepts pairing and approvals. Right returns an approval to the Mac. |
+
+Local notifications, approvals and voice replies work without a Teneva account. Multi-Mac sync is optional. Voice replies are limited to the paired Mac.
+
+## Help and troubleshooting
+
+Open **Bell → Help** for offline instructions. Search by topic or message, then clear the search to restore all ten topics. The **?** button in Device setup opens the pairing instructions. Help works even when the local service is disconnected.
+
+| Symptom | First step |
+| --- | --- |
+| No board or account | Choose Set up later and try Settings → Send test notification. Local use needs no sign-in. |
+| Bell missing after installation | Open `~/Applications/AgentReminder.app` in Finder. Finish active device operations before quitting an older bell and retrying. |
+| New board only lights up, or a known board shows First firmware installation | Connect one board directly using a data cable. Wait about nine seconds. Reconnect known boards first. A first flash overwrites the existing program. Back it up and verify the model. |
+| Two boards attached | Compare versions together. Use the last four characters of the device ID and leave only the target attached for pairing or flashing. With no pairings, Check device firmware links to setup. |
+| Test arrives, real task does not | Check Local agent integrations and hook trust, then reopen the client. Test cards are read-only. |
+| Reply is gray or the microphone seems silent | Press middle to see the reason. Try a fresh local Codex completion. Wait for recording to start. If delivery is uncertain, check the original conversation first. |
+| Firmware version unconfirmed | Keep the board powered, reconnect the original device, complete pairing and check its version before considering another flash. |
+
+In Terminal, run `node ~/.agentreminder/app/host/agentreminder.js help --lang en`. Add `02` for pairing, `06` for voice or `08` for updates. Adjust the path for a custom installation.
 
 ## macOS quick start
 
@@ -32,17 +59,17 @@ After setup, click the **SmartReminder bell** in the menu bar. The installer put
 **Device setup** opens once on first launch if no devices are paired. Choose **Set up later** to skip it and reopen it from **Add device…** in the bell menu. Macs with existing pairings skip automatic setup. If the local service is unavailable, open **Add device…** to see the issue and retry. Setup resumes when the service connects. Local pairing works without signing in to Teneva Hub.
 
 1. Connect one board with a USB data cable. Choose your model during the nine-second check. Both boards share a USB identifier, so check the actual board. If existing firmware responds, setup goes straight to pairing. Back up the original firmware before the first write. Setup uses the bundled firmware or offers **Download and verify** if files are missing or damaged. Confirm the write and keep USB connected through restart.
-2. If the pairing prompt is already on the device screen, confirm it there. If pairing times out, choose **Retry pairing** in the guide or **Continue pairing…** from the bell menu, then confirm on the board. Use the right button on a Waveshare with its screen facing you and USB port down. Use the middle function button on a Passport in portrait orientation.
+2. If the pairing prompt is already on the device screen, confirm it there. If pairing times out, choose **Retry pairing** in the guide or **Continue pairing…** from the bell menu, then confirm on the board. Press middle on both current builds. On Waveshare 0.3.34 or 0.3.35 press right. Check the labels on screen.
 3. After pairing, choose **Send test notification** in the guide to test just that device. Check its screen. To test all local devices, choose **Settings → Send test notification**. Check **Notifications** in the bell menu and look for the same card on the board. This test goes to the local service and its connected devices.
 4. For wireless use on Waveshare, allow Bluetooth access when macOS asks and wait for the board to show a Bluetooth connection. Keep the board powered with a battery or USB power supply. You can reconnect the data cable at any time.
 
 Local builds use ad hoc signing by default, so macOS may ask for Location access again after updates. To opt into stable signing, set `AGENTREMINDER_SIGN_IDENTITY` to the full 40-digit SHA-1 fingerprint of a code signing certificate when installing. The installer verifies and reuses that identity for subsequent updates and stops if signing fails. Changing identities may require fresh consent.
 
-**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.34, Passport 0.3.33 and host 0.6.2. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
+**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.36, Passport 0.3.51 and host 0.6.3. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
-Both boards show the remaining battery percentage when available. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. Unavailable readings stay hidden.
+Both boards display battery status to the right of the computer name. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. When a reading is unavailable, Passport shows “--%” and retains its USB indicator. Waveshare hides the battery.
 
-**Switching computers** — Connect the board to the new Mac over USB. Check the computer name on the device. To replace the previous pairing, press the right button on Waveshare or the middle button on Passport. Switching back also requires confirmation. Decline or wait 60 seconds to keep the current pairing. To retry on the same connection, use **Continue pairing…** in the bell menu. Reconnecting to the paired Mac needs no confirmation.
+**Switching computers** — Connect the board to the new Mac over USB. Check the computer name on the device. To replace the previous pairing, press the middle button on either current firmware. Switching back also requires confirmation. Decline or wait 60 seconds to keep the current pairing. To retry on the same connection, use **Continue pairing…** in the bell menu. Reconnecting to the paired Mac needs no confirmation.
 
 **Pair once and grant access as needed.** Choose Pair device and sync Wi-Fi… and respond to the separate macOS Bluetooth and Location prompts. If credentials are missing, pairing can request Keychain access once per network. Restore denied permissions in System Settings. First-time enterprise login still requires you to confirm server trust. When only the bell is visible, the app stays out of the Dock.
 
@@ -91,7 +118,7 @@ Only the bell appears when idle. It shows unread groups as a number and flags pe
 
 | Item | What it does |
 | --- | --- |
-| **Notifications** | Keeps the latest notice per host, project, and conversation with its receipt time. Opening a notice marks it read, and the bell counts unread groups. Dismissing a notice on a board removes it from the bell and other boards. Mark all as read and Clear all notifications apply only to cards listed when you opened the menu. New arrivals stay unread. |
+| **Notifications** | Keeps the latest notice per host, project, and conversation with its receipt time. Opening a notice marks it read, and the bell counts unread groups. Both devices keep cards after marking them read automatically. Dismissal on supported boards removes the card from the bell and other boards. Bulk actions apply to cards listed when you opened the menu. Clearing a current group also removes older turns from local device history. Later arrivals stay unread. |
 | **Pending approvals** | Shows approvals and questions even when the board is offline. Open a card to approve, deny, answer a two-choice question, or hand it back to its agent. With Codex Desktop approvals enabled, settling a request in Codex, the menu, or on a board clears the other copies. **Hand back all approvals and clear notifications…** asks for confirmation before returning approvals to the originating clients and clearing notifications locally and on connected boards. |
 | **Device status** | Shows each paired device, ID suffix, active connection, USB attachment and available battery percentage. A bolt and Charging indicate charge on Waveshare. Passport reports USB host presence only. Sleeping boards keep their last reading. Offline rows hide battery data. |
 | **Add device…** | Detects USB boards, guides firmware download, verification and installation when needed, and shows pairing progress. |
@@ -104,13 +131,17 @@ Only the bell appears when idle. It shows unread groups as a number and flags pe
 | **Settings → Launch at login** | Appears as SmartReminder in macOS Login Items & Extensions. It starts the bell and local service, and restores the Codex Dock configuration when enabled. |
 | **Settings → Prevent idle sleep** | Defaults to on when the macOS service starts and keeps the system awake while the Mac is locked or the display is off. Turning it off is remembered across restarts. |
 | **Settings → Automatically check for updates** | Enabled by default. Checks the Mac service and both firmware packages at first launch and 24 hours after success. Failures retry after one hour. Connecting a supported USB board also refreshes the catalog if the last check was at least an hour ago. Turning this off still allows local comparisons against bundled and cached versions. An ↑ beside the bell indicates an update. No device information is uploaded. |
-| **Settings → Check for updates…** | Shows the Mac service and each device together. Reconnect offline boards to check them. New firmware packages on GitHub `main` are detected even at the same Mac version. **Install firmware package** installs the Mac service with the new images and reopens the bell, preserving pairings and Tailnet settings. It never flashes a board automatically. |
+| **Help…** | Search offline instructions for setup, both boards, connectivity, voice replies, upgrades and troubleshooting. |
+| **Settings → What’s new…** | Reopen the change summary for the installed service and check whether a paired board needs newer firmware. |
+| **Settings → Check device firmware…** | Compare devices with the firmware on this Mac without an online catalog request. More than one board can be checked. Flash only one at a time. |
+| **Settings → Codex voice replies (preview)** | Allow local replies on AI Passport and Waveshare. Off by default. Requires the Codex runtime bundled with ChatGPT and a model that accepts audio. |
+| **Settings → Check for updates…** | Shows the Mac service and each device together. Reconnect offline boards to check them. New firmware packages on the update service are detected even at the same Mac version. **Install firmware package** installs the Mac service with the new images and reopens the bell, preserving pairings and Tailnet settings. It never flashes a board automatically. |
 
-The board shows one approval at a time with a five-minute default deadline. For a question with two preset answers, use the indicated buttons. Return to the original conversation for extra choices, text input, or authentication. Press **PWR** briefly on Waveshare or the bottom function button on Passport in portrait orientation to hand a question back.
+The board shows one approval at a time with a five-minute default deadline. For a question with two preset answers, use the indicated buttons. Return to the original conversation for extra choices, text input, or authentication. Press right (bottom in portrait) on either current build to hand a question back.
 
 Synced dismissal requires host 0.5.11, Waveshare firmware 0.3.17, and Passport firmware 0.3.21 or later. It also works across hosts with the Tailnet service enabled.
 
-Starting with host 0.5.13, a board reconnecting over Bluetooth receives any approvals still pending and up to 20 of the latest unread notifications from the local bell. Replayed cards keep their original receipt time. The host skips read, dismissed, and superseded notifications and settled approvals. For a paired board with compatible firmware, updating the host software enables this feature.
+Starting with host 0.5.13, Bluetooth reconnection restores pending approvals and up to 20 unread notifications. With the matching Mac service, Passport 0.3.45 through 0.3.47 silently restore ten recent conversation groups. Passport 0.3.48+ and Waveshare 0.3.36+ restore the latest ten individual messages, including read cards. Replays preserve receipt times and skip cleared notifications.
 
 Turning off **Prevent idle sleep** or stopping the host service releases the sleep assertion. macOS still manages lid closure, manual sleep, and low battery. To turn it off on a headless Mac, set `"preventIdleSleep": false` in `~/.agentreminder/config.json` and restart the service.
 
@@ -120,15 +151,50 @@ Connect only one board when flashing. When the Waveshare USB port is missing, ho
 
 ## Board controls
 
-On AI Passport, hold the bottom button for half a second on the idle or notification screen to cycle through Loud, Soft and Mute. Both audible levels preview the same double beep. The setting survives a restart.
+### Codex voice replies (local preview)
 
-On Waveshare, Bluetooth, USB and Wi-Fi labels turn green when connected and gray otherwise. With no approvals pending, the display goes dark after 30 seconds. The first tap or short press wakes the screen. In the notification view, press left for the preceding card, center to clear, and right for the next card. Touch controls do the same. On the idle or notification screen, tap the volume button or hold right to cycle through Loud, Soft and Mute. Both audible levels preview the same double beep. Hold left to rotate. Both settings survive a restart. On an approval, hold left to scroll or hold right to rotate. Short presses deny on left, hand back on center, and approve on right. Button positions refer to USB facing down. [Waveshare firmware guide](firmware/release/waveshare-amoled-2.16/README.md) · [Passport controls](firmware/release/folotoy-ai-passport/README.md)
+Enable **Settings → Codex voice replies (preview)** in SmartReminder 0.6.3 with the matching firmware. The public 0.6.1 and 0.6.2 clients lack this switch. With Passport 0.3.51 or Waveshare 0.3.36 and the matching service, open any eligible Codex completion in the latest ten cards. Read cards, earlier messages in a conversation and previously used cards can all accept a fresh reply at the end of the original conversation.
+
+When the card shows “进入详情可回复” (open details to reply), press middle for details, then middle again for Reply and check the destination computer and conversation. Hold right (bottom in portrait) to record for up to 30 seconds. **Release to send.** Audio streams to the paired Mac’s memory while held. Release commits the recording. Cancel before recording with the left key. If the board shows Record and Stop, use the six-second compatibility flow and press middle to confirm.
+
+Voice replies are available for Codex conversations on the paired Mac. Local use requires no account registration. Notifications from other computers remain readable. Cross-computer approvals keep their existing permissions.
+
+The board shows a green input meter and prompts you to retry if the recording is silent. Notifications never start a Codex conversation. Confirming adds an audio attachment to the original conversation and its history. If that conversation cannot be resumed, sending stops. This requires an audio-capable model in the Codex runtime bundled with ChatGPT. The voice turn runs read-only. A sent receipt means Codex accepted the turn. A busy thread may still be open for writing in another Codex process. Wait for the task to finish or continue in the original window. Check the original thread after an interrupted upload.
+
+### Other controls
+
+On both devices, top, middle and bottom correspond to left, middle and right in landscape. The first press wakes a dark screen.
+
+| Screen | Left (top in portrait) | Middle | Right (bottom in portrait) |
+| --- | --- | --- | --- |
+| Home | — | Settings | Notifications |
+| Notifications | Back | Details, blank when Show Details is off | Next card |
+| Settings | Back | Adjust | Next item |
+| Details | Back | Reply | Next page |
+
+On Home, the light blue number beside Notifications counts unread cards and hides at zero. Press right to open the newest unread notification, or the latest card when all are read. Right cycles through the ten latest messages from newest to oldest, including multiple messages from the same conversation.
+
+A live arrival wakes the display and shows the new card. During an approval or voice reply, the latest arrival waits until the interaction ends. Press left to return from Details to the list and again to return home. After an ordinary browsing timeout, waking returns to Home.
+
+Opening Details marks a card read immediately. Otherwise the card must remain visible for two continuous seconds, including automatic previews and cards with Show Details off. A quick skip leaves it unread. The current card stays on screen. The Mac service syncs read status and keeps grouping its menu by conversation. The board keeps history in memory. With voice enabled, the Mac saves eligible Codex records from the last ten notifications, including source, conversation name, IDs, time and read status. These records exclude audio and notification bodies. Turning off voice deletes the records. Older cards without a trusted origin stay read-only.
+
+Press middle on Home to open Settings. Press Next (下一条) to highlight Volume, Font, Orientation, Show Details (显示详情) or Screen Timeout. Adjust (调整) cycles through values. The device remembers all five settings. Passport defaults to 24 px with 21 px available. Waveshare defaults to 35 px with 40 px available. Choose 15, 30 (default) or 60 seconds for the screen timeout. Pending approvals keep the screen on.
+
+Show Details defaults to on. Turning it off hides voice indicators and disables replies on this device. Approvals still work. Turning it back on still requires Mac authorization. Tap a gray Reply to see why it is unavailable.
+
+On Waveshare with USB facing down, the keys are BOOT/−, PWR and + from left to right. Tap the on-screen controls or swipe the text. Hold the on-screen recording button, release in place to send or slide off to cancel. On both current builds, left denies, middle approves and right returns an approval to the Mac. Hold right to scroll. Waveshare 0.3.34 and 0.3.35 used right for approval. Volume and rotation are now in Settings on Home. [Waveshare firmware guide](firmware/release/waveshare-amoled-2.16/README.md) · [Passport controls](firmware/release/folotoy-ai-passport/README.md)
 
 ## Update or uninstall
 
-- **Moving from AgentReminder**. Use Check for Updates and confirm installation. Once the release package is available, 0.5.44 and 0.5.45 can upgrade directly to SmartReminder. Versions through 0.5.43 need the original transition update first, followed by a second update check. After upgrading, only this repository supplies updates. Keep the existing `AgentReminder.app`, hooks and `~/.agentreminder` in place. No firmware flash is required.
+1. **Review the Mac changes.** SmartReminder 0.6.1 and 0.6.2 discover this release on GitHub. AgentReminder 0.5.46 and SmartReminder 0.6.3 use the signed feed at updates.teneva.ai. Older menus show the change summary through the installer before replacement. Choose **Later** to cancel. The service update leaves the board untouched.
+2. **Verify the restart.** Once the new service responds and approvals are clear, the bell shows the changes once. Open **Settings → What’s new** to see them again. Review any hook trust prompts.
+3. **Check the actual board.** Open **Settings → Check device firmware**. Match the ID suffix and version on each row. If the version is unknown, reconnect with a data cable. A newer device is left alone. For an upgrade, connect just the target, review the features, and confirm. Keep USB connected through restart.
+4. **Check the result.** For an existing paired board the bell waits for the same ID, model and target version over USB. If verification times out, reconnect the board, finish pairing if prompted and check again before considering another flash. Choose **Settings → Send test notification** to check delivery. Test notifications are read-only. Test voice with a real local Codex completion.
+
+
+- **Moving from AgentReminder**. Use Check for Updates and confirm installation. Once the release package is available, 0.5.44 and 0.5.45 can upgrade directly to SmartReminder. Versions through 0.5.43 need the original transition update first, followed by a second update check. After upgrading, the menu uses the signed update feed. Keep the existing `AgentReminder.app`, hooks and `~/.agentreminder` in place. No firmware flash is required.
 - **Update the Mac app and hooks**. Choose **Settings → Check for updates…** or select the new version in the main menu or rerun the installer. Updates retain pairings, Tailnet settings, and an explicitly saved sleep preference. Add `--skip-hooks --no-pair` when running the installer to update just the app and host components. Upgrades keep unchanged Codex hook entries and preserve their trust. When a definition changes, follow the prompt to review it in **Settings → Hooks** or `/hooks`. Reopen other agents after their hooks change. Add `--no-autostart` to skip registering launch at login.
-- **Update board firmware**. Connect just the target board over USB. When the newer image is already on this Mac, open the flash confirmation from the check results or device menu. Local firmware comparisons also work when GitHub is unavailable.
+- **Update board firmware**. Connect just the target board over USB. When the newer image is already on this Mac, open the flash confirmation from the check results or device menu. Local firmware comparisons also work when the update service is unavailable.
 - **Uninstall**. Run `bash ~/.agentreminder/app/uninstall.sh --lang en` to remove the app, host software, and installer-managed hooks while retaining pairings, logs, and unrelated hooks.
 
 ## Linux, SSH, and command line

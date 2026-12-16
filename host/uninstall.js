@@ -53,11 +53,11 @@ function writeHooks({ target, mode, settings, removed }) {
 }
 
 const installedFiles = [
-  'device-guide-shown',
-  ...['waveshare-amoled-2.16.sha256', 'folotoy-ai-passport.sha256', 'en.lproj/InfoPlist.strings', 'zh-Hans.lproj/InfoPlist.strings']
+  'device-guide-shown', 'host/help.zh.md', 'host/help.en.md',
+  ...['help.zh.md', 'help.en.md', 'waveshare-amoled-2.16.sha256', 'folotoy-ai-passport.sha256', 'en.lproj/InfoPlist.strings', 'zh-Hans.lproj/InfoPlist.strings']
     .map(file => 'AgentReminder.app/Contents/Resources/' + file),
   'host/agentreminder.js', 'host/tailnet.js', 'host/smart-mesh', 'host/workbuddy.js', 'host/bluetooth.js', 'host/wifi.js', 'host/bluetooth/agentreminder-bluetooth',
-  'host/codex-hooks.js', 'host/codex-approval-proxy.js', 'host/codex-approval-cli', 'host/open-codex.sh', 'host/configure-codex-dock.js',
+  'host/codex-hooks.js', 'host/codex-voice.js', 'host/voice-history.js', 'host/codex-approval-proxy.js', 'host/codex-approval-cli', 'host/open-codex.sh', 'host/configure-codex-dock.js',
   'host/tools/hardware-check.js', 'integrations/dsh/cordis.patch.yml', 'flash.sh',
   ...['bootloader.bin', 'partitions.bin', 'boot_app0.bin', 'firmware.bin', 'SHA256SUMS']
     .map(file => `firmware/release/waveshare-amoled-2.16/${file}`),
@@ -136,6 +136,7 @@ async function main() {
   if (!customInstallation && uninstallIfInstalled()) say('已撤销 AgentReminder 的 Dock 启动配置。', 'Removed the AgentReminder Dock configuration.');
   for (const edit of edits) writeHooks(edit);
   if (await stopLocalDaemon()) say('已停止本机 AgentReminder 服务。', 'Stopped the local AgentReminder daemon.');
+  fs.rmSync(path.join(HOME_DIR, 'codex-voice-history.json'), { force: true });
   fs.rmSync(path.join(HOME_DIR, 'menu-setup.token'), { force: true });
   removeRuntime();
   say('AgentReminder 主机服务已卸载。配对记录和日志已保留，请重开正在运行的 agent。',

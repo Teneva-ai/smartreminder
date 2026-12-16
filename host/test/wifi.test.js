@@ -434,7 +434,11 @@ test('menu follows the active link only, clears offline samples and lists legacy
   hub.onMessage(ble.link, { t: 'pong', batteryPercent: 0, batteryPower: 'usb-host' });
   assert.equal(hub.passportStatus()[0].batteryPercent, 0);
   assert.equal(hub.passportStatus()[0].batteryPower, 'usb-host');
+  hub.onMessage(ble.link, { t: 'pong', batteryPower: 'usb-host' });
+  assert.equal(hub.passportStatus()[0].batteryPercent, undefined);
+  assert.equal(hub.passportStatus()[0].batteryPower, 'usb-host');
   hub.onMessage(ble.link, { t: 'pong' });
+  assert.equal(hub.passportStatus()[0].batteryPower, undefined);
   assert.equal(hub.passportStatus()[0].batteryPercent, undefined);
   ble.link.close();
   assert.equal(hub.passportStatus()[0].fw, undefined);

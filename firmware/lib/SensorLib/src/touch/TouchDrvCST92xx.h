@@ -73,7 +73,11 @@ public:
 
     void reset();
 
-    uint8_t getPoint(int16_t *x_array, int16_t *y_array, uint8_t get_point);
+    uint8_t getPoint(int16_t *x_array, int16_t *y_array, uint8_t get_point) override {
+        return getPoint(x_array, y_array, get_point, nullptr);
+    }
+    // Report a failed read separately from a confirmed lift for hold-to-talk.
+    uint8_t getPoint(int16_t *x_array, int16_t *y_array, uint8_t get_point, bool *valid);
 
     bool isPressed();
 

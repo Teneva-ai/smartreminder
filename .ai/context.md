@@ -25,6 +25,7 @@
 ## Repository map
 
 - `host/agentreminder.js` runs the CLI and daemon. Keep this path for installed hooks.
+- `host/codex-voice.js` submits confirmed replies. `host/voice-history.js` manages the bounded reply records and `host/tailnet.js` routes peer requests.
 - `host/menu-bar/` contains the macOS app and update checker.
 - `install.sh` stages the host and app. `host/tools/release-package.py` builds the archive.
 - `firmware/release/` contains both device bundles.
@@ -33,8 +34,10 @@
 ## Current facts
 
 Read [the migration guide](../docs/smartreminder-migration.md) before changing update or installation behavior.
-Only the AgentReminder bridge checks both repositories. SmartReminder checks Teneva-ai/smartreminder.
+SmartReminder through 0.6.2 checks GitHub. Version 0.6.3 uses the signed updates.teneva.ai feed only. It bundles Passport 0.3.51 and Waveshare 0.3.36. Both use middle to approve. Waveshare through 0.3.35 used right. Test both pairing instructions and both hardware targets. See host/tools/update-site.mjs for the Pages build.
 Preserve the existing bundle identifier, executable, installation paths and firmware protocol.
+
+The app and CLI share Git-tracked host/help.zh.md and host/help.en.md. Follow docs/release-checklist.md before every service or firmware release. Package checks cover version headers and topic IDs. Compare instructions with real controls and defaults separately.
 
 ## Verification on macOS
 
@@ -45,7 +48,7 @@ bash host/test/migration.sh
 python3 host/tools/release-package.py
 ```
 
-The migration test requires full Git history. It compiles and signs real apps while simulating GitHub responses and app launch.
+The migration test requires full Git history. It compiles and signs real apps while simulating GitHub responses, installer dialogs, network transport and app launch. It generates a test Pages site with an ephemeral Ed25519 key and exercises signed metadata, chunk retry and both board repair packages.
 Regenerate the tracked checksum with `python3 host/tools/release-package.py --update` after changing packaged files.
 
 ## Maintenance

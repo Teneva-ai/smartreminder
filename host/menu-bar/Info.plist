@@ -10,13 +10,34 @@
   <key>CFBundleDisplayName</key><string>SmartReminder</string>
   <key>CFBundleExecutable</key><string>AgentReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>49</string>
-  <key>CFBundleShortVersionString</key><string>0.6.2</string>
+  <key>CFBundleVersion</key><string>50</string>
+  <key>CFBundleShortVersionString</key><string>0.6.3</string>
   <key>AgentReminderUpdateProtocol</key><string>1</string>
   <key>AgentReminderFirmwareVersions</key>
   <dict>
-    <key>waveshare-amoled-2.16</key><string>0.3.34</string>
-    <key>folotoy-passport</key><string>0.3.33</string>
+    <key>waveshare-amoled-2.16</key><string>0.3.36</string>
+    <key>folotoy-passport</key><string>0.3.51</string>
+  </dict>
+  <key>SmartReminderChanges</key>
+  <dict>
+    <key>service</key>
+    <dict>
+      <key>version</key><string>0.6.3</string>
+      <key>zh</key><string>AI Passport 和微雪新增本机 Codex 语音回复（默认关闭）、独立固件检查和离线帮助。后续更新通过 updates.teneva.ai 验签下载。设备固件需单独确认升级。</string>
+      <key>en</key><string>Local Codex voice replies are opt-in on AI Passport and Waveshare. Check firmware separately and open Help for offline instructions. Future updates use signed downloads from updates.teneva.ai. Flashing a device requires separate confirmation.</string>
+    </dict>
+    <key>folotoy-passport</key>
+    <dict>
+      <key>version</key><string>0.3.51</string>
+      <key>zh</key><string>电量和 USB 接入提示移到机器名右侧。首页查看最近 10 条通知，停留 2 秒或打开详情即已读。支持详情翻页、字号和熄屏设置。看到「进入详情可回复」时，在详情按「回复」，按住录音，松开发送，最长 30 秒。</string>
+      <key>en</key><string>Battery and USB indicators sit beside the computer name. Open the last 10 notifications from Home. Viewing a card for 2 seconds or opening details marks it read. Adjust font size and screen timeout in Settings. For eligible cards, open details, choose Reply, hold to record up to 30 seconds and release to send.</string>
+    </dict>
+    <key>waveshare-amoled-2.16</key>
+    <dict>
+      <key>version</key><string>0.3.36</string>
+      <key>zh</key><string>配对和审批改为中键同意，审批右键回电脑。电量和充电提示移到机器名右侧。按键和触屏均可查看最近 10 条通知，停留 2 秒或打开详情即已读。看到「进入详情可回复」时可在详情按「回复」，按住录音，松开发送，最长 30 秒。设置可调音量、35／40 像素字号、方向、详情和熄屏。</string>
+      <key>en</key><string>The middle button accepts pairing and approvals. Right returns approvals to the Mac. Battery and charging appear beside the computer name. Use touch or keys for 10 cards. Two seconds or details marks a card read. For local Codex replies, hold to record up to 30 seconds and release to send. Settings include volume, 35/40 px text, rotation, details and timeout.</string>
+    </dict>
   </dict>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>

@@ -23,3 +23,16 @@ SoundLevel notification_sound_level();
 bool notification_sound_enabled();
 bool notification_sound_toggle();
 void notification_sound_notify();
+
+bool voiceStart(bool stream = false);
+unsigned voiceProduced();
+bool voiceOverflow();
+const uint8_t *voiceBlock(unsigned offset);
+void voiceConsumed(unsigned end);
+void voiceStop();
+bool voiceReady();
+unsigned voiceLevel();
+bool voiceHasSignal();
+unsigned voiceLength();
+const uint8_t *voiceData();
+void voiceDiscard();

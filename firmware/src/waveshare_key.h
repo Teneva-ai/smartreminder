@@ -14,6 +14,8 @@ public:
     changedAt = pressedAt = repeatedAt = now;
   }
 
+  bool pressed() const { return armed && stable && sample; }
+
   KeyGesture poll(bool down, uint32_t now) {
     if (sample != down) {
       sample = down;

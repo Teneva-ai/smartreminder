@@ -14,12 +14,13 @@ The host ignores any line that is not JSON, such as boot logs. A link only count
 
 | t | Fields | Meaning |
 |---|---|---|
-| `hello` | `host, v, pairNonce?` | Handshake, sent right after connecting. `host` identifies the connected host on the idle screen. |
+| `hello` | `host, v, pairNonce?, notificationHistory?, voiceSessions?` | Handshake, sent right after connecting. `host` identifies the connected host on the idle screen. |
 | `ping` | `ts` | Heartbeat every 15 s |
 | `approval` | `id, agent, host, project, sessionId, conversation, reason, title, detail, timeout, ts, receivedTime?` | Approval request. The device deduplicates by `id`. |
 | `resolved` | `id, decision, by` | Approval settled (here or on another channel). Remove the card. |
 | `cancel` | `id, why` | Agent side cancelled (hook process exited or timed out). Remove the card. |
-| `notify` | `id, agent, host, project, sessionId, conversation, kind(done/input/idle/info), title, detail, ts, receivedTime?, sequence?` | Notification |
+| `notify` | `id, agent, host, project, sessionId, conversation, kind(done/input/idle/info), title, detail, ts, receivedTime?, sequence?, history?, unread?, voiceReply?, voiceRemote?, voiceReason?, voiceStream?` | Notification. History replay is silent. |
+| `read` | `ids` | Mark the matching UUIDs read and keep their cards on a compatible device. |
 | `dismiss` | `ids` | Dismisses the listed notification UUIDs. Supported hosts and boards advertise `notificationDismissals: true` in `hello`. The host acknowledges a device dismissal with the same frame. |
 | `ble-pair` | `id, conversation, key` | USB-only setup. Device shows its pairing approval. On allow it saves the new 32-byte hex key in NVS before replying `decision` with `ble_paired:true`. |
 | `wifi` | `id?, ssid, pass, bluetooth?` | USB-only provisioning; the device atomically stores SSID/password in one NVS value and responds with `wifi-result`. On dual-radio firmware this leaves Bluetooth enabled. |
@@ -28,9 +29,10 @@ The host ignores any line that is not JSON, such as boot logs. A link only count
 
 | t | Fields | Meaning |
 |---|---|---|
-| `hello` | `app:"agentreminder", fw, id, link, ip?, ble?, ble_paired?, board?, sound?, soundLevel?, orientation?, usbPairVersion?, pairNonce?, pairProof?` | Handshake reply. `ble:1` indicates USB enrollment support. Firmware that supports chimes reports its sound setting. Both boards report screen orientation. The board identifier is `folotoy-passport` or `waveshare-amoled-2.16`. |
+| `hello` | `app:"agentreminder", fw, id, link, ip?, ble?, ble_paired?, board?, sound?, soundLevel?, orientation?, usbPairVersion?, pairNonce?, pairProof?, notificationHistory?, notificationHistoryById?, voiceSessions?, voiceStream?` | Handshake reply. `ble:1` indicates USB enrollment support. Firmware that supports chimes reports its sound setting. Both boards report screen orientation. The board identifier is `folotoy-passport` or `waveshare-amoled-2.16`. |
 | `wifi-result` | `id, ok` | USB-only acknowledgement matching the provisioning ID. Success means settings saved, not association completed. |
 | `pong` | `ts, wifiStatus?` | Heartbeat reply. The board refreshes its backup network status here. |
+| `read` | `ids` | A paired history-capable device marks notifications read on the connected Mac. |
 | `decision` | `id, decision(allow/deny/skip), ble_paired?, pairProof?` | User choice. `skip` = hand it back to the agent's own terminal prompt |
 | `log` | `msg` | Debug output, written to the daemon log |
 
@@ -40,7 +42,7 @@ initializing. `charging` indicates confirmed charging on Waveshare.
 `usb-host` on Passport indicates host presence only. The device samples
 while awake, so sleeping devices can return their last measurement.
 Host 0.5.35 refreshes both fields on each accepted handshake or
-heartbeat. Missing or invalid readings clear the cached values.
+heartbeat. Missing or invalid readings clear the cached percentage. From 0.6.3 a missing percentage can still accompany a valid `usb-host` signal.
 
 ## Passport USB pairing verification
 
@@ -65,6 +67,14 @@ prove the saved key on reattachment. Use manual USB pairing for that
 attachment or update both ends to resume automatic sync. This check helps
 the Mac identify its paired device. The cable and attached Mac must still
 be trusted for provisioning.
+
+## Confirmed Codex voice replies
+
+Passport 0.3.49+, Waveshare 0.3.36+ and the matching host advertise `voiceSessions: 1` in `hello`. A paired device using per-ID history can send a fresh recording for any eligible card in that window. The local-only host supplies `voiceReply` for eligible local cards. Peer cards omit the offer, `voiceRemote` and the disabled reason to show the standard read-only hint. A forwarded payload cannot grant its own reply permission.
+
+Passport 0.3.50+ and Waveshare 0.3.36+ advertise `voiceStream: 1`. The paired Mac sets `voiceStream: 1` on eligible notifications only when supported. In this mode the device starts on a debounced press and sends `voice` with `codec: "ima4"` while recording. Use raw IMA ADPCM at 8 kHz, predictor and index zero at the start of each attempt, low nibble first, without a per-block header. Valid recordings have 1600 to 120000 bytes. All non-final frames contain 1024 bytes and wait for `next`. A release commits the final 1–1024 bytes. Only a validated final frame may cause model submission. A matching `voice-abort` with the attempt ID, disconnect, or 16 seconds of inactivity clears unsent parts. Hitting the duration limit alone does not commit.
+
+In compatibility mode, after confirmation the board sends `voice` frames with the notification `id`, a fresh 32-hex `attempt`, zero-based `seq`, base64 `data` and boolean `final`. Every non-final frame carries 1024 bytes. The G.711 μ-law total must be 2400–48000 bytes. Each `voice-result` echoes the ID, attempt and sequence. Only `next` permits another frame. `sent` means Codex accepted the turn. `busy`, `missing`, `unsupported`, `denied` and `offline` explain common failures. An uncertain result prompts the user to check the original computer. Legacy links use the original one-use protocol without an attempt ID.
 
 ## Bluetooth session
 
@@ -144,7 +154,7 @@ The host supplies a UTC clock anchor over USB. The device retains its latest kno
   `{accepted: true}` means the daemon has started dispatch. It does
   not confirm that a peer or device received the notification.
 - `POST /wifi/prepare` uses the local setup token. During manual pairing, the visible form can retry a missing credential with `allowKeychain: true` once per selected SSID. The service requires the selected paired USB board for this request. Automatic discovery uses a separate noninteractive lookup. `permissions-required` identifies Location access, `wifi-unavailable` identifies an unavailable radio, and `read-failed` identifies a probe failure.
-- `GET /inbox` → local menu bar view with unread count, recent notifications, active non-pairing approvals and the number of connected devices. The in-memory inbox keeps the latest notification per host, project and conversation, up to 100 groups. Each row includes its receipt time. The inbox requires a loopback Host header.
+- `GET /inbox` → local menu bar view with unread count, recent notifications, active non-pairing approvals and the number of connected devices. The in-memory inbox keeps the latest notification per host, project and conversation, up to 100 groups. Each row includes its receipt time. The inbox requires a loopback Host header. Starting in 0.6.3 the response includes the running host’s string `serviceVersion`. Older hosts may omit it. The menu waits for an exact match with the installed version before announcing a completed service upgrade.
 - The menu sends the owner-only setup token and its PID in `X-AgentReminder-Menu-Pid` with `GET /inbox`. While that process is alive, new approvals can wait without a connected board. Setup-token authentication also enables approval actions in the response.
 - `POST /inbox/decision {id, decision: "allow"|"deny"|"skip"}` → responds to one active non-pairing card. Requires a loopback request and the owner-only setup token. Returns `{ok:false}` if the card was settled elsewhere or the requested action is unavailable. Display-only interactions accept only `skip`.
 - `POST /inbox/test {lang: "zh"|"en"}` → delivers a sample card to the local menu and its connected devices. Uses the loopback inbox guard and omits Tailnet fan-out. Host 0.5.33 accepts an optional `deviceId` with the owner setup token for a one-off test sent only to the selected active board, without storing it for replay.
@@ -152,6 +162,7 @@ The host supplies a UTC clock anchor over USB. The device retains its latest kno
 - `POST /inbox/clear {notifications: [...], approvals: [...]}` → dismisses the listed notifications across connected devices and Tailnet peers and hands the listed pending approvals back to their originating clients. The app sends the IDs it displayed, so cards arriving after that snapshot stay in the inbox.
 - `POST /agent-integrations {agent:"codex"|"claude"|"dsh"|"workbuddy", enabled}` → changes forwarding for one local agent. Enabling installs its managed hooks when missing and returns `installedHooks: true` in that case. Disabling preserves hook files and leaves pending requests intact. The Codex switch applies to terminal hooks and the desktop proxy manages approvals independently. Uses the owner-only menu setup token.
 - `POST /tailnet/setup` returns 403. The legacy shared-key endpoint cannot activate online mode.
+- `POST /codex-voice {enabled}` changes local voice consent with the owner-only setup token. The default is off. The service accepts `peers: false` from earlier menus, rejects `peers: true` and omits `codexVoicePeers` from the inbox.
 - `POST /sleep-prevention {enabled: true|false}` → persists and applies macOS idle-sleep prevention. Requires a loopback request and the owner-only setup token. The `sleepPrevention` status reports support, preference, and whether the assertion helper is running.
 - `POST /firmware/prepare {}` → releases the USB connections while the local flasher holds the update lock. The service refuses to start an update while approvals or pairing are pending. USB scanning resumes when the flasher exits. For a paired board the menu flasher sends `{deviceId, board, port, expectedFirmware}` with the serial port basename. Before releasing USB the daemon requires a single matching authenticated USB link and echoes the verified `deviceId` and `expectedFirmware`. A changed target aborts the flash. First installation through the guide uses `{}` only while no USB board has completed a handshake. A late handshake aborts that request before the port is released.
 - `POST /pair {}` → asks one connected USB device for confirmation, preferring an unpaired device when there is exactly one. An optional `deviceId` from the authenticated menu restricts the request to that USB device. A missing target returns `device-disconnected`. Local display names are never sent to the service. Compatible firmware stores an enrollment key after confirmation. Passport attempts to sync backup Wi-Fi over USB. A saved network can stay on standby during authenticated BLE use. The daemon retains earlier board enrollments. Ordinary cards and decisions are restricted to registered USB devices and their authenticated Bluetooth or Passport Wi-Fi links once at least one device is paired. The daemon broadcasts the first resolution to every ready link.
@@ -176,12 +187,34 @@ The AgentReminder permission hook exits early only in this launcher mode.
 
 An active menu keeps ordinary requests pending after the last compatible device disconnects. With no available local receiver, the daemon hands those requests back. USB pairing always requires its target board. Device heartbeats expire after 40 seconds without a response. Approval IDs are UUIDs. Reconnects replay outstanding approvals with their remaining timeout. The device also expires stale approval cards locally if a cancellation cannot arrive.
 
-After an enrolled Bluetooth or authenticated Wi-Fi board completes its handshake, the host also
-replays up to the 20 latest unread notifications from its grouped inbox,
-oldest first, using their original IDs and receipt times. It paces writes and
-checks unread state again before each send so clearing or reading a card
-during replay takes effect. The wire format and firmware requirements stay
-the same.
+Passport 0.3.45+, Waveshare 0.3.36+ and the host advertise `notificationHistory: 10`
+in `hello`. Passport 0.3.48+ and Waveshare 0.3.36+ also send `notificationHistoryById: true` to
+request the ten most recent message UUIDs, including multiple turns of the
+same conversation. Without this flag the host restores ten recent groups.
+Only the preferred paired link, including authenticated USB, can receive
+history. Each replayed `notify` retains its ID, receipt time and sequence
+and adds `history: true` and the current `unread` flag. The host rechecks
+the link and the ten-card window before each paced send, newest first.
+Replay neither sounds a cue nor opens the list.
+
+Both per-ID builds send `read` when a summary stays visible for two continuous
+seconds or the user opens Details. This includes live previews. Switching
+cards or leaving the summary interrupts the interval. A receipt for an older
+message in a conversation leaves newer messages unread.
+
+A `read` frame updates matching IDs in place. The Mac also sends changes
+from its menu to connected history-capable devices. If a matching unread
+card is replayed after the device marked it read offline, the device resends
+the read while it still holds that card in memory. Marking read and local
+eviction never issue `dismiss`. Read state is local to the connected Mac.
+Explicit UUID dismissals still propagate to devices and Tailnet peers.
+Clearing a current group from the Mac menu also clears its earlier turns
+from local device history. Device and peer dismissals target only their
+listed UUIDs.
+
+Other enrolled Bluetooth and authenticated Wi-Fi boards receive up to 20
+unread notifications, oldest first. Reading or clearing a card during
+replay removes it from those remaining sends.
 
 `conversation` is the current chat name; `reason` is the agent-provided approval message. `title` remains the tool name and `detail` the operation arguments. Session transcripts are inspected locally only for their title/first prompt, never forwarded wholesale.
 
@@ -240,6 +273,12 @@ matching notifications from the receiver's inbox and devices. The initiating
 daemon retries its latest 100 dismissal IDs while it runs. Connected devices
 and peers discard late deliveries for recently dismissed IDs. A board retries
 its unacknowledged dismissals when it reconnects.
+
+### Deferred cross-computer voice protocol
+
+The local-only build omits `voicePeer` and rejects peer voice requests. The following protocol remains covered by isolated tests for a later release.
+
+A voice-enabled issuer advertises `voicePeer: 1` to the peers receiving a completion. The receiver records the authenticated sender and network scope. `voice-check`, `voice` and `voice-status` use the challenged `/v1/card` transport to this one peer. The first request checks the original notification, peer grant and attempt and returns a single-use 30-second ticket. The second carries the ticket and up to 64,000 base64 characters of μ-law audio. For negotiated IMA ADPCM, the signed body includes `codec: "ima4"` and up to 160,000 base64 characters. The `x-teneva-voice: ima4` request header enables a 161,024-byte request limit only for this authenticated voice message type. Only the original computer chooses the thread. A lost response permits one status lookup bound to the same peer, ID and attempt. The issuer caches at most 128 outcomes, available for 90 seconds.
 
 ## macOS Wi-Fi settings fallback
 

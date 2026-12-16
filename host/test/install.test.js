@@ -239,6 +239,8 @@ test('installer stages firmware, and its uninstaller removes only managed files 
   assert.match(stdout, /Firmware SHA-256 verification passed/);
   assert.match(stdout, /SmartReminder is installed/);
   const app = path.join(state, 'app');
+  assert(fs.existsSync(path.join(app, 'host/codex-voice.js')));
+  assert(fs.existsSync(path.join(app, 'host/voice-history.js')));
   const firmware = path.join(app, 'firmware/release/waveshare-amoled-2.16/firmware.bin');
   assert(fs.statSync(firmware).size > 1_000_000);
   assert(fs.readFileSync(flashLog, 'utf8').split('\n').includes(firmware));
@@ -413,6 +415,10 @@ test('installer detects CLI binaries on custom paths and remembers their setting
   delete loginEnv.CODEX_HOME;
   delete loginEnv.CLAUDE_CONFIG_DIR;
   const host = path.join(state, 'app/host/agentreminder.js');
+  const help = (...args) => run(process.execPath, [host, ...args], { env: loginEnv });
+  assert.match((await help('help', '06')).stdout, /未听到声音/);
+  assert.match((await help('--help', '--lang', 'en', '2')).stdout, /USB pairing/);
+  await assert.rejects(help('help', '99', '--lang', 'en'), /Choose a topic/);
   const { stdout: resolved } = await run(process.execPath, ['-e',
     'const { codex, claude } = require(process.argv[1]).hookSettings; console.log(JSON.stringify({ codex, claude }));', host],
     { env: loginEnv });
@@ -520,7 +526,7 @@ if (url === 'https://api.github.com/repos/Teneva-ai/smartreminder/commits/main')
   if (process.env.REDIRECT) process.stdout.write(process.env.REDIRECT);
   else fs.copyFileSync(process.env.ASSET, process.argv[process.argv.indexOf('-o') + 1]);
 } else if (url === 'https://release-assets.githubusercontent.com/fixture') {
-  process.stdout.write(fs.readFileSync(process.env.ASSET));
+  fs.copyFileSync(process.env.ASSET, process.argv[process.argv.indexOf('-o') + 1]);
 } else process.exit(22);
 `, { mode: 0o700 });
 
@@ -577,6 +583,19 @@ test('package checkout rejects unsupported Tailnet setup and a stale release dig
   }
   await assert.rejects(run('python3', ['host/tools/release-package.py'], { cwd: checkout, env }),
     /Stale release-package/);
+  const build = () => run('python3', ['host/tools/release-package.py', '--update'], { cwd: checkout, env });
+  const guide = path.join(checkout, 'host/help.en.md');
+  const manual = fs.readFileSync(guide, 'utf8');
+  fs.writeFileSync(guide, manual.replace('SmartReminder 0.6.3', 'SmartReminder 0.6.2'));
+  await assert.rejects(build(), /Stale help versions/);
+  fs.writeFileSync(guide, manual.replace('## 02 ·', '## 99 ·'));
+  await assert.rejects(build(), /misplaced topic/);
+  fs.writeFileSync(guide, manual);
+  const firmware = path.join(checkout, 'firmware/release/waveshare-amoled-2.16/firmware.bin');
+  fs.appendFileSync(firmware, 'corrupt');
+  await assert.rejects(build(), /Firmware checksums do not match/);
+  fs.writeFileSync(firmware, 'preview only');
+  await assert.rejects(build(), /Firmware version mismatch/);
 });
 
 test('downloaded macOS installer uses two anonymous downloads for one SHA and launches setup',
@@ -599,6 +618,11 @@ test('downloaded macOS installer uses two anonymous downloads for one SHA and la
   }
   assert.deepEqual(fs.readFileSync(path.join(state, 'app', 'host/wifi.js')),
     fs.readFileSync(path.join(root, 'host/wifi.js')));
+  for (const lang of ['en', 'zh']) {
+    const file = 'help.' + lang + '.md';
+    assert.deepEqual(fs.readFileSync(path.join(bundle, 'Contents/Resources', file)),
+      fs.readFileSync(path.join(root, 'host', file)));
+  }
   for (const locale of ['en', 'zh-Hans']) {
     const resource = locale + '.lproj/InfoPlist.strings';
     assert.deepEqual(fs.readFileSync(path.join(bundle, 'Contents/Resources', resource)),

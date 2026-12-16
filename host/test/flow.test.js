@@ -227,6 +227,24 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     body: JSON.stringify({ id, decision }),
   });
   assert.equal((await menuInbox()).canResolveApprovals, true);
+  assert.equal((await menuInbox()).serviceVersion, '0.6.3');
+  const setVoice = (enabled, headers, peers) => fetch(new URL('/codex-voice', menuURL), {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify({ enabled, peers }),
+  });
+  assert.equal((await setVoice(true, presence)).status, 403);
+  if ((await menuInbox()).codexVoiceReplies !== undefined) {
+    assert.equal((await menuInbox()).codexVoicePeers, undefined);
+    assert.equal((await setVoice(true, menuHeaders, true)).status, 400);
+    assert.equal((await menuInbox()).codexVoiceReplies, false);
+    assert.equal((await setVoice('yes', menuHeaders)).status, 400);
+    for (const enabled of [true, false]) {
+      assert.equal((await setVoice(enabled, menuHeaders)).status, 200);
+      assert.equal((await menuInbox()).codexVoiceReplies, enabled);
+      assert.equal((await menuInbox()).codexVoicePeers, undefined);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'config.json'))).codexVoiceReplies, enabled);
+    }
+  }
   send({ method: 'fixture/trigger', params: { requestId: 103 } });
   const beforeDisconnect = await approvalInMenu();
   await until(() => received.some(message => message.t === 'approval' && message.id === beforeDisconnect.id));

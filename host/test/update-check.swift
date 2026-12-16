@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 @main
@@ -12,14 +13,44 @@ struct UpdateCheckTest {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         var updates = load()
         precondition(updates.due(at: start) && updates.available == nil)
+        // A GitHub-era opt-out survives migration. Old release hints and cooldowns do not.
+        defaults.set(["enabled": false, "lastSuccess": start, "latest": "9.9.9",
+                      "firmware": [FirmwareBoard.passport.rawValue: "9.9.9"]],
+                     forKey: "AgentReminder.updates./legacy")
+        var migrated = UpdateCheck(installed: "0.6.3", statePath: "/legacy", defaults: defaults)
+        precondition(!migrated.enabled && migrated.available == nil && migrated.firmware.isEmpty)
+        migrated.toggle()
+        precondition(migrated.due(at: start))
         let sha = String(repeating: "a", count: 40)
-        func reference(_ revision: String, branch: String = "main") -> Data {
-            Data(#"{"ref":"refs/heads/\#(branch)","object":{"type":"commit","sha":"\#(revision)"}}"#.utf8)
-        }
         let bundled = Dictionary(uniqueKeysWithValues: FirmwareBoard.allCases.map { ($0.rawValue, $0.version) })
         let metadata = try Data(contentsOf: URL(fileURLWithPath: "host/menu-bar/Info.plist"))
         let local = try PropertyListSerialization.propertyList(from: metadata, format: nil) as! [String: Any]
         precondition(local["AgentReminderFirmwareVersions"] as? [String: String] == bundled)
+        let notes = UpgradeNotes(local)
+        let current = local["CFBundleShortVersionString"] as! String
+        precondition(notes.text(version: current, english: true)?.contains("Codex voice") == true)
+        precondition(notes.text(version: current, english: false)?.contains("本机 Codex") == true)
+        precondition(notes.text(version: "9.9.9", english: true) == nil)
+        precondition(notes.text(for: .passport, version: "0.3.51", english: true)?.contains("30 seconds") == true)
+        precondition(notes.text(for: .waveshare, version: "0.3.51", english: true) == nil)
+        let installed = load(current)
+        precondition(!installed.takeUpgradeNotice(from: nil, running: current))
+        precondition(!installed.takeUpgradeNotice(from: current, running: current))
+        precondition(!installed.takeUpgradeNotice(from: "0.6.2", running: "0.6.2"))
+        precondition(installed.takeUpgradeNotice(from: "0.6.2", running: current))
+        precondition(!load(current).takeUpgradeNotice(from: "0.6.2", running: current))
+        let pending = FirmwareVerification(id: "1234", model: .passport, previous: "0.3.33", deadline: start + 45)
+        func usb(_ id: String = "1234", _ model: FirmwareBoard = .passport, _ fw: String = "0.3.51",
+                 _ phase: String = "paired") -> SetupDevice {
+            SetupDevice(id: id, board: model.rawValue, fw: fw, phase: phase)
+        }
+        for other in [[], [usb("4321")], [usb("1234", .waveshare)], [usb("1234", .passport, "0.3.33")],
+                      [usb("1234", .passport, "0.3.51", "confirm")], [usb(), usb("2222", .waveshare)]] {
+            precondition(pending.result(devices: other, now: start) == .waiting)
+            precondition(pending.result(devices: other, now: start + 46) == .timedOut)
+        }
+        precondition(pending.result(devices: [usb()], now: start) == .confirmed)
+        precondition(pending.result(devices: nil, now: start + 45) == .timedOut)
         let script = try Data(contentsOf: URL(fileURLWithPath: "install.sh"))
         func catalog(_ version: String) throws -> Data {
             var fixture = local
@@ -27,69 +58,46 @@ struct UpdateCheckTest {
             fixture["CFBundleName"] = "SmartReminder"
             return try PropertyListSerialization.data(fromPropertyList: fixture, format: .xml, options: 0)
         }
-        let defaultsList = UpdateSource.sources(nil)
-        precondition(defaultsList.map(\.repository) == [.smart])
-        for bad in ["popomars/agentreminder", "{", "[]", "other/repo", "Teneva-ai/smartreminder/../other"] {
-            let config = """
-            [{"provider":"github","repository":"\(bad)","branch":"stable"}]
-            """
-            precondition(UpdateSource.sources(Data(config.utf8)).first?.branch == "main")
-        }
-        precondition(UpdateSource.sources(Data("{".utf8)).first?.repository == .smart)
-        let config = """
-        [{"provider":"github","repository":"Teneva-ai/smartreminder","branch":"release/stable"}]
-        """
-        let sources = UpdateSource.sources(Data(config.utf8))
-        for wrong in [reference(sha), reference("abc", branch: "release/stable")] {
-            precondition((try? sources[0].commit(wrong)) == nil)
-        }
+        let key = Curve25519.Signing.PrivateKey()
+        let publicKey = key.publicKey.rawRepresentation
         let digest = String(repeating: "c", count: 64)
-        func package(_ version: String, path: String, fault: String = "") throws -> Data {
-            let name = "AgentReminder-\(version)-\(digest.prefix(12)).tar"
-            if path.hasSuffix("Info.plist") { return try catalog(version) }
-            if path.hasSuffix("release-package.sha256") {
-                return fault == "bad checksum" ? Data() : Data("\(digest)  \(name)\n".utf8)
-            }
-            if path == "releases/tags/v" + version {
-                let asset = ["name": name, "state": "uploaded", "digest": fault == "wrong digest" ? "" : "sha256:" + digest]
-                return try JSONSerialization.data(withJSONObject: [
-                    "tag_name": fault == "wrong tag" ? "v0.0.1" : "v" + version,
-                    "draft": fault == "draft", "prerelease": fault == "preview",
-                    "assets": fault == "missing package" ? [] : [asset]])
-            }
-            precondition(path.hasSuffix("/install.sh"))
-            return fault == "missing installer" ? Data() : script
+        func signed(_ plist: Data, fault: String = "") throws -> Data {
+            let payload = try JSONSerialization.data(withJSONObject: [
+                "revision": fault == "revision" ? "../unsafe" : sha,
+                "chunks": fault == "chunks" ? ["../bad"] : [digest],
+                "digest": digest, "plist": plist.base64EncodedString(),
+                "installer": SHA256.hash(data: script).map { String(format: "%02x", $0) }.joined(),
+                "supportsChunks": fault != "legacy"])
+            let signature = try key.signature(for: fault == "signature" ? Data() : payload)
+            return try JSONEncoder().encode(["payload": payload, "signature": signature])
         }
         var paths: [String] = []
-        let result = try await UpdateCheck.query(installed: updates.installed, sources: sources) { repo, path, accept in
-            precondition(repo == .smart)
+        let result = try await UpdateCheck.query(installed: updates.installed, key: publicKey) { repo, path, _ in
+            precondition(repo.url(path).absoluteString == "https://updates.teneva.ai/v1/" + path)
             paths.append(path)
-            if path == "git/ref/heads/release/stable" { return reference(sha, branch: "release/stable") }
-            if path.hasPrefix("raw/") {
-                precondition(accept == "*/*" && repo.url(path).host == "raw.githubusercontent.com")
-            }
-            return try package("0.5.10", path: path)
+            return path == "latest.json" ? try signed(catalog("0.5.10")) : script
         }
-        precondition(paths == ["git/ref/heads/release/stable", "raw/\(sha)/host/menu-bar/Info.plist",
-                               "raw/\(sha)/release-package.sha256", "releases/tags/v0.5.10", "raw/\(sha)/install.sh"])
-        precondition(result.installer == script && result.repository == .smart && result.metadataHash.count == 64)
-        for fault in ["empty", "README", "offline", "bad catalog", "missing installer", "draft", "preview",
-                      "missing package", "bad checksum", "wrong digest", "wrong tag"] {
-            let failed = try? await UpdateCheck.query(installed: updates.installed) { repo, path, _ in
-                precondition(repo == .smart)
+        precondition(paths == ["latest.json", "releases/\(sha)/install.sh"])
+        precondition(result.installer == script && result.metadataHash.count == 64 && result.arguments.last == digest)
+        precondition(result.notes.text(version: result.version, english: true) == nil)
+        let candidate = try await UpdateCheck.query(installed: "0.6.2", key: publicKey) { _, path, _ in
+            path == "latest.json" ? try signed(metadata) : script
+        }
+        precondition(candidate.notes.text(version: current, english: true) == notes.text(version: current, english: true))
+        for fault in ["empty", "offline", "version", "installer", "signature", "legacy", "revision", "chunks"] {
+            let failed = try? await UpdateCheck.query(installed: updates.installed, key: publicKey) { _, path, _ in
                 if fault == "offline" { throw URLError(.timedOut) }
                 if fault == "empty" { return Data() }
-                if path == "git/ref/heads/main" { return reference(String(repeating: "b", count: 40)) }
-                if fault == "README" { throw URLError(.fileDoesNotExist) }
-                if fault == "bad catalog" { return try catalog("preview") }
-                return try package("0.5.11", path: path, fault: fault)
+                if path == "latest.json" { return try signed(catalog(fault == "version" ? "preview" : "0.5.10"), fault: fault) }
+                precondition(fault == "installer")
+                return script + Data([0])
             }
             precondition(failed == nil)
         }
         for old in ["0.5.8", "0.5.9"] {
-            let release = try await UpdateCheck.query(installed: updates.installed) { _, path, _ in
-                precondition(!path.contains("install.sh"))
-                return path == "git/ref/heads/main" ? reference(sha) : try catalog(old)
+            let release = try await UpdateCheck.query(installed: updates.installed, key: publicKey) { _, path, _ in
+                precondition(path == "latest.json")
+                return try signed(catalog(old))
             }
             precondition(release.installer == nil)
         }
@@ -123,29 +131,13 @@ struct UpdateCheckTest {
         for bad in ["", "v1.2.3", "1.0", "1.2.3-dev", "0.6.2\n", "1.0.0.1"] {
             precondition(!UpdateCheck.valid(bad))
         }
-        do {
-            _ = try await UpdateCheck.query(installed: updates.installed) { _, path, _ in
-                precondition(path == "git/ref/heads/main")
-                return reference("no-commit")
-            }
-            fatalError("Invalid revision accepted")
-        } catch {}
-        do {
-            _ = try await UpdateCheck.query(installed: updates.installed) { _, path, _ in
-                if path == "git/ref/heads/main" { return reference(sha) }
-                return try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": "9.preview"],
-                                                           format: .xml, options: 0)
-            }
-            fatalError("Invalid remote version accepted")
-        } catch {}
         for invalid in [[:], ["folotoy-passport": "0.4.1"], ["folotoy-passport": "bad", "waveshare-amoled-2.16": "0.3.42"]] {
             do {
-                _ = try await UpdateCheck.query(installed: updates.installed) { _, path, _ in
-                    if path == "git/ref/heads/main" { return reference(sha) }
+                _ = try await UpdateCheck.query(installed: updates.installed, key: publicKey) { _, _, _ in
                     var broken = local
                     broken["AgentReminderFirmwareVersions"] = invalid
-                    return try PropertyListSerialization.data(fromPropertyList: broken,
-                        format: .xml, options: 0)
+                    return try signed(PropertyListSerialization.data(fromPropertyList: broken,
+                        format: .xml, options: 0))
                 }
                 fatalError("Invalid firmware metadata accepted")
             } catch {}
@@ -156,10 +148,13 @@ struct UpdateCheckTest {
                                 batteryPercent: nil, batteryPower: nil, fw: fw))
         }
         precondition(board(nil, "0.3.32") == FirmwareBoard.passport.version)
-        precondition(board(nil, "0.3.33") == nil)
-        precondition(board(nil, "0.3.36") == nil)
+        precondition(board(nil, "0.3.49") == FirmwareBoard.passport.version)
+        precondition(board(nil, "0.3.50") == FirmwareBoard.passport.version)
+        precondition(board(nil, "0.3.51") == nil)
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.33", route: "usb") == FirmwareBoard.waveshare.version)
-        precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.34") == nil)
+        precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.35") == FirmwareBoard.waveshare.version)
+        precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.36") == nil)
+        precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.37") == nil)
         precondition(board(nil, "0.3.32", route: "offline") == nil)
         precondition(board(nil, "0.3.32", stale: true) == nil)
         precondition(board("unknown", "0.1.0") == nil && board(nil, nil) == nil)

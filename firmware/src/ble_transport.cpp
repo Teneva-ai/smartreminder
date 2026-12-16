@@ -17,6 +17,7 @@ constexpr unsigned queueDepth = 16;
 #else
 constexpr unsigned queueDepth = 32;
 #endif
+bool voiceMode;
 bool modemSleep;
 PassportBleTiming timing;
 esp_bd_addr_t peerAddress;
@@ -264,7 +265,7 @@ void ble_poll() {
   if (closing) return;
   if (millis() - lastPacket > timing.timeout(encrypted, authenticated)) { disconnectLink(); return; }
   // Keep the central's initial interval for discovery, subscription and hello.
-  if (authenticated && timing.enterIdle(millis())) {
+  if (authenticated && timing.enterIdle(millis()) && !voiceMode) {
     server->updateConnParams(peerAddress, 48, 72, 3, 500);
   }
   if (outputOffset < output.size()) {
@@ -319,3 +320,11 @@ bool ble_copy_key(uint8_t (&out)[32]) {
 bool ble_active() { return authenticated && !closing; }
 bool ble_modem_sleep() { return modemSleep; }
 bool ble_enabled() { return true; }
+
+void ble_voice_mode(bool active) {
+  if (active == voiceMode) return;
+  voiceMode = active;
+  if (!authenticated || closing) return;
+  if (active) server->updateConnParams(peerAddress, 12, 24, 0, 500);
+  else server->updateConnParams(peerAddress, 48, 72, 3, 500);
+}

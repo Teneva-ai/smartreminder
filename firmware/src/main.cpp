@@ -1,9 +1,11 @@
 // AgentReminder firmware: USB CDC, BLE, and optional Wi-Fi transport for the same cards.
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <mbedtls/base64.h>
 #include <algorithm>
 #include <vector>
 #include "ui.h"
+#include "usb_presence.h"
 #include "ble_transport.h"
 #include "wifi_transport.h"
 #include "notification_sound.h"
@@ -18,13 +20,18 @@ extern "C" esp_err_t __wrap_nvs_flash_init(void) {
   return error;
 }
 
+#include "passport_history.h"
 #ifdef AGENTREMINDER_PASSPORT
 static constexpr size_t usbRxBuffer = 4096;
-static constexpr char fwVersion[] = "0.3.33";
+static constexpr char fwVersion[] = "0.3.51";
 #else
 static constexpr size_t usbRxBuffer = 16384;
-static constexpr char fwVersion[] = "0.3.34";
+static constexpr char fwVersion[] = "0.3.36";
 #endif
+
+static uint8_t historyLinks, sessionLinks;
+static char voiceAttempt[33];
+static bool streamingAudio;
 
 static String usbBuf;
 static String pairingId, pairingKey;
@@ -46,6 +53,37 @@ static void sendOn(uint8_t ch, JsonDocument &doc) {
   if (ch & CH_WIFI) wifi_send(s);
 }
 
+void voiceTransport(uint8_t channel, bool active, bool abort) {
+  streamingAudio = active;
+  if (channel == CH_BLE) ble_voice_mode(active);
+  if (abort && voiceAttempt[0]) {
+    JsonDocument msg;
+    msg["t"] = "voice-abort";
+    msg["attempt"] = voiceAttempt;
+    sendOn(channel, msg);
+  }
+  if (active || abort) voiceAttempt[0] = 0;
+}
+
+void sendVoice(uint8_t ch, const String &id, unsigned seq, const uint8_t *bytes, unsigned length, bool final) {
+  unsigned char encoded[1370];
+  size_t written;
+  if (mbedtls_base64_encode(encoded, sizeof(encoded), &written, bytes, length)) return;
+  JsonDocument doc;
+  doc["t"] = "voice"; doc["id"] = id; doc["seq"] = seq;
+  if (seq == 0) {
+    voiceAttempt[0] = 0;
+    if (sessionLinks & ch) {
+      for (int i = 0; i < 4; ++i) snprintf(voiceAttempt + 8*i, 9, "%08x", unsigned(esp_random()));
+    }
+  }
+  if (voiceAttempt[0]) doc["attempt"] = voiceAttempt;
+  if (streamingAudio) doc["codec"] = "ima4";
+  doc["data"] = reinterpret_cast<const char *>(encoded);
+  doc["final"] = final;
+  sendOn(ch, doc);
+}
+
 static void clearPairing() { pairingId = ""; pairingKey = ""; }
 
 static void sendDismissals(uint8_t channels) {
@@ -55,6 +93,14 @@ static void sendDismissals(uint8_t channels) {
   auto ids = message["ids"].to<JsonArray>();
   for (const auto &id : pendingDismissals) ids.add(id);
   sendOn(channels, message);
+}
+
+void sendNotificationRead(uint8_t channel, const String &id) {
+  if (!(historyLinks & channel) || id.length() != 36) return;
+  JsonDocument doc;
+  doc["t"] = "read";
+  doc["ids"].to<JsonArray>().add(id);
+  sendOn(historyLinks & channel, doc);
 }
 
 void sendNotificationDismissal(const String &id) {
@@ -90,6 +136,15 @@ static void handle(const String &line, uint8_t ch) {
   const char *t = m["t"] | "";
   if (ch == CH_USB) { lastUsbPacket = millis(); usbActive = true; }
 
+  if (ch == CH_USB && !strcmp(t, "voice-ready")) {
+    ui_restore_voice(ch, m["id"] | "");
+    return;
+  }
+  if (!strcmp(t, "voice-result")) {
+    if (voiceAttempt[0] && strcmp(voiceAttempt, m["attempt"] | "")) return;
+    ui_voice_result(ch, m["id"] | "", m["seq"] | 999U, m["status"] | "");
+    return;
+  }
   if (!strcmp(t, "hello")) {
     ui_set_connected_host(ch, m["host"] | "");
     if (m["notificationDismissals"] | false) dismissalLinks |= ch;
@@ -108,8 +163,17 @@ static void handle(const String &line, uint8_t ch) {
 #else
     r["board"] = "waveshare-amoled-2.16";
 #endif
+    r["notificationHistory"] = passportHistoryLimit;
+    r["notificationHistoryById"] = true;
+    r["voiceSessions"] = 1;
+    r["voiceStream"] = 1;
+    if ((m["voiceSessions"] | 0U) == 1) sessionLinks |= ch;
+    else sessionLinks &= ~ch;
+    if ((m["notificationHistory"] | 0U) == passportHistoryLimit) historyLinks |= ch;
+    else historyLinks &= ~ch;
     if (ch == CH_USB) {
       r["usbPairVersion"] = 1;
+      if (ui_voice_offline(ch)) r["voiceRefresh"] = true;
       const char *nonce = m["pairNonce"] | "";
       if (strlen(nonce) == 32 && strspn(nonce, "0123456789abcdef") == 32) {
         r["pairNonce"] = nonce;
@@ -133,6 +197,13 @@ static void handle(const String &line, uint8_t ch) {
     if (const char *power = ui_battery_power()) r["batteryPower"] = power;
     wifi_status(r["wifiStatus"].to<JsonObject>());
     sendOn(ch, r);
+  } else if (!strcmp(t, "read")) {
+    const auto ids = m["ids"].as<JsonArrayConst>();
+    if (!(historyLinks & ch) || ids.size() > NOTIFICATION_DISMISSAL_LIMIT) return;
+    for (JsonVariantConst value : ids) {
+      const char *id = value | "";
+      if (strlen(id) == 36) ui_read_notify(id);
+    }
   } else if (!strcmp(t, "dismiss")) {
     const auto ids = m["ids"].as<JsonArrayConst>();
     if (!(dismissalLinks & ch) || ids.size() > NOTIFICATION_DISMISSAL_LIMIT) return;
@@ -148,6 +219,8 @@ static void handle(const String &line, uint8_t ch) {
     it.id = m["id"] | ""; it.agent = m["agent"] | "agent";
     it.sessionId = m["sessionId"] | "";
     it.conversation = m["conversation"] | "未命名对话"; it.reason = m["reason"] | "";
+    it.voiceReply = (m["voiceReply"] | false) && it.agent == "codex" && it.id.length() == 36;
+    if (!strcmp(t, "notify")) it.detail = m["detail"] | "";
     it.title = m["title"] | ""; it.channels = ch; it.at = millis();
     if (!pairing) {
       const char *receivedTime = m["receivedTime"] | "";
@@ -178,6 +251,12 @@ static void handle(const String &line, uint8_t ch) {
     if (pairing || !strcmp(t, "approval")) ui_add_approval(it, !pairing);
     else {
       it.completed = !strcmp(m["kind"] | "", "done");
+      it.voiceSessions = sessionLinks & ch;
+      it.voiceStream = it.voiceSessions && (m["voiceStream"] | 0U) == 1;
+      it.voiceReason = m["voiceReason"] | "";
+      it.voiceRemote = m["voiceRemote"] | false;
+      it.history = (historyLinks & ch) && (m["history"] | false);
+      if (it.history) it.unread = m["unread"] | true;
       ui_add_notify(it);
     }
   } else if (!strcmp(t, "resolved") || !strcmp(t, "cancel")) {
@@ -202,6 +281,13 @@ static void pump(Stream &s, String &buf, uint8_t ch) {
   }
 }
 
+static void disconnected(uint8_t channel) {
+  dismissalLinks &= ~channel;
+  historyLinks &= ~channel;
+  sessionLinks &= ~channel;
+  ui_remove_channel(channel);
+}
+
 void setup() {
 #ifdef AGENTREMINDER_PASSPORT
   setCpuFrequencyMhz(80);
@@ -210,22 +296,23 @@ void setup() {
   Serial.begin(115200);
   ui_init();
   ble_init(deviceId(), [](const String &line) { handle(line, CH_BLE); }, [] {
-    dismissalLinks &= ~CH_BLE;
-    ui_remove_channel(CH_BLE);
+    disconnected(CH_BLE);
   });
   wifi_init(deviceId(), [](const String &line) { handle(line, CH_WIFI); }, [] {
-    dismissalLinks &= ~CH_WIFI; ui_remove_channel(CH_WIFI);
+    disconnected(CH_WIFI);
   });
 }
 
 void loop() {
   pump(Serial, usbBuf, CH_USB);
-  if (usbActive && (!Serial.isPlugged() || millis() - lastUsbPacket > 40000UL)) {
+  static UsbPresence presence;
+  const bool unplugged = presence.disconnected(Serial.isPlugged(), millis());
+  if (usbActive && (unplugged || millis() - lastUsbPacket > 40000UL)) {
+    Serial.printf("{\"t\":\"log\",\"msg\":\"USB lost %s\"}\n", unplugged ? "plug" : "timeout");
     usbActive = false;
     usbBuf = "";
     clearPairing();
-    dismissalLinks &= ~CH_USB;
-    ui_remove_channel(CH_USB);
+    disconnected(CH_USB);
   }
   if (pairingId.length() && millis() - pairingAt >= 60000UL) clearPairing();
   ble_poll();

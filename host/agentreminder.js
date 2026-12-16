@@ -26,10 +26,11 @@ const bluetooth = require('./bluetooth');
 const wifi = require('./wifi');
 const tailnet = require('./tailnet');
 const workbuddy = require('./workbuddy');
+const voice = require('./codex-voice');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.6.2';
+const VERSION = '0.6.3';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const PASSPORT_BOARD = 'folotoy-passport';
 const UNKNOWN_CONVERSATION = '未命名对话';
@@ -41,6 +42,7 @@ const AGENT_CONFIG_ENV = { codex: 'CODEX_HOME', claude: 'CLAUDE_CONFIG_DIR' };
 const WORKBUDDY_DIR = path.join(os.homedir(), '.workbuddy');
 const INBOX_HANDOFF_PATH = path.join(HOME_DIR, 'inbox-upgrade.json');
 const DEVICE_NOTIFICATION_LIMIT = 20;
+const DEVICE_HISTORY_LIMIT = 10;
 const BLE_NOTIFICATION_REPLAY_INTERVAL_MS = 100;
 
 const DEFAULT_CONFIG = {
@@ -100,7 +102,7 @@ function validUsbProof(key, id, nonce, proof) {
 }
 
 function helloFor(link) {
-  const hello = { t: 'hello', host: hostName, v: VERSION, notificationDismissals: true };
+  const hello = { t: 'hello', host: hostName, v: VERSION, notificationDismissals: true, notificationHistory: DEVICE_HISTORY_LIMIT, voiceSessions: 1 };
   if (link.kind === 'usb') {
     link.pairNonce = crypto.randomBytes(16).toString('hex');
     hello.pairNonce = link.pairNonce;
@@ -132,6 +134,15 @@ function inboxCard(payload) {
     detail: clip(payload.t === 'approval' ? reason || detail : detail || reason, 500),
     host: clip(host, 120), project: clip(project, 120), conversation: clip(conversation, 180),
     receivedTime: clip(receivedTime, 24), kind: clip(kind, 24) };
+}
+function notificationOrder(a, b) {
+  return (a.ts ?? 0) - (b.ts ?? 0) || (a.sequence ?? 0) - (b.sequence ?? 0);
+}
+function sameNotificationGroup(candidate, note) {
+  if (candidate.host !== note.host || candidate.project !== note.project) return false;
+  if (candidate.sessionId && note.sessionId) return candidate.sessionId === note.sessionId;
+  return Boolean(note.conversation) && note.conversation !== UNKNOWN_CONVERSATION &&
+    candidate.conversation === note.conversation;
 }
 function interactionChoices({ choices }) {
   return Array.isArray(choices) && choices.length === 2 && choices.every(choice => typeof choice === 'string')
@@ -194,6 +205,10 @@ class Link {
 function updateBattery(info, { batteryPercent, batteryPower }) {
   delete info.batteryPercent;
   delete info.batteryPower;
+  if (batteryPercent === undefined && batteryPower === 'usb-host') {
+    info.batteryPower = batteryPower;
+    return;
+  }
   if (!Number.isInteger(batteryPercent) || batteryPercent < 0 || batteryPercent > 100) return;
   info.batteryPercent = batteryPercent;
   if (batteryPower === 'charging' || batteryPower === 'usb-host') info.batteryPower = batteryPower;
@@ -206,10 +221,12 @@ function validFirmwareVersion(value) {
 class Hub {
   constructor(cfg, relayDismissals = () => {}, menuAvailable = () => false, onDeviceAddress = () => {}) {
     this.cfg = cfg;
+    this.voice = new voice.VoiceReplies(this);
     this.links = new Set();
     this.pending = new Map();   // id -> { payload, resolve, timer }
     this.notificationSequence = 0;
     this.notifications = new Map();
+    this.deviceMessages = new Map(); // Last ten IDs, sharing read state with any matching menu entries.
     this.dismissedNotifications = new Set();
     this.relayDismissals = relayDismissals;
     this.menuAvailable = menuAvailable;
@@ -351,6 +368,7 @@ class Hub {
     link.send(hello);
   }
   onClose(link) {
+    this.voice.clear(link);
     clearTimeout(link.helloTimer);
     clearInterval(link.helloRetry);
     clearTimeout(link.notificationReplay);
@@ -404,12 +422,17 @@ class Hub {
           // A board can restart without losing its USB serial port. Only the
           // latest accepted hello for that model describes the running image.
           if (link.kind === 'usb') {
+            link.info.notificationHistory = msg.notificationHistory;
+            link.info.notificationHistoryById = msg.notificationHistoryById === true;
+            link.info.voiceSessions = msg.voiceSessions;
+            link.info.voiceStream = msg.voiceStream;
             if (msg.board === link.info.board && validFirmwareVersion(msg.fw)) link.info.fw = msg.fw;
             else delete link.info.fw;
           }
           if (link.kind === 'usb' && link.info.usbPairVersion === 1) {
             link.info.usbPairVerified = !!link.verifiedKey;
             link.info.ble_paired = msg.ble_paired === true;
+            if (msg.voiceRefresh === true) this.voice.refreshUsb(link);
             if (['muted', 'soft', 'loud'].includes(msg.soundLevel)) {
               link.info.soundLevel = msg.soundLevel;
               link.info.sound = msg.soundLevel !== 'muted';
@@ -419,6 +442,7 @@ class Hub {
         }
         link.ready = true; link.info = msg; clearTimeout(link.helloTimer);
         clearInterval(link.helloRetry);
+        if (msg.voiceRefresh === true) this.voice.refreshUsb(link);
         log('device ready', link.kind, link.name, msg);
         if (link.kind === 'wifi' && link.pairedDeviceId && net.isIPv4(link.name)) this.onDeviceAddress(msg.id, link.name);
         if (this.readyLinks().includes(link)) {
@@ -431,9 +455,11 @@ class Hub {
               link.send({ ...p.payload, timeout });
             }
           }
-          if ((link.kind === 'ble' || link.kind === 'wifi') && !link.closed) this.replayUnreadNotifications(link);
+          if (!link.closed && (link.kind === 'ble' || link.kind === 'wifi' || this.supportsHistory(link))) this.replayNotifications(link);
         }
         break;
+      case 'voice-abort': this.voice.abort(link, msg); break;
+      case 'voice': this.voice.receive(link, msg); break;
       case 'decision': {
         const pending = this.pending.get(msg.id);
         if (link.ready && pending && (pending.target ? pending.target === link : this.requestLinks(pending.payload).includes(link)) &&
@@ -444,6 +470,11 @@ class Hub {
               msg.id.replaceAll('-', ''), msg.pairProof)));
         break;
       }
+      case 'read':
+        if (this.readyLinks().includes(link) && this.supportsHistory(link)) {
+          this.markNotificationsRead(tailnet.notificationIds(msg.ids));
+        }
+        break;
       case 'dismiss':
         if (this.readyLinks().includes(link)) this.dismissNotifications(msg.ids, { source: link });
         break;
@@ -529,29 +560,35 @@ class Hub {
       sequence: ++this.notificationSequence };
   }
   storeNotification(note) {
-    if (this.dismissedNotifications.has(note.id) || this.notifications.has(note.id)) return;
-    const matching = [...this.notifications.values()].filter(candidate => {
-      if (candidate.host !== note.host || candidate.project !== note.project) return false;
-      if (candidate.sessionId && note.sessionId) return candidate.sessionId === note.sessionId;
-      return Boolean(note.conversation) && note.conversation !== UNKNOWN_CONVERSATION &&
-        candidate.conversation === note.conversation;
-    });
+    if (this.dismissedNotifications.has(note.id) || this.notifications.has(note.id) || this.deviceMessages.has(note.id)) return;
+    // Capture each turn before the menu collapses a conversation into one row.
+    this.deviceMessages.set(note.id, note);
+    if (this.deviceMessages.size > DEVICE_HISTORY_LIMIT) {
+      const oldest = [...this.deviceMessages.values()].sort(notificationOrder)[0];
+      this.deviceMessages.delete(oldest.id);
+    }
+    const matching = [...this.notifications.values()].filter(candidate => sameNotificationGroup(candidate, note));
     const previous = matching.find(candidate => candidate.sessionId === note.sessionId)
       || (matching.length === 1 ? matching[0] : null);
     if (previous) {
-      if ((previous.ts ?? 0) > (note.ts ?? 0) ||
-          (previous.ts === note.ts && (previous.sequence ?? 0) > (note.sequence ?? 0))) return;
+      if (notificationOrder(previous, note) > 0) return;
       this.notifications.delete(previous.id);
     }
     this.notifications.set(note.id, note);
     if (this.notifications.size > 100) this.notifications.delete(this.notifications.keys().next().value);
   }
-  notify(info, payload = this.notificationCard(info)) {
+  notify(info, payload = this.notificationCard(info), remote = false, route) {
     if (this.dismissedNotifications.has(payload.id)) return 0;
     const { ts, sequence, agent, reason } = payload;
     const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId || undefined : undefined;
-    this.storeNotification({ ...inboxCard(payload), sessionId, ts, sequence, unread: true,
-      agent: agent ? clip(agent, 80) : undefined, reason: reason ? clip(reason, 500) : undefined });
+    const note = { ...inboxCard(payload), sessionId, ts, sequence, unread: true,
+      agent: agent ? clip(agent, 80) : undefined, reason: reason ? clip(reason, 500) : undefined };
+    this.storeNotification(note);
+    // SSH-forwarded hooks also arrive on loopback. A different host can
+    // disqualify a local offer, but a matching name never authorizes a peer.
+    if (!remote && note.host === hostName) this.voice.local.add(note);
+    else if (route) this.voice.routes.set(note, route);
+    this.voice.save();
     const links = this.readyLinks();
     for (const link of links) this.sendNotification(link, payload);
     log('notify ->', info.agent, info.kind, info.kind === 'input' ? 'awaiting input' : info.title);
@@ -559,22 +596,71 @@ class Hub {
   }
 
   sendNotification(link, payload) {
+    // Capability and routing decisions are never copied from a card payload.
+    const { voiceReply, voiceReason, voiceRemote, voicePeer, voiceStream, ...card } = payload;
+    const note = this.deviceMessages.get(card.id);
+    payload = this.voice.offer(link, card.id) ? { ...card, voiceReply: true } : card;
+    if (this.voice.sessions(link) && card.agent === 'codex' && card.kind === 'done') {
+      const route = this.voice.routes.get(note);
+      // Without a reason or an offer the device shows its normal read-only hint.
+      if (!this.voice.peerRepliesAvailable && (route || note?.host !== hostName)) return link.send(card);
+      if (!payload.voiceReply) payload.voiceReason = this.voice.reason(link, note) || 'expired';
+      if (route) payload.voiceRemote = true;
+      if (payload.voiceReply && link.info.voiceStream === 1 && (!route || route.stream)) payload.voiceStream = 1;
+    }
     if (payload.kind === 'input' && payload.reason && link.info.interaction !== true) {
       link.send({ ...payload, title: clip(`${payload.title} · ${payload.reason}`, 240), reason: '' });
     } else link.send(payload);
   }
 
-  replayUnreadNotifications(link) {
-    const ids = [...this.notifications.values()].filter(note => note.unread)
-      .sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0) || (a.sequence ?? 0) - (b.sequence ?? 0))
-      .slice(-DEVICE_NOTIFICATION_LIMIT).map(note => note.id);
+  supportsHistory(link) {
+    return [PASSPORT_BOARD, WAVE_BOARD].includes(link.info?.board) && link.info.notificationHistory === DEVICE_HISTORY_LIMIT &&
+      (link.kind === 'usb' ? this.usbPaired(link) : !!link.pairedDeviceId && link.pairedDeviceId === link.info.id);
+  }
+  notificationSource(link) {
+    return this.supportsHistory(link) && link.info.notificationHistoryById === true
+      ? this.deviceMessages : this.notifications;
+  }
+  recentNotifications(history, source = this.notifications) {
+    return [...source.values()].filter(note => history || note.unread)
+      .sort(notificationOrder)
+      .slice(history ? -DEVICE_HISTORY_LIMIT : -DEVICE_NOTIFICATION_LIMIT);
+  }
+  markNotificationsRead(ids) {
+    const changed = [];
+    for (const id of ids) {
+      const note = this.notifications.get(id) || this.deviceMessages.get(id);
+      if (!note?.unread) continue;
+      note.unread = false;
+      changed.push(id);
+    }
+    if (!changed.length) return;
+    this.voice.save();
+    for (const link of this.readyLinks()) {
+      if (this.supportsHistory(link)) link.send({ t: 'read', ids: changed });
+    }
+  }
+  refreshVoice() {
+    for (const link of this.readyLinks()) {
+      if (!this.voice.sessions(link)) continue;
+      clearTimeout(link.notificationReplay);
+      this.replayNotifications(link);
+    }
+  }
+  replayNotifications(link) {
+    const history = this.supportsHistory(link);
+    const source = this.notificationSource(link);
+    const ids = this.recentNotifications(history, source).map(note => note.id);
+    if (history) ids.reverse(); // The newest card is available during the paced replay.
     const next = () => {
       if (link.closed || !this.readyLinks().includes(link)) return;
-      const { unread, ...payload } = this.notifications.get(ids.shift()) || {};
-      // A menu read, group replacement, or device dismissal may arrive during replay.
-      if (unread) {
+      // Pairing, capabilities and the ten most recent cards can change between writes.
+      if (history && (!this.supportsHistory(link) || source !== this.notificationSource(link))) return;
+      const note = source.get(ids.shift());
+      if (note && (history ? this.recentNotifications(true, source).includes(note) : note.unread)) {
+        const { unread, ...payload } = note;
         const reason = payload.kind === 'input' ? payload.reason || payload.detail : payload.reason;
-        this.sendNotification(link, { ...payload, reason, t: 'notify' });
+        this.sendNotification(link, { ...payload, reason, t: 'notify', ...(history ? { history: true, unread } : {}) });
       }
       if (ids.length && !link.closed) {
         link.notificationReplay = setTimeout(next, BLE_NOTIFICATION_REPLAY_INTERVAL_MS).unref();
@@ -584,11 +670,20 @@ class Hub {
     if (ids.length) link.notificationReplay = setTimeout(next, BLE_NOTIFICATION_REPLAY_INTERVAL_MS).unref();
   }
 
+  clearInboxNotifications(ids) {
+    // Only a menu clear includes earlier turns. Device and peer dismissals stay ID-specific.
+    const groups = tailnet.notificationIds(ids).map(id => this.notifications.get(id)).filter(Boolean);
+    const archived = [...this.deviceMessages.values()].filter(note => !this.notifications.has(note.id) &&
+      groups.some(group => group.sessionId === note.sessionId && sameNotificationGroup(group, note)));
+    this.dismissNotifications(ids);
+    if (archived.length) this.dismissNotifications(archived.map(note => note.id), { relay: false });
+  }
   dismissNotifications(ids, { source, relay = true } = {}) {
     const accepted = tailnet.notificationIds(ids);
     const added = accepted.filter(id => !this.dismissedNotifications.has(id));
     for (const id of added) {
       this.notifications.delete(id);
+      this.deviceMessages.delete(id);
       this.dismissedNotifications.add(id);
       if (this.dismissedNotifications.size > tailnet.DISMISSAL_LIMIT) {
         this.dismissedNotifications.delete(this.dismissedNotifications.values().next().value);
@@ -598,6 +693,7 @@ class Hub {
       const dismissals = link === source ? accepted : added;
       if (link.info.notificationDismissals === true && dismissals.length) link.send({ t: 'dismiss', ids: dismissals });
     }
+    if (added.length) this.voice.save();
     if (relay && added.length) this.relayDismissals(added);
   }
 }
@@ -934,7 +1030,7 @@ function runDaemon() {
     const reply = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
     try {
       if (req.headers.origin) return reply(403, { error: 'browser requests are not supported' });
-      if (req.url === '/inbox' || req.url === '/inbox/read' || req.url === '/inbox/clear' || req.url === '/inbox/test' || req.url === '/inbox/decision' || req.url === '/firmware/prepare' || req.url === '/tailnet/setup' || req.url === '/agent-integrations' || req.url === '/sleep-prevention' || req.url === '/wifi/configure' || req.url === '/wifi/prepare') {
+      if (req.url === '/inbox' || req.url === '/inbox/read' || req.url === '/inbox/clear' || req.url === '/inbox/test' || req.url === '/inbox/decision' || req.url === '/firmware/prepare' || req.url === '/tailnet/setup' || req.url === '/agent-integrations' || req.url === '/codex-voice' || req.url === '/sleep-prevention' || req.url === '/wifi/configure' || req.url === '/wifi/prepare') {
         if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(req.headers.host || '')) {
           return reply(403, { error: 'endpoint requires a loopback host' });
         }
@@ -954,13 +1050,14 @@ function runDaemon() {
           if (!target) approvals.set(payload.id, payload);
         }
         return reply(200, {
-          canClear: true, canUpdateFirmware: true, canSendTest: true, groupsNotifications: true,
+          serviceVersion: VERSION, canClear: true, canUpdateFirmware: true, canSendTest: true, groupsNotifications: true,
           canResolveApprovals: !!menuRequest,
           ...(menuRequest ? { passports: hub.passportStatus(ble.states()), wifiSetupNotice,
             tailnetNodeCount: network?.nodeCount, tailnetError: !!(meshConfigError || network?.error),
             setupDevices: hub.usbSetupStatus(pairingBusy?.selected, prompted) } : {}),
           canInitializeTailnet: !!setupToken, tailnetConfigured: !!mesh, tailnetListening: network?.listening ?? false,
           canManageIntegrations: !!setupToken,
+          codexVoiceReplies: setupToken && voice.available() ? cfg.codexVoiceReplies === true : undefined,
           canManageSleepPrevention: !!setupToken && sleepPrevention.supported,
           sleepPrevention: sleepPrevention.status(),
           agentIntegrations: Object.fromEntries(INTEGRATION_AGENTS.map(agent => [agent, integrationStatus(cfg, agent)])),
@@ -993,10 +1090,7 @@ function runDaemon() {
       if (req.method !== 'POST') return reply(404, { error: 'not found' });
       const body = await readBody(req);
       if (req.url === '/inbox/read') {
-        for (const id of Array.isArray(body?.ids) ? body.ids : []) {
-          const notification = hub.notifications.get(id);
-          if (notification) notification.unread = false;
-        }
+        hub.markNotificationsRead(Array.isArray(body?.ids) ? body.ids : []);
         return reply(200, { ok: true });
       }
       if (req.url === '/inbox/decision') {
@@ -1008,7 +1102,7 @@ function runDaemon() {
         return reply(200, { ok: hub.resolveFromMenu(id, decision) });
       }
       if (req.url === '/inbox/clear') {
-        hub.dismissNotifications(body?.notifications);
+        hub.clearInboxNotifications(body?.notifications);
         for (const id of Array.isArray(body?.approvals) ? body.approvals : []) {
           const outgoing = mesh?.outgoing.get(id);
           if (outgoing) outgoing.handoff();
@@ -1050,6 +1144,19 @@ function runDaemon() {
         cfg.agentIntegrations = agentIntegrations;
         if (agent === 'workbuddy') workbuddyApprovals.setEnabled(enabled);
         return reply(200, { status: integrationStatus(cfg, agent), ...(installedHooks ? { installedHooks } : {}) });
+      }
+      if (req.url === '/codex-voice') {
+        if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
+        if (typeof body?.enabled !== 'boolean' || !voice.available()) return reply(400, { error: 'invalid-setting' });
+        if (body.peers !== undefined && body.peers !== false)
+          return reply(400, { error: 'invalid-setting' });
+        const settings = { codexVoiceReplies: body.enabled, codexVoicePeers: false };
+        writePrivateFile(CONFIG_PATH, JSON.stringify({ ...readSavedConfig(), ...settings }, null, 2) + '\n');
+        Object.assign(cfg, settings);
+        if (!hub.voice.crossEnabled) hub.voice.shared = new WeakMap();
+        hub.voice.save();
+        hub.refreshVoice();
+        return reply(200, { ok: true });
       }
       if (req.url === '/sleep-prevention') {
         if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
@@ -1216,6 +1323,7 @@ function runDaemon() {
       writePrivateFile(path.join(HOME_DIR, 'menu-setup.token'), token + '\n');
       setupToken = token;
     } catch (error) { log('could not create local menu setup token', error.code || 'write failed'); }
+    hub.voice.open(path.join(HOME_DIR, 'codex-voice-history.json'), writePrivateFile, log);
     // Only the process that owns the HTTP port may open the device transports.
     ble = bluetooth.startBluetooth(hub, Link, log);
     usb = startUsb(hub, cfg);
@@ -1817,9 +1925,22 @@ function install(target, report = console.log, claudeExecutable) {
   }
 }
 
+function showHelp(args) {
+  const english = arg(args, 'lang', 'zh') === 'en';
+  const file = path.join(__dirname, english ? 'help.en.md' : 'help.zh.md');
+  if (!fs.existsSync(file)) throw Error(english ? 'Reinstall SmartReminder to restore offline help.' : '离线帮助文件缺失，请重新安装 SmartReminder。');
+  const manual = fs.readFileSync(file, 'utf8');
+  const topic = args.find((value, i) => value !== '--lang' && args[i - 1] !== '--lang');
+  if (!topic) return process.stdout.write(manual);
+  const selected = manual.split(/^## /m).slice(1).find(section => section.startsWith(topic.padStart(2, '0') + ' · '));
+  if (!selected) throw Error(english ? 'Choose a topic from 01 to 10, or run help.' : '请输入 01 到 10 的主题编号，或运行 help 查看全部帮助。');
+  process.stdout.write(selected.trimEnd() + '\n');
+}
+
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   switch (cmd) {
+    case 'help': case '--help': case '-h': return showHelp(rest);
     case 'hook': return runHook(rest);
     case 'daemon': return runDaemon();
     case 'pair': return pairDevice();
@@ -1899,6 +2020,7 @@ async function main() {
     case '-v': case 'version': console.log(VERSION); return;
     default:
       console.log(`agentreminder ${VERSION}
+  help [01-10] [--lang zh|en]       操作指南 / Offline help
   start | stop | status | log      守护进程
   pair                              通过 USB 配对，需在设备上确认
   test                              向设备发测试通知和审批

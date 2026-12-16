@@ -19,6 +19,7 @@ typedef struct {
     const uint8_t *compressed;
     size_t count, per_block;
     lv_font_glyph_format_t format;
+    int native_px, px;
 } PackedFont;
 
 #ifdef AGENTREMINDER_PASSPORT
@@ -32,7 +33,7 @@ typedef struct {
 #define CACHE_BYTES (MAX_BLOCK_BYTES > BODY_MAX_BLOCK_BYTES ? MAX_BLOCK_BYTES : BODY_MAX_BLOCK_BYTES)
 static const PackedFont body = {
     body_glyphs, body_offsets, body_compressed, sizeof(body_glyphs) / sizeof(*body_glyphs),
-    BODY_GLYPHS_PER_BLOCK, LV_FONT_GLYPH_FORMAT_A2
+    BODY_GLYPHS_PER_BLOCK, LV_FONT_GLYPH_FORMAT_A2, 35, 35
 };
 
 // A strip redraw may ask for the same CJK glyphs hundreds of times.
@@ -40,38 +41,49 @@ static const PackedFont body = {
 // buffer, so cache rows without the destination's alignment padding.
 enum { SLOT_COUNT = 128, SLOT_BYTES = 1632 };
 static const Glyph *keys[SLOT_COUNT];
+static uint8_t sizes[SLOT_COUNT];
 static uint8_t *pixels;
 static unsigned nextSlot;
 static bool triedCache;
 
-static bool readGlyph(const Glyph *glyph, lv_draw_buf_t *buf) {
+static bool readGlyph(const Glyph *glyph, const lv_font_glyph_dsc_t *dsc, lv_draw_buf_t *buf) {
     if (!triedCache) {
         triedCache = true;
         pixels = heap_caps_malloc(SLOT_COUNT * SLOT_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     }
     if (!pixels) return false;
+    const PackedFont *font = dsc->resolved_font->dsc;
     for (unsigned i = 0; i < SLOT_COUNT; ++i) {
-        if (keys[i] != glyph) continue;
-        for (unsigned y = 0; y < glyph->height; ++y)
-            memcpy(buf->data + y * buf->header.stride, pixels + i * SLOT_BYTES + y * glyph->width, glyph->width);
+        if (keys[i] != glyph || sizes[i] != font->px) continue;
+        for (unsigned y = 0; y < dsc->box_h; ++y)
+            memcpy(buf->data + y * buf->header.stride, pixels + i * SLOT_BYTES + y * dsc->box_w, dsc->box_w);
         return true;
     }
     return false;
 }
 
-static void rememberGlyph(const Glyph *glyph, const lv_draw_buf_t *buf) {
-    if (!pixels || glyph->width * glyph->height > SLOT_BYTES) return;
-    for (unsigned y = 0; y < glyph->height; ++y)
-        memcpy(pixels + nextSlot * SLOT_BYTES + y * glyph->width, buf->data + y * buf->header.stride, glyph->width);
+static void rememberGlyph(const Glyph *glyph, const lv_font_glyph_dsc_t *dsc, const lv_draw_buf_t *buf) {
+    if (!pixels || dsc->box_w * dsc->box_h > SLOT_BYTES) return;
+    for (unsigned y = 0; y < dsc->box_h; ++y)
+        memcpy(pixels + nextSlot * SLOT_BYTES + y * dsc->box_w, buf->data + y * buf->header.stride, dsc->box_w);
+    const PackedFont *font = dsc->resolved_font->dsc;
     keys[nextSlot] = glyph;
+    sizes[nextSlot] = font->px;
     nextSlot = (nextSlot + 1) % SLOT_COUNT;
 }
 #endif
 
 static const PackedFont small = {
     glyphs, offsets, compressed, sizeof(glyphs) / sizeof(*glyphs),
-    GLYPHS_PER_BLOCK, LV_FONT_GLYPH_FORMAT_A1
+    GLYPHS_PER_BLOCK, LV_FONT_GLYPH_FORMAT_A1, 24, 24
 };
+
+// Each LVGL font instance owns its size. Original and resized glyphs can
+// appear together (e.g. a timestamp next to the heading).
+static int scaled(const PackedFont *data, int value) {
+    int half = data->native_px / 2;
+    return (value * data->px + (value < 0 ? -half : half)) / data->native_px;
+}
 
 static bool describe(const lv_font_t *font, lv_font_glyph_dsc_t *out, uint32_t code, uint32_t next) {
     const PackedFont *data = font->dsc;
@@ -89,6 +101,13 @@ static bool describe(const lv_font_t *font, lv_font_glyph_dsc_t *out, uint32_t c
             out->box_h = glyph->height;
             out->ofs_x = glyph->x;
             out->ofs_y = glyph->y;
+            if (data->px != data->native_px) {
+                out->adv_w = (scaled(data, glyph->advance * (tab ? 2 : 1)) + 8) / 16;
+                out->box_w = scaled(data, out->box_w);
+                out->box_h = scaled(data, out->box_h);
+                out->ofs_x = scaled(data, glyph->x);
+                out->ofs_y = scaled(data, glyph->y);
+            }
             out->format = data->format;
             out->is_placeholder = false;
             out->gid.index = i + 1;
@@ -96,6 +115,38 @@ static bool describe(const lv_font_t *font, lv_font_glyph_dsc_t *out, uint32_t c
         }
     }
     return false;
+}
+
+static inline int alpha(const uint8_t *row, int x, int bits) {
+    int shift = 8 - bits - ((x * bits) & 7);
+    int mask = (1 << bits) - 1;
+    return ((row[x * bits / 8] >> shift) & mask) * (bits == 1 ? 255 : 85);
+}
+
+// Bilinear filtering directly from packed rows avoids dropping thin strokes
+// on Passport and requires no extra full-glyph buffer. Coordinates are Q8.
+static void resizeGlyph(const uint8_t *src, const Glyph *g, int bits,
+                        const lv_font_glyph_dsc_t *dsc, lv_draw_buf_t *buf) {
+    int stride = (g->width * bits + 7) / 8;
+    int dx = (g->width * 256 + dsc->box_w / 2) / dsc->box_w;
+    int dy = (g->height * 256 + dsc->box_h / 2) / dsc->box_h;
+    for (int y = 0; y < dsc->box_h; ++y) {
+        int v = y * dy + dy / 2 - 128;
+        if (v < 0) v = 0;
+        int j = v >> 8, fy = v & 255;
+        const uint8_t *a = src + j * stride;
+        const uint8_t *b = j + 1 < g->height ? a + stride : a;
+        uint8_t *out = buf->data + y * buf->header.stride;
+        for (int x = 0; x < dsc->box_w; ++x) {
+            int u = x * dx + dx / 2 - 128;
+            if (u < 0) u = 0;
+            int i = u >> 8, fx = u & 255;
+            int k = i + 1 < g->width ? i + 1 : i;
+            int top = alpha(a, i, bits) * (256 - fx) + alpha(a, k, bits) * fx;
+            int bottom = alpha(b, i, bits) * (256 - fx) + alpha(b, k, bits) * fx;
+            out[x] = (top * (256 - fy) + bottom * fy + 32768) >> 16;
+        }
+    }
 }
 
 // LVGL draws on the main task only. Both fonts share one ROM inflater and
@@ -108,9 +159,9 @@ static const void *bitmap(lv_font_glyph_dsc_t *dsc, lv_draw_buf_t *buf) {
     size_t index = dsc->gid.index - 1;
     if (!buf || index >= data->count) return NULL;
     const Glyph *glyph = &data->glyphs[index];
-    if (!glyph->width || !glyph->height) return NULL;
+    if (!glyph->width || !glyph->height || !dsc->box_w || !dsc->box_h) return NULL;
 #ifndef AGENTREMINDER_PASSPORT
-    if (readGlyph(glyph, buf)) return buf;
+    if (readGlyph(glyph, dsc, buf)) return buf;
 #endif
     size_t block = index / data->per_block;
     const uint8_t *start = data->compressed + data->offsets[block];
@@ -123,6 +174,13 @@ static const void *bitmap(lv_font_glyph_dsc_t *dsc, lv_draw_buf_t *buf) {
         cached = start;
     }
     const uint8_t *in = rows + glyph->offset;
+    if (data->px != data->native_px) {
+        resizeGlyph(in, glyph, data->format == LV_FONT_GLYPH_FORMAT_A2 ? 2 : 1, dsc, buf);
+#ifndef AGENTREMINDER_PASSPORT
+        rememberGlyph(glyph, dsc, buf);
+#endif
+        return buf;
+    }
     uint8_t *out = buf->data;
     for (unsigned y = 0; y < glyph->height; ++y) {
         if (data->format == LV_FONT_GLYPH_FORMAT_A2) {
@@ -137,7 +195,7 @@ static const void *bitmap(lv_font_glyph_dsc_t *dsc, lv_draw_buf_t *buf) {
         out += buf->header.stride;
     }
 #ifndef AGENTREMINDER_PASSPORT
-    rememberGlyph(glyph, buf);
+    rememberGlyph(glyph, dsc, buf);
 #endif
     return buf;
 }
@@ -152,4 +210,32 @@ const lv_font_t agentreminder_cjk_35 = {
     .get_glyph_dsc = describe, .get_glyph_bitmap = bitmap, .dsc = &body,
     .line_height = 67, .base_line = 20, .underline_position = -4, .underline_thickness = 2
 };
+#endif
+
+// Descriptors have static lifetime, like the LVGL fonts that reference them.
+#ifdef AGENTREMINDER_PASSPORT
+// Reuse the full CJK font and the same decompressed row buffer for both sizes.
+void passport_fonts(lv_font_t *text, lv_font_t *hint, bool large) {
+    static PackedFont compact, secondary;
+    compact = secondary = small;
+    compact.px = 21;
+    secondary.px = 18;
+    *text = *hint = PACKED_FONT;
+    if (!large) text->dsc = &compact;
+    text->line_height = large ? 29 : 26;
+    text->base_line = large ? 7 : 6;
+    hint->dsc = &secondary;
+    hint->line_height = 21;
+    hint->base_line = 5;
+}
+#else
+void wave_font(lv_font_t *text, bool large) {
+    static PackedFont resized;
+    resized = body;
+    resized.px = large ? 40 : 35;
+    *text = agentreminder_cjk_35;
+    text->dsc = &resized;
+    text->line_height = large ? 51 : 45;
+    text->base_line = large ? 11 : 10;
+}
 #endif
