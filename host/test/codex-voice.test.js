@@ -101,6 +101,7 @@ test('voice resumes only the original thread, with no fallback to creating or fo
   const cases = [
     ['ok', null, 6], ['busy', /busy/, 3], ['unsupported', /unsupported/, 4],
     ['missing', /missing/, 3], ['wrongRead', /missing/, 3],
+    ['activeWriter', /busy/, 5],
     ['resumeFailed', /rejected/, 5], ['wrongResume', /missing/, 5], ['changed', /changed/, 5],
     ['interrupted', /disconnected/, 6]
   ];
@@ -126,6 +127,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     return emit({id,result:{thread}});
   }
   if (method === 'thread/resume') {
+    if (mode === 'activeWriter') return emit({id,error:{code:-32600,message:'thread '+threadId+' already has an active writer'}});
     check.equal(params.sandbox,'read-only');
     if (mode === 'resumeFailed') return emit({id,error:{message:'unavailable'}});
     if (mode === 'wrongResume') thread.id = require('node:crypto').randomUUID();

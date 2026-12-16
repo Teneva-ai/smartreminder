@@ -2,13 +2,17 @@
 
 ## 0.6.3 hardware acceptance — 2026-12-16
 
-The updated candidate retains the unreleased 0.3.36 and 0.3.51 firmware versions. The package digest now begins with `1ac7f340f15b`. Both boards show power at the right of the host row. On Passport the USB host indicator remains visible if the gauge cannot provide a percentage. The existing 0.3.50 Passport did not report a percentage during this check. Its previously verified 0.3.33 reading needs another hardware check. No cell profile was changed.
+The candidate retains the unreleased Waveshare 0.3.36 and Passport 0.3.51 versions. Both builds put power at the right of the host row. Passport keeps the USB indicator when the gauge cannot provide a percentage. The paired Passport still runs 0.3.50 and did not report a percentage over BLE. Verify the gauge and USB indicator on hardware after upgrading Passport through the service. No cell profile was changed.
 
-Built both images, verified both installed manifests and offline guides, and exercised both orientations in the local LVGL harness. Tests passed for 66 Node cases, 15 native C++ programs, font rendering, Swift updates and bilingual AppKit setup and menus. The installed 0.6.1 app remains on disk. The temporary candidate menu uses a separate installation directory. The local acceptance daemon enables voice in memory and limits it to the test Waveshare.
+- Verified one authenticated Waveshare 0.3.35 over USB. The application partition backup matched the chip and differed from another preview carrying the same version. Retain the device backup for recovery. The bootloader, partition table and boot_app0 matched the candidate.
+- Used the temporary 0.6.3 menu to update Waveshare to 0.3.36. The same paired board returned on authenticated USB and BLE, passed the font self-test and reported charging. The tester confirmed the percentage and green lightning bolt on the host row. Wi-Fi was not tested.
+- The temporary daemon enabled voice only for Waveshare in memory. The first test thread had an active Codex writer and received no turn. A second existing thread received one 3.84-second clip and one 27.92-second clip. Each added exactly one turn. The long clip measured 111,680 bytes of ADPCM on the board and 27.92 seconds in the stored WAV. The response included the final number. The release timing is uncertain. The 30-second limit remains unverified on this board.
+- Restored the installed 0.6.1 menu and daemon. Verified the original pairing records, voice preference, all six notification IDs and read states, BLE on both boards, authenticated USB on Waveshare and the Tailnet listener. The installed version does not enable local voice replies.
+- The tested menu package digest began with `1ac7f340f15b`. The follow-up candidate (`523caac8ba52`) maps an active writer at resume to the busy hint. Its regression test checks that the service does not start a turn. This change was tested in software only. All 131 Node tests passed. Both device builds, 15 native C++ programs, font rendering, Swift updates, bilingual AppKit fixtures and isolated migration passed before the busy hint change.
 
-Before writing, the service verified a single paired Waveshare 0.3.35. The device application partition was backed up and checked against the chip. Its bytes differ from another preview with the same version, so retain the device backup for recovery. The bootloader, partition table and boot_app0 matched the candidate. Menu upgrade, version confirmation and hands-on tests are pending.
+Remaining hardware checks include full-length capture and release, touch after rotation and approval controls on Waveshare, and the Passport checks above. A live Mac upgrade with both prompts and verification of the published signed feed are still pending.
 
-## 0.6.3 build 50 release candidate — 2026-12-16
+## 0.6.3 build 50 release candidate before hardware acceptance — 2026-12-16
 
 [Release notes in both languages](release-0.6.3.md) · [Feature acceptance criteria](product.md) · [Upgrade checks](smartreminder-migration.md)
 

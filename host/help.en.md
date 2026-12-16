@@ -52,7 +52,7 @@ Approvals. Left denies, middle approves and right returns to the Mac. For a two-
 
 Press middle on a gray Reply to see why it is unavailable. Test notifications, remote messages and older cards with no trusted destination are read-only. Try a fresh local Codex completion.
 
-If no voice is detected, speak a full sentence near the microphone and watch the level meter. Short or silent clips are discarded. If resuming fails, check the original conversation, model and voice setting. Check the conversation before resending after an uncertain result.
+If no voice is detected, speak a full sentence near the microphone and watch the level meter. Short or silent clips are discarded. A busy thread may still be open for writing in another Codex process. Wait for the task to finish or continue in the original window. If resuming fails, check the original conversation, model and voice setting. Check the conversation before resending after an uncertain result.
 
 ## 07 · Waveshare 2.16-inch touch and buttons
 

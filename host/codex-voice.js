@@ -85,6 +85,8 @@ function submit(threadId, audio, valid, accepted, binary = desktop, authorize) {
           return finish(params.turn.status === 'completed' ? null : 'failed');
         if (id == null) return;
         if (error) {
+          // A completed thread can still be held open by another Codex process.
+          if (id === 4 && /already has an active writer/i.test(error.message)) return finish('busy');
           if ((id === 2 || id === 4) && /not found|missing|does not exist|no rollout/i.test(error.message)) return finish('missing');
           return finish('rejected');
         }

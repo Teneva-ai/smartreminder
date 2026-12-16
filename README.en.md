@@ -159,7 +159,7 @@ When the card shows “进入详情可回复” (open details to reply), press m
 
 Voice replies are available for Codex conversations on the paired Mac. Local use requires no account registration. Notifications from other computers remain readable. Cross-computer approvals keep their existing permissions.
 
-The board shows a green input meter and prompts you to retry if the recording is silent. Notifications never start a Codex conversation. Confirming adds an audio attachment to the original conversation and its history. If that conversation cannot be resumed, sending stops. This requires an audio-capable model in the Codex runtime bundled with ChatGPT. The voice turn runs read-only. A sent receipt means Codex accepted the turn. Check the original thread after an interrupted upload.
+The board shows a green input meter and prompts you to retry if the recording is silent. Notifications never start a Codex conversation. Confirming adds an audio attachment to the original conversation and its history. If that conversation cannot be resumed, sending stops. This requires an audio-capable model in the Codex runtime bundled with ChatGPT. The voice turn runs read-only. A sent receipt means Codex accepted the turn. A busy thread may still be open for writing in another Codex process. Wait for the task to finish or continue in the original window. Check the original thread after an interrupted upload.
 
 ### Other controls
 

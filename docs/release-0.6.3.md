@@ -32,7 +32,7 @@ SmartReminder 0.6.1 和 0.6.2 仍需通过 GitHub 获取这次升级。AgentRemi
 - 首页右键打开通知，优先显示最新未读。停留两秒或进入详情即为已读。每条通知单独保存，铃铛仍按会话分组。
 - 首页中键进入设置。可调整音量、字号、方向、显示详情和自动熄屏。关闭详情会同时停用设备回复。
 - 在 Mac「设置」开启「Codex 语音回复（试用）」。看到「进入详情可回复」时按中键打开详情，按中键「回复」，按住右键（竖屏下键），看到「录音中」再说话，松开发送。录满 30 秒会停止收音，请及时松手。
-- 需要 ChatGPT 桌面端内置的 Codex 和支持音频输入的模型。录音以音频附件追加到原会话，可能随会话保留。回复使用只读环境。发送状态不确定时，先在电脑核对原会话。
+- 需要 ChatGPT 桌面端内置的 Codex 和支持音频输入的模型。录音以音频附件追加到原会话，可能随会话保留。回复使用只读环境。「会话忙，请稍后」可能表示另一处 Codex 正在使用原会话。请等待任务完成或在原窗口继续。发送状态不确定时，先在电脑核对原会话。
 
 跨电脑通知与审批仍按原设置工作。来自其他电脑的通知只读，跨电脑语音留待后续版本。已运行较高版本的设备无需降级。
 
@@ -66,6 +66,6 @@ SmartReminder 0.6.1 and 0.6.2 still need GitHub for this upgrade. AgentReminder 
 - Press right on Home to open the newest unread card. Viewing a card for two seconds or opening details marks it read. The board keeps individual messages. The bell groups them by conversation.
 - Press middle on Home for volume, font, orientation, Show Details and screen timeout. Turning off Show Details also disables replies on that device.
 - Enable **Settings → Codex voice replies (preview)** on the Mac. When “进入详情可回复” appears, press middle for details, press middle again for Reply, then hold right (bottom in portrait). Speak when recording starts. Release to send. Capture stops at 30 seconds. Release promptly when full.
-- Requires the Codex runtime bundled with ChatGPT and an audio-capable model. Audio is appended to the original conversation and may remain in its history. The reply runs read-only. If delivery is uncertain, check the original conversation before trying again.
+- Requires the Codex runtime bundled with ChatGPT and an audio-capable model. Audio is appended to the original conversation and may remain in its history. The reply runs read-only. A busy thread may still be open for writing in another Codex process. Wait for the task to finish or continue in the original window. If delivery is uncertain, check the original conversation before trying again.
 
 Cross-computer notifications and approvals retain their existing settings. Notifications from other computers are read-only. Remote voice is deferred. Keep a newer device version installed.
