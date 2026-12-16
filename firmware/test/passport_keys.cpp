@@ -78,4 +78,28 @@ int main() {
   quiet(keys, 2500, 8400);
   event = keys.poll(2500, 8520);
   assert(event.key == PassportKey::middle && !event.held);
+
+  arm(keys, 8800);
+  auto talk = [&](int value, uint32_t at) { return keys.poll(value, at, true).talk; };
+  assert(talk(1000, 9000) == TalkGesture::none);
+  assert(talk(1000, 9039) == TalkGesture::none);
+  assert(talk(1000, 9040) == TalkGesture::down);
+  assert(talk(1000, 39040) == TalkGesture::none);
+  assert(talk(2600, 39041) == TalkGesture::none);
+  assert(talk(2600, 39160) == TalkGesture::none);
+  assert(talk(2600, 39161) == TalkGesture::up);
+  assert(talk(2600, 39200) == TalkGesture::none);
+  talk(1000, 39300);
+  assert(talk(1000, 39340) == TalkGesture::down);
+  assert(talk(-1, 39400) == TalkGesture::cancel);
+  arm(keys, 39500);
+  talk(1000, 39700);
+  assert(talk(1000, 39740) == TalkGesture::down);
+  talk(100, 39800);
+  assert(talk(100, 39840) == TalkGesture::cancel);
+  arm(keys, 39900);
+  talk(1000, 40200);
+  assert(talk(1000, 40240) == TalkGesture::down);
+  keys.reset();
+  arm(keys, 41000);
 }

@@ -66,3 +66,39 @@ Replace this diagram with the real high-level design.
 ## Related decisions
 
 - [Link to entries in `decision-log.md`]
+
+## Offline help
+
+The bell opens a separate AppKit window with a topic picker and local search. The device setup guide can open the pairing topic without interrupting detection. Help has separate window tracking from setup and Wi-Fi. It does not issue service requests. The installer copies the same Git-tracked Markdown into the host directory and the app resources before signing. The CLI accepts a language and optional topic number. Refer to the [release checklist](release-checklist.md) for content verification.
+
+## Update distribution
+
+SmartReminder 0.6.1 and 0.6.2 check GitHub. AgentReminder 0.5.46 and SmartReminder 0.6.3 check a static signed manifest on Cloudflare Pages. The menu pins the origin and Ed25519 key, verifies the installer and passes the signed digest list to it. The installer checks each chunk and the original tar before staging. Firmware repair uses files for the installed revision. The Hub and tailnet are independent of distribution. See [release and migration](smartreminder-migration.md) for the legacy GitHub path and deployment steps.
+
+The release plist carries versioned English and Chinese summaries for the Mac service and each firmware model. They travel inside the verified manifest and the installed app. The old menu hands off to an installer prompt. The new menu shows the summary before installation. After restart, the menu waits for the local service to report the target version and for approvals to clear before showing the summary once. Settings can reopen it.
+
+A local firmware check compares each board with the bundled image without downloading anything. The menu refreshes the online catalog separately when automatic checks are enabled. Multiple attachments can be inspected together. A paired upgrade requires a single matching board and confirmation. After a successful write, a subsequent USB report must identify the paired board, model and exact firmware version. If verification times out, the menu asks the user to reconnect and check the version. First installation still uses the pairing guide.
+
+## Shared device controls
+
+Both builds use the same screen actions and labels. On Waveshare 0.3.36 the PWR short press is middle, BOOT/− is left and + is right. The raw touch controls use the same geometry as the rotated LVGL labels. Swiping the text scrolls the body. Sliding away from a held recording control or losing the touch report cancels the attempt. The Waveshare ES7210 and Passport ES8311 supply the same audio stream format.
+
+## Device notification history
+
+The Mac menu keeps the latest message per conversation. A separate in-memory window keeps the ten most recent notification UUIDs for Passport 0.3.48+ and Waveshare 0.3.36+. A message in both views shares one read flag. Reading an older turn cannot mark a newer turn read. The board keeps its own ten cards in RAM, newest first by receipt time and sequence. The [device protocol](protocol.md) describes silent replay, read synchronization and dismissal.
+
+Home shows the unread count and opens the newest unread message, falling back to the newest card. Opening Details or displaying the same summary continuously for two seconds marks that message read in place. A card change, leaving the list, sleep or an approval interrupts the interval. A replay that changes the visible card's index preserves the timer for that UUID. During an approval or voice reply the board defers the latest live arrival. Silent replay and duplicate deliveries do not take focus.
+
+## Codex voice preview
+
+Passport 0.3.49+ and Waveshare 0.3.36+ negotiate session replies. A confirmed recording continues the original Codex thread at its current end, even from a read or earlier completion. Each confirmation has a fresh attempt ID. Older boards retain the single-use local offer. Opening, reading or restoring a card never submits a turn.
+
+While voice is enabled, the daemon stores eligible Codex mappings for its ten-message window in an owner-only file, `codex-voice-history.json`. It includes conversation and source metadata, timestamps, read state and up to 128 recent attempt IDs. It excludes audio, notification bodies and account keys. Disabling voice removes the file. The menu handoff alone cannot grant reply authority. Restored cards may have a generic title when the original text is unavailable.
+
+The paired Mac resolves the notification UUID to a local Codex thread. The local-only release ignores earlier peer consent, skips persisted remote routes and suppresses voice offers on forwarded notifications. A hook identifying a different host also loses its local offer. A matching host name cannot grant reply access to a Tailnet peer. Notification delivery and approval grants are independent of voice support.
+
+Passport 0.3.50+ and Waveshare 0.3.36+ negotiate hold-to-talk for each eligible card. The audio task samples at 16 kHz and produces 8 kHz IMA ADPCM in a bounded ring buffer. The UI sends ordered 1024-byte blocks to the paired Mac while the button is held. Release commits the last block after a minimum length and signal check. Only a final block permits a local Codex turn. A full buffer aborts the recording. Legacy links retain six-second G.711 μ-law recording and separate confirmation. See the [voice design and device references](passport-voice.md). The source computer builds an in-memory WAV for the Codex app-server. It checks the thread ID at `thread/read` and `thread/resume`, requires an idle session and audio-capable model, and rejects a changed model or last turn during validation. Only `turn/start` on that thread is allowed, in read-only mode. It never retries the recording automatically.
+
+When Show Details is enabled, each board advertises `voiceRefresh` in the USB hello when a lost USB link disabled a previous reply. The host verifies the challenge and checks the original device, local offer, active transport, read state and eligibility before returning `voice-ready` with only the notification ID. The board restores only an offline offer for that ID and channel. Recovery does not create another card, start the microphone or send audio. Disabling Show Details blocks the reader, recording and voice recovery locally. The host still manages its notification history and authorization.
+
+On Passport, the [ES8311 capture sequence](https://github.com/espressif/esp-adf/blob/master/components/esp_codec_dev/device/es8311/es8311.c) clears the ADC serial output mute bit while recording. Playback keeps this output muted. A local level meter uses the captured signal and silent recordings return to preparation without uploading. The Codex completion hook may arrive just before the preceding turn closes. The new local card can display Reply immediately. The host still rejects audio while another submission for the same thread is active.

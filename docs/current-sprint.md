@@ -1,12 +1,94 @@
 # Current Sprint
 
+## 0.6.3 build 50 release candidate — 2026-12-16
+
+[Release notes in both languages](release-0.6.3.md) · [Feature acceptance criteria](product.md) · [Upgrade checks](smartreminder-migration.md)
+
+- [Help and release review](release-checklist.md) cover ten topics in each language. Offline Help is accessible from the bell during a service outage. The setup guide opens pairing instructions, and a local firmware check with no paired device offers setup. The AppKit fixture detected two physical USB attachments and exercised simulated setup states. CLI output for all 20 topic translations matched the Git-tracked manuals in the archive.
+- The live 0.6.1 archive signature, four chunks, installer and six firmware downloads matched the original release. The original AgentReminder 0.5.46 update checker and the candidate checker skipped this archive and produced identical installer arguments against a separate ephemeral-key 0.6.3 test site. Both firmware repair packages were restored into a temporary folder. This checked the 0.5.46 client code path without installing or publishing a new app.
+- Mac upgrades show bilingual changes before replacement and once the matching service responds. Settings can reopen the summary and check firmware offline. A paired firmware write now waits for the same device, model and exact version to return over USB.
+- The revised candidate bundles Passport 0.3.51 and Waveshare 0.3.36. Both show “进入详情可回复” for eligible local cards. Waveshare now shares the ten-card history, automatic read state, five settings, confirmation layout and local voice protocol. The wizard accounts for the old Waveshare right-button confirmation through 0.3.35.
+- Passed 131 Node tests, 15 native C++ tests, both PlatformIO builds, packed font checks with both text sizes, Swift update and setup checks and bilingual AppKit fixtures. The updated archive reproduced with digest prefix `8f04c16e6121`. Both firmware manifests and all 20 packaged help topics matched the working tree. Isolated migration exercised original 0.6.1 and 0.6.2 update checkers, a test-key Pages feed, simulated download and launch, rollback and the 0.6.2 upgrade.
+- A local LVGL harness used simulated input, audio and acknowledgements. On Waveshare it exercised touch wake, all three approval actions, rotation, disabling details, automatic and immediate reads, and a single commit on release. On Passport it checked portrait and landscape hints, both text sizes and offline/read-only states. The two attached devices still reported Passport 0.3.50 and Waveshare 0.3.35 during inspection. Check real touch alignment, PWR short press, audio levels, a full clip and one reply to the original thread on Waveshare before release.
+- Remaining release checks include a live menu upgrade with both prompts, a paired USB upgrade from older firmware and confirmation after reboot. Verify a release built from the final commit and its published signed feed before announcing availability. This candidate has not been published. No device was flashed during this check.
+
+## 0.6.3 scope — 2026-12-16
+
+Ship voice replies for local Codex completions on the paired Mac. Cross-computer voice moves to the following release. The menu omits the peer switch, the service ignores old peer consent and peer cards use the existing read-only hint. Remote voice testing and cleanup verification on the offline Mac are deferred follow-up items. They do not block the local-only release. Cross-computer notifications and approval policy stay in scope.
+
 ## Legacy USB firmware guidance — 2026-12-16
 
-Paired pre-Wi-Fi Passports can open a guided upgrade from the device row, update results or setup guide. The guide waits for authenticated Bluetooth, requires confirmation and checks the version reported after restart. Simulated 0.3.21, mismatch, incompatible partition and bilingual AppKit checks passed. Prepared for 0.6.2 (49). Physical migration remains pending.
+Paired pre-Wi-Fi Passports can open a guided upgrade from the device row, update results or setup guide. The guide waits for authenticated Bluetooth, requires confirmation and checks the version reported after restart. Simulated 0.3.21, mismatch, incompatible partition and bilingual AppKit checks passed. Released 0.6.2 (49). Restored the local Passport from preview 0.3.37 to public 0.3.33. USB authentication and BLE reconnection passed. Physical 0.3.21 migration remains pending.
+
+## AI Passport controls — 2026-12-16
+
+Passport 0.3.50 and the temporary local service support hold-to-talk for up to 30 seconds. Updated the service first, retained both menu entries and paired devices, then wrote only the Passport app partition. Verified the image hash, font self-test, landscape setting, USB pairing, BLE reconnection, streaming negotiation and a targeted BLE test render. No public release, Waveshare update or installed remote service change.
+
+128 Node tests, ten native firmware tests, Swift checks, both menu languages, font checks and package validation passed. The native encoder and Mac decoder produced a 30-second WAV from a synthetic tone. LVGL simulations exercised both orientations, the full interval, one final commit on release, short and silent input, ADC errors, buffer overflow and approval interruption. Isolated processes on two Macs sent two 30-second synthetic clips over an existing Tailnet to the same simulated destination. Dropping one response led to a status check without re-upload. The revoked request was rejected. This did not test 30 seconds of physical microphone capture over BLE, actual Codex model acceptance or live remote enrollment.
+
+### Voice acceptance on Passport 0.3.50
+
+The paired Passport recorded 3.616, 11.08 and 30 seconds. Each release added exactly one audio input and one completed turn to the original Codex test conversation. The full-length capture reached 120,000 encoded bytes and 240,000 decoded samples. The speaker continued through the hard stop. The last requested digits were absent from the stored waveform. A separate 30-second synthetic recording with spoken markers near the beginning, middle and end returned all three markers. Short, silent, cancelled and duplicate submissions were rejected in the host harness.
+
+An isolated pair of SmartReminder processes on the existing private Tailnet tested the remote Mac's installed Codex against a dedicated, previously initialized conversation. Its app-server reported text and image input only. The receiver got `unsupported` and the conversation stayed unchanged. Revoking the test grant blocked the next upload at preflight. The installed SmartReminder 0.6.1 service and account settings were left in place. Live Teneva enrollment and a physical Passport reply to the remote Mac remain separate checks.
+
+The follow-up SSH transfer of an audio-capable Codex to the remote Mac timed out before verification or execution. The first partial transfer was cleaned up. The second transfer used a private temporary directory with an exit handler and timeout, but its removal has not been confirmed. Verify cleanup and remote connectivity before resuming the existing test conversation. No successful remote audio turn has been demonstrated yet.
+
+### Earlier Passport previews
+
+Preview 0.3.49 ran on the paired Passport. Updated the temporary Mac service first and checked the inbox handoff, then wrote only the Passport application partition. The installed Mac app, stored opt-in, pairing, three grouped messages and orientation were preserved. The write hash and font self-test passed. USB and BLE reported the new firmware, ten-card history and session reply support. A single-board connection test triggered the render log over BLE without changing the Mac inbox.
+
+The earlier preview supported local and remote replies to previous cards, repeated confirmations and recovery of trusted mappings across restarts. Remote replies in that preview required a fresh opt-in on both computers and authorization for the receiving Mac. The second Mac ran 0.6.1 without SmartReminder networking configured. Its installation and account were left unchanged. The local preview enables voice for the test Passport only. Cross-computer voice remains off in the live services.
+
+Two isolated services on separate Macs used the existing private Tailnet with synthetic six-second recordings, a controlled authorization response and a simulated Codex destination. Two confirmations from the older of two notifications reached the same simulated thread. Dropping the first successful response recovered the receipt without another upload. Revocation blocked a third submission. This did not exercise the live Teneva enrollment, a physical microphone reply or a real Codex turn on this revision.
+
+127 Node tests, Swift device and upgrade checks, bilingual AppKit menu checks, nine firmware unit tests, font and layout checks, LVGL simulations for both orientations and local package checks passed. No public release or Waveshare update.
+
+Preview 0.3.48 ran on the paired Passport with a temporary Mac service. The board keeps ten messages by UUID. Home opens the newest unread card or the newest card if all have been read. A two-second preview or opening Details marks the message read in place. The separate open count and hold-to-read action are gone. The Mac menu still groups conversations. Old messages already collapsed by a previous host cannot be restored.
+
+Application-only write and hash verification passed. Authenticated USB and BLE reported 0.3.48 with ten-card per-ID history. The Mac inbox, paired devices and landscape orientation were preserved. The font self-test passed. LVGL simulation covered twelve turns in one conversation, both orientations, 1,999 and 2,000 ms, quick skips, interruptions, immediate detail reads, reply controls, silent replay and all-read fallback. Nine native firmware tests, font checks, Swift upgrade and device tests and 125 Node tests passed. Physical button timing and the ten-message display still need user observation. No public release or Waveshare change.
+
+Preview 0.3.47 added automatic display of live arrivals and a light blue count of unopened notifications. Approval and voice flows defer the switch until they finish.
+
+A targeted Bluetooth test on 0.3.46 triggered the board's card render log and left the Mac inbox unchanged. The follow-up 0.3.47 application write verified, and USB authentication, font self-test, landscape orientation, BLE reconnection and the existing unread inbox count were confirmed. LVGL simulation checked zero, one and ten, both orientations, silent replay, duplicate arrivals, deferred display, and the distinction between opening and marking read. Seven targeted native firmware tests, font checks, Swift version and guide checks and 123 Node tests passed. Color and readability on the actual display await user feedback. No public release or Waveshare update.
+
+Flashed local preview 0.3.45 to the Passport application partition. Verified the write hash, pairing, font self-test, landscape setting and history capacity of ten over USB and BLE. The temporary Mac service now supports synchronized read state and quiet history replay. Saved voice preferences and pairings were preserved. The installed app and Waveshare firmware remain unchanged.
+
+Settings is now on Home only. Notifications opens the ten latest grouped cards, including read cards. LVGL simulation covered both orientations, eleven arrivals, silent replay, read status, disabled details and a simulated original-thread reply after marking read. All 123 host tests, Swift device and update checks, Passport build, font checks and native button and history tests passed. The physical inbox was empty, so on-device read synchronization and reply from a read card still need a live notification. No public release.
+
+Local preview 0.3.44 was flashed to the paired Passport application partition. The write hash, USB authentication, font self-test and BLE reconnection passed. Landscape and the unread card were preserved. Middle opens Settings from Idle or Notifications. Left opens and closes a card, right advances and all settings are changed on the Settings screen. Removed the left hold. Approval and pairing taps are unchanged.
+
+Both board builds, font checks, all 12 native firmware tests, 121 Node tests and Swift device and update checks passed. A local LVGL simulation exercised both orientations, page navigation, the disabled details path, wake, cancel, replacement during dismissal and simulated recording and review. The button feel and on-device reading experience still need a physical check. No new Codex conversation or public release was created.
+
+Flashed local preview 0.3.43 over 0.3.42 on the paired Passport. The application write verified, USB authentication and boot font checks passed, and BLE reconnected in landscape. The inbox retained all three unread cards. Settings now uses 调整 / 下一条 / 返回. The five saved items include 显示详情 and a 15/30/60-second screen timeout. With details off, the list offers confirmed clearing and suppresses voice. The 12 native firmware tests, font checks and both board builds passed. A local LVGL run with simulated buttons exercised both orientations, wake, approval interruption, card replacement during confirmation and disabling and restoring details. Physical button feel and layout still need user verification.
+
+Flashed preview 0.3.42 to the Passport app partition. Verified USB pairing, boot font checks, BLE reconnection and preserved landscape orientation. The list uses 下一条. Fixed hints follow the button edge in both orientations. The idle screen and Settings share volume, rotation and persistent 21/24 px text controls. Native button tests and host glyph rendering checks passed. Physical layout and size toggling need user verification.
+
+## Codex voice replies — 2026-12-16
+
+The two microphone test threads were created explicitly by the integration fixtures. Local records placed the recorded reply in the original thread. Mock app-server tests now check the complete request sequence for missing, mismatched, busy and changed threads, unsuccessful resumes and interrupted sends. Notification delivery, replay and dismissal do not submit any Codex input.
+
+Local, opt-in preview. After the legacy upgrade checks, flashed the connected Passport from public 0.3.33 to preview 0.3.38 using the application partition only. Verified the image, USB pairing and BLE reconnection. The board now has visible settings, read-only card labels and a pointer to an available voice card. With the isolated USB host, a forced 40-second timeout disabled the card and the next authenticated hello restored its voice offer. The follow-up 0.3.39 app was flashed and verified over paired USB and BLE. The top detail key now always shows Reply, Settings is on the list and clearing a card requires confirmation. Labels and key actions share their mappings, including the approval and question screens.
+
+A temporary local service enabled voice for the test Passport in memory. The installed 0.6.1 client, persistent voice preference, device pairings and existing inbox were preserved. The account network resumed listening. A real read-only Codex task triggered the installed completion hook. The inbox retained the exact thread ID and the Passport reported an eligible card over the normal BLE delivery path. On 0.3.39, two confirmed hardware uploads reached the Mac but were silent. The ES8311 ADC interface still had the playback mute bit set. Passport 0.3.40 enables the ADC output only for recording, displays input level and checks for silence before upload. Verified the 0.3.40 app write, USB authentication, BLE reconnection and physical capture. A 2.39-second clip reached the original test thread via BLE and Codex produced a second completed turn. A follow-up fix allows a new completion card to offer Reply before the previous app-server turn finishes closing, while rejecting overlapping uploads.
+
+Simulated frames with synthetic Mandarin audio reached an isolated Codex thread using the bundled ChatGPT runtime. The standalone CLI accepted the audio shape but failed the listening test. Older cards imported at service handoff are read-only. No public voice release.
+
+## Device notification details
+
+Waveshare 0.3.35 and Passport 0.3.49 include a reader for detail text supplied by the host. Viewing or leaving a card preserves it. The voice builds are local.
+
+## Update service
+
+Cloudflare Pages serves the original 0.6.1 archive at updates.teneva.ai. Verified the production signature, installer and six firmware files. Both Macs independently downloaded all four chunks and reproduced the original archive digest. The next client uses signed metadata and retries failed chunks. Client changes remain local and unreleased. Existing clients still require the GitHub bridge. Release instructions are in [the migration guide](smartreminder-migration.md).
 
 ## SmartReminder 0.6.1
 
-The 0.6.1 release adds optional Teneva networking to the public 0.6.0 build. The firmware versions are unchanged. The 113 client tests, bilingual menu checks and update checks passed. Verify the public artifacts and both Macs after publishing.
+The 0.6.1 release adds optional Teneva networking to the public 0.6.0 build. The firmware versions are unchanged. The 113 client tests, bilingual menu checks and update checks passed. Published v0.6.1 at 1c9e303. Verified all four attachment digests, the public tag and the latest release. Both physical Macs upgraded through the installed revisions’ Swift update checks and installer routines. One followed 0.5.43 → 0.5.45 → 0.6.1 and the other 0.5.45 → 0.6.1. Both running daemons and signed applications matched the release. The existing configuration hashes were unchanged.
+
+One slow connection exceeded the 120-second download limit. The checksum rejected the incomplete retry. A process-local retry with an extended timeout and file-backed download succeeded. Improve slow-download handling in a future installer.
+
+An isolated account on the two Macs verified bidirectional notifications, join approval on and off, directional approval grants, denial, revocation, reconnect after helper restart, remote removal and key rotation. Tests used installed modules with simulated endpoints. Both test sessions ended. Sleep/wake and physical hardware interaction were outside this run.
 
 ## Inherited AgentReminder work
 

@@ -1,0 +1,51 @@
+#include "../src/passport_menu.h"
+#include <cassert>
+#include <initializer_list>
+#include <cstring>
+
+int main() {
+  using A = MenuAction;
+  using K = PassportKey;
+  using M = PassportMenu;
+  using S = PassportSetting;
+  const auto check = [](M menu, K key, A action, const char *caption, bool showDetails = true) {
+    const auto control = menuControl(menu, key, 2, showDetails);
+    assert(control.action == action && !strcmp(control.caption, caption));
+  };
+  check(M::home, K::top, A::none, "");
+  check(M::home, K::middle, A::settings, "设置");
+  check(M::home, K::bottom, A::notifications, "通知");
+  const auto empty = menuControl(M::home, K::bottom, 0, true);
+  assert(empty.action == A::none && !strcmp(empty.caption, "通知"));
+  for (bool details : {true, false}) {
+    check(M::cards, K::top, A::back, "返回", details);
+    check(M::cards, K::middle, details ? A::detail : A::none, details ? "详情" : "", details);
+    check(M::cards, K::bottom, A::cycle, "下一条", details);
+    const auto single = menuControl(M::cards, K::bottom, 1, details);
+    assert(single.action == A::none && !strcmp(single.caption, "下一条"));
+  }
+  assert(scrollHold(false).key == K::bottom && !strcmp(scrollHold(false).caption, "长按下键滚动"));
+  assert(scrollHold(true).key == K::bottom && !strcmp(scrollHold(true).caption, "长按右键滚动"));
+  assert(nextCard(0, 1) == 0 && nextCard(1, 3) == 2 && nextCard(2, 3) == 0);
+  check(M::settings, K::top, A::back, "返回");
+  check(M::settings, K::middle, A::adjust, "调整");
+  check(M::settings, K::bottom, A::nextSetting, "下一条");
+  S selected = S::volume;
+  for (auto next : {S::font, S::orientation, S::details, S::screenTimeout, S::volume}) {
+    selected = nextSetting(selected);
+    assert(selected == next);
+  }
+  assert(screenSeconds(0) == 30 && screenSeconds(255) == 30);
+  assert(screenSeconds(15) == 15 && screenSeconds(30) == 30 && screenSeconds(60) == 60);
+  assert(nextScreenSeconds(15) == 30 && nextScreenSeconds(30) == 60 && nextScreenSeconds(60) == 15);
+  check(M::approval, K::middle, A::allow, "同意", false);
+  check(M::approval, K::top, A::deny, "拒绝");
+  check(M::approval, K::middle, A::allow, "同意");
+  check(M::approval, K::bottom, A::handoff, "回电脑");
+  check(M::choices, K::top, A::deny, "第一项");
+  check(M::choices, K::middle, A::allow, "第二项");
+  check(M::choices, K::bottom, A::handoff, "回电脑");
+  check(M::question, K::top, A::up, "向上");
+  check(M::question, K::middle, A::down, "向下");
+  check(M::question, K::bottom, A::handoff, "回电脑");
+}

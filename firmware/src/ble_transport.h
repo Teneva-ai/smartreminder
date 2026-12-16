@@ -13,3 +13,5 @@ String ble_usb_proof(const char *challenge);
 bool ble_active();
 bool ble_modem_sleep();
 bool ble_enabled();
+
+void ble_voice_mode(bool active);

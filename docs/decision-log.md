@@ -650,6 +650,112 @@ Use enrollment order to identify one manager. Manager logout transfers managemen
 
 The public 0.6.0 catalog and firmware versions are already installed on some Macs. Increment the host version to 0.6.1 and bundle build to 48 so existing clients can discover the networking release without a firmware change. Preserve the existing app identity, distribution filename prefix and installer entry point.
 
+## 2026-12-15 — Signed updates on Cloudflare Pages
+
+Keep the GitHub installer for bootstrap and older menus. Future menus use only updates.teneva.ai for update checks, packages and firmware repair. Publish a static Ed25519-signed manifest with content-addressed 8 MiB chunks. This fits the Pages 25 MiB file limit, bounds slow-link retries and separates release signing from site access. Preserve the original tar digest and downgrade checks. No Hub account or runtime proxy is required.
+
+## 2026-12-16 — Separate reading from notification dismissal
+
+Use the existing notify detail field. Open and return with the same short press, center on Waveshare and bottom on Passport. Reserve dismissal for an explicit Clear button on Waveshare or holding bottom inside Passport details. Keep the reader on its notification ID across unrelated arrivals. Approvals retain priority.
+
+## 2026-12-16 — Confirm native Codex audio on the board
+
+Keep device voice input off until enabled locally. Limit the preview to paired devices and local Codex completions. Require explicit confirmation on the board and use the desktop app-server model list to check audio capability. Schema support alone was insufficient in the standalone CLI test. Never choose a recent thread, change models or relay recordings through the Hub. Use a read-only turn while desktop concurrency and hardware behavior are under evaluation.
+
+## 2026-12-16 — Dedicated Passport voice mode
+
+A short press on Reply opens a preparation screen with the conversation name. It leaves the microphone off. Use the middle key to record, stop and confirm in separate states. The bottom key cancels before upload. Re-record from review with the top key. The captions and actions share one mapping. Keep ordinary detail scrolling unchanged and use cyclic paging on reply-capable cards.
+
+## 2026-12-16 — Consistent Passport notification controls
+
+The earlier layout made the same key scroll on ordinary cards and reply on eligible cards. Starting with 0.3.36, reserve the top key for Reply on all notification details. Mark eligible cards in the list and explain unavailable replies on tap. The middle key cycles through pages and the bottom key returns. Approval controls remain separate.
+
 ## 2026-12-16 — Guided upgrade for pre-Wi-Fi Passports
 
 Accepted. A paired Passport on 0.3.0–0.3.21 can lack the USB challenge protocol. Keep ordinary USB updates and pairing checks intact. A separate user-confirmed migration requires matching live authenticated BLE and USB reports, then compares the ESP32-C3 base MAC with the paired ID in the same serial session used for the partition check and application write. This limits accidental targeting without treating a serial hello as proof of pairing. Exclude devices with a USB challenge protocol, Wi-Fi enrollment or conflicting identities. The ROM ID check is not cryptographic attestation. Never fall back to a full-image write.
+
+## 2026-12-16 — Visible Passport settings and recoverable replies
+
+Passport 0.3.38 supersedes the detail mapping in 0.3.36. With notifications present, Settings must be accessible without clearing a card or guessing a long press. The top key opens Settings on the list and read-only details. Only an eligible detail offers Reply in its place. Middle cycles through cards or pages. Bottom opens details or returns. Settings uses short presses for volume, rotation and return.
+
+Keep the original card through a USB outage. After a fresh pairing proof, the host may re-enable a previous offer on the same device for an eligible local completion. Interrupting a recording discards it. Never replay an upload on reconnection.
+
+## 2026-12-16 — Stable physical controls on Passport
+
+Supersedes the read-only detail mapping from 0.3.38. On 0.3.39, the top key on a notification detail always shows Reply. Blue opens preparation and gray explains availability in place. Settings stays on the list. The middle key steps through cards, pages and recording actions. Bottom opens a card and returns or cancels within a flow. Holding bottom on a detail requires a separate confirmation to clear the selected notification. Hidden volume and rotation shortcuts are removed. Prompts and button dispatch use the same mapping in each mode, including approvals and questions.
+
+## 2026-12-16 — Passport hold hints and text sizes
+
+Keep the top key for Settings in the list and Reply in details. On idle and Settings, tap top for volume and hold top for body size. Preserve the previous ar/largeFont preference and the default of 24 px. Body text can switch to 21 px. Short-press key captions stay at 24 px and secondary hints at 18 px. Name the physical left and right keys in landscape. Keep hold hints outside the scroll area and only show the scroll hint on overflowing prompts.
+
+## 2026-12-16 — One Passport control for details and replies
+
+Passport 0.3.43 replaces the Settings tap mapping above with Adjust, Next and Back. The five persistent items are Volume, Font, Orientation, Show Details and Screen Timeout. Keep the idle shortcuts and the text size hold in Settings. Default to visible details and a 30-second timeout to preserve the existing experience.
+
+With details disabled, use the bottom list key for a confirmation to clear the selected card. Bind confirmation to that notification ID so a replacement cannot be cleared by mistake. Hide voice indicators and block replies and voice recovery. Approvals remain available. Enabling details preserves the Mac's separate authorization requirement.
+
+Only an explicit, confirmed reply can append a turn to the original Codex thread. Notification handling and reply failure paths must never create or fork a conversation. Use a simulated app server to check these paths without creating real test conversations.
+
+## 2026-12-16 — Passport navigation and settings
+
+Preview 0.3.44 supersedes the 0.3.43 shortcuts. From Idle and Notifications, middle opens Settings. Change preferences only there. In landscape, left opens a card and closes it again. Left also returns or cancels in nested screens. Right moves to the next card, page or setting. Portrait maps these to top and bottom. Holding left has no action.
+
+Keep recording, stopping and re-recording on the right. Only a separate middle press at review sends a clip. Holding right in Details opens the clear prompt. With details disabled, left opens that prompt directly from the list. Left cancels and middle confirms so repeating the opening gesture cannot clear a card. Preserve approval and pairing taps to match the Mac guide. Move manual scrolling on long prompts to a right hold.
+
+## 2026-12-16 — Home, recent notifications and read state on Passport
+
+Preview 0.3.45 supersedes the list and dismissal controls in 0.3.44. Home offers Settings on middle and Notifications on right. The list uses left to return home, middle for Details and right for Next. Holding right in Details marks the card read. When details are disabled, the list offers Mark Read directly on middle. Advance to the next unread card or return home when all are read.
+
+Keep the ten most recent grouped cards, including read ones, in device memory. Do not delete a notification on reading it or when it falls outside the window. Explicit clearing remains available on the Mac. Negotiate history per paired Passport so older firmware and Waveshare retain their existing behavior. Read state syncs only with the attached Mac. A read card remains eligible for an original-thread voice reply only within the ten-card window and under the existing local, single-use authorization checks.
+
+## 2026-12-16 — Passport live arrivals and unopened notifications
+
+Switch to a new live card from Home, Settings, the list or another detail page. During approval, pairing or a voice reply, preserve the active interaction and show the latest pending card afterward if it still exists. Automatic previews and silent restores never count as user opens.
+
+The Notifications button shows a small pale blue number without a separate background. Count unopened, unread cards among the ten recent groups. Hide zero. Opening Details or manually selecting a summary when details are disabled counts as opening. Preserve explicit Mark Read and Mac read synchronization. The local open flag resets when a card is replaced or the device restarts.
+
+## 2026-12-16 — Passport message history and automatic read
+
+Passport 0.3.48 supersedes the earlier manual read action and separate open count. Count unread messages on Home. Enter at the newest unread card, falling back to the latest one. Opening Details or continuously displaying a summary for two seconds marks that message read without changing cards. The interval includes live previews and resets on interruption. Remove the read shortcut and its hint. With Details off, the middle button on a summary has no action.
+
+Keep ten distinct notification UUIDs in RAM, including successive turns in one conversation. Grouping at the device or before history replay had hidden those turns. Preserve the grouped Mac menu and negotiate per-message replay with paired Passports. Restrict voice to the latest eligible original completion in each conversation. Earlier cards never retarget a reply to a newer turn.
+
+## 2026-12-16 — Continue the original Codex conversation from Passport history
+
+Supersedes the single-use and newest-card restrictions for negotiated Passport 0.3.49 session replies. Older clients retain the original protocol. A confirmed message appends at the current end of its original thread. The board shows the destination computer and conversation, gives a reason for an unavailable action and never redirects to another card. The issuer checks thread identity, current turn, model and availability. An unavailable original thread ends the attempt.
+
+Keep minimal mappings for eligible notifications in the existing ten-card window only while voice is enabled. Do not restore authority from a generic inbox handoff or a display name. Confirmations carry independent attempt IDs. A lost network receipt allows one status request without another recording upload.
+
+Require explicit cross-computer opt-in at both ends, a matching network scope and original recipient, and an active grant under the existing approver policy. Audio goes through the authenticated Tailnet transport to the issuing computer. The Hub provides policy only. Use a short-lived preflight ticket and recheck authorization before submitting to Codex.
+
+## 2026-12-16 — Hold to record and release to send on Passport
+
+Supersede the separate review step only for negotiated streaming replies. Show the destination before recording. A deliberate hold streams audio into the paired Mac’s memory. A debounced release commits a valid clip. A time limit, lost key state, approval interruption, missing signal or failed transport must never independently submit a message. Legacy links keep the existing review step.
+
+Use a 30-second ceiling and IMA ADPCM to bound bandwidth and device memory. Preserve the original thread’s native audio input. No speech-to-text API, alternate model, separate transcript or automatic resend is added. The [comparison of device approaches](passport-voice.md) explains the choice.
+
+## 2026-12-16 — Local Codex voice replies for 0.6.3
+
+Defer cross-computer voice to the following release while remote model compatibility and physical end-to-end acceptance remain unverified. Keep the protocol under isolated tests. Omit the peer control and enforce the restriction in the service so saved preview consent and older menus cannot activate it. Preserve existing notification delivery and approval grants.
+
+## 2026-12-16 — Versioned changes and upgrade confirmation
+
+Keep bilingual service and board summaries in the release plist. The signed feed and installed bundle share the same text and version checks. This allows offline firmware checks and avoids showing one board’s changes for another. The installer supplies the missing pre-install summary for older menus. Announce a service upgrade once the running service reports the expected version.
+
+Keep firmware installation separate from the Mac upgrade. Allow inspection of multiple boards, require one target for a write, and verify an existing pairing by ID, model and exact USB version after restart. A successful write alone cannot establish which firmware booted. The original plan to bundle Passport 0.3.50 and retain Waveshare 0.3.34 is superseded by [Shared controls on both boards](#2026-12-16--shared-controls-on-both-boards).
+
+## 2026-12-16 — Preserve the AgentReminder 0.5.46 update path
+
+AgentReminder 0.5.46 already consumes the signed Pages feed and requests firmware repair from SmartReminder 0.6.1. Build the six pinned images from that commit even on a new publishing machine. Keep GitHub assets available for SmartReminder through 0.6.2. Check the archive against the publishing commit and require a chunk-capable installer before signing. Integration tests use ephemeral keys and an isolated site.
+
+## 2026-12-16 — Offline operating guides and release review
+
+Keep the Chinese and English manuals in Git as host/help.zh.md and host/help.en.md. The app bundles copies in its signed resources. The CLI reads the same files beside its entry point. Help remains available without a daemon, network or paired device. The setup guide opens the pairing topic directly.
+
+For each release, compare both manuals, READMEs and version notes with the shipping software and firmware using the [release checklist](release-checklist.md). The package builder checks version headers, numbered sections and nonempty content. Actual control labels, defaults, failure handling and feature availability still require review.
+
+## 2026-12-16 — Shared controls on both boards
+
+The 0.6.3 candidate now includes Waveshare 0.3.36 and Passport 0.3.51. Both use the same menu, notification and voice actions. Use the middle button for acceptance and the right button for handoff so switching boards does not change which action grants approval. The setup guide checks the reported version because Waveshare through 0.3.35 accepted on the right. If the version is unknown, follow the device label.
+
+Keep the native body size on each board. Show “进入详情可回复” only on eligible local cards with details enabled. Keep the entire phrase on one line, placing it below read status on the narrow Passport screen. Waveshare touch buttons share the physical actions. Sliding away or losing a touch report during recording cancels the attempt. Restore history and voice permission only for a known model on a paired link advertising the required capabilities. Remote voice remains deferred.

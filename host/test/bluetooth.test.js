@@ -202,3 +202,93 @@ test('a legacy USB enrollment and a second BLE enrollment share cards and settle
   assert.deepEqual(first.messages.at(-1), second.messages.at(-1));
   assert(!outsider.messages.some(m => m.t === 'notify'));
 });
+
+test('paired Passport restores the ten latest groups silently and syncs reads without dismissing cards', async t => {
+  const hub = new Hub({ pairedDevices: [{ id, key }] });
+  const cards = [];
+  for (let i = 0; i < 12; i++) {
+    const card = hub.notificationCard({ sessionId: 'thread-' + i, kind: 'done', title: 'item-' + i });
+    card.ts = 500;
+    cards.push(card);
+    hub.notify(card, card);
+  }
+  const connect = (kind, history) => {
+    const messages = [];
+    const link = new Link(kind, id, line => messages.push(JSON.parse(line)), () => {}, hub);
+    if (kind === 'ble') link.pairedDeviceId = id;
+    hub.add(link);
+    t.after(() => link.close());
+    hub.onMessage(link, { t: 'hello', app: 'agentreminder', id, board: 'folotoy-passport',
+      wifi: 1, notificationHistory: history });
+    return { link, messages };
+  };
+  const read = { t: 'read', ids: [cards[4].id, cards[4].id, 'invalid'] };
+  const usb = connect('usb', 10);
+  hub.onMessage(usb.link, read);
+  assert.equal(hub.notifications.get(cards[4].id).unread, true);
+  assert(!usb.messages.some(m => m.t === 'notify'));
+  usb.link.close();
+  const old = connect('ble', undefined);
+  hub.onMessage(old.link, read);
+  assert.equal(hub.notifications.get(cards[4].id).unread, true);
+  old.link.close();
+  hub.markNotificationsRead([cards[3].id]);
+  const board = connect('ble', 10);
+  hub.onMessage(board.link, read);
+  hub.onMessage(board.link, read);
+  assert.equal(hub.notifications.size, 12);
+  assert.equal(hub.dismissedNotifications.size, 0);
+  assert.equal(hub.notifications.get(cards[4].id).unread, false);
+  assert.deepEqual(board.messages.filter(m => m.t === 'read'), [{ t: 'read', ids: [cards[4].id] }]);
+  for (let i = 0; i < 100 && !board.messages.some(m => m.id === cards[2].id); ++i) await pause(25);
+  const notices = board.messages.filter(m => m.t === 'notify');
+  assert.deepEqual(notices.map(m => m.id), cards.slice(-10).reverse().map(m => m.id));
+  assert(notices.every(m => m.history === true));
+  assert.deepEqual(notices.filter(m => !m.unread).map(m => m.id), [cards[4].id, cards[3].id]);
+  const replacement = hub.notificationCard({ sessionId: 'thread-4', kind: 'done', title: 'new' });
+  hub.notify(replacement, replacement);
+  hub.onMessage(board.link, read);
+  assert.equal(hub.notifications.get(replacement.id).unread, true);
+  assert.equal(board.messages.at(-1).history, undefined);
+  assert(!hub.notifications.has(cards[4].id));
+  hub.markNotificationsRead([replacement.id]);
+  assert.deepEqual(board.messages.at(-1), { t: 'read', ids: [replacement.id] });
+});
+
+for (const model of ['folotoy-passport', 'waveshare-amoled-2.16'])
+test(model + ' replays ten message IDs in one conversation and reads each independently', async t => {
+  const hub = new Hub({ pairedDevices: [{ id, key }] });
+  const cards = Array.from({ length: 12 }, (_, i) => ({
+    ...hub.notificationCard({ sessionId: 'thread', kind: 'done', title: 'turn-' + i }), ts: 500,
+  }));
+  // Same timestamp, with a delayed turn and a duplicate delivery.
+  for (const card of [...cards.slice(1), cards[0], cards[5]]) hub.notify(card, card);
+  assert.deepEqual([...hub.notifications.keys()], [cards[11].id]);
+  assert.equal(hub.deviceMessages.size, 10);
+  assert.deepEqual(hub.recentNotifications(true).map(n => n.id), [cards[11].id]);
+  assert(!hub.deviceMessages.has(cards[0].id));
+  assert(!hub.deviceMessages.has(cards[1].id));
+  const messages = [];
+  const link = new Link('ble', id, line => messages.push(JSON.parse(line)), () => {}, hub);
+  link.pairedDeviceId = id;
+  hub.add(link);
+  t.after(() => link.close());
+  hub.onMessage(link, { t: 'hello', app: 'agentreminder', id, board: model,
+    notificationDismissals: true, notificationHistory: 10, notificationHistoryById: true });
+  for (let i = 0; i < 2; i++) hub.onMessage(link, { t: 'read', ids: [cards[9].id] });
+  assert(hub.notifications.get(cards[11].id).unread);
+  assert.deepEqual(messages.filter(m => m.t === 'read'), [{ t: 'read', ids: [cards[9].id] }]);
+  for (let i = 0; i < 120 && !messages.some(m => m.id === cards[2].id); i++) await pause(25);
+  const replay = messages.filter(m => m.t === 'notify');
+  assert.deepEqual(replay.map(m => m.id), cards.slice(-10).reverse().map(n => n.id));
+  assert(replay.every(m => m.history && m.sessionId === 'thread'));
+  assert.deepEqual(replay.filter(m => !m.unread).map(m => m.id), [cards[9].id]);
+  hub.markNotificationsRead([cards[11].id]);
+  assert.equal(hub.deviceMessages.get(cards[11].id).unread, false);
+  hub.dismissNotifications([cards[4].id]);
+  assert.equal(hub.deviceMessages.size, 9);
+  assert(hub.notifications.has(cards[11].id));
+  hub.clearInboxNotifications([cards[11].id]);
+  assert.equal(hub.deviceMessages.size, 0);
+  assert.equal(hub.notifications.size, 0);
+});

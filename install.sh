@@ -12,6 +12,8 @@ repo=
 ref=$primary_branch
 expected_version=
 plist_hash=
+update_digest=
+update_chunks=
 pinned=false
 use_checkout=true
 platform=$(uname -s)
@@ -44,6 +46,8 @@ while (( $# )); do
       pinned=true; shift 2;;
     --expected-version) expected_version=${2:-}; pinned=true; shift 2;;
     --plist-sha256) plist_hash=${2:-}; pinned=true; shift 2;;
+    --update-digest) update_digest=${2:-}; pinned=true; shift 2;;
+    --update-chunks) update_chunks=${2:-}; pinned=true; shift 2;;
     --ref)
       if [[ ! ${2:-} =~ ^[A-Za-z0-9._/-]+$ || $2 == *..* || $2 == /* ]]; then usage >&2; exit 2; fi
       ref=$2; use_checkout=false
@@ -179,37 +183,63 @@ if ! "$use_checkout" || [[ ! -f "$source_dir/host/agentreminder.js" || "$source_
       "https://api.github.com/repos/$repo/commits/$ref")
     [[ $sha =~ ^[a-f0-9]{40}$ ]] || exit 1
   fi
-  # Authenticate the package against the selected commit, independently
-  # of the mutable Release assets. Never take a download URL from metadata.
-  curl "${options[@]}" --max-redirs 0 --max-filesize 512 \
-    "https://raw.githubusercontent.com/$repo/$sha/release-package.sha256" > "$stage/checksum"
-  record=$(cat "$stage/checksum")
-  pattern='^([0-9a-f]{64})  (AgentReminder-([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})-([0-9a-f]{12})\.tar)$'
-  if [[ ! $record =~ $pattern ]]; then echo 'Invalid release-package.sha256' >&2; exit 1; fi
-  digest=${BASH_REMATCH[1]}
-  asset=${BASH_REMATCH[2]}
-  version=${BASH_REMATCH[3]}
-  prefix=${BASH_REMATCH[4]}
-  if [[ ${digest:0:12} != "$prefix" || ( -n "$expected_version" && $version != "$expected_version" ) ]]; then
-    echo 'Inconsistent package version or digest.' >&2; exit 1
-  fi
-  expected_version=$version
-  download_package() {
-    local url=$1 output=$2 redirect
-    # Release assets normally redirect to a signed GitHub CDN URL. Do not
-    # follow arbitrary redirects or send any GitHub credentials.
-    redirect=$(curl -q -fsS --proto '=https' --connect-timeout 12 --max-time 120 --retry 2 \
-      --max-filesize 67108864 -o "$output" -w '%{redirect_url}' "$url") || return 1
-    case "$redirect" in
-      '') return 0;;
-      https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*)
-        curl "${options[@]}" --max-redirs 0 --max-filesize 67108864 "$redirect" > "$output";;
-      *) return 1;;
-    esac
-  }
-  if ! download_package "https://github.com/$repo/releases/download/v$version/$asset" "$stage/package.tar"; then
-    say '完整安装包暂不可用，请稍后重试。' 'Release package unavailable. Please try again later.' >&2
-    exit 1
+  if [[ -n $update_digest || -n $update_chunks ]]; then
+    # The menu verifies the signed manifest before invoking this script.
+    [[ $update_digest =~ ^[a-f0-9]{64}$ && $update_chunks =~ ^[a-f0-9]{64}(,[a-f0-9]{64}){0,7}$ ]] || exit 2
+    version=$expected_version
+    digest=$update_digest
+    IFS=, read -ra parts <<< "$update_chunks"
+    : > "$stage/package.tar"
+    for part in "${parts[@]}"; do
+      verified=false
+      for attempt in 1 2 3; do
+        : > "$stage/part"
+        if curl -q -fsSL --proto '=https' --max-redirs 0 --connect-timeout 15 --max-time 900 \
+             --max-filesize 8388608 -o "$stage/part" "https://updates.teneva.ai/v1/objects/$part.bin" &&
+           node -e 'const b=require("node:fs").readFileSync(process.argv[1]);
+             process.exit(b.length > 0 && b.length <= 8388608 &&
+               require("node:crypto").createHash("sha256").update(b).digest("hex") === process.argv[2] ? 0 : 1)' "$stage/part" "$part"; then
+          verified=true
+          break
+        fi
+        if (( attempt < 3 )); then sleep "$attempt"; fi
+      done
+      "$verified" || { echo 'Update chunk unavailable or corrupt.' >&2; exit 1; }
+      cat "$stage/part" >> "$stage/package.tar"
+    done
+  else
+    # Authenticate the package against the selected commit, independently
+    # of the mutable Release assets. Never take a download URL from metadata.
+    curl "${options[@]}" --max-redirs 0 --max-filesize 512 \
+      "https://raw.githubusercontent.com/$repo/$sha/release-package.sha256" > "$stage/checksum"
+    record=$(cat "$stage/checksum")
+    pattern='^([0-9a-f]{64})  (AgentReminder-([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})-([0-9a-f]{12})\.tar)$'
+    if [[ ! $record =~ $pattern ]]; then echo 'Invalid release-package.sha256' >&2; exit 1; fi
+    digest=${BASH_REMATCH[1]}
+    asset=${BASH_REMATCH[2]}
+    version=${BASH_REMATCH[3]}
+    prefix=${BASH_REMATCH[4]}
+    if [[ ${digest:0:12} != "$prefix" || ( -n "$expected_version" && $version != "$expected_version" ) ]]; then
+      echo 'Inconsistent package version or digest.' >&2; exit 1
+    fi
+    expected_version=$version
+    download_package() {
+      local url=$1 output=$2 redirect
+      # Release assets normally redirect to a signed GitHub CDN URL. Do not
+      # follow arbitrary redirects or send any GitHub credentials.
+      redirect=$(curl -q -fsS --proto '=https' --connect-timeout 12 --max-time 900 --retry 2 \
+        --max-filesize 67108864 -o "$output" -w '%{redirect_url}' "$url") || return 1
+      case "$redirect" in
+        '') return 0;;
+        https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*)
+          curl "${options[@]}" --max-redirs 0 --max-filesize 67108864 --max-time 900 -o "$output" "$redirect";;
+        *) return 1;;
+      esac
+    }
+    if ! download_package "https://github.com/$repo/releases/download/v$version/$asset" "$stage/package.tar"; then
+      say '完整安装包暂不可用，请稍后重试。' 'Release package unavailable. Please try again later.' >&2
+      exit 1
+    fi
   fi
   actual=$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256")
     .update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$stage/package.tar")
@@ -226,13 +256,18 @@ if ! "$use_checkout" || [[ ! -f "$source_dir/host/agentreminder.js" || "$source_
   cmp -s "${BASH_SOURCE[0]}" "$source_dir/install.sh" || { echo 'Installer mismatch.' >&2; exit 1; }
   grep -Fxq "const VERSION = '$version';" "$source_dir/host/agentreminder.js" || exit 1
 fi
+if grep -Fq 'function showHelp(' "$source_dir/host/agentreminder.js"; then
+  files+=(host/help.zh.md host/help.en.md)
+fi
 for file in "${files[@]}"; do
   mkdir -p "$stage/$(dirname "$file")"
   cp "$source_dir/$file" "$stage/$file"
 done
 # Fetch runtime modules only when the selected revision uses them.
-for module in tailnet workbuddy codex-hooks wifi; do
-  if grep -Fq "require('./$module')" "$stage/host/agentreminder.js"; then
+for module in tailnet workbuddy codex-hooks codex-voice voice-history wifi; do
+  if grep -Fq "require('./$module')" "$stage/host/agentreminder.js" ||
+     { [[ "$module" == voice-history && -f "$stage/host/codex-voice.js" ]] &&
+       grep -Fq "require('./$module')" "$stage/host/codex-voice.js"; }; then
     file="host/$module.js"
     cp "$source_dir/$file" "$stage/$file"
     node --check "$stage/$file"
@@ -306,7 +341,8 @@ if "$menu_bar"; then
       echo 'Update catalog checksum mismatch.' >&2; exit 1
     }
   fi
-  if [[ -n $sha ]]; then
+  previous_version=
+  if [[ -n $sha || -f "$menu_path/Contents/Info.plist" ]]; then
     plutil -convert json -o "$stage/catalog.json" "$staged_plist"
     if [[ -f "$menu_path/Contents/Info.plist" ]]; then
       cp "$menu_path/Contents/Info.plist" "$stage/current.plist"
@@ -332,6 +368,34 @@ if (fs.existsSync(stage + '/current.json')) {
   }
 }
 JS
+    # Old menus can only show a version. Offer the verified package's notes
+    # before replacing files. New menus already showed these exact notes.
+    if [[ -f "$stage/current.json" ]]; then
+      previous_version=$(node -p 'require(process.argv[1]).CFBundleShortVersionString' "$stage/current.json")
+      next_version=$(node -p 'require(process.argv[1]).CFBundleShortVersionString' "$stage/catalog.json")
+      if [[ $previous_version != "$next_version" ]]; then
+        changes=$(node - "$stage/catalog.json" "$lang" <<'JS'
+const catalog = require(process.argv[2]);
+const text = catalog.SmartReminderChanges?.service;
+if (text?.version === catalog.CFBundleShortVersionString && typeof text[process.argv[3]] === 'string')
+  process.stdout.write(text[process.argv[3]]);
+JS
+)
+        printf 'SmartReminder %s → %s\n%s\n' "$previous_version" "$next_version" "$changes"
+        if "$pinned" && [[ -n $changes && ${SMARTREMINDER_REVIEWED_REVISION:-} != "$sha" ]]; then
+          later=$(say '稍后' 'Later')
+          proceed=$(say '安装更新' 'Install update')
+          choice=$(osascript - "SmartReminder $previous_version → $next_version" "$changes" "$later" "$proceed" <<'APPLESCRIPT'
+on run argv
+  set answer to display dialog (item 2 of argv) with title (item 1 of argv) buttons {item 3 of argv, item 4 of argv} default button 1
+  return button returned of answer
+end run
+APPLESCRIPT
+)
+          [[ $choice == "$proceed" ]] || exit 0
+        fi
+      fi
+    fi
   fi
   # An ad hoc signature identifies a single build. Only reuse a developer
   # identity explicitly chosen for this app and verified against its leaf.
@@ -351,12 +415,6 @@ JS
   menu_contents="$stage/$menu_app/Contents"
   mkdir -p "$menu_contents/MacOS" "$menu_contents/Resources"
   cp "$stage/menu-bar/Info.plist" "$menu_contents/Info.plist"
-  node - "$primary_repo" "$primary_branch" > "$menu_contents/Resources/UpdateSources.json" <<'JS'
-const [primary, branch] = process.argv.slice(2);
-console.log(JSON.stringify([
-  { provider: 'github', repository: primary, branch },
-]));
-JS
   if grep -Fq 'AgentReminderLocalizedPrivacy' "$stage/menu-bar/Info.plist"; then
     for privacy_language in en zh-Hans; do
       privacy_file="host/menu-bar/$privacy_language.lproj/InfoPlist.strings"
@@ -365,6 +423,11 @@ JS
     done
   fi
   menu_sources=("$stage/menu-bar/Main.swift")
+  if grep -Fq 'HelpController' "$stage/menu-bar/Main.swift"; then
+    cp "$source_dir/host/menu-bar/Help.swift" "$stage/menu-bar/Help.swift"
+    menu_sources+=("$stage/menu-bar/Help.swift")
+    cp "$stage/host/help.zh.md" "$stage/host/help.en.md" "$menu_contents/Resources/"
+  fi
   if grep -Fq 'UpdateCheck' "$stage/menu-bar/Main.swift"; then
     cp "$source_dir/host/menu-bar/UpdateCheck.swift" "$stage/menu-bar/UpdateCheck.swift"
     menu_sources+=("$stage/menu-bar/UpdateCheck.swift")
@@ -388,15 +451,16 @@ JS
      [[ -z "$checkout_changes" ]]; then
     installed_revision="$(git -C "$source_dir" rev-parse HEAD 2>/dev/null || true)"
   fi
-  node - "$(cd "$install_dir" && pwd -P)" "$lang" "$(command -v node)" "$(command -v python3)" "$installed_revision" "$signing_identity" "$repo" > "$menu_contents/Resources/Installation.json" <<'JS'
+  node - "$(cd "$install_dir" && pwd -P)" "$lang" "$(command -v node)" "$(command -v python3)" "$installed_revision" "$signing_identity" "$repo" "$previous_version" > "$menu_contents/Resources/Installation.json" <<'JS'
 const path = require('node:path');
-const [installDir, language, node, python, revision, signingIdentity, repository] = process.argv.slice(2);
+const [installDir, language, node, python, revision, signingIdentity, repository, previousVersion] = process.argv.slice(2);
 console.log(JSON.stringify({
   // Shell shims and per-session Node links may disappear before GUI login.
   // Preserve stable package-manager links across upgrades.
   node: ['/opt/homebrew/bin/node', '/usr/local/bin/node'].includes(node)
     && require('node:fs').realpathSync(node) === process.execPath ? node : process.execPath,
   python: path.resolve(python), statePath: path.resolve(installDir, '..'), language,
+  ...(previousVersion ? { previousVersion } : {}),
   ...(signingIdentity ? { signingIdentity } : {}),
   ...(/^[a-f0-9]{40}$/.test(revision) ? { revision, repository } : {}),
 }));
@@ -493,7 +557,7 @@ if "$menu_bar"; then
   if "$init_tailnet"; then launch_args+=(--init-tailnet); fi
   if open -n "$menu_path" --args "${launch_args[@]}"; then
     rm -rf "$menu_stage/previous.app"
-    say '请从菜单栏的 SmartReminder 铃铛开始配对或发送测试通知。' 'Open the SmartReminder bell in the menu bar to pair a device or send a test notification.'
+    say '请从菜单栏的 SmartReminder 铃铛开始配对或发送测试通知。点「帮助」查看离线操作指南。' 'Open the SmartReminder bell in the menu bar to pair a device or send a test notification. Choose Help for offline instructions.'
     say "应用程序：$menu_path" "Application: $menu_path"
   else
     if [[ -e "$menu_stage/previous.app" || -L "$menu_stage/previous.app" ]]; then

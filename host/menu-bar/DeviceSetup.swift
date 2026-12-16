@@ -91,7 +91,7 @@ enum FirmwareBoard: String, CaseIterable {
     var version: String {
         let versions = Bundle.main.object(forInfoDictionaryKey: "AgentReminderFirmwareVersions") as? [String: String]
         // Standalone Swift tools and tests run without the menu's Info.plist.
-        return versions?[rawValue] ?? (self == .waveshare ? "0.3.34" : "0.3.33")
+        return versions?[rawValue] ?? (self == .waveshare ? "0.3.36" : "0.3.51")
     }
     var folder: String { self == .waveshare ? rawValue : "folotoy-ai-passport" }
     var files: [String] {
@@ -224,6 +224,7 @@ enum GuideStage: Equatable {
 final class DeviceGuideController: NSWindowController, NSWindowDelegate {
     enum Action: Equatable { case download(FirmwareBoard), install(FirmwareBoard), retryService, pair, finish }
     var onAction: ((Action) -> Void)?
+    var onHelp: (() -> Void)?
     var onClose: (() -> Void)?
     var deviceName: ((String) -> String?)?
     var onLegacyUpgrade: ((WirelessBoardStatus) -> Void)?
@@ -267,8 +268,14 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         panel.title = text("设备设置向导", "Device setup")
         panel.delegate = self
         panel.center()
+        let help = NSButton(title: "", target: self, action: #selector(openHelp))
+        help.bezelStyle = .helpButton
+        help.frame = NSRect(x: 460, y: 264, width: 28, height: 28)
+        help.toolTip = text("查看配对与固件帮助", "Help with pairing and firmware")
+        help.setAccessibilityLabel(help.toolTip)
+        panel.contentView?.addSubview(help)
         for (index, step) in steps.enumerated() {
-            step.frame = NSRect(x: 24 + index * 156, y: 269, width: 148, height: 19)
+            step.frame = NSRect(x: 24 + index * 144, y: 269, width: 136, height: 19)
             step.font = .systemFont(ofSize: 13, weight: .medium)
             step.alignment = .center
             step.stringValue = (english ? ["1   USB", "2   Firmware", "3   Pairing"] : ["1   连接 USB", "2   安装固件", "3   配对"])[index]
@@ -308,6 +315,7 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         testTask?.cancel()
         onClose?()
     }
+    @objc private func openHelp() { onHelp?() }
     @objc private func testDevice() {
         guard stage == .done, let id = serialDevice?.id, let onTest, testTask == nil else { return }
         testMessage = text("正在发送测试通知…", "Sending a test notification…")
@@ -433,7 +441,7 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
             title = text("检测到多台 USB 设备", "Multiple USB boards detected")
             message = text("请仅保留要设置的那一台，向导会自动继续。", "Leave only the board you want to set up connected. Setup will continue automatically.")
         case .restarting:
-            title = text("固件已安装，等待设备重启", "Waiting for the board to restart")
+            title = text("固件已写入，等待设备重启", "Waiting for the board to restart")
             message = text("保持 USB 连接，设备启动后会自动进入配对。", "Keep USB connected. Pairing starts when the board restarts.")
         case .reconnect:
             title = text("固件已写入，请重新连接 USB", "Firmware written. Reconnect USB")
@@ -453,7 +461,7 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
             hint = text("请选择设备型号。两个型号的 USB 标识相同，无法自动区分。", "Choose the model. Both boards use the same USB identifier.")
             if let selected {
                 hint = firmwareMessage ?? (ready ? text("固件 \(selected.version) 已下载并通过校验。安装前会再次确认。", "Firmware \(selected.version) is downloaded and verified. You’ll confirm before flashing.")
-                     : text("本机固件缺失或校验失败，请从 GitHub 下载 \(selected.version)。", "Local firmware missing or damaged. Download \(selected.version) from GitHub."))
+                     : text("本机固件缺失或校验失败，请从 updates.teneva.ai 下载 \(selected.version)。", "Local firmware missing or damaged. Download \(selected.version) from updates.teneva.ai."))
                 button = ready ? text("安装固件…", "Install firmware…") : text("下载并校验固件", "Download and verify")
                 action = ready ? .install(selected) : .download(selected)
             }
@@ -462,7 +470,14 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
             message = text("请勿拔线。写入完成后设备会重启并自动进入配对。", "Keep USB connected. The board will restart and begin pairing after flashing.")
         case .confirm, .retry:
             title = stage == .retry ? text("配对未完成", "Pairing incomplete") : text("请在设备上确认配对", "Confirm on your device")
-            let key = model == .waveshare ? text("右键", "the right button") : model == .passport ? text("中键", "the middle button") : text("同意键", "the accept button")
+            let key: String
+            if model == .waveshare, let fw = device?.reportedFirmware {
+                key = UpdateCheck.newer("0.3.36", than: fw) ? text("右键", "the right button") : text("中键", "the middle button")
+            } else if model == .passport {
+                key = text("中键", "the middle button")
+            } else {
+                key = text("屏幕上的「同意」键", "the button marked Accept")
+            }
             message = text("核对设备上的电脑名称，按\(key)同意。换电脑配对会替换原配对。", "Check the Mac name and press \(key) to accept. Pairing to another Mac replaces the previous pairing.")
             if stage == .retry { action = .pair; button = text("重新配对", "Retry pairing") }
         case .syncing:
@@ -504,7 +519,7 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
             label.textColor = index < step || stage == .done ? .systemGreen : (index == step ? .controlAccentColor : .secondaryLabelColor)
             label.layer?.backgroundColor = label.textColor?.withAlphaComponent(0.10).cgColor
         }
-        if downloading { hint = text("正在从 GitHub 下载并校验固件…", "Downloading and verifying firmware…"); action = nil }
+        if downloading { hint = text("正在从 updates.teneva.ai 下载并校验固件…", "Downloading and verifying firmware…"); action = nil }
         if heading.stringValue != title { heading.stringValue = title }
         if detail.stringValue != message { detail.stringValue = message }
         if caption.stringValue != hint { caption.stringValue = hint }

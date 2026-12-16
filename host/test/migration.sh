@@ -5,7 +5,9 @@ cd "$(dirname "$0")/../.."
 future_root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir "$work"/{old,bridge,transition,bin,home}
+mkdir "$work"/{old,bridge,transition,bin,home,0.6.1,0.6.2}
+git archive 1c9e3037aa976c64ae7c19b8a8ca27e327fed0c1 | tar -xf - -C "$work/0.6.1"
+git archive 20a14e60d5eda0faa106ad9910dd34e75509f2d1 | tar -xf - -C "$work/0.6.2"
 # AgentReminder v0.5.44
 git archive e17afb059b85be96f978f7222eb9fe689abda23b | tar -xf - -C "$work/bridge"
 # AgentReminder v0.5.43
@@ -15,6 +17,11 @@ root=$work/transition
 git archive d29d4abcfc8e2a02861e995a9882c9e3c03d2df8 | tar -xf - -C "$root"
 original=$(python3 "$root/host/tools/release-package.py" --output "$work/assets")
 future=$(python3 host/tools/release-package.py --output "$work/assets")
+node host/tools/update-site.mjs --test-site "$work/site" "$future"
+for file in "$work/0.6.1"/firmware/release/*/*.bin; do
+  cmp "$file" "$work/site/v1/releases/1c9e3037aa976c64ae7c19b8a8ca27e327fed0c1/${file#"$work/0.6.1/"}"
+done
+xcrun swiftc -parse-as-library host/menu-bar/{DeviceSetup,UpdateCheck}.swift host/test/update-site.swift -o "$work/site-query"
 cat > "$work/Query.swift" <<'SWIFT'
 import Foundation
 @main struct Query {
@@ -30,7 +37,7 @@ import Foundation
                                         encoding: .utf8).split(whereSeparator: { $0.isWhitespace })
                 let asset = ["name": String(fields[1]), "state": "uploaded", "digest": "sha256:" + fields[0]]
                 return try JSONSerialization.data(withJSONObject: [
-                    "tag_name": "v0.6.2", "draft": false, "prerelease": false, "assets": [asset]])
+                    "tag_name": "v0.6.3", "draft": false, "prerelease": false, "assets": [asset]])
             }
             let file = path.hasPrefix("raw/") ? String(path.dropFirst(45)) : String(path.dropFirst(9).prefix { $0 != "?" })
             return try Data(contentsOf: dir.appendingPathComponent(file))
@@ -42,6 +49,9 @@ import Foundation
 SWIFT
 xcrun swiftc -parse-as-library "$root/host/menu-bar/"{DeviceSetup,UpdateCheck}.swift "$work/Query.swift" -o "$work/query"
 xcrun swiftc -parse-as-library "$work/bridge/host/menu-bar/"{DeviceSetup,UpdateCheck}.swift "$work/Query.swift" -o "$work/bridge-query"
+for old_version in 0.6.1 0.6.2; do
+  xcrun swiftc -parse-as-library "$work/$old_version/host/menu-bar/"{DeviceSetup,UpdateCheck}.swift "$work/Query.swift" -o "$work/query-$old_version"
+done
 export HOME=$work/home PATH="$work/bin:$PATH" CODEX_HOME=$work/home/.codex CLAUDE_CONFIG_DIR=$work/home/.claude
 export AGENTREMINDER_HOME=$HOME/.agentreminder
 unset AGENTREMINDER_SIGN_IDENTITY GH_TOKEN GITHUB_TOKEN
@@ -52,12 +62,30 @@ cat > "$work/bin/open" <<'SH'
 echo "$@" > "$HOME/open.log"
 exit "${FAIL_OPEN:-0}"
 SH
+cat > "$work/bin/osascript" <<'SH'
+#!/bin/bash
+set -eu
+cat >/dev/null
+[[ $2 == "SmartReminder ${PREVIOUS:-0.5.45} → 0.6.3" && $3 == *'Codex voice'* && $4 == Later && $5 == 'Install update' ]] || exit 3
+echo "$2" >> "$HOME/changes.log"
+if [[ ${DEFER_UPDATE:-} == 1 ]]; then echo "$4"; else echo "$5"; fi
+SH
 cat > "$work/bin/curl" <<'SH'
 #!/bin/bash
 set -eu
 url=${!#}
 [[ "$*" != *Authorization* ]]
 echo "$url" >> "$HOME/downloads"
+if [[ "$url" == https://updates.teneva.ai/v1/objects/*.bin ]]; then
+  while [[ "$1" != -o ]]; do shift; done
+  if [[ -n ${BAD_PART:-} || ! -e "$HOME/partial" ]]; then
+    touch "$HOME/partial"
+    printf 'partial' > "$2"
+  else
+    cp "$HOME/../site/v1/objects/${url##*/}" "$2"
+  fi
+  exit
+fi
 if [[ "$url" == "https://raw.githubusercontent.com/$REPO/$SHA/release-package.sha256" ]]; then
   cat "$FIXTURE/release-package.sha256"
   exit
@@ -102,7 +130,7 @@ verify 0.5.45
 resources=$bundle/Contents/Resources
 [[ $(plutil -extract repository raw "$resources/Installation.json") == "$REPO" ]]
 [[ $(plutil -extract 0.repository raw "$resources/UpdateSources.json") == Teneva-ai/smartreminder ]]
-export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.2
+export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.3
 result=$("$work/query" "$FIXTURE" 0.5.45)
 read -ra args <<< "$result"
 update() { bash install.sh "${args[@]}" "${flags[@]}" "$@"; }
@@ -111,26 +139,59 @@ if update --repository other/repo; then exit 1; fi
 if FAIL_DOWNLOAD=1 update; then exit 1; fi
 if update --plist-sha256 "$(printf '%064d' 0)"; then exit 1; fi
 verify 0.5.45
+echo 'Legacy menu can decline changes without installing'
+DEFER_UPDATE=1 update
+verify 0.5.45
+[[ $(wc -l < "$HOME/changes.log") -eq 1 ]]
 echo 'Rolling back after failed launch'
 if FAIL_OPEN=1 update 2>"$work/error"; then exit 1; fi
 grep 'previous app was restored' "$work/error"
 verify 0.5.45
-echo 'Installing SmartReminder 0.6.2'
-update
-verify 0.6.2
+echo 'Installing through Pages after a corrupt chunk'
+site_result=$("$work/site-query" "$work/site" "$future_root")
+read -ra site_args <<< "$site_result"
+# The signed menu must supply the same pinned revision, version and catalog as the old menu.
+[[ "${site_args[*]:0:${#args[@]}}" == "${args[*]}" ]]
+pages=("${site_args[@]:${#args[@]}}")
+[[ ${pages[0]} == --update-digest && ${pages[2]} == --update-chunks ]]
+IFS=, read -ra parts <<< "${pages[3]}"
+if BAD_PART=1 update "${pages[@]}"; then exit 1; fi
+verify 0.5.45
+: > "$HOME/downloads"
+mv "$HOME/partial" "$HOME/first-failure"
+SMARTREMINDER_REVIEWED_REVISION=$SHA update "${pages[@]}"
+[[ $(wc -l < "$HOME/changes.log") -eq 2 ]]
+[[ $(wc -l < "$HOME/downloads") -eq $((${#parts[@]} + 1)) ]]
+if grep -v '^https://updates.teneva.ai/v1/objects/' "$HOME/downloads"; then exit 1; fi
+verify 0.6.3
+[[ $(plutil -extract previousVersion raw "$resources/Installation.json") == 0.5.45 ]]
 [[ $(plutil -extract CFBundleDisplayName raw "$bundle/Contents/Info.plist") == SmartReminder ]]
 [[ $(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist") == io.github.popomars.agentreminder.menu ]]
-node -e 'require("assert").deepStrictEqual(require(process.argv[1]), [{provider:"github", repository:process.env.REPO, branch:"main"}])' "$resources/UpdateSources.json"
+[[ ! -e "$resources/UpdateSources.json" ]]
 [[ $(plutil -extract CFBundleName raw "$bundle/Contents/Info.plist") == SmartReminder ]]
 [[ $(plutil -extract repository raw "$resources/Installation.json") == "$REPO" ]]
 [[ $(plutil -extract revision raw "$resources/Installation.json") == "$SHA" ]]
 [[ $(cat "$HOME/open.log") == "-n "*" --args --replace-existing" ]]
 if update 2>"$work/error"; then exit 1; fi
 grep 'Refusing stale update' "$work/error"
-verify 0.6.2
+verify 0.6.3
 echo 'Rejecting downgrade via legacy arguments'
 export REPO=popomars/agentreminder SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa FIXTURE=$root ASSET=$original VERSION=0.5.45
 if bash "$root/install.sh" --ref "$SHA" "${flags[@]}" 2>"$work/error"; then exit 1; fi
 grep 'Refusing stale update' "$work/error"
+verify 0.6.3
+echo 'Checking original 0.6.1 and 0.6.2 menus and installing over 0.6.2'
+export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.3
+for old_version in 0.6.1 0.6.2; do
+  result=$("$work/query-$old_version" "$FIXTURE" "$old_version")
+  [[ $result == *"--expected-version $VERSION"* ]]
+done
+read -ra args <<< "$result"
+mv "$app" "$work/pages-result"
+bash "$work/0.6.2/install.sh" "${flags[@]}"
 verify 0.6.2
+PREVIOUS=0.6.2 update
+verify 0.6.3
+[[ $(plutil -extract previousVersion raw "$resources/Installation.json") == 0.6.2 ]]
+[[ $(tail -1 "$HOME/changes.log") == 'SmartReminder 0.6.2 → 0.6.3' ]]
 echo 'Migration passed'

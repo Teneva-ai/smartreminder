@@ -6,7 +6,9 @@ extension MenuBar {
         let suite = UUID().uuidString
         let isolated = UserDefaults(suiteName: suite)!
         defer { isolated.removePersistentDomain(forName: suite) }
-        updates = UpdateCheck(installed: "1.0.0", statePath: "test", defaults: isolated)
+        let data = try Data(contentsOf: URL(fileURLWithPath: "host/menu-bar/Info.plist"))
+        let notes = UpgradeNotes(try PropertyListSerialization.propertyList(from: data, format: nil) as! [String: Any])
+        updates = UpdateCheck(installed: "1.0.0", statePath: "test", defaults: isolated, notes: notes)
         deviceNames = DeviceNames(statePath: "test", defaults: isolated)
         let setup = label("添加设备…", "Add device…")
         let waveID = "00112233ABCD"
@@ -42,8 +44,41 @@ extension MenuBar {
             inbox = try JSONDecoder().decode(Inbox.self, from: JSONSerialization.data(withJSONObject: data))
             redraw()
         }
+        let help = label("帮助…", "Help…")
+        inbox = nil
+        redraw()
+        precondition(menu.item(withTitle: help)?.isEnabled == true)
+        let manual = HelpController(english: installation.language == "en", resources: URL(fileURLWithPath: "host"))
+        let views = manual.window!.contentView!.subviews
+        let topics = views.compactMap { $0 as? NSPopUpButton }.first!
+        let page = views.compactMap { $0 as? NSScrollView }.first!.documentView as! NSTextView
+        precondition(topics.numberOfItems == 10 && page.string.contains("AgentReminder.app") && !page.isEditable)
+        manual.filter(label("未听到声音", "no voice is detected"))
+        precondition(topics.numberOfItems == 1 && page.string.hasPrefix("06 · "))
+        manual.filter("___nomatch___")
+        precondition(!topics.isEnabled && page.string.contains(label("没有匹配", "No matching")))
+        manual.openPairing()
+        precondition(topics.numberOfItems == 10 && page.string.hasPrefix("02 · ") && page.string.contains("USB"))
         try render([])
+        precondition(menu.item(withTitle: help)?.isEnabled == true)
+        let firstSetup = updateSummary(nil, localCheck: true)
+        guard case .guide = firstSetup.1.first else { fatalError("Missing first-device guide") }
+        precondition(firstSetup.0.informativeText.contains("USB"))
+        let settingsMenu = menu.item(withTitle: settings)?.submenu
+        precondition(settingsMenu?.item(withTitle: label("检查设备固件…", "Check device firmware…")) != nil)
+        precondition(settingsMenu?.item(withTitle: label("本版新功能…", "What’s new…")) != nil)
         precondition(menu.items.contains { $0.title.contains(label("本机服务已就绪", "Local service ready")) })
+        let voiceLabel = label("Codex 语音回复（试用）", "Codex voice replies (preview)")
+        network["codexVoicePeers"] = true  // Older preview daemon
+        for enabled in [false, true] {
+            network["codexVoiceReplies"] = enabled
+            try render([])
+            precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: voiceLabel)?.state == (enabled ? .on : .off))
+            let remoteLabel = label("允许跨电脑语音回复", "Allow voice replies across computers")
+            precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: remoteLabel) == nil)
+        }
+        network.removeValue(forKey: "codexVoicePeers")
+        network.removeValue(forKey: "codexVoiceReplies")
         trackingMenu = true
         try render([], usb: [["id": waveID, "board": "unknown", "phase": "waiting"]])
         precondition(guideHint?.isHidden == true)
@@ -128,7 +163,7 @@ extension MenuBar {
         precondition(menu.item(withTitle: setup)?.isEnabled == true)
         precondition(approvalMenuItem == nil && item.button?.title == "")
         try render([wave, passport])
-        precondition(menu.items.filter { !$0.isSeparatorItem }.count == 8)
+        precondition(menu.items.filter { !$0.isSeparatorItem }.count == 9)
         let service = "Teneva Hub"
         let agents = label("本地 Agent 接入", "Local agent integrations")
         let entry = menu.item(withTitle: hubTitle)!
@@ -307,6 +342,20 @@ extension MenuBar {
         try render([wiredPassport], usb: [newPassport[0].merging(["phase": "paired"]) { _, next in next }])
         precondition(boardRows[passportID]!.title.contains("0.3.20 → " + FirmwareBoard.passport.version))
         precondition(updateSummary(same).1.count == 1)
+        let local = updateSummary(nil, localCheck: true)
+        precondition(local.0.informativeText.contains(label("最长 30 秒", "30 seconds")))
+        precondition(local.1.count == 1)
+        let passportUSB = ["id": passportID, "board": FirmwareBoard.passport.rawValue, "phase": "paired", "fw": "0.3.50"]
+        try render([wiredPassport, wave], usb: waveUSB("0.3.35") + [passportUSB])
+        let dual = updateSummary(nil, localCheck: true)
+        precondition(dual.0.informativeText.contains(label("多台 USB", "Multiple USB")))
+        precondition(dual.0.informativeText.contains(FirmwareBoard.waveshare.version))
+        precondition(dual.0.informativeText.contains(FirmwareBoard.passport.version))
+        precondition(dual.0.informativeText.contains(label("中键同意", "middle button")))
+        precondition(dual.1.isEmpty)
+        precondition(inbox!.boards!.allSatisfy { !canFlash($0, model: $0.model!) })
+        try render([wiredPassport, wave], usb: [passportUSB.merging(["fw": "0.3.33"]) { _, next in next }] + waveUSB("0.3.35"))
+        precondition(updateSummary(nil, localCheck: true).1.isEmpty)
         wave["usb"] = true
         wave["fw"] = "9.0.0"
         usb = waveUSB("9.0.0")
@@ -329,14 +378,20 @@ extension MenuBar {
         precondition(package.buttons[1].title == label("安装固件包", "Install firmware package"))
         precondition(item.button!.title.contains("↑") && boardRows[waveID]!.title.contains("0.4.0"))
         precondition(menu.item(withTitle: label("有新固件包…", "Firmware update available…")) != nil)
-        let combined = UpdateCheck.Release(revision: sha, version: "1.0.1", firmware: newer, repository: .smart, metadataHash: "", installer: nil)
+        var combined = UpdateCheck.Release(revision: sha, version: "1.0.1", firmware: newer, repository: .smart, metadataHash: "", installer: nil)
+        combined.notes = UpgradeNotes(["SmartReminderChanges": [
+            "service": ["version": "1.0.1", "zh": "新版服务说明", "en": "New service features"],
+            FirmwareBoard.waveshare.rawValue: ["version": "0.4.0", "zh": "新版设备说明", "en": "New device features"]
+        ]])
         updates.record(combined)
         let combinedText = updateSummary(combined).0.informativeText
         precondition(combinedText.contains("1.0.1") && combinedText.contains("0.4.0"))
+        precondition(combinedText.contains(label("新版服务说明", "New service features")))
+        precondition(combinedText.contains(label("新版设备说明", "New device features")))
         wave["fw"] = "0.0.1"
         try render([wave], usb: waveUSB("0.0.1"))
         let (failed, localActions) = updateSummary(nil)
-        precondition(failed.informativeText.contains("GitHub") && !failed.informativeText.contains("0.4.0"))
+        precondition((failed.informativeText.contains("无法读取在线版本") || failed.informativeText.contains("Update service unavailable")) && !failed.informativeText.contains("0.4.0"))
         guard localActions.count == 1, case .flash = localActions[0] else { fatalError("Offline install offered") }
         updates.record(same)
         wave["fw"] = FirmwareBoard.waveshare.version

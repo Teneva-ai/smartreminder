@@ -109,8 +109,9 @@ void TouchDrvCST92xx::parseFingerData(uint8_t *data,  cst9xx_point_t *point)
     }
 }
 
-uint8_t TouchDrvCST92xx::getPoint(int16_t *x_array, int16_t *y_array, uint8_t get_point)
+uint8_t TouchDrvCST92xx::getPoint(int16_t *x_array, int16_t *y_array, uint8_t get_point, bool *valid)
 {
+    if (valid) *valid = false;
     int16_t res = 0;
     uint8_t numPoints = 0;
     uint8_t read_buffer[CST92XX_MAX_FINGER_NUM * 5 + 5] = {0};
@@ -160,6 +161,7 @@ uint8_t TouchDrvCST92xx::getPoint(int16_t *x_array, int16_t *y_array, uint8_t ge
     }
 
     numPoints = (read_buffer[5] & 0x7F);
+    if (valid) *valid = numPoints <= 1 && !(read_buffer[4] & 0xF0);
     if (numPoints > CST92XX_MAX_FINGER_NUM || numPoints == 0) {
         return 0;
     }

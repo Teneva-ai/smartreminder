@@ -25,13 +25,13 @@ function hook(agent, event, data) {
   for (const [agent, expected] of [['codex', 'deny'], ['claude', 'allow']]) {
     console.log(`请按设备${expected === 'allow' ? '最右侧物理键（同意）' : '最左侧物理键（拒绝）'}：${agent} 测试卡片。`);
     const stdout = await hook(agent, 'permission', { session_id: sessionId, conversation_title: conversation, cwd: process.cwd(), tool_name: '固件与实体按键验证',
-      tool_input: { command: '设备连接 → 审批消息 → 实体按键 → 回传结果', description: `${agent}：请按${expected === 'allow' ? '右键同意' : '左键拒绝'}。检查汉字：审批、拒绝、终端、任务完成。仅测试，不执行命令。` } });
+      tool_input: { command: '设备连接 → 审批消息 → 实体按键 → 回传结果', description: `${agent}：请按${expected === 'allow' ? '屏幕提示的「同意」键' : '左键拒绝'}。检查汉字：审批、拒绝、终端、任务完成。仅测试，不执行命令。` } });
     const decision = stdout ? JSON.parse(stdout).hookSpecificOutput.decision.behavior : 'fallback';
     results.push({ agent, expected, decision, passed: decision === expected, at: new Date().toISOString() });
     console.log('Hook 返回:', stdout || '(交回终端)');
     if (decision !== expected) break;
   }
-  await hook('claude', 'stop', { session_id: sessionId, conversation_title: conversation, cwd: process.cwd(), last_assistant_message: '设备测试结束。点击此通知可清除。' });
+  await hook('claude', 'stop', { session_id: sessionId, conversation_title: conversation, cwd: process.cwd(), last_assistant_message: '设备测试结束。返回后应保留这张通知。' });
   const dir = path.resolve(__dirname, '../../.runtime'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'hardware-check.json'), JSON.stringify(results, null, 2) + '\n');
   console.log(JSON.stringify(results, null, 2));

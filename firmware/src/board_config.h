@@ -90,6 +90,8 @@ public:
   void draw(int x, int y, int w, int h, uint16_t *pixels) {
     panel.draw16bitRGBBitmap(x, y, pixels, w, h);
   }
+  bool validContact = true;
+  bool touchValid() const { return validContact; }
   bool getTouch(uint16_t *x, uint16_t *y) {
     if (!touchReady) return false;
     noInterrupts();
@@ -98,10 +100,11 @@ public:
     interrupts();
     if (pending) {
       int16_t xs[5], ys[5];
-      pressed = touch.getPoint(xs, ys, 5) > 0;
+      pressed = touch.getPoint(xs, ys, 5, &validContact) > 0;
       if (pressed) { lastX = xs[0]; lastY = ys[0]; }
     }
     *x = lastX; *y = lastY;
-    return pressed && *x < TFT_W && *y < TFT_H;
+    if (pressed && (*x >= TFT_W || *y >= TFT_H)) validContact = false;
+    return pressed && validContact;
   }
 };

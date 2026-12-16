@@ -10,12 +10,12 @@ import tarfile
 ROOT = Path(__file__).resolve().parents[2]
 FILES = """
 install.sh flash.sh uninstall.sh integrations/dsh/cordis.patch.yml
-host/agentreminder.js host/bluetooth.js host/bluetooth/agentreminder-bluetooth
-host/codex-approval-cli host/codex-approval-proxy.js host/codex-hooks.js
+host/help.zh.md host/help.en.md host/agentreminder.js host/bluetooth.js host/bluetooth/agentreminder-bluetooth
+host/codex-approval-cli host/codex-approval-proxy.js host/codex-hooks.js host/codex-voice.js host/voice-history.js
 host/configure-codex-dock.js host/open-codex.sh host/tools/hardware-check.js
 host/tsnet/darwin-arm64.gz host/tsnet/darwin-amd64.gz
 host/tailnet.js host/uninstall.js host/wifi.js host/workbuddy.js
-host/menu-bar/Info.plist host/menu-bar/Main.swift host/menu-bar/DeviceSetup.swift
+host/menu-bar/Info.plist host/menu-bar/Help.swift host/menu-bar/Main.swift host/menu-bar/DeviceSetup.swift
 host/menu-bar/UpdateCheck.swift host/menu-bar/WiFiSettings.swift
 host/menu-bar/en.lproj/InfoPlist.strings host/menu-bar/zh-Hans.lproj/InfoPlist.strings
 firmware/release/waveshare-amoled-2.16/SHA256SUMS
@@ -29,12 +29,58 @@ firmware/release/folotoy-ai-passport/AgentReminder-AI-Passport-full.bin
 """.split()
 
 
+def check_firmware(versions):
+    boards = {
+        'waveshare-amoled-2.16': 'waveshare-amoled-2.16',
+        'folotoy-passport': 'folotoy-ai-passport',
+    }
+    if versions.keys() != boards.keys():
+        raise SystemExit('Expected versions for both supported boards')
+    for board, folder in boards.items():
+        prefix = f'firmware/release/{folder}/'
+        expected = []
+        for name in FILES:
+            if not name.startswith(prefix) or not name.endswith('.bin'):
+                continue
+            data = (ROOT / name).read_bytes()
+            expected.append(f'{hashlib.sha256(data).hexdigest()}  {Path(name).name}')
+            # The firmware reports the NUL-terminated fwVersion string from the image.
+            if name.endswith(('firmware.bin', '-app.bin', '-full.bin')):
+                if (versions[board] + '\0').encode() not in data:
+                    raise SystemExit(f'Firmware version mismatch for {name}')
+        if sorted((ROOT / prefix / 'SHA256SUMS').read_text().splitlines()) != sorted(expected):
+            raise SystemExit(f'Firmware checksums do not match {board}')
+
+
+def check_help(version, boards):
+    header = (f"# SmartReminder {version} · AI Passport {boards['folotoy-passport']} · "
+              f"Waveshare {boards['waveshare-amoled-2.16']}")
+    for lang in ('zh', 'en'):
+        manual = (ROOT / 'host' / f'help.{lang}.md').read_text(encoding='utf-8')
+        title, *topics = re.split(r'^## ', manual, flags=re.M)
+        if title.strip() != header or len(topics) != 10:
+            raise SystemExit(f'Stale help versions or missing topics in help.{lang}.md')
+        for i, topic in enumerate(topics, 1):
+            heading, _, body = topic.partition('\n')
+            if not heading.startswith(f'{i:02} · ') or not body.strip():
+                raise SystemExit(f'Missing or misplaced topic {i:02} in help.{lang}.md')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=ROOT / 'dist')
     parser.add_argument('--update', action='store_true', help='refresh the tracked digest before committing')
     args = parser.parse_args()
-    version = plistlib.loads((ROOT / 'host/menu-bar/Info.plist').read_bytes())['CFBundleShortVersionString']
+    info = plistlib.loads((ROOT / 'host/menu-bar/Info.plist').read_bytes())
+    version = info['CFBundleShortVersionString']
+    check_firmware(info['AgentReminderFirmwareVersions'])
+    check_help(version, info['AgentReminderFirmwareVersions'])
+    for component, target in {'service': version, **info['AgentReminderFirmwareVersions']}.items():
+        notes = info.get('SmartReminderChanges', {}).get(component, {})
+        if notes.get('version') != target or any(
+                not isinstance(notes.get(lang), str) or not notes[lang].strip()
+                or len(notes[lang]) > 400 or not notes[lang].isprintable() for lang in ('zh', 'en')):
+            raise SystemExit(f'Missing or invalid bilingual notes for {component} {target}')
     if not re.fullmatch(r'[0-9]{1,9}(\.[0-9]{1,9}){2}', version) or (
             f"const VERSION = '{version}';" not in (ROOT / 'host/agentreminder.js').read_text().splitlines()):
         raise SystemExit('Invalid or inconsistent host and menu versions')

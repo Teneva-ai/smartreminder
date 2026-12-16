@@ -1,6 +1,10 @@
 # AgentReminder · FoloToy AI Passport
 
-适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.33 配合主机 0.5.35 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
+[0.3.51 功能变化与升级步骤](../../../docs/release-0.6.3.md) · [Changes and upgrade steps in English](../../../docs/release-0.6.3.md#english)
+
+可同时接入多块板核对版本。刷写时请只保留这一台，通过「设置 → 检查设备固件」核对 USB 编号和升级说明。刷写后保持连接，等待同一设备报告 0.3.51。若超时先重插检查，不要立即再次刷写。
+
+适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.51 配合主机 0.6.3 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
 
 设备从 CW2017 读取电量。USB 图标表示接入 USB 主机，单独接充电器时可能不显示。公开固件沿用电量计已有的电芯参数，读数无效时隐藏电量。请勿仅凭电池容量选择其他电芯参数。
 
@@ -8,33 +12,71 @@
 
 蓝牙认证成功并保持 2 秒后关闭 Wi-Fi。开机或失去蓝牙后等待 8 秒，再尝试已配置的 Wi-Fi。两种无线连接均不可用时，可以继续用 USB。配对时通过 USB 自动同步 Mac 当前的 2.4 GHz 网络。首次或手动配对缺少信息时，可在配对窗口补填或点「跳过」。日常重插 USB 会静默重试，仍需补填时可从铃铛菜单设置。Mac 使用其他频段时可选择同一局域网的 2.4 GHz 接入点。支持个人网络和 PEAP/MSCHAPv2，要求设备和电脑可以互访。保存配置和实际连通是两个状态。密码只保存在设备 NVS，不写入主机配置或日志，设备未开启 NVS 静态加密。
 
-无待审批时，30 秒无操作后关闭背光。短按任一键唤醒，首次短按不会清除通知。新通知和审批会自动点亮屏幕。开机或断开后，蓝牙前 30 秒快速广播，未连接时再降低广播频率。认证完成后，设备向 Mac 请求省电连接参数，实际参数由双方协商。
+无待审批时，默认 30 秒无操作后关闭背光。可在设置中选择 15、30 或 60 秒。短按任一键唤醒，首次短按只唤醒屏幕。新通知和审批会自动点亮屏幕。开机或断开后，蓝牙前 30 秒快速广播，未连接时再降低广播频率。认证完成后，设备向 Mac 请求省电连接参数，实际参数由双方协商。
 
-Firmware 0.3.33 and host 0.5.35 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. Reconnecting USB retries silently. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. The backlight turns off after 30 seconds with no pending approval. Tap once to wake the screen.
+Firmware 0.3.51 and host 0.6.3 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. Reconnecting USB retries silently. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. With no pending approval, the backlight turns off after 15, 30 (default) or 60 seconds of inactivity. Tap once to wake the screen.
 
 The USB symbol indicates host presence. The public build preserves the CW2017 cell profile and hides invalid readings. A blank gauge may need a vendor-confirmed profile before it can report a percentage.
 
 **Switching computers** — Connect Passport to the new Mac over USB. Check the computer name on the device and press the middle button to replace the previous pairing. Switching back also requires confirmation. Decline or wait 60 seconds to keep the current pairing. To retry on the same connection, use **Pair device and sync Wi-Fi…** in the bell menu. Reconnecting to the paired Mac needs no confirmation.
 
-| 场景 | 上键 | 中键 | 下键 |
+## 按键速查
+
+横屏把按键边转到上方，从左到右为左、中、右键。竖屏时这三颗键依次是右侧的上、中、下键。熄屏后首次按键只唤醒。表中没有注明长按的操作均为短按。
+
+| 页面 | 左键（竖屏上键） | 中键 | 右键（竖屏下键） |
 | --- | --- | --- | --- |
-| 审批 / USB 配对 | 拒绝 | 同意 | 交回电脑 |
-| 二选一 | 第一项 | 第二项 | 交回电脑 |
-| 仅电脑可回答的问题 | 向上滚动 | 向下滚动 | 交回电脑 |
-| 通知列表 | 上一张 | 下一张 | 短按清除当前通知，长按切换音量 |
-| 空闲页 | — | 长按切换横竖屏 | 长按切换音量 |
+| 首页 | — | 设置 | 通知 |
+| 通知列表（显示详情开启） | 返回 | 详情 | 下一条 |
+| 通知列表（显示详情关闭） | 返回 | — | 下一条 |
+| 设置 | 返回 | 调整 | 下一条 |
+| 通知详情 | 返回 | 回复（灰色时查看原因） | 下一页 |
+| 回复准备 | 取消 | — | 按住说话 |
+| 录音中 | — | — | 松开发送 |
+| 兼容模式的确认页 | 取消 | 发送 | 重录 |
+| 发送中 | — | — | — |
+| 发送结果 | 返回 | — | — |
+| 审批或 USB 配对 | 拒绝 | 同意 | 回电脑 |
+| 二选一 | 第一项 | 第二项 | 回电脑 |
+| 仅电脑可回答的问题 | 向上 | 向下 | 回电脑 |
 
-长按中键约半秒可在任意页面切换横竖屏，重启后保留方向。横屏时把有三个键的一边转到上方，提示从左到右对应三个实体键。竖屏时提示沿右侧竖排。短按在松键后生效。
+**设置**　仅从首页按中键进入。右键「下一条」依次选中音量、字体、方向、显示详情、自动熄屏。中键「调整」切换高亮项的值，左键「返回」。五项设置在重启后保留。
 
-较长的二选一选项显示在正文区。审批和问题的长正文会自动滚动。长按上键可往下翻，到末尾后再次长按上键可回到开头。上键、中键、下键按设备竖放时右侧从上到下命名。[FoloToy 正面按键示意](https://ai-passport.folotoy.cn/guides/getting-started/)
+**显示详情**　默认开启。关闭后只显示通知卡片，隐藏语音标记和「只读」提示，同时停用设备回复。中键留空。审批、配对和问题不受影响。重新开启详情后，仍需电脑授权才能回复。通知不会创建 Codex 对话。确认发送的语音只追加到原对话，无法恢复原对话时停止发送。
 
-Hold the middle button for about half a second on any screen to switch between portrait and landscape. The orientation survives a restart. In landscape, turn the three-button edge to the top so the labels line up from left to right. In portrait, the labels line up along the right side. Hold the button nearest the upper-right corner in portrait to scroll through long cards.
+**调字号**　在设置中选中「字体」，按中键「调整」。正文在 24 和 21 像素之间切换，默认 24 像素，沿用之前保存的选择。
+
+**长按提示**　审批或问题正文超出一屏时提示长按右键滚动。竖屏时提示改为下键。提示固定在正文外，使用 18 像素字体，按键旁的主操作文字保持 24 像素。
+
+**新通知**　收到新通知时自动切到对应卡片，包括设备正在显示设置或其他通知详情时。若正在审批、配对或语音回复，结束后再显示最新到达的卡片。重连时恢复的历史通知不会弹出。
+
+**未读数量**　首页「通知」按钮上的浅蓝色数字和下方「未读」显示同一数量，最多 10 条。没有未读时隐藏按钮上的数字。
+
+**浏览通知**　首页右键「通知」优先打开最新的未读消息，全部已读时打开最新一条。保留最近 10 条，同一会话的消息分别保存。无通知时按键变灰。中键打开详情。右键在列表按时间从新到旧切换下一条，在详情切换下一页，到末尾后循环。左键逐级返回列表和首页。普通浏览超时熄屏后，再次唤醒回到首页。
+
+**自动已读**　卡片在亮屏时连续显示 2 秒或打开详情即算已读。自动弹出的卡片和关闭详情时的卡片也按 2 秒计时。快速翻过不算已读。离开或被审批打断后重新计时。读完后停留在当前消息。同一会话的已读卡片和早期卡片也可以回复。需要删除记录时请在 Mac 端清除。
+
+**重连**　设备和本地试用版 Mac 服务在内存中保留最近 10 条消息。重连后静默补回这台 Mac 仍保留的消息，包括已读，并按消息同步已读状态。旧版服务合并过的历史消息无法还原。
+
+较长的二选一选项显示在正文区。审批和问题的长正文会自动滚动。审批和问题页长按右键可往下翻，到末尾后再次长按右键可回到开头。[FoloToy 正面按键示意](https://ai-passport.folotoy.cn/guides/getting-started/)
+
+In landscape, the buttons run from left to right along the top edge. In portrait, they run from top to bottom on the right edge. Press right on Home to open the newest unread card or the latest card when all are read. Right cycles through ten recent messages from newest to oldest, including multiple turns of one conversation. Middle opens Details. Right advances one page. Left returns to the list and then to Home.
+
+New notifications appear automatically, even from Settings or another card. During approval, pairing or a voice reply, the latest arrival waits until the interaction ends. The number beside Notifications counts unread cards and hides at zero.
+
+Opening Details marks a card read immediately. Otherwise a card must stay visible for two continuous seconds, including automatic previews and cards with Details disabled. A quick skip leaves it unread. Reading keeps the card on screen. A fresh confirmation can continue the original conversation from an older card. The device and matching preview Mac service keep up to ten messages in memory and sync read status on silent replay. Clear notifications on the Mac to remove them.
+
+Only Home offers Settings. Press middle to enter, right to highlight the next item, middle to adjust or left to return. Volume, Font, Orientation, Show Details (显示详情) and Screen Timeout persist across restarts. Select Font to switch between 24 px (default) and 21 px body text. Hold right to scroll a long approval or question.
+
+In Details, press middle to prepare a voice reply or see why a gray Reply is unavailable. Check the destination computer and conversation. Hold right for up to 30 seconds, then release to send. The paired Mac buffers audio in memory until release. A Record and Stop screen indicates six-second compatibility mode with separate confirmation.
+
+Show Details defaults to on. When off, the middle key is inactive on the list. A visible summary becomes read after two seconds. Voice indicators and replies are disabled on this device. Approvals and questions still work. Re-enabling Details still requires the Mac to authorize replies. Notifications never create Codex conversations. A confirmed recording goes only to the original conversation. Sending stops if it cannot be resumed.
 
 横竖屏空闲页均在主机名下方固定显示「蓝牙」「USB」「Wi-Fi」。绿色表示已连到服务，灰色表示未连接或待机。下一行显示「音量：大声」「音量：小声」或「音量：静音」。横屏通知页也显示音量档位，消息卡片上的主机名和项目名各占一行。
 
-收到新审批、问题或通知时，屏幕点亮并显示卡片。默认播放两声短促的「滴滴」，每声 120 毫秒，间隔 208 毫秒。1 秒内连续收到多张卡片只播放一组提示音。在空闲页或通知页，长按下键约半秒，按「大声 → 小声 → 静音 → 大声」循环切换，每次松手后再长按。切换到有声档时自动试听两声。小声档将相同波形的振幅减半，音高、时长和间隔保持不变。重启后保留档位，升级前打开提示音的设备沿用大声档，静音设备保持静音。通知页短按下键会清除当前通知。
+收到新审批、问题或通知时，屏幕点亮并显示卡片。默认播放两声短促的「滴滴」，每声 120 毫秒，间隔 208 毫秒。1 秒内连续收到多张卡片只播放一组提示音。在设置页选中「音量」后按「调整」，按「大声 → 小声 → 静音 → 大声」循环切换，每次短按切换一档。切换到有声档时自动试听两声。小声档将相同波形的振幅减半，音高、时长和间隔保持不变。重启后保留档位，升级前打开提示音的设备沿用大声档，静音设备保持静音。
 
-In both orientations the idle screen shows Bluetooth, USB and Wi-Fi in one row. Green means connected to the service. Gray means disconnected or on standby. The idle and notification screens show the volume level. By default, incoming cards play two 120 ms beeps separated by 208 ms. Cards arriving within one second share one cue. On the idle or notification screen, hold the lower of the three buttons on the right for about half a second to cycle through Loud, Soft and Mute. Each audible level plays a preview. Soft uses the same two beeps at half the digital amplitude. The setting survives a restart. Upgrades preserve mute and map the previous On setting to Loud. A short press clears the selected notification.
+In both orientations the idle screen shows Bluetooth, USB and Wi-Fi in one row. Green means connected to the service. Gray means disconnected or on standby. The idle and notification screens show the volume level. By default, incoming cards play two 120 ms beeps separated by 208 ms. Cards arriving within one second share one cue. Adjust Volume in Settings to cycle through Loud, Soft and Mute. Each audible level plays a preview. Soft uses the same two beeps at half the digital amplitude. The setting survives a restart. Upgrades preserve mute and map the previous On setting to Loud.
 
 ## 安装与恢复
 
@@ -65,3 +107,19 @@ USB 配网会读取 Mac 当前成功认证的网络、对应的钥匙串账号�
 新版铃铛菜单提供备用 Wi-Fi 设置：可选择 USB 设备和独立的 2.4 GHz 网络，补填账号密码，读取或选择 CA 和服务器指纹，并查看 Wi-Fi 与服务连接状态。普通审批无需先结束才能配网；设备正在配对或刷机时暂不可保存。
 
 0.3.23 已在公司 PEAP/MSCHAPv2 网络上完成真实关联，证书链检查和服务器指纹匹配均通过。主机暂停 USB 数据通道后，设备仍通过加密 Wi-Fi 接收测试通知并返回心跳，随后 USB 通道恢复。主机优先使用从 USB 学到的设备 IP，并在认证成功后保存地址，以兼容不提供 mDNS 发现的企业网络。随后曾观察到 USB 串口消失时，Wi-Fi 服务仍在线。电池续航和断电冷启动仍需另行验收。
+
+## 语音回复试用
+
+在标有「进入详情可回复」的本机 Codex 完成通知详情按中键「回复」。核对电脑和会话后，按住右键说话，松手发送。竖屏时按住下键。录音最长 30 秒，录满后仍需及时松手。录音前可按左键取消。录音过程中配对 Mac 会在内存暂存音频，松手后才会提交到本机原会话。按住时间太短、静音或缓冲区溢出会取消本次录音。若仍看到「录音」和「停止」，则按兼容模式操作，最长 6 秒，录好后按中键确认。
+
+早期通知和已回复的通知都可以继续回复。每次发送都追加到原会话末尾。Mac 只在开启语音时保存最近 10 条中的可恢复会话记录，不在该记录中保存音频或通知正文。旧版没有保存来源的通知无法补授权。
+
+| 屏幕提示 | 处理方式 |
+| --- | --- |
+| 只读 | 在详情页按灰色「回复」查看原因。来自其他电脑的通知、测试通知和其他 Agent 的通知只供查看。 |
+| 会话忙，请稍后 | 等原会话完成当前任务后，再录音确认。 |
+| 找不到原会话 | 在原电脑检查会话。设备不会自动新建会话。 |
+| 请在电脑核对 | 发送结果不确定，先检查原会话，避免重复发送。 |
+| 已发到原会话 | Codex 已接收录音。任务完成后另有通知。 |
+
+Voice replies are available only for Codex conversations on the paired Mac. Notifications from other computers remain read-only.

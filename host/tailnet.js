@@ -8,6 +8,7 @@ const { promisify } = require('node:util');
 const crypto = require('node:crypto');
 const http = require('node:http');
 const net = require('node:net');
+const { completion, validAttempt } = require('./voice-history');
 
 const run = promisify(execFile);
 const PEER_PATH = '/v1/peer';
@@ -66,12 +67,12 @@ async function discoverPeers() {
   throw new Error(failure?.code === 'ENOENT' ? 'Tailscale CLI not found' : 'Could not read Tailscale status');
 }
 
-async function readText(stream) {
+async function readText(stream, limit = MAX_BODY) {
   const chunks = [];
   let size = 0;
   for await (const chunk of stream) {
     size += chunk.length;
-    if (size > MAX_BODY) throw new Error('Tailnet message too large');
+    if (size > limit) throw new Error('Tailnet message too large');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString('utf8');
@@ -191,12 +192,84 @@ function createMesh(config, hub, log, discover = discoverPeers) {
       if (!challenge || signal.aborted) return {};
       const data = JSON.stringify({ card, timeoutMs });
       return await request(peer, CARD_PATH, data, {
+        ...(card.t === 'voice' && card.codec === 'ima4' ? { 'x-teneva-voice': 'ima4' } : {}),
         'x-agentreminder-challenge': challenge, 'x-agentreminder-proof': mac('card', listen, peer.address, challenge + data),
       }, signal);
     } catch (error) {
       if (!automatic && !signal.aborted && card.t !== 'dismiss') log('Tailnet peer unavailable', peer.address, error.code || error.message);
       return {};
     }
+  }
+
+  // The transport, never card.host or a board-provided thread ID, identifies the peer.
+  const scope = () => mac('voice-scope', listen, listen, 'v1');
+  const tickets = new Map();
+  const receipts = new Map();
+  async function allowedVoicePeer(address) {
+    if (!config.approvers) return false;
+    try { return (await config.approvers()).has(address); } catch { return false; }
+  }
+  const voiceTransport = {
+    reachable(route) {
+      return !closed && listening && !discoveryError && scope() === route.scope &&
+        peers.some(peer => peer.address === route.address);
+    },
+    async send(route, id, attempt, bytes, valid, codec) {
+      const peer = peers.find(p => p.address === route.address);
+      if (!peer || !this.reachable(route)) return 'offline';
+      // Ask the original computer to verify the notification and current permission
+      // before any audio leaves this computer. Never retry an ambiguous submission.
+      const check = await post(peer, { t: 'voice-check', id, attempt }, 0, AbortSignal.timeout(18000));
+      if (!hex.test(check.ticket || '')) return ['expired','denied','busy','disabled'].includes(check.status) ? check.status : 'offline';
+      if (!this.reachable(route) || !valid()) return 'changed';
+      let result = await post(peer, { t: 'voice', id, attempt, ticket: check.ticket, codec, data: bytes.toString('base64') },
+        0, AbortSignal.timeout(48000));
+      if (!result.status && this.reachable(route) && valid()) {
+        // A dropped response must never cause a second upload or a second turn.
+        result = await post(peer, { t: 'voice-status', id, attempt }, 0, AbortSignal.timeout(9000));
+      }
+      return ['sent','busy','expired','denied','disabled','changed','missing','unsupported','silent','unavailable'].includes(result.status)
+        ? result.status : 'unknown';
+    },
+  };
+  hub.voice.mesh = voiceTransport;
+
+  async function receiveVoice(card, address, res) {
+    if (!hub.voice.peerRepliesAvailable) return { status: 'disabled' };
+    const { id, attempt, ticket } = card;
+    if (typeof id !== 'string' || !uuid.test(id) || !validAttempt(attempt)) return { status: 'invalid' };
+    const route = { scope: scope(), address };
+    const connected = () => !res.destroyed && voiceTransport.reachable(route);
+    if (card.t === 'voice-status') {
+      const receipt = receipts.get(attempt);
+      if (!receipt || receipt.id !== id || receipt.address !== address ||
+          receipt.scope !== route.scope || receipt.expires <= Date.now()) return { status: 'unknown' };
+      return { status: receipt.status };
+    }
+    if (!hub.voice.crossEnabled) return { status: 'disabled' };
+    if (card.t === 'voice') {
+      const grant = tickets.get(ticket);
+      if (!grant || grant.address !== address || grant.id !== id || grant.attempt !== attempt ||
+          grant.expires <= Date.now() || grant.scope !== route.scope) return { status: 'expired' };
+      tickets.delete(ticket);
+    }
+    const note = hub.voice.sharedNote(id, route.scope, address);
+    if (!note || hub.voice.attempts.has(attempt)) return { status: 'expired' };
+    if (hub.voice.running.has(note.sessionId)) return { status: 'busy' };
+    const authorize = () => allowedVoicePeer(address);
+    if (!(await authorize()) || !connected()) return { status: 'denied' };
+    if (card.t === 'voice-check') {
+      const now = Date.now();
+      for (const [key, value] of tickets) if (value.expires <= now) tickets.delete(key);
+      if (tickets.size >= 128) return { status: 'busy' };
+      const value = nonce();
+      tickets.set(value, { ...route, id, attempt, expires: now + 30000 });
+      return { ticket: value };
+    }
+    const status = await hub.voice.acceptRemote(card, route.scope, address, connected, authorize);
+    receipts.set(attempt, { ...route, id, status, expires: Date.now() + 90000 });
+    if (receipts.size > 128) receipts.delete(receipts.keys().next().value);
+    return { status };
   }
 
   const server = http.createServer(async (req, res) => {
@@ -224,11 +297,15 @@ function createMesh(config, hub, log, discover = discoverPeers) {
       const challenge = req.headers['x-agentreminder-challenge'];
       const issued = challenges.get(challenge);
       if (issued?.address !== address || issued.expires <= Date.now()) return reply(403, {});
-      const data = await readText(req);
+      const longVoice = req.headers['x-teneva-voice'] === 'ima4';
+      const data = await readText(req, longVoice ? 161024 : MAX_BODY);
       if (!challenges.has(challenge) || issued.expires <= Date.now() || !matches(proof, mac('card', address, local, challenge + data))) return reply(403, {});
       challenges.delete(challenge);
       const { card, timeoutMs } = JSON.parse(data);
+      if (longVoice && !(card?.t === 'voice' && card.codec === 'ima4')) return reply(400, {});
       if (res.destroyed) return;
+      if (card?.t === 'voice-check' || card?.t === 'voice' || card?.t === 'voice-status')
+        return reply(200, await receiveVoice(card, address, res));
       if (card?.t === 'dismiss') {
         if (!notificationIds(card.ids).length) return reply(400, {});
         hub.dismissNotifications(card.ids, { relay: false });
@@ -237,7 +314,10 @@ function createMesh(config, hub, log, discover = discoverPeers) {
       if (!card || !uuid.test(card.id) || !['approval', 'notify'].includes(card.t) ||
           typeof card.host !== 'string' || typeof card.receivedTime !== 'string' ||
           !Number.isSafeInteger(card.ts)) return reply(400, {});
-      if (card.t === 'notify') return reply(200, { delivered: hub.notify(card, card) });
+      if (card.t === 'notify') {
+        const route = { scope: scope(), address, offered: card.voicePeer === 1, stream: card.voiceStream === 1 };
+        return reply(200, { delivered: hub.notify(card, card, true, route) });
+      }
       if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 3600000) return reply(400, {});
       if (hub.pending.has(card.id) || [...hub.pending.values()].some(pending => pending.target)) {
         return reply(200, { decision: null, reason: 'busy' });
@@ -248,7 +328,10 @@ function createMesh(config, hub, log, discover = discoverPeers) {
     } catch (_) { reply(400, {}); }
   });
   server.on('error', error => log('Tailnet listener error', error.code || error.message));
-  server.on('listening', () => { listening = true; log('Tailnet listener ready', listen, port); });
+  function refreshVoice() {
+    if ([...hub.deviceMessages.values()].some(note => hub.voice.routes.has(note))) hub.refreshVoice();
+  }
+  server.on('listening', () => { listening = true; log('Tailnet listener ready', listen, port); refreshVoice(); });
   server.on('close', () => { listening = false; nodeSnapshot = undefined; });
 
   function stopListener() {
@@ -271,6 +354,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
       if (listen !== next.listen || peers.length !== candidates.length ||
           peers.some(peer => !discovered.has(peerKey(peer)))) {
         peers = candidates;
+        if (listening) refreshVoice();
         nodeSnapshot = undefined;
       }
       listen = next.listen;
@@ -319,6 +403,12 @@ function createMesh(config, hub, log, discover = discoverPeers) {
     },
     async close() {
       closed = true;
+      tickets.clear();
+      receipts.clear();
+      if (hub.voice.mesh === voiceTransport) {
+        hub.voice.mesh = undefined;
+        refreshVoice();
+      }
       clearInterval(timer);
       clearInterval(dismissalTimer);
       await stopListener();
@@ -383,6 +473,15 @@ function createMesh(config, hub, log, discover = discoverPeers) {
     async notify(info) {
       const card = hub.notificationCard(info);
       const local = hub.notify(info, card);
+      const note = hub.deviceMessages.get(card.id);
+      delete card.voicePeer;
+      delete card.voiceStream;
+      if (hub.voice.crossEnabled && config.approvers && peers.length && completion(note) && hub.voice.local.has(note)) {
+        hub.voice.shared.set(note, { scope: scope(), peers: peers.map(p => p.address) });
+        hub.voice.save();
+        card.voicePeer = 1;
+        card.voiceStream = 1;
+      }
       const results = await Promise.all(peers.map(peer => post(peer, card, 0, AbortSignal.timeout(DELIVERY_TIMEOUT_MS))));
       return local + results.reduce((total, result) => total + (Number.isSafeInteger(result.delivered) && result.delivered > 0 ? result.delivered : 0), 0);
     },

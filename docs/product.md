@@ -1,49 +1,25 @@
-# Product Specification
+# SmartReminder product requirements
 
-> Purpose: describe what the product currently needs to do. ChatGPT should refine requirements, user flows, and acceptance criteria here. Codex should consult it before implementing behavior and update it when accepted behavior changes.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.3 release notes](release-0.6.3.md) describe the candidate and how to upgrade.
 
-## Product summary
+## What to verify in 0.6.3
 
-[Describe the product in two or three concrete sentences.]
+| User task | Expected result | Limits and recovery |
+| --- | --- | --- |
+| Find instructions | Bell → Help searches bundled topics offline even if the daemon is unavailable. The guide’s question mark opens pairing. The CLI reads the same language files. | With no paired board, Settings → Check device firmware offers the setup guide. |
+| Receive notifications locally | The bell groups updates by origin, project and conversation. Local use requires no Teneva account. | Keep the Mac service running. Use a test notification to check delivery. |
+| Pair a board | Connect one board by USB, check the Mac name on the board and confirm. The menu shows the active transport. | Bluetooth LE takes priority. Saved Wi-Fi and paired USB are fallback paths. Follow the guide if an old Passport needs Bluetooth verification. |
+| Respond to an approval | The first valid decision resolves the pending request. Returning it to the computer keeps the originating client in control. | Reading a notification cannot grant approval. The device keeps approvals available when details are off. |
+| Review device history | A new notification opens a card. Home opens the newest unread item among the last ten messages. Opening details or viewing for two seconds marks it read. | Quickly skipping a card leaves it unread. Separate messages from one conversation stay separate on Passport. |
+| Adjust device controls | Home opens settings with the middle button. Adjust volume, body text size, orientation, details and timeout. | Hiding details disables replies on that device. Turning details back on still respects Mac consent. |
+| Reply to a local Codex completion | Enable voice on the Mac, open details, choose Reply and check the destination. Hold to record, then release to append one audio turn to that conversation. | Requires audio-capable Codex and Passport 0.3.50+ or Waveshare 0.3.36+. Capture stops at 30 seconds. Missing destinations, remote notifications and tests stay read-only. Check uncertain delivery in the original conversation before retrying. |
+| Upgrade a Waveshare device | Use the same actions as Passport via keys or touch. Middle accepts pairing and approvals. Right returns approvals to the Mac. Slide off the recording control to cancel. | Up to 0.3.35, right accepts. The guide uses the reported version. Default body sizes stay 35 px on Waveshare and 24 px on Passport. |
+| Connect Macs | Enroll through Teneva without a separate Tailscale account or installation. The Hub coordinates enrollment and discovery. The embedded network carries cards. | Remote approvals require a grant from the originating Mac. Remote voice remains disabled. |
+| Update the Mac service | Review changes before replacement. Deferring leaves the installed version in place. Once the new service responds, see the changes once and revisit them in Settings. | Keep pairings and network configuration. Updating the app alone leaves board firmware unchanged. |
+| Check and update firmware | Compare devices with this Mac’s packages offline. Confirm the model, version and changes before writing. A paired update succeeds when the same board reports the target version over USB. | Connect only the target to flash. Finish pending approvals first. If verification times out, reconnect and check the reported version before retrying. |
 
-## Personas and jobs
+## Privacy and acceptance
 
-### [Persona name]
+Voice is off by default. Opening a notification never starts a recording or a new conversation. Eligible audio goes to the original Codex conversation and may remain in its history. The local reply index excludes audio and notification bodies. Disabling voice clears that index. See [voice behavior](passport-voice.md) and [protocol](protocol.md).
 
-- Context: [When and where they use the product]
-- Job: [What progress they want to make]
-- Pain points: [What makes that difficult today]
-
-## Core user journeys
-
-### 1. [Journey name]
-
-1. [Trigger or entry point]
-2. [User action]
-3. [System response]
-4. [Successful outcome]
-
-## Functional requirements
-
-| ID | Requirement | Priority | Acceptance criteria | Status |
-| --- | --- | --- | --- | --- |
-| P-001 | [The system shall…] | Must | [Observable pass condition] | Proposed |
-
-## Non-functional expectations
-
-- Accessibility: [Expected standard]
-- Privacy and security: [Data handling expectations]
-- Performance: [User-visible targets]
-- Reliability: [Availability or recovery expectations]
-
-## Edge cases and failure behavior
-
-- [Condition] → [Expected behavior and user feedback]
-
-## Analytics and feedback
-
-- [Event, metric, or qualitative feedback mechanism]
-
-## Open product questions
-
-- [Unresolved question, owner, and desired decision date]
+For current test evidence and remaining hardware checks, see [current sprint](current-sprint.md). The [migration guide](smartreminder-migration.md) covers installer and release checks.

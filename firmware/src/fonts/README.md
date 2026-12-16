@@ -51,7 +51,9 @@ zlib and writes the index under the build directory. Both boards pack their
 35 px LVGL RLE data at build time and packs eight 2 bpp glyphs per block,
 preserving all four opacity levels and the original character mappings.
 The two Waveshare fonts share a ROM inflater and one 2,448-byte row buffer.
-They also share a 204 KiB PSRAM cache of 128 expanded glyphs on the S3.
+The default 35 px body and optional 40 px body use the same source glyphs.
+The cache key includes pixel size. Metadata stays at 24 px.
+Both fonts share a 204 KiB PSRAM cache of 128 expanded glyphs on the S3.
 If allocation fails or a glyph exceeds a slot, the ROM decoder still
 renders it normally. Passport does not allocate this cache.
 
@@ -61,3 +63,8 @@ the 24 px fonts and label widths. Run `sh firmware/test/waveshare_font.sh`
 with a host C compiler and zlib to compare the packed rendering callbacks
 against LVGL's original decoder for both Waveshare fonts. This test uses
 host zlib in place of the S3 ROM inflater and runs with and without PSRAM.
+
+Passport uses its packed 24 px font directly for key labels and the default
+body text. The optional 21 px body text and 18 px hints are resampled from
+the same data in the glyph callback. Run `sh firmware/test/passport_sizes.sh`
+after a Passport build to exercise both settings, hint widths and bitmap bounds.
