@@ -99,9 +99,9 @@ private struct HubAccess: Decodable {
     }
     let devices: [Device]
     var isManager: Bool { devices.contains { $0.id == deviceId && $0.manager } }
-    struct Join: Decodable { let id: UUID; let name: String }
+    struct Join: Decodable, Equatable { let id: UUID; let name: String }
     let deviceId: UUID
-    let requests: [Join]
+    var requests: [Join]
     let requireApproval: Bool
 }
 
@@ -382,6 +382,130 @@ private struct FirmwareUpdate {
 }
 
 // Keep the normal menu-bar-only behavior when no user-facing window is open.
+// Only informational windows use this path. Never install an approval, a
+// destructive action or an installer callback on a modeless result window.
+@MainActor
+private final class InformationWindow: NSObject, NSWindowDelegate {
+    private(set) static var open: [InformationWindow] = []
+    let alert: NSAlert
+    private let secondary: (() -> Void)?
+
+    private init(_ alert: NSAlert, secondary: (() -> Void)?) {
+        self.alert = alert
+        self.secondary = secondary
+    }
+
+    static func show(_ alert: NSAlert, activate: Bool = true, secondary: (() -> Void)? = nil) {
+        if let existing = open.first(where: {
+            $0.alert.messageText == alert.messageText && $0.alert.informativeText == alert.informativeText
+        }) {
+            if activate { existing.bringForward() }
+            return
+        }
+        let controller = InformationWindow(alert, secondary: secondary)
+        open.append(controller)
+        precondition(alert.buttons.count == (secondary == nil ? 1 : 2))
+        alert.layout()
+        let window = alert.window
+        window.delegate = controller
+        for button in alert.buttons {
+            button.target = controller
+            button.action = #selector(dismiss(_:))
+        }
+        window.center()
+        if let previous = open.dropLast().last?.alert.window {
+            window.cascadeTopLeft(from: NSPoint(x: previous.frame.minX + 20, y: previous.frame.maxY - 20))
+        }
+        if activate && NSApp.modalWindow == nil {
+            controller.bringForward()
+        } else {
+            DialogDock.update()
+            window.orderFront(nil)
+        }
+    }
+
+    func bringForward() {
+        DialogDock.update(presenting: true)
+        alert.window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func dismiss(_ button: NSButton) {
+        let action = button === alert.buttons.first ? nil : secondary
+        alert.window.close()
+        action?()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        Self.open.removeAll { $0 === self }
+        DispatchQueue.main.async { DialogDock.update() }
+    }
+}
+
+// Passive hints never request notification permission or take keyboard focus.
+// The corresponding bell entry remains available after the banner disappears.
+@MainActor
+private final class BellBanner {
+    enum Topic { case hooks, checkingHooks, hookSettings, join }
+    private(set) var topic: Topic?
+    private(set) var panel: NSPanel?
+    private var expiry: Task<Void, Never>?
+
+    func hide(_ expected: Topic? = nil) {
+        guard expected == nil || topic == expected else { return }
+        topic = nil
+        expiry?.cancel()
+        expiry = nil
+        panel?.orderOut(nil)
+        panel = nil
+    }
+
+    func show(_ topic: Topic, title: String, detail: String) {
+        hide()
+        guard let frame = NSScreen.main?.visibleFrame else { return }
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        let background = NSVisualEffectView()
+        background.material = .popover
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 14
+        background.layer?.masksToBounds = true
+        panel.contentView = background
+        let heading = NSTextField(wrappingLabelWithString: title)
+        heading.font = .boldSystemFont(ofSize: 13)
+        let body = NSTextField(wrappingLabelWithString: detail)
+        body.font = .systemFont(ofSize: 12)
+        let stack = NSStackView(views: [heading, body])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
+        let width = min(320, frame.width - 64)
+        for field in [heading, body] { field.preferredMaxLayoutWidth = width }
+        background.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 16),
+            stack.topAnchor.constraint(equalTo: background.topAnchor, constant: 12),
+            stack.widthAnchor.constraint(equalToConstant: width)
+        ])
+        panel.setContentSize(NSSize(width: width + 32, height: stack.fittingSize.height + 24))
+        panel.setFrameTopLeftPoint(NSPoint(x: frame.maxX - panel.frame.width - 12, y: frame.maxY - 12))
+        panel.orderFrontRegardless()
+        self.topic = topic
+        self.panel = panel
+        expiry = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 9_000_000_000)
+            if !Task.isCancelled { self?.hide() }
+        }
+    }
+}
+
 // Count modal panels separately so a nested alert cannot hide the settings icon.
 @MainActor
 private enum DialogDock {
@@ -403,7 +527,7 @@ private enum DialogDock {
     }()
 
     static func update(presenting: Bool = false) {
-        let visible = presenting || help?.isVisible == true || help?.isMiniaturized == true || WifiSetupPresentation.showDock(modal: modalDepth > 0,
+        let visible = presenting || !InformationWindow.open.isEmpty || help?.isVisible == true || help?.isMiniaturized == true || WifiSetupPresentation.showDock(modal: modalDepth > 0,
             visible: settings?.isVisible == true, minimized: settings?.isMiniaturized == true)
         let policy: NSApplication.ActivationPolicy = visible ? .regular : .accessory
         if NSApp.activationPolicy() != policy {
@@ -508,7 +632,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var codexHookMenuItem: NSMenuItem?
     private var codexHookStatus: CodexHookStatus?
     private var codexHookCheck: Task<Void, Never>?
+    private var showHookCheckResult = false
+    private weak var hookReport: NSWindow?
     private var lastCodexHookCheck = Date.distantPast
+    private let banner = BellBanner()
     private var showCodexHookReviewOnInstall = ProcessInfo.processInfo.arguments.contains("--replace-existing")
     private var notificationMenuItem: NSMenuItem?
     private var approvalMenuItem: NSMenuItem?
@@ -519,7 +646,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if oldValue?.deviceToken != hubAccount?.deviceToken { requireApproval = nil; hubAccess = nil; hubPollFailure = nil; nextHubPoll = .distantPast }
         }
     }
-    private var hubAccess: HubAccess?
+    private var hubAccess: HubAccess? {
+        didSet {
+            if hubAccess?.requests.isEmpty != false { banner.hide(.join) }
+        }
+    }
     private var requireApproval: Bool?
     private var pollingHub = false
     private var hubPollFailure: String?
@@ -528,7 +659,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let hubSession = URLSession(configuration: .ephemeral)
     private var tailnetMenuItem: NSMenuItem?
     private var updatingHookAgents: Set<AgentIntegration> = []
-    private var checkingUpdates = false
+    private enum UpdateRequest { case automatic, manual }
+    private var updateRequest: UpdateRequest?
+    private var checkingUpdates: Bool { updateRequest != nil }
     private var updates: UpdateCheck
     private var installingUpdate = false
     private var initTailnetOnLaunch = ProcessInfo.processInfo.arguments.contains("--init-tailnet")
@@ -590,9 +723,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
-            showAlert(label("新版已安装", "Update installed"),
-                      label("旧版铃铛还在运行。设备操作结束后，退出铃铛，再从访达打开 SmartReminder。",
-                            "The previous bell is still running. When device operations finish, quit it and reopen SmartReminder from Finder."))
+            // This instance must exit after the warning. Keep the warning visible until acknowledged.
+            let warning = NSAlert()
+            warning.messageText = label("新版已安装", "Update installed")
+            warning.informativeText = label("旧版铃铛还在运行。设备操作结束后，退出铃铛，再从访达打开 SmartReminder。",
+                            "The previous bell is still running. When device operations finish, quit it and reopen SmartReminder from Finder.")
+            DialogDock.run(warning)
             NSApp.terminate(nil)
         }
     }
@@ -620,7 +756,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         startService(force: true)
         do { hubAccount = try HubAccount.load(from: hubFile) }
-        catch { showAlert("Teneva Hub", hubFailure(error)) }
+        catch { showAlert("Teneva Hub", hubFailure(error), activate: false) }
         refresh()
         timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -690,6 +826,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     checkUpdates(manual: false)
                 }
                 refreshGuide()
+                notifyHookReviewIfNeeded()
                 if verification != nil { checkFirmwareRestart() }
                 presentUpgradeNoticeIfReady()
                 if let notice = inbox?.wifiSetupNotice, notice.id != shownWifiSetupNotice, firmwareUpdate == nil {
@@ -702,7 +839,6 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         presentWifiSettings(deviceID: notice.deviceId, optionalBackup: board.bluetooth)
                     }
                 }
-                promptForCodexHookReview()
                 if serviceNeedsStartup || inbox?.canManageIntegrations == nil || inbox?.canInitializeTailnet == nil {
                     startService()
                 }
@@ -1167,7 +1303,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let count = inbox.approvals.count
             if count > 0 { parts.append(label("待审批 \(count)", count == 1 ? "1 approval" : "\(count) approvals")) }
         }
-        let symbol = parts.isEmpty ? "bell" : "bell.badge"
+        let hasNotice = hooksNeedReview || hubAccess?.requests.isEmpty == false
+        let symbol = parts.isEmpty && !hasNotice ? "bell" : "bell.badge"
         if bellSymbol != symbol {
             bellSymbol = symbol
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "SmartReminder")
@@ -1249,6 +1386,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(action(label("添加设备…", "Add device…"), #selector(showGuide), enabled: !deviceBusy))
         }
         menu.addItem(.separator())
+        if hooksNeedReview {
+            let review = action(hookReviewTitle + "…", #selector(showHookInstructions))
+            review.toolTip = hookReviewDetail
+            menu.addItem(review)
+        }
         addAgentIntegrations()
         addTailnetMenu()
         menu.addItem(.separator())
@@ -1287,10 +1429,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             try (code + "\n").write(to: installation.languageFile, atomically: true, encoding: .utf8)
         } catch {
-            NSAlert(error: error).runModal()
+            showAlert(label("无法保存语言设置", "Could not save language settings"), error.localizedDescription)
             return
         }
         installation.language = code
+        banner.hide()
         let showingHelp = helpController?.window?.isVisible == true
         helpController?.close()
         helpController = nil
@@ -1338,8 +1481,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func addUpdateCheck(to menu: NSMenu) {
         let title = updates.available.map { label("发现新版 \($0)…", "Version \($0) available…") }
             ?? (updates.hasPackageUpdate ? label("有新固件包…", "Firmware update available…") : label("检查更新…", "Check for updates…"))
-        let check = action(checkingUpdates ? label("正在检查更新…", "Checking for updates…") : title,
-                           #selector(checkForUpdates), enabled: !checkingUpdates)
+        let check = action(updateRequest == .manual ? label("正在检查更新…", "Checking for updates…") : title,
+                           #selector(checkForUpdates), enabled: updateRequest != .manual)
         var details: [String] = [label("本机 \(updates.installed)", "Installed \(updates.installed)")]
         if let date = updates.lastSuccess {
             let time = DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short)
@@ -1465,7 +1608,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showVersionSummary(afterUpgrade: Bool) {
         let alert = versionSummary(afterUpgrade: afterUpgrade)
-        if DialogDock.run(alert) == .alertSecondButtonReturn { checkDeviceFirmware() }
+        InformationWindow.show(alert, activate: !afterUpgrade) { [weak self] in
+            guard let self, !deviceBusy, !installingUpdate else { return }
+            checkDeviceFirmware()
+        }
     }
 
     private func versionSummary(afterUpgrade: Bool) -> NSAlert {
@@ -1480,7 +1626,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let model = board.model else { continue }
             let name = board.displayName(english: english, alias: deviceNames.name(for: board.id))
             guard let current = board.onlineFirmware else {
-                lines.append(name + label(" · 请连接设备并完成配对后检查固件。", " · Connect and pair to check firmware."))
+                let hint = board.needsPairing == true
+                    ? label("请通过 USB 配对后检查固件。", "Pair over USB to check firmware.")
+                    : label("连接后可检查固件。", "Check firmware once connected.")
+                lines.append(name + " · " + hint)
                 continue
             }
             if UpdateCheck.newer(model.version, than: current) {
@@ -1647,21 +1796,32 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return (alert, actions)
     }
 
-    private func checkUpdates(manual: Bool) {
-        guard !checkingUpdates, !installingUpdate else { return }
-        checkingUpdates = true
+    private func checkUpdates(manual: Bool, query: @escaping @MainActor (String) async throws -> UpdateCheck.Release = { installed in
+        try await UpdateCheck.query(installed: installed) { repository, path, accept in
+            try await repository.fetch(path, accept: accept)
+        }
+    }) {
+        guard !installingUpdate else { return }
+        // A timer or USB detection can start a fetch while the menu is open.
+        // A click still deserves a result, but must not start a second fetch.
+        if checkingUpdates {
+            if manual && updateRequest == .automatic {
+                updateRequest = .manual
+                redraw()
+            }
+            return
+        }
+        updateRequest = manual ? .manual : .automatic
         redraw()
         Task {
-            defer { checkingUpdates = false; redraw() }
+            defer { updateRequest = nil; redraw() }
             do {
-                let result = try await UpdateCheck.query(installed: updates.installed) { repository, path, accept in
-                    try await repository.fetch(path, accept: accept)
-                }
+                let result = try await query(updates.installed)
                 updates.record(result)
-                if manual { await presentUpdates(result) }
+                if updateRequest == .manual { await presentUpdates(result) }
             } catch {
                 updates.record(nil)
-                if manual { await presentUpdates(nil, failure: error as? UpdateFetchFailure) }
+                if updateRequest == .manual { await presentUpdates(nil, failure: error as? UpdateFetchFailure) }
             }
         }
     }
@@ -1673,6 +1833,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func presentUpdates(_ result: UpdateCheck.Release?, localCheck: Bool = false,
                                 failure: UpdateFetchFailure? = nil) async {
         let (alert, actions) = updateSummary(result, localCheck: localCheck, failure: failure)
+        if actions.isEmpty {
+            InformationWindow.show(alert)
+            return
+        }
         let index = DialogDock.run(alert).rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
         guard actions.indices.contains(index) else { return }
         switch actions[index] {
@@ -1795,6 +1959,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 options.addItem(action(label("重试连接", "Retry"), #selector(retryHub), enabled: !hubBusy))
             }
             if hubAccount?.pending == nil {
+                for request in hubAccess?.requests ?? [] {
+                    let code = request.id.uuidString.prefix(8)
+                    let review = action(label("审核加入申请 · \(code)…", "Review join request · \(code)…"),
+                                        #selector(reviewHubJoin(_:)), enabled: !hubBusy && !deviceBusy)
+                    review.representedObject = request.id
+                    options.addItem(review)
+                }
                 let item = action(label("新电脑加入需确认", "Require approval for new Macs"),
                                   #selector(toggleHubApproval), enabled: !hubBusy && requireApproval != nil)
                 item.state = requireApproval.map { $0 ? .on : .off } ?? .mixed
@@ -1997,6 +2168,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                       let updated = try JSONDecoder().decode([String: Bool].self, from: data)["requireApproval"]
                 else { throw URLError(.badServerResponse) }
                 requireApproval = updated
+                if !updated { hubAccess?.requests.removeAll() }
+                nextHubPoll = .distantPast
             } catch { showAlert("Teneva Hub", hubFailure(error)) }
         }
     }
@@ -2016,7 +2189,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     try HubAccount.remove(from: hubFile)
                     hubAccount = nil
                     redraw()
-                    showAlert("Teneva Hub", label("本机已退出账户。请使用当前账户密钥重新登录。", "This Mac was signed out. Sign in with the current account key."))
+                    showAlert("Teneva Hub", label("本机已退出账户。请使用当前账户密钥重新登录。", "This Mac was signed out. Sign in with the current account key."), activate: false)
                     return
                 }
                 if http.statusCode == 401 && account.pending == "approval" {
@@ -2024,7 +2197,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     hubAccount = nil
                     redraw()
                     showAlert("Teneva Hub", label("加入申请已被拒绝或失效。需要时请重新登录。",
-                                                  "Your request was denied or expired. Sign in again to retry."))
+                                                  "Your request was denied or expired. Sign in again to retry."), activate: false)
                     return
                 }
                 guard http.statusCode == 200 else {
@@ -2037,11 +2210,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     hubPollFailure = nil
                     updateTailnetMenu()
                 }
-                if requireApproval != access.requireApproval || hubAccess?.devices != access.devices {
-                    hubAccess = access
-                    requireApproval = access.requireApproval
-                    redraw()
-                }
+                applyHubAccess(access)
                 if account.pending == "approval" {
                     var approved = account
                     approved.pending = nil
@@ -2050,9 +2219,6 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     hubAccount = approved
                     redraw()
                 }
-                guard let join = access.requests.first, !trackingMenu, NSApp.modalWindow == nil,
-                      !pairing, firmwareUpdate == nil else { return }
-                reviewHubJoin(join, account: account)
             } catch {
                 guard hubAccount?.deviceToken == account.deviceToken, !hubBusy else { return }
                 hubPollFailure = error is DecodingError ? networkProblem("hub-response") : hubFailure(error)
@@ -2063,7 +2229,24 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func reviewHubJoin(_ join: HubAccess.Join, account: HubAccount) {
+    private func applyHubAccess(_ access: HubAccess) {
+        guard requireApproval != access.requireApproval || hubAccess?.devices != access.devices ||
+              hubAccess?.requests != access.requests else { return }
+        let prior = Set(hubAccess?.requests.map(\.id) ?? [])
+        hubAccess = access
+        requireApproval = access.requireApproval
+        if access.requests.contains(where: { !prior.contains($0.id) }) {
+            banner.show(.join, title: label("新电脑请求加入 Teneva Hub", "A new Mac wants to join Teneva Hub"),
+                        detail: label("打开铃铛 → Teneva Hub 审核申请。", "Open the bell → Teneva Hub to review the request."))
+        }
+        redraw()
+    }
+
+    @objc private func reviewHubJoin(_ sender: NSMenuItem) {
+        guard !hubBusy, !deviceBusy, requireApproval == true, let account = hubAccount, account.pending == nil,
+              let id = sender.representedObject as? UUID,
+              let join = hubAccess?.requests.first(where: { $0.id == id }) else { return }
+        banner.hide(.join)
         hubBusy = true
         let alert = NSAlert()
         alert.messageText = label("新电脑请求加入 Teneva Hub", "A new Mac wants to join Teneva Hub")
@@ -2072,9 +2255,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                       "Reported name: \(join.name)\nSystem: macOS\nCode: \(code)\n\nAllow only if you started this sign-in and both codes match. This Mac will see notifications. Approval permissions are separate.")
         alert.addButton(withTitle: label("拒绝", "Deny"))
         alert.addButton(withTitle: label("允许", "Allow"))
-        let decision = DialogDock.run(alert) == .alertSecondButtonReturn ? "allow" : "deny"
+        alert.addButton(withTitle: label("稍后", "Later")).keyEquivalent = "\u{1b}"
+        let decision: String
+        switch DialogDock.run(alert) {
+        case .alertFirstButtonReturn: decision = "deny"
+        case .alertSecondButtonReturn: decision = "allow"
+        default: hubBusy = false; redraw(); return
+        }
         Task {
-            defer { hubBusy = false; redraw() }
+            defer { hubBusy = false; nextHubPoll = .distantPast; redraw() }
             do {
                 let request = try account.request("access/\(join.id.uuidString.lowercased())/\(decision)")
                 let (_, response) = try await hubSession.data(for: request)
@@ -2082,6 +2271,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if status == 404 {
                     showAlert("Teneva Hub", label("申请已失效或已在其他电脑上处理。", "This request expired or was handled on another Mac."))
                 } else if status != 200 { throw URLError(.badServerResponse) }
+                hubAccess?.requests.removeAll { $0.id == id }
             } catch { showAlert("Teneva Hub", hubFailure(error)) }
         }
     }
@@ -2227,7 +2417,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let failure = hubPollFailure, hubAccount != nil, inbox?.tailnetError != true {
             detail = [detail, failure].compactMap { $0 }.joined(separator: " · ")
         }
-        let title = "Teneva Hub" + " · " + status
+        let pending = hubAccess?.requests.count ?? 0
+        let title = "Teneva Hub" + " · " + status + (pending > 0
+            ? label(" · \(pending) 个加入申请", pending == 1 ? " · 1 join request" : " · \(pending) join requests") : "")
         if entry.title != title { entry.title = title }
         if let info = entry.submenu?.items.first {
             info.title = detail ?? ""
@@ -2270,8 +2462,25 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let name = integrationTitle(agent)
             let row = action(name)
             let options = submenu(row, in: agents)
+            if agent == .codex {
+                let authorize = action(hookSettingsTitle, #selector(goToHookSettings))
+                authorize.toolTip = hookReviewDetail
+                options.addItem(authorize)
+                options.addItem(action(label("查看状态与操作步骤…", "View status and next steps…"), #selector(showHookInstructions)))
+                options.addItem(action(label("重新检查信任状态", "Recheck hook trust"), #selector(checkCodexHooks)))
+                options.addItem(.separator())
+                for tag in 1...3 {
+                    let status = action("", enabled: false)
+                    status.tag = tag
+                    options.addItem(status)
+                }
+                options.addItem(.separator())
+            }
             for enabled in [true, false] {
-                let option = action(enabled ? label("启用", "Enable") : label("停用", "Disable"), #selector(toggleAgent(_:)))
+                let title = agent == .codex
+                    ? (enabled ? label("启用本机接入", "Enable local integration") : label("停用本机接入", "Disable local integration"))
+                    : (enabled ? label("启用", "Enable") : label("停用", "Disable"))
+                let option = action(title, #selector(toggleAgent(_:)))
                 option.representedObject = AgentIntegration.Action(agent: agent, enabled: enabled)
                 options.addItem(option)
             }
@@ -2281,17 +2490,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             let hint: String?
             switch agent {
-            case .codex:
-                hint = nil
-                options.addItem(.separator())
-                for tag in 1...3 {
-                    let status = action("", enabled: false)
-                    status.tag = tag
-                    options.addItem(status)
-                }
-                options.addItem(action(label("重新检查信任状态", "Check hook trust"), #selector(checkCodexHooks)))
-                options.addItem(action(label("在 Codex 设置 → Hooks 或 CLI /hooks 审核", "Review in Codex Settings → Hooks or CLI /hooks"),
-                                       enabled: false))
+            case .codex: hint = nil
             case .codexDesktop:
                 hint = installation.codexApp == nil
                     ? nil
@@ -2322,7 +2521,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             state = inbox?.agentIntegrations?[agent.rawValue].flatMap(IntegrationStatus.init(rawValue:)) ?? .unavailable
             ready = inbox?.canManageIntegrations == true && !updatingHookAgents.contains(agent)
         }
-        var status = agent == .codex && state == .enabled ? codexHookSummary() : integrationStatusLabel(state)
+        var status = agent == .codex ? codexHookSummary() : integrationStatusLabel(state)
         if agent == .codexDesktop, let dock = codexDockStatus {
             if dock.bridgeRunning == true {
                 status = dock.dockOverrideActive ? label("已连接", "Connected") : label("重启后停用", "Disable on restart")
@@ -2333,13 +2532,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         row.title = "\(integrationTitle(agent)) · \(status)"
         if agent == .codex, let options = row.submenu {
-            options.item(withTag: 1)?.title = "Stop · " + hookTrustLabel(codexHookStatus?.stop)
-            options.item(withTag: 2)?.title = "PermissionRequest · " + hookTrustLabel(codexHookStatus?.permissionRequest)
-            let source = codexHookStatus?.source == "desktop"
-                ? label("检查来源 · Codex 桌面端", "Checked by Codex Desktop")
-                : label("检查来源 · Codex CLI", "Checked by Codex CLI")
-            options.item(withTag: 3)?.title = source
-            options.item(withTag: 3)?.isHidden = codexHookStatus?.source == nil
+            options.items.first { $0.action == #selector(goToHookSettings) }?.title = hookSettingsTitle
+            options.item(withTag: 1)?.title = hookCompletionStatus
+            options.item(withTag: 2)?.title = hookApprovalStatus
+            options.item(withTag: 3)?.title = hookSource ?? ""
+            options.item(withTag: 3)?.isHidden = hookSource == nil
+            if let check = options.items.first(where: { $0.action == #selector(checkCodexHooks) }) {
+                check.title = showHookCheckResult ? checkingHooksTitle : label("重新检查信任状态", "Recheck hook trust")
+                check.isEnabled = !showHookCheckResult
+            }
         }
         for option in row.submenu?.items ?? [] {
             if option.action == #selector(chooseCodexApp) {
@@ -2376,8 +2577,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let detail: String
                     switch agent {
                     case .codex:
-                        detail = label("在 Codex 桌面端「设置 → Hooks」或 CLI /hooks 审核并信任 AgentReminder 的 PermissionRequest 和 Stop。",
-                                       "Review and trust the AgentReminder PermissionRequest and Stop hooks in desktop Settings → Hooks or CLI /hooks.")
+                        detail = hookReviewDetail
                         refreshCodexHooks(force: true)
                     case .claude:
                         detail = label("Hooks 已写入。请开启新的 Claude Code 会话。", "Hooks are installed. Start a new Claude Code session.")
@@ -2410,47 +2610,199 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .modified: label("已变更，需重新信任", "Changed, needs review")
         case .untrusted: label("待信任", "Needs review")
         case .disabled: label("已在 Codex 停用", "Disabled in Codex")
-        case .missing: label("正在连接", "Connecting")
+        case .missing: label("未配置", "Not configured")
         case .unavailable, nil: label("信任状态不可用", "Trust status unavailable")
         }
     }
 
+    private var hookIntegration: IntegrationStatus {
+        inbox?.agentIntegrations?["codex"].flatMap(IntegrationStatus.init(rawValue:)) ?? .unavailable
+    }
+
+    private var hookCompletionStatus: String {
+        label("任务完成通知", "Task notifications") + " (Stop) · " + hookTrustLabel(codexHookStatus?.stop)
+    }
+
+    private var hookApprovalStatus: String {
+        label("审批请求", "Approval requests") + " (PermissionRequest) · " + hookTrustLabel(codexHookStatus?.permissionRequest)
+    }
+
+    private var hookSource: String? {
+        switch codexHookStatus?.source {
+        case "desktop": label("检查来源 · Codex 桌面端", "Checked by Codex Desktop")
+        case "cli": label("检查来源 · Codex CLI", "Checked by Codex CLI")
+        default: nil
+        }
+    }
+
+    private var checkingHooksTitle: String { label("正在检查 Codex 信任状态…", "Checking Codex hook trust…") }
+
     private func codexHookSummary() -> String {
+        switch hookIntegration {
+        case .disabled: return label("本机接入已停用", "Local integration off")
+        case .unconfigured: return label("请启用本机接入", "Enable local integration")
+        case .enabled: break
+        default: return label("本机接入状态未知", "Local integration unknown")
+        }
         guard let status = codexHookStatus else {
-            return codexHookCheck == nil ? hookTrustLabel(nil) : label("正在检查信任状态", "Checking hook trust")
+            return codexHookCheck == nil ? hookTrustLabel(nil) : checkingHooksTitle
         }
         let states = [status.stop, status.permissionRequest]
-        if states.contains(where: \.needsReview) { return label("需审核信任", "Requires trust review") }
-        if states.allSatisfy({ $0 == .trusted }) { return hookTrustLabel(.trusted) }
+        if hooksNeedReview { return label("请在 Codex 中审核", "Review in Codex") }
+        if states.contains(.missing) { return hookTrustLabel(.missing) }
         if states.contains(.disabled) { return hookTrustLabel(.disabled) }
+        if states.allSatisfy({ $0 == .trusted }) { return label("两项均已信任", "Both hooks trusted") }
         return hookTrustLabel(nil)
     }
 
-    @objc private func checkCodexHooks() { refreshCodexHooks(force: true) }
-
-    private func refreshCodexHooks(force: Bool = false) {
-        guard codexHookCheck == nil, force || Date().timeIntervalSince(lastCodexHookCheck) >= 3 else { return }
-        lastCodexHookCheck = Date()
-        let app = installation.codexApp
-        codexHookCheck = Task {
-            if let result = try? await runCodexCommand("codex-hook-status", app: app, script: installation.host),
-               result.exitCode == 0 {
-                codexHookStatus = try? JSONDecoder().decode(CodexHookStatus.self, from: result.output)
-            } else { codexHookStatus = nil }
-            codexHookCheck = nil
-            promptForCodexHookReview()
-            if let row = codexHookMenuItem { updateAgentMenuItem(row, agent: .codex) }
-        }
+    @objc private func checkCodexHooks() {
+        guard !showHookCheckResult else { return }
+        showHookCheckResult = true
+        if hookReport?.isVisible == true { hookReport?.close() }
+        banner.show(.checkingHooks, title: checkingHooksTitle,
+                    detail: label("正在读取任务完成通知和审批请求的授权状态。", "Reading trust for task notifications and approval requests."))
         if let row = codexHookMenuItem { updateAgentMenuItem(row, agent: .codex) }
+        refreshCodexHooks(force: true)
     }
 
-    private func promptForCodexHookReview() {
-        guard guide == nil, showCodexHookReviewOnInstall, inbox?.agentIntegrations?["codex"] == "enabled",
-              let status = codexHookStatus, status.stop.needsReview || status.permissionRequest.needsReview else { return }
+    private func readHookStatus() async -> CodexHookStatus? {
+        guard let result = try? await runCodexCommand("codex-hook-status", app: installation.codexApp, script: installation.host),
+              result.exitCode == 0 else { return nil }
+        return try? JSONDecoder().decode(CodexHookStatus.self, from: result.output)
+    }
+
+    private func refreshCodexHooks(force: Bool = false, read: (@MainActor () async -> CodexHookStatus?)? = nil) {
+        // A user click joins the in-flight menu refresh and still gets a visible result.
+        guard codexHookCheck == nil, force || Date().timeIntervalSince(lastCodexHookCheck) >= 3 else { return }
+        lastCodexHookCheck = Date()
+        codexHookCheck = Task {
+            codexHookStatus = await (read ?? readHookStatus)()
+            codexHookCheck = nil
+            if showHookCheckResult {
+                showHookCheckResult = false
+                banner.hide(.checkingHooks)
+                showHookInstructions()
+            } else {
+                notifyHookReviewIfNeeded()
+            }
+            if let row = codexHookMenuItem { updateAgentMenuItem(row, agent: .codex) }
+            redraw()
+        }
+    }
+
+    private var hooksNeedReview: Bool {
+        guard hookIntegration == .enabled, let status = codexHookStatus else { return false }
+        return status.stop.needsReview || status.permissionRequest.needsReview
+    }
+
+    private var hookSettingsTitle: String {
+        hooksNeedReview ? label("去授权…", "Review in Codex…") : label("打开 Hooks 设置…", "Open hook settings…")
+    }
+
+    @objc private func goToHookSettings() {
+        Task {
+            await openHookSettings(in: installation.codexApp) { url, app in
+                // Use the same desktop app as the trust check, never the system's default URL handler.
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = true
+                _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: configuration)
+            }
+        }
+    }
+
+    private func openHookSettings(in app: URL?, open: @MainActor (URL, URL) async throws -> Void) async {
+        banner.hide(.hooks)
+        guard let app else {
+            showAlert(label("未找到 Codex 桌面端", "Codex desktop app not found"),
+                      label("在「本地 Agent 接入 → Codex 双端审批（桌面端）→ 选择桌面应用」中选择包含 Codex 的应用，或在 Codex CLI 输入 /hooks。",
+                            "Choose an app under Local agent integrations → Codex Desktop approvals → Choose Desktop App, or enter /hooks in the Codex CLI."))
+            return
+        }
+        do {
+            // Some builds accept the URL but open the default settings section.
+            // Launch Services cannot tell us which section the app displayed.
+            try await open(URL(string: "codex://settings/hooks-settings")!, app)
+            banner.show(.hookSettings, title: label("在 Codex 中审核 Hooks", "Review hooks in Codex"),
+                        detail: hookSettingsPath + label("核对 agentreminder.js 命令后，回到铃铛点「重新检查」。",
+                                                        " Review the agentreminder.js commands, then return to the bell and choose Recheck."))
+        } catch {
+            showAlert(label("无法打开 Codex 设置", "Could not open Codex settings"), hookReviewDetail)
+        }
+    }
+
+    private var hookReviewTitle: String {
+        label("请在 Codex 中审核 Hooks", "Review hooks in Codex")
+    }
+
+    private var hookSettingsPath: String {
+        label("在 Codex 设置中，中文界面搜「钩子」，打开「钩子 → 用户配置」。英文界面搜 Hooks，打开 Hooks → User config。",
+              "In Codex Settings, search for Hooks and open Hooks → User config. In Simplified Chinese, search for 钩子 and open 钩子 → 用户配置.")
+    }
+
+    private var hookReviewDetail: String {
+        hookSettingsPath + label("也可在 CLI 输入 /hooks。展开待审核项，核对含 agentreminder.js 的命令，只信任你认可的命令。",
+                                 " Or enter /hooks in the CLI. Expand pending entries, review commands containing agentreminder.js and trust only commands you recognize.")
+    }
+
+    private var hookNextSteps: String {
+        if hookIntegration == .disabled {
+            return label("本机接入已停用。要恢复接收，请选择「启用本机接入」。",
+                         "Local integration is off. Choose Enable local integration to resume receiving events.")
+        }
+        var steps: [String] = []
+        let states = [codexHookStatus?.stop, codexHookStatus?.permissionRequest]
+        if hookIntegration == .unconfigured || states.contains(.missing) {
+            steps.append(label("选择「启用本机接入」补齐配置，再到 Codex 审核。", "Choose Enable local integration to configure missing hooks, then review them in Codex."))
+        }
+        if states.contains(.disabled) {
+            steps.append(label("在 Codex「设置 → 钩子（Hooks）」或 CLI /hooks 中启用已停用的项目。", "Enable disabled entries in Codex Settings → Hooks or CLI /hooks."))
+        }
+        if states.contains(where: { $0?.needsReview == true }) { steps.append(hookReviewDetail) }
+        if codexHookStatus == nil || states.contains(.unavailable) {
+            steps.append(label("无法读取完整状态。请确认 Codex 可用，也可在「设置 → 钩子（Hooks）」或 CLI /hooks 中查看。", "Could not read all trust settings. Check that Codex is available, or inspect Settings → Hooks or CLI /hooks."))
+        }
+        if hookIntegration == .unavailable || hookIntegration == .notInstalled {
+            steps.append(label("请检查铃铛中的本机服务状态。", "Check local service status in the bell."))
+        }
+        if steps.isEmpty { return label("两项均已信任，无需操作。", "Both hooks are trusted. No action is needed.") }
+        steps.append(label("处理后点「重新检查」。检查只读取状态，不会自动授权。", "Choose Recheck when done. Checking only reads the status and never grants trust."))
+        return steps.joined(separator: "\n")
+    }
+
+    @objc private func showHookInstructions() {
+        if codexHookStatus == nil && codexHookCheck != nil {
+            checkCodexHooks()
+            return
+        }
+        banner.hide(.hooks)
+        if hooksNeedReview { showCodexHookReviewOnInstall = false }
+        let alert = NSAlert()
+        alert.messageText = "Codex Hooks · " + codexHookSummary()
+        let status = [hookCompletionStatus, hookApprovalStatus, hookSource].compactMap { $0 }.joined(separator: "\n")
+        let localState = hookIntegration == .unconfigured ? hookTrustLabel(.missing) : integrationStatusLabel(hookIntegration)
+        let context = label("本机接入", "Local integration") + " · " + localState
+        alert.informativeText = [context + "\n" + status, hookNextSteps,
+            label("桌面双端审批的连接状态与 Hooks 信任状态相互独立。", "Desktop approval connectivity and hook trust are checked separately.")].joined(separator: "\n\n")
+        alert.addButton(withTitle: label("好", "OK"))
+        alert.addButton(withTitle: label("重新检查", "Recheck"))
+        if hooksNeedReview {
+            // Leave the report available for a recheck when the user returns.
+            let authorize = NSButton(title: hookSettingsTitle, target: self, action: #selector(goToHookSettings))
+            authorize.sizeToFit()
+            alert.accessoryView = authorize
+        }
+        hookReport?.close()
+        InformationWindow.show(alert) { [weak self] in self?.checkCodexHooks() }
+        hookReport = alert.window
+    }
+
+    // The hook check and the first daemon response may arrive in either order.
+    private func notifyHookReviewIfNeeded() {
+        guard hooksNeedReview else { banner.hide(.hooks); return }
+        guard showCodexHookReviewOnInstall, guide == nil, !trackingMenu,
+              NSApp.modalWindow == nil, !installingUpdate else { return }
         showCodexHookReviewOnInstall = false
-        showAlert(label("Codex Hooks 需要审核信任", "Codex hooks require trust review"),
-                  label("在 Codex 桌面端「设置 → Hooks」或 CLI /hooks 审核待信任的 AgentReminder hooks。",
-                        "Review the AgentReminder hooks marked for review in desktop Settings → Hooks or CLI /hooks."))
+        banner.show(.hooks, title: hookReviewTitle, detail: hookReviewDetail)
     }
 
     private func runCodexCommand(_ command: String, app: URL? = nil, script: URL? = nil) async throws -> (exitCode: Int32, output: Data) {
@@ -2938,19 +3290,21 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if result == .timedOut {
             showAlert(label("固件已写入，尚未确认版本", "Firmware written. Version unconfirmed"),
                       target + "\n\n" + label("请重新连接原设备的 USB 数据线，完成配对，再到「设置 → 检查设备固件」核对版本。请勿直接重复刷写。",
-                                               "Reconnect the original board by USB, finish pairing and use Settings → Check device firmware. Check the version before flashing again."))
+                                               "Reconnect the original board by USB, finish pairing and use Settings → Check device firmware. Check the version before flashing again."), activate: false)
             return
         }
         let version = pending.previous.map { $0 + " → " + model.version } ?? model.version
         let changes = updates.notes.text(for: model, version: model.version, english: installation.language == "en")
         let next = label("请从铃铛菜单发送测试通知，在设备上确认。", "Send a test notification from the bell and check the device.")
         showAlert(label("已确认固件版本", "Firmware version verified"),
-                  [model.name + "  " + version, changes, next].compactMap { $0 }.joined(separator: "\n\n"))
+                  [model.name + "  " + version, changes, next].compactMap { $0 }.joined(separator: "\n\n"), activate: false)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if let modal = sender.modalWindow {
             modal.makeKeyAndOrderFront(nil)
+        } else if let notice = InformationWindow.open.last {
+            notice.bringForward()
         } else if let window = helpController?.window, window.isMiniaturized || window.isKeyWindow {
             openHelp()
         } else if let window = guide?.window {
@@ -3062,11 +3416,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         showAlert(label("配对未完成", "Pairing incomplete"), message)
     }
 
-    private func showAlert(_ title: String, _ message: String) {
+    private func showAlert(_ title: String, _ message: String, activate: Bool = true) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
-        DialogDock.run(alert)
+        alert.addButton(withTitle: label("好", "OK"))
+        InformationWindow.show(alert, activate: activate)
     }
 }
 

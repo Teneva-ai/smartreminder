@@ -1,5 +1,13 @@
 # Decision Log
 
+## Open Codex settings without automating trust
+
+Use the same desktop app for navigation and hook checks. A successful link handoff cannot confirm which settings section opened or whether the user approved a hook. Show the manual navigation path, keep CLI instructions available and read trust again on request. Do not require accessibility permissions or simulate clicks.
+
+## Keep background notices out of modal event loops
+
+A hidden Codex trust alert on a locked Mac delayed the upgrade summary and manual update feedback. Use a passive in-app banner with a persistent bell entry for trust and incoming Hub requests. This needs no new system notification permission. Keep summaries and informational results modeless. Require a deliberate choice for approvals, installation, firmware writes and account changes. A manual update check can join a running automatic query and must receive its result.
+
 ## Unpair from this Mac
 
 A menu-authorized local request revokes one board by ID, even when offline. Persist the registry and legacy mirror before dropping wireless sessions and USB trust. Keep the USB link for a fresh hardware confirmation. The last removal must disable anonymous legacy delivery. Retain other pairings and never resolve a shared approval on the removed board's behalf. Unpairing cannot erase offline hardware, other Macs or past notifications.

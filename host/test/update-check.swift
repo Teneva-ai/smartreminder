@@ -28,8 +28,8 @@ struct UpdateCheckTest {
         precondition(local["AgentReminderFirmwareVersions"] as? [String: String] == bundled)
         let notes = UpgradeNotes(local)
         let current = local["CFBundleShortVersionString"] as! String
-        precondition(notes.text(version: current, english: true)?.contains("Unpair an online") == true)
-        precondition(notes.text(version: current, english: false)?.contains("解绑在线或离线") == true)
+        precondition(notes.text(version: current, english: true)?.contains("Codex hook reviews") == true)
+        precondition(notes.text(version: current, english: false)?.contains("Codex Hooks 信任提醒") == true)
         precondition(notes.text(version: "9.9.9", english: true) == nil)
         precondition(notes.text(for: .passport, version: "0.3.53", english: true)?.contains("blue outline") == true)
         precondition(notes.text(for: .waveshare, version: "0.3.53", english: true) == nil)

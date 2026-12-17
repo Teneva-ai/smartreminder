@@ -1,17 +1,32 @@
 # Current Sprint
 
-## SmartReminder 0.6.6 build 53 · Candidate
+## SmartReminder 0.6.7 build 54 · Release candidate
 
-Combined per-Mac unpairing with system proxy support, resumable signed downloads and fallback sources. The firmware binaries remain unchanged from 0.6.5. Production remains on 0.6.5 pending acceptance and release.
+Mac changes only. The firmware versions remain AI Passport 0.3.53 and Waveshare 0.3.38. Two Macs ran the pre-release bell on the 0.6.6 service. On the second Mac both hooks went from pending to trusted after manual review. Recheck showed both trusted and the reminder disappeared. The real Mac bell upgrade from 0.6.6 to 0.6.7 passed in an isolated home with a temporary signed feed and cached chunks. After cancellation the old bell stayed available. Installation restarted the bell and service, showed the release notes and preserved the settings, two test pairings and one unread notification. Both languages passed the offline help, setup and firmware menu checks. All six firmware files match v0.6.6. The owner approved reusing the earlier service-driven upgrades without flashing again.
+
+真实 Mac 已在独立目录使用临时签名源和缓存分块完成 0.6.6 到 0.6.7 的铃铛升级。取消后旧版继续可用。安装后铃铛和服务重启并显示版本说明，设置、两条测试配对和一条未读通知均保留。中英文离线帮助、设置向导和固件检查入口通过验收。六个固件文件与 v0.6.6 一致，按用户确认沿用两款设备此前通过服务升级的记录，未重复刷写。
+
+Codex hook trust and incoming Hub requests now use a brief in-app banner and a persistent menu entry. Opening an informational window leaves the bell usable. A manual update check during an automatic fetch displays the shared result. A paired board waiting for reconnection no longer gets a new pairing prompt in the upgrade summary.
+
+Review in Codex is available in the submenu and in the pending trust report. It targets the selected desktop app. Desktop build 26.1212.42035 accepted the link but opened Account. In a Simplified Chinese desktop test, searching for 钩子 found the section, while Hooks returned no results. Opening 用户配置 and expanding the two entries confirmed the SmartReminder permission and stop commands. Recheck reported both trusted with the original configuration unchanged. No new trust was granted. The app never approves commands on the user’s behalf.
+
+The Codex Hooks submenu separates the local switch from trust for task notifications and approval requests. Manual checks show progress and a modeless report even when joining a background check or receiving the same result. English and Chinese AppKit tests covered both pending hooks, a retry from the report, successful review, missing or disabled hooks and a failed read.
+
+English and Chinese AppKit tests exercised the upgrade sequence with the hook instructions and summary left open. They verified one fetch, visible update feedback and no modal window. The new behavior has not yet been tested through a live upgrade on a locked Mac.
+
+## SmartReminder 0.6.6 build 53 · Released
+
+Combined per-Mac unpairing with system proxy support, resumable signed downloads and fallback sources. The firmware binaries remain unchanged from 0.6.5. PR #5 merged and both Macs upgraded from 0.6.5 through the public bell updater.
 
 - Local checks passed on macOS for 153 Node tests, English and Chinese menus, migration and rollback, both firmware builds, control and font checks, packaging, and checkout, extracted archive and pinned download installation parity.
 - The two Mac archives share SHA-256 prefix `e2b74c572666`. The six shipped board images match the published 0.6.5 archive byte for byte. For this release the owner approved reusing the earlier service-driven upgrades (Passport 0.3.52 → 0.3.53 and Waveshare 0.3.37 → 0.3.38) with a fresh check of both menu entries instead of reflashing identical firmware.
-- The candidate URLSession helper fetched identical signed 0.6.5 metadata from both production domains. Starting 10 KiB short, it recovered the first chunk from each host with the expected SHA-256. Local fault injection covered the GitHub archive fallback. No 0.6.6 changes have been published.
+- The candidate URLSession helper fetched identical signed 0.6.5 metadata from both production domains. Starting 10 KiB short, it recovered the first chunk from each host with the expected SHA-256. Local fault injection covered the GitHub archive fallback.
 - On a real Mac the isolated 0.6.5 bell used a temporary verification key, local signed metadata and local chunk responses. Cancel downloaded nothing. The retry skipped one verified object, resumed another at 1 MiB and used the mirror after two injected resets on the third. The unmodified 0.6.6 installer and service preserved the language, two test pairings and one unread notification. The post-upgrade notice appeared. Cancelling offline unpair kept the row, confirming removed only the selected test record.
 - The same verified candidate archive temporarily replaced the 0.6.5 app on the hardware Mac. Both real pairings, all four notifications and the language survived handoff. Both English and Chinese bell help searches found the pairing and update topics, showed the empty state and recovered after clearing the search. CLI topic 06 opened in both languages. The initial summary preceded BLE reconnection and showed a connection prompt for the already paired Passport. Reopening Settings → Check device firmware after reconnection showed both models up to date.
 - On Waveshare 0.3.38, unpairing from the bell rejected further delivery while the Passport remained connected. The service requested a fresh pairing over USB. Device confirmation rotated the key, verified USB and restored BLE delivery. The tester saw the targeted connection notification.
 - With Passport 0.3.53 as the only USB board, the firmware check again showed both versions current. Unpairing stopped delivery to Passport and kept Waveshare online. An expired first pairing request left the board available in Continue pairing. The retry and physical confirmation created a new key, verified USB and reconnected over BLE. The service reported one targeted BLE delivery.
-- After restoring the official 0.6.5 app and service, both boards reconnected over BLE with their new keys. All four original inbox records, the language, hook configuration and prior upgrade notice marker were preserved. The test app and temporary update site were removed. Public PR checks, review, publication and verification of the live 0.6.6 feed remain pending.
+- After restoring the official 0.6.5 app and service, both boards reconnected over BLE with their new keys. All four original inbox records, the language, hook configuration and prior upgrade notice marker were preserved. The test app and temporary update site were removed.
+- During the subsequent production rollout, a Codex hook trust dialog on one Mac blocked manual update feedback until dismissed. The bell then confirmed 0.6.6 was current.
 
 ## Unreleased · Online and offline unpairing
 

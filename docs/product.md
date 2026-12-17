@@ -1,18 +1,21 @@
 # SmartReminder product requirements
 
-SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.6 release notes](release-0.6.6.md) describe the candidate and how to upgrade.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.7 release notes](release-0.6.7.md) describe the update and how to review pending requests.
 
-## What to verify in 0.6.6
+## What to verify in 0.6.7
+
+Leave the upgrade summary open while checking for updates. Review Codex hook trust, recheck without changing trust and verify the reminder clears after review. Confirm that deferring a Hub join request leaves it pending.
 
 Unpair either board online or offline. Confirm re-enrollment over USB. Interrupt a download and verify that a retry reuses verified chunks. Check the primary, Pages mirror and pinned archive fallback.
 
-The update preview offers the install action on Return and defers on Escape. The setup guide activates its available primary action. Pairing still requires the board and choosing a firmware package still opens a separate flash confirmation. The connected Codex window, bell and boards share one decision. [Release notes](release-0.6.6.md) describe compatibility with older updaters.
+The update preview offers the install action on Return and defers on Escape. The setup guide activates its available primary action. Pairing still requires the board and choosing a firmware package still opens a separate flash confirmation. The connected Codex window, bell and boards share one decision. [Release notes](release-0.6.7.md) describe compatibility with older updaters.
 
 New installations use English. The bell’s Settings → Language changes menu and help language. AI Passport 0.3.53 and Waveshare 0.3.38 offer the same independent setting. Existing paired Chinese-only firmware migrates to Chinese. Switching languages preserves original messages and existing controls.
 
 | User task | Expected result | Limits and recovery |
 | --- | --- | --- |
 | Find instructions | Bell → Help searches bundled topics offline even if the daemon is unavailable. The guide’s question mark opens pairing. The CLI reads the same language files. | With no paired board, Settings → Check device firmware offers the setup guide. |
+| Review service notices | A brief banner and a bell entry flag Codex hook trust or a new Mac requesting access. Informational windows leave the menu usable. | Review in Codex opens the selected app’s settings. Search in the language used by Codex and open Hooks → User config (钩子 → 用户配置 in Simplified Chinese). The bell explains both hook roles and reports every manual recheck, including unchanged results and errors. The local switch and desktop connection are separate from trust. Open Teneva Hub to compare codes and decide on each request. Dismissing a notice never grants trust or access. |
 | Receive notifications locally | The bell groups updates by origin, project and conversation. Local use requires no Teneva account. | Keep the Mac service running. Use a test notification to check delivery. |
 | Pair a board | Connect one board by USB, check the Mac name on the board and confirm. The menu shows the active transport. | Bluetooth LE takes priority. Saved Wi-Fi and paired USB are fallback paths. Follow the guide if an old Passport needs Bluetooth verification. |
 | Unpair a board | Choose Unpair from the device row and verify the ID. This works while offline. | Only this Mac revokes access. Pair over USB again to reconnect. Device history and Wi-Fi remain on the board. |
