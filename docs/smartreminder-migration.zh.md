@@ -6,11 +6,11 @@
 
 每次准备发布先按[帮助与功能核对清单](release-checklist.zh.md)检查中英文帮助、实际菜单与固件操作。打包脚本会校验帮助中的三个版本和主题编号。安装器在签名前把两份帮助复制到应用资源中，同时为命令行安装副本。
 
-## GitHub Actions 与 0.6.4
+## GitHub Actions 与 0.6.5
 
-PR 和 main 的推送自动运行 Mac 服务、双语菜单、模拟升级、两款固件编译及打包检查。运行结果中的 candidate 保留 7 天。使用本地命令 `bash host/tools/verify.sh mac`、`bash host/tools/verify.sh firmware` 和 `bash host/tools/verify.sh package` 可复现检查。打包输出目录须为空。
+PR 和 main 的推送自动运行 Mac 服务、双语菜单、模拟升级、两款固件编译及打包检查。运行结果中的 candidate 保留 7 天。使用本地命令 `bash host/tools/verify.sh mac`、`bash host/tools/verify.sh firmware` 和 `bash host/tools/verify.sh package` 可复现检查。打包输出目录须为空。然后运行 `bash host/tools/verify.sh installs dist/candidate`。macOS 安装任务直接使用 Ubuntu 生成的候选包，用独立目录对照源码、解压包和指定提交下载安装。实际编译和签名，模拟网络与启动。核对版本、默认值、执行权限、帮助、固件与修复路径。更新站保留按提交号和按哈希访问的固件，以便没有 Git 信息的安装也能修复。
 
-0.6.4（构建号 51）对应 Passport 0.3.52 和微雪 0.3.37。先记录真实服务升级及两种设备通过铃铛更新的结果。合并后，在 main 手动运行 Verify and prepare release，填写版本号并确认实机和文档验收，才会创建草稿并核对四个附件。已有标签不会覆盖。不要把签名私钥或 Cloudflare 凭据上传到 GitHub。按下文保留完整历史目录、在本地签名并部署，确认更新站可用后由发布者公开 GitHub 草稿。Verify public release 自动核对公开下载、签名和两代修复文件，也可运行 `node host/tools/verify-published.mjs v0.6.4`。以下 0.6.3 说明保留为迁移示例。
+0.6.5（构建号 52）对应 Passport 0.3.53 和微雪 0.3.38。先记录真实服务升级及两种设备通过铃铛更新的结果。合并后，在 main 手动运行 Verify and prepare release，填写版本号并确认实机和文档验收，才会创建草稿并核对五个附件。已有标签不会覆盖。不要把签名私钥或 Cloudflare 凭据上传到 GitHub。按下文保留完整历史目录、在本地签名并部署，确认更新站可用后由发布者公开 GitHub 草稿。Verify public release 自动核对公开下载、签名和两代修复文件，也可运行 `node host/tools/verify-published.mjs v0.6.5`。以下 0.6.3 说明保留为迁移示例。
 
 ## 发布顺序
 
@@ -23,7 +23,7 @@ PR 和 main 的推送自动运行 Mac 服务、双语菜单、模拟升级、两
 
 1. 修改主机、菜单、安装器或固件后，在仓库根目录运行 `python3 host/tools/release-package.py --update`。提交生成的 `release-package.sha256` 和源码。保留构建工具中的文件白名单。构建使用固定顺序、权限和时间戳的标准 USTAR，包内含 install.sh，摘要独立存放以避免循环依赖。
 2. 从计划发布的准确提交运行 `asset=$(python3 host/tools/release-package.py)`，默认输出在 dist。未加 --update 时会拒绝过期摘要。使用该命令返回的文件名，勿上传 dist 通配符匹配的历史构建。可执行 `(cd dist && shasum -a 256 -c ../release-package.sha256)` 再次核对。
-3. 在对应仓库以同一提交创建正式 Release，标签 `vX.Y.Z`。上传 `AgentReminder-X.Y.Z-<SHA256前12位>.tar`，沿用这个兼容文件名前缀。另保留两款独立固件包及各自的校验信息。确认 GitHub 返回的 digest 与提交中完整的 64 位摘要一致。同一主机版本仅升级固件时，需向该版本 Release 增加新摘要命名的整包，保留历史附件。
+3. 在对应仓库以同一提交创建正式 Release，标签 `vX.Y.Z`。上传 `SmartReminder-X.Y.Z-<SHA256前12位>.tar` 和内容相同的 `AgentReminder-X.Y.Z-<SHA256前12位>.tar` 兼容包。旧版更新器按 `release-package.sha256` 中的旧名查找附件。核实 SHA256SUMS 中两个文件的摘要一致。另保留两款独立固件包及各自的校验信息。确认 GitHub 返回的 digest 与提交中完整的 64 位摘要一致。同一主机版本仅升级固件时，需向该版本 Release 增加新摘要命名的整包，保留历史附件。
 4. 不要将发布凭据写入客户端。旧菜单和新菜单均可匿名安装。GitHub 分支查询与 Release 元数据仍受共享 IP 限额约束，受限时稍后重试。
 
 ## Cloudflare Pages 更新服务（从 SmartReminder 0.6.3 起）

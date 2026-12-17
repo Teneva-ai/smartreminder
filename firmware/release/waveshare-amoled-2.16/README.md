@@ -1,8 +1,10 @@
-# SmartReminder · Waveshare ESP32-S3-Touch-AMOLED-2.16 0.3.37
+# SmartReminder · Waveshare ESP32-S3-Touch-AMOLED-2.16 0.3.38
 
-[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.4.md)
+[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.5.md)
 
-With SmartReminder 0.6.4, connect only the target over USB and use **Settings → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
+A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
+
+With SmartReminder 0.6.5, connect only the target over USB and use **Settings → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
 
 From Home press middle for **Settings**. Press **Next** five times for **Language** and **Adjust** to switch. In Chinese use 设置 → 下一条 → 语言 → 调整. New boards start in English. Previously paired boards keep Chinese on upgrade. Switching affects this board alone and survives a restart.
 
@@ -25,13 +27,15 @@ Bluetooth LE is preferred. After 8 seconds without Bluetooth, the board tries sa
 
 ## 简体中文
 
+审批时按下中键会出现蓝框，在同一卡片上短按松手即可同意。长按或换卡会取消这次按压。微雪也可轻点「同意」并原地松开，滑出或混用触屏和实体键不会批准。
+
 首页中键进设置，按五次「下一条」选到「语言」，中键「调整」切换。英文界面用 Settings → Next → Language → Adjust。新设备默认英文，已配对设备首次升级保留中文。与 Mac 分开保存，重启后保持。
 
-**SmartReminder 0.6.4 搭配微雪 0.3.37。** 升级前只连接目标板，核对编号和版本。0.3.34／0.3.35 右键同意，升级后中键同意、右键回电脑。等待重启后向导确认版本，再发送测试通知。
+**SmartReminder 0.6.5 搭配微雪 0.3.38。** 升级前只连接目标板，核对编号和版本。0.3.34／0.3.35 右键同意，升级后中键同意、右键回电脑。等待重启后向导确认版本，再发送测试通知。
 
-**Waveshare 0.3.37 for SmartReminder 0.6.4.** Press middle to confirm pairing or approve. Press right to hand an approval back to the Mac. Use [Help 05–07](../../../host/help.en.md) for notification history, local Codex voice replies and touch controls.
+**Waveshare 0.3.38 for SmartReminder 0.6.5.** Press middle to confirm pairing or approve. Press right to hand an approval back to the Mac. Use [Help 05–07](../../../host/help.en.md) for notification history, local Codex voice replies and touch controls.
 
-**微雪固件 0.3.37，Mac 服务 0.6.4。** 插入 USB 后服务会核对已有配对，首次配对或换电脑时请核对主机名并短按中键确认。设备优先使用低功耗蓝牙。失去蓝牙 8 秒后尝试已保存的 2.4 GHz Wi-Fi，蓝牙恢复稳定 2 秒后关闭 Wi-Fi。两者都不可用时仍可通过已配对的 USB 接收通知和审批。
+**微雪固件 0.3.38，Mac 服务 0.6.5。** 插入 USB 后服务会核对已有配对，首次配对或换电脑时请核对主机名并短按中键确认。设备优先使用低功耗蓝牙。失去蓝牙 8 秒后尝试已保存的 2.4 GHz Wi-Fi，蓝牙恢复稳定 2 秒后关闭 Wi-Fi。两者都不可用时仍可通过已配对的 USB 接收通知和审批。
 
 电量计检测到电池时在机器名右侧显示剩余百分比。绿色闪电表示电源芯片报告正在充电，充满或停止充电时闪电消失。电量不高于 15% 且没有充电时显示橙色。新版压缩字库并在 PSRAM 中缓存常用字形，保留原字号和字形。
 

@@ -30,7 +30,7 @@ const voice = require('./codex-voice');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.6.4';
+const VERSION = '0.6.5';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const PASSPORT_BOARD = 'folotoy-passport';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
@@ -1066,6 +1066,7 @@ function runDaemon() {
           canResolveApprovals: !!menuRequest,
           ...(menuRequest ? { passports: hub.passportStatus(ble.states()), wifiSetupNotice,
             tailnetNodeCount: network?.nodeCount, tailnetError: !!(meshConfigError || network?.error),
+            tailnetIssue: meshConfigError,
             setupDevices: hub.usbSetupStatus(pairingBusy?.selected, prompted) } : {}),
           canInitializeTailnet: !!setupToken, tailnetConfigured: !!mesh, tailnetListening: network?.listening ?? false,
           canManageIntegrations: !!setupToken,
@@ -1659,7 +1660,8 @@ async function runHook(argv) {
   const event = arg(argv, 'event', 'permission');     // permission | pretool | stop | notification
   if (agent === 'workbuddy' && event !== 'stop') return;
   const desktopCodex = agent === 'codex' && process.env.AGENTREMINDER_CODEX_DUAL_APPROVAL === '1';
-  if (desktopCodex && event === 'permission') {
+  if (agent === 'codex' && event === 'permission' && (desktopCodex ||
+      codexHooks.deferPermission(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), HOME_DIR))) {
     // The app-server proxy mirrors the native request after Codex creates it.
     return;
   }

@@ -1,3 +1,4 @@
+#include <initializer_list>
 #include "../src/passport_keys.h"
 #include <cassert>
 
@@ -102,4 +103,91 @@ int main() {
   assert(talk(1000, 40240) == TalkGesture::down);
   keys.reset();
   arm(keys, 41000);
+
+  using K = PassportKey;
+  auto card = [&](int mv, uint32_t at) {
+    auto e = keys.poll(mv, at, false, true);
+    return e.held ? K::released : e.key;
+  };
+  keys.reset();
+  arm(keys, 0);
+  assert(card(300, 150) == K::released && !keys.middlePressed());
+  assert(card(300, 190) == K::released && keys.middlePressed());
+  assert(card(2500, 235) == K::released);
+  assert(card(300, 245) == K::released); // Release bounce starts the timer again.
+  assert(card(2500, 250) == K::released);
+  assert(card(2500, 304) == K::released);
+  assert(card(2500, 305) == K::middle);
+  assert(card(300, 330) == K::released);
+  assert(card(300, 390) == K::released);
+  assert(card(2500, 420) == K::released);
+  assert(card(2500, 550) == K::released);
+  assert(card(300, 600) == K::released);
+  assert(card(300, 650) == K::released);
+  assert(card(2500, 1200) == K::released); // No polls during a long press.
+  assert(card(2500, 1260) == K::released);
+  for (int invalid : {-1, 0, 600}) {
+    keys.reset();
+    arm(keys, 0);
+    assert(card(300, 150) == K::released);
+    assert(card(300, 190) == K::released);
+    assert(card(invalid, 200) == K::released);
+    assert(card(invalid, 250) == K::released);
+    assert(card(2500, 260) == K::released);
+    assert(card(2500, 400) == K::released);
+  }
+  for (int start : {60, 150}) {
+    keys.reset();
+    assert(card(2500, 0) == K::released);
+    assert(card(2500, start - 5) == K::released);
+    assert(card(300, start) == K::released);
+    assert(card(300, start + 60) == K::released);
+    if (start == 150) keys.reset(); // The visible card was replaced.
+    assert(card(2500, start + 85) == K::released);
+    assert(card(2500, start + 210) == K::released);
+  }
+
+  for (int duration : {30, 40, 45, 80, 200, 495, 500, 540, 545, 750}) {
+    keys.reset();
+    unsigned decisions = 0;
+    for (int t = 0; t <= 1200; t += 5) {
+      const bool pressed = t >= 200 && t < 200 + duration;
+      if (card(pressed ? 300 : 2500, t) == K::middle) {
+        assert(t == 200 + duration + 55);
+        decisions++;
+      }
+    }
+    assert(decisions == (duration >= 45 && duration < 500 ? 1u : 0u));
+  }
+  keys.reset();
+  arm(keys, 0);
+  assert(card(0, 150) == K::released);
+  assert(card(300, 160) == K::released);
+  assert(card(300, 220) == K::released);
+  assert(card(2500, 230) == K::released);
+  assert(card(2500, 400) == K::released);
+
+  // Poll intervals vary during display updates. Cross millis() wrap and
+  // remove the visible card either during the press or before release.
+  for (unsigned period = 1; period <= 25; ++period) {
+    for (unsigned duration = 1; duration <= 800; ++duration) {
+      for (unsigned scenario = 0; scenario < 4; ++scenario) {
+        keys.reset();
+        unsigned decisions = 0;
+        const unsigned start = scenario == 3 ? 50 : 200;
+        for (unsigned t = 0; t < 1300; t += period) {
+          if ((scenario == 1 && t >= 220 && t < 220 + period) ||
+              (scenario == 2 && t >= 200 + duration && t < 200 + duration + period)) keys.reset();
+          const bool down = t >= start && t < 200 + duration;
+          if (card(down ? 300 : 2500, UINT32_MAX - 350 + t) == K::middle) {
+            assert(scenario == 0 && duration >= 40 && duration < 500 + period);
+            assert(t >= 200 + duration + 55);
+            ++decisions;
+          }
+        }
+        assert(decisions <= 1);
+        if (scenario == 0 && duration >= 100 && duration <= 460) assert(decisions == 1);
+      }
+    }
+  }
 }

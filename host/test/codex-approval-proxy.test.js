@@ -5,6 +5,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'approval-bridge-'));
+process.env.AGENTREMINDER_HOME = testHome;
+test.after(() => fs.rmSync(testHome, { recursive: true, force: true }));
 const { ApprovalBridge, approvalCard } = require('../codex-approval-proxy');
 const request = (id = 7) => JSON.stringify({
   id, method: 'item/commandExecution/requestApproval',
@@ -178,4 +181,67 @@ test('Codex labels follow the current service language without translating user 
   assert.equal(approvalCard(body).reason, body.params.reason);
   process.env.AGENTREMINDER_LANG = 'zh';
   assert.equal(approvalCard(body).title, '执行命令');
+});
+
+test('desktop, menu and two boards share one request and only the first decision wins', async () => {
+  const { Hub, Link } = require('../agentreminder');
+  for (const winner of ['desktop', 'menu', 'passport', 'wave', 'cancel']) {
+    const hub = new Hub({}, undefined, () => true);
+    function board(name) {
+      const messages = [];
+      const link = new Link('usb', name, line => messages.push(JSON.parse(line)), () => {}, hub);
+      hub.add(link);
+      hub.onMessage(link, { t: 'hello', app: 'agentreminder', id: name });
+      return { link, messages };
+    }
+    const passport = board('passport'), wave = board('wave');
+    const desktop = [], server = [];
+    const bridge = new ApprovalBridge({
+      toDesktop: line => desktop.push(line), toServer: line => server.push(line),
+      askDevice: (card, signal) => {
+        const pending = hub.requestApproval(card, 2000);
+        signal.addEventListener('abort', () => hub.cancel(pending.id, 'hook-gone'));
+        return pending.promise;
+      },
+    });
+    bridge.fromServer(request());
+    assert.deepEqual(desktop, [request()]);
+    assert.equal(hub.pending.size, 1);
+    const [id] = hub.pending.keys();
+    for (const b of [passport, wave]) {
+      assert.deepEqual(b.messages.filter(m => m.t === 'approval').map(m => m.id), [id]);
+    }
+    if (winner === 'desktop') bridge.fromDesktop(response(7, 'decline'));
+    else if (winner === 'cancel') bridge.fromServer(resolved(7));
+    else if (winner === 'menu') assert(hub.resolveFromMenu(id, 'deny'));
+    else hub.onMessage((winner === 'passport' ? passport : wave).link, { t: 'decision', id, decision: 'allow' });
+    await nextTick();
+    assert.equal(hub.pending.size, 0);
+    assert.equal(hub.resolveFromMenu(id, 'allow'), false);
+    for (const b of [passport, wave]) {
+      hub.onMessage(b.link, { t: 'decision', id, decision: 'deny' });
+      assert.equal(b.messages.filter(m => ['cancel', 'resolved'].includes(m.t) && m.id === id).length, 1);
+      b.link.close();
+    }
+    if (winner !== 'cancel') bridge.fromServer(resolved(7));
+    bridge.fromDesktop(response(7, 'acceptForSession')); // delayed click on an old card
+    assert.deepEqual(server, winner === 'cancel' ? [] :
+      [response(7, ['menu', 'desktop'].includes(winner) ? 'decline' : 'accept')]);
+    assert.deepEqual(desktop, [request(), resolved(7)]);
+    bridge.close();
+  }
+});
+
+test('a fresh server request can reuse a resolved ID, an unrelated RPC response cannot reopen it', async () => {
+  const { bridge, server, device } = fixture();
+  bridge.fromServer(request());
+  bridge.fromServer(resolved(7));
+  bridge.fromServer(JSON.stringify({ id: 7, result: {} }));
+  bridge.fromDesktop(response(7, 'accept'));
+  assert.deepEqual(server, []);
+  bridge.fromServer(request());
+  device[0].resolve({ decision: 'allow' });
+  device[1].resolve({ decision: 'deny' });
+  await nextTick();
+  assert.deepEqual(server, [response(7, 'decline')]);
 });

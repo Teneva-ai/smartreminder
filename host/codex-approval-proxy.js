@@ -87,6 +87,12 @@ class ApprovalBridge {
     this.answered = new Set();
   }
 
+  rememberAnswer(id) {
+    if (typeof id !== 'number' && typeof id !== 'string') return;
+    this.answered.add(id);
+    if (this.answered.size > 256) this.answered.delete(this.answered.values().next().value);
+  }
+
   stopMirroring(id) {
     this.pending.get(id)?.abort();
     this.pending.delete(id);
@@ -98,11 +104,14 @@ class ApprovalBridge {
     const message = parse(line);
     if (!message) return;
     if (message.method === 'serverRequest/resolved') {
+      this.rememberAnswer(message.params?.requestId);
       this.stopMirroring(message.params?.requestId);
       return;
     }
     const id = message.id;
     if ((typeof id !== 'number' && typeof id !== 'string') || this.pending.has(id)) return;
+    // Responses to desktop-originated RPCs use a separate ID namespace.
+    if (message.method) this.answered.delete(id);
     if (Object.hasOwn(approvalTypes, message.method)) {
       const choices = message.params?.availableDecisions;
       this.trace('native-request', { id, method: message.method,
@@ -119,7 +128,6 @@ class ApprovalBridge {
       respond = input?.respond;
     }
     if (!card) return;
-    this.answered.delete(id);
     const controller = new AbortController();
     this.pending.set(id, controller);
     this.settleFromDevice(id, card, controller, respond);
@@ -131,8 +139,7 @@ class ApprovalBridge {
       if (this.pending.get(id) !== controller) return;
       this.trace('device-response', { id, decision: result?.decision || null, reason: result?.reason || null });
       if (!respond || (result?.decision !== 'allow' && result?.decision !== 'deny')) return;
-      this.answered.add(id);
-      if (this.answered.size > 256) this.answered.delete(this.answered.values().next().value);
+      this.rememberAnswer(id);
       this.toServer(JSON.stringify({
         id,
         result: respond(result.decision),
@@ -149,7 +156,10 @@ class ApprovalBridge {
     const message = parse(line);
     if (message && !message.method && (Object.hasOwn(message, 'result') || Object.hasOwn(message, 'error'))) {
       if (this.answered.has(message.id)) return;
-      if (this.pending.has(message.id)) this.trace('desktop-answer', { id: message.id });
+      if (this.pending.has(message.id)) {
+        this.rememberAnswer(message.id);
+        this.trace('desktop-answer', { id: message.id });
+      }
       this.stopMirroring(message.id);
     }
     this.toServer(line);
@@ -186,6 +196,15 @@ function run(args) {
   child.once('close', code => { process.exitCode = code ?? 1; });
   if (!mirror) return;
   report('started', { pid: process.pid });
+  // Only a live app-server process counts, not the persistent Dock setting.
+  const state = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
+  const marker = path.join(state, `codex-bridge-${process.pid}.pid`);
+  if (child.pid) {
+    try {
+      fs.writeFileSync(marker, String(child.pid), { flag: 'wx', mode: 0o600 });
+      process.once('exit', () => { try { fs.unlinkSync(marker); } catch {} });
+    } catch { /* Status reporting must never interrupt the native request. */ }
+  }
 
   const bridge = new ApprovalBridge({
     toDesktop: line => process.stdout.write(line + '\n'),

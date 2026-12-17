@@ -291,6 +291,7 @@ private struct Inbox: Decodable {
     let tailnetListening: Bool?
     let tailnetNodeCount: Int?
     let tailnetError: Bool?
+    let tailnetIssue: String?
     let canManageIntegrations: Bool?
     let agentIntegrations: [String: String]?
     var codexVoiceReplies: Bool? = nil
@@ -318,7 +319,11 @@ private struct Pairing: Decodable {
 
 private struct ReadResult: Decodable { let ok: Bool }
 private struct TestResult: Decodable { let delivered: Int }
-private struct CodexDockStatus: Decodable { let dockOverrideActive: Bool }
+private struct CodexDockStatus: Decodable {
+    let dockOverrideActive: Bool
+    let bridgeRunning: Bool?
+    let shim: String
+}
 
 private enum HookTrust: String, Decodable {
     case trusted, modified, untrusted, disabled, missing, unavailable
@@ -442,6 +447,33 @@ private enum DialogDock {
     }
 }
 
+// CoreWLAN may block on a synchronous system call after wake. Keep at most
+// one association read outstanding, even when several menu timers fire.
+@MainActor
+private final class WifiAssociationObserver {
+    private var previous: String?
+    private(set) var reading = false
+
+    func poll(read: @escaping @Sendable () -> String? = {
+        guard let radio = CWWiFiClient.shared().interface(), let ssid = radio.ssid(), !ssid.isEmpty else { return nil }
+        return ssid + "\0" + String(radio.wlanChannel()?.channelBand.rawValue ?? 0)
+    }, onChange: @escaping @MainActor () -> Void) {
+        guard !reading else { return }
+        reading = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let signature = read()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.reading = false
+                guard let signature else { return }
+                let previous = self.previous
+                self.previous = signature
+                if let previous, previous != signature { onChange() }
+            }
+        }
+    }
+}
+
 @MainActor
 private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var installation: Installation
@@ -462,7 +494,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastStart = Date.distantPast
     private var pairing = false
     private var wifiSettings: WifiSettingsController?
-    private var observedWifiSignature: String?
+    private let wifiAssociation = WifiAssociationObserver()
     private let wifiLocationManager = CLLocationManager()
     private var shownWifiSetupNotice: String?
     private var setupUsb = ProcessInfo.processInfo.arguments.contains("--setup-usb")
@@ -482,12 +514,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hubFile: URL { installation.stateDirectory.appendingPathComponent("teneva/account.json") }
     private var hubAccount: HubAccount? {
         didSet {
-            if oldValue?.deviceToken != hubAccount?.deviceToken { requireApproval = nil; hubAccess = nil; nextHubPoll = .distantPast }
+            if oldValue?.deviceToken != hubAccount?.deviceToken { requireApproval = nil; hubAccess = nil; hubPollFailure = nil; nextHubPoll = .distantPast }
         }
     }
     private var hubAccess: HubAccess?
     private var requireApproval: Bool?
     private var pollingHub = false
+    private var hubPollFailure: String?
     private var nextHubPoll = Date.distantPast
     private var hubBusy = false
     private let hubSession = URLSession(configuration: .ephemeral)
@@ -585,7 +618,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         startService(force: true)
         do { hubAccount = try HubAccount.load(from: hubFile) }
-        catch { showAlert("Teneva Hub", error.localizedDescription) }
+        catch { showAlert("Teneva Hub", hubFailure(error)) }
         refresh()
         timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -630,11 +663,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // A window can be ordered out without receiving windowWillClose.
         DialogDock.update()
         // Read association only: no active scan or Keychain lookup in the menu timer.
-        if let radio = CWWiFiClient.shared().interface(), let ssid = radio.ssid(), !ssid.isEmpty {
-            let signature = ssid + "\0" + String(radio.wlanChannel()?.channelBand.rawValue ?? 0)
-            if let previous = observedWifiSignature, previous != signature { wifiSettings?.macNetworkChanged() }
-            observedWifiSignature = signature
-        }
+        wifiAssociation.poll { [weak self] in self?.wifiSettings?.macNetworkChanged() }
 
         if !FileManager.default.fileExists(atPath: installation.host.path) {
             NSApp.terminate(nil)
@@ -1180,8 +1209,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addSettings(to: settings)
         settings.addItem(action(label("检查设备固件…", "Check device firmware…"), #selector(checkDeviceFirmware),
                                 enabled: !deviceBusy && !installingUpdate))
-        settings.addItem(action(label("本版新功能…", "What’s new…"), #selector(showChanges)))
         addUpdateCheck(to: updates.available == nil && !updates.hasPackageUpdate ? settings : menu)
+        settings.addItem(action(label("关于", "About"), #selector(showAbout)))
         menu.addItem(action(label("帮助…", "Help…"), #selector(openHelp)))
         menu.addItem(action(label("退出菜单栏应用", "Quit menu bar app"), #selector(quit),
                             enabled: applicationShouldTerminate(NSApp) == .terminateNow))
@@ -1269,7 +1298,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let time = DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short)
             details.append(label("上次检查成功 \(time)", "Last successful check \(time)"))
         }
-        if updates.failedAt != nil { details.append(label("最近一次检查失败", "Last attempt failed")) }
+        if updates.failedAt != nil { details.append(label("最近一次检查失败", "Last attempt failed") + " · " + UpdateRepository.host) }
         check.toolTip = details.joined(separator: " · ")
         menu.addItem(check)
     }
@@ -1375,11 +1404,16 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         request.timeoutInterval = 12
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(accept, forHTTPHeaderField: "Accept")
-        let (data, result) = try await UpdateTransport.session.data(for: request)
-        guard let response = result as? HTTPURLResponse, response.url == url, response.statusCode == 200 else {
-            throw URLError(.badServerResponse)
+        do {
+            let (data, result) = try await UpdateTransport.session.data(for: request)
+            guard let response = result as? HTTPURLResponse, response.url == url else {
+                throw URLError(.badServerResponse)
+            }
+            guard response.statusCode == 200 else { throw UpdateFetchFailure.http(response.statusCode) }
+            return data
+        } catch let error as URLError {
+            throw UpdateFetchFailure.network(error.errorCode)
         }
-        return data
     }
 
     @objc private func toggleAutomaticUpdates() {
@@ -1395,13 +1429,22 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
               NSApp.modalWindow == nil, guide == nil, inbox?.approvals.isEmpty == true,
               updates.takeUpgradeNotice(from: installation.previousVersion, running: inbox?.serviceVersion)
         else { return }
-        showChanges()
+        showVersionSummary(afterUpgrade: true)
     }
 
-    @objc private func showChanges() {
+    @objc private func showAbout() { showVersionSummary(afterUpgrade: false) }
+
+    private func showVersionSummary(afterUpgrade: Bool) {
+        let alert = versionSummary(afterUpgrade: afterUpgrade)
+        if DialogDock.run(alert) == .alertSecondButtonReturn { checkDeviceFirmware() }
+    }
+
+    private func versionSummary(afterUpgrade: Bool) -> NSAlert {
         let english = installation.language == "en"
         let alert = NSAlert()
-        alert.messageText = label("SmartReminder \(updates.installed) 新功能", "What’s new in SmartReminder \(updates.installed)")
+        alert.messageText = afterUpgrade
+            ? label("SmartReminder \(updates.installed) 新功能", "What’s new in SmartReminder \(updates.installed)")
+            : label("关于 SmartReminder \(updates.installed)", "About SmartReminder \(updates.installed)")
         var lines = [updates.notes.text(version: updates.installed, english: english)].compactMap { $0 }
         let boards = inbox?.boards ?? []
         for board in boards {
@@ -1423,7 +1466,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = lines.joined(separator: "\n\n")
         alert.addButton(withTitle: label("好", "OK"))
         alert.addButton(withTitle: label("检查设备固件…", "Check device firmware…"))
-        if DialogDock.run(alert) == .alertSecondButtonReturn { checkDeviceFirmware() }
+        return alert
     }
 
     private enum UpdateAction {
@@ -1435,7 +1478,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // Only a fresh result can authorize a download. A failed request still lets
     // the user inspect and apply a verified firmware package already on this Mac.
-    private func updateSummary(_ result: UpdateCheck.Release?, localCheck: Bool = false) -> (NSAlert, [UpdateAction]) {
+    private func updateSummary(_ result: UpdateCheck.Release?, localCheck: Bool = false,
+                               failure: UpdateFetchFailure? = nil) -> (NSAlert, [UpdateAction]) {
         let alert = NSAlert()
         var actions: [UpdateAction] = []
         var lines: [String] = []
@@ -1459,7 +1503,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lines.append(label("对比设备当前版本和本机固件包。写入前会再次确认。",
                                "Comparing device versions with this Mac’s firmware packages. Flashing requires confirmation."))
         } else {
-            lines.append(label("无法读取在线版本，以下仅核对本机已有的固件。", "Update service unavailable. Only firmware already on this Mac was checked."))
+            let reason = failure?.message(english: english) ??
+                label("无法读取在线版本，请稍后重试。", "Update service unavailable. Try again later.")
+            lines.append(reason + label("\n以下仅核对本机已有的固件。", "\nOnly firmware already on this Mac was checked."))
         }
         let boards = inbox?.boards ?? []
         var incompleteCheck = false
@@ -1558,8 +1604,17 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             alert.messageText = label("未发现可用更新", "No updates found")
         }
         alert.informativeText = lines.joined(separator: "\n\n")
-        alert.addButton(withTitle: buttons.isEmpty ? label("好", "OK") : label("稍后", "Later"))
+        // Return selects the primary action. A firmware choice opens a separate confirmation.
+        if let index = actions.firstIndex(where: { if case .install = $0 { return true }; return false }) {
+            buttons.insert(buttons.remove(at: index), at: 0)
+            actions.insert(actions.remove(at: index), at: 0)
+        }
         for title in buttons { alert.addButton(withTitle: title) }
+        if buttons.isEmpty {
+            alert.addButton(withTitle: label("好", "OK"))
+        } else {
+            alert.addButton(withTitle: label("稍后", "Later")).keyEquivalent = "\u{1b}"
+        }
         return (alert, actions)
     }
 
@@ -1569,12 +1624,16 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         redraw()
         Task {
             defer { checkingUpdates = false; redraw() }
-            let result = try? await UpdateCheck.query(installed: updates.installed) { repository, path, accept in
-                try await self.fetchUpdateMetadata(repository, path, accept: accept)
+            do {
+                let result = try await UpdateCheck.query(installed: updates.installed) { repository, path, accept in
+                    try await self.fetchUpdateMetadata(repository, path, accept: accept)
+                }
+                updates.record(result)
+                if manual { await presentUpdates(result) }
+            } catch {
+                updates.record(nil)
+                if manual { await presentUpdates(nil, failure: error as? UpdateFetchFailure) }
             }
-            updates.record(result)
-            guard manual else { return }
-            await presentUpdates(result)
         }
     }
 
@@ -1582,9 +1641,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task { await presentUpdates(nil, localCheck: true) }
     }
 
-    private func presentUpdates(_ result: UpdateCheck.Release?, localCheck: Bool = false) async {
-        let (alert, actions) = updateSummary(result, localCheck: localCheck)
-        let index = DialogDock.run(alert).rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue - 1
+    private func presentUpdates(_ result: UpdateCheck.Release?, localCheck: Bool = false,
+                                failure: UpdateFetchFailure? = nil) async {
+        let (alert, actions) = updateSummary(result, localCheck: localCheck, failure: failure)
+        let index = DialogDock.run(alert).rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
         guard actions.indices.contains(index) else { return }
         switch actions[index] {
         case .install(let release): await installUpdate(release)
@@ -1758,7 +1818,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try account.save(to: hubFile)
             hubAccount = account
             sendHub(operation)
-        } catch { showAlert("Teneva Hub", error.localizedDescription) }
+        } catch { showAlert("Teneva Hub", hubFailure(error)) }
     }
 
     @objc private func showHubKey() {
@@ -1863,7 +1923,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let (_, response) = try await hubSession.data(for: request)
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                 hubAccess = nil
-            } catch { showAlert("Teneva Hub", error.localizedDescription) }
+            } catch { showAlert("Teneva Hub", hubFailure(error)) }
         }
     }
 
@@ -1882,7 +1942,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try account.save(to: hubFile)
             hubAccount = account
             sendHub("rotate")
-        } catch { showAlert("Teneva Hub", error.localizedDescription) }
+        } catch { showAlert("Teneva Hub", hubFailure(error)) }
     }
 
     @objc private func toggleHubApproval() {
@@ -1908,7 +1968,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                       let updated = try JSONDecoder().decode([String: Bool].self, from: data)["requireApproval"]
                 else { throw URLError(.badServerResponse) }
                 requireApproval = updated
-            } catch { showAlert("Teneva Hub", error.localizedDescription) }
+            } catch { showAlert("Teneva Hub", hubFailure(error)) }
         }
     }
 
@@ -1938,8 +1998,16 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                   "Your request was denied or expired. Sign in again to retry."))
                     return
                 }
-                guard http.statusCode == 200 else { return }
+                guard http.statusCode == 200 else {
+                    hubPollFailure = "hub.teneva.ai (HTTP \(http.statusCode))"
+                    updateTailnetMenu()
+                    return
+                }
                 let access = try JSONDecoder().decode(HubAccess.self, from: data)
+                if hubPollFailure != nil {
+                    hubPollFailure = nil
+                    updateTailnetMenu()
+                }
                 if requireApproval != access.requireApproval || hubAccess?.devices != access.devices {
                     hubAccess = access
                     requireApproval = access.requireApproval
@@ -1957,6 +2025,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                       !pairing, firmwareUpdate == nil else { return }
                 reviewHubJoin(join, account: account)
             } catch {
+                guard hubAccount?.deviceToken == account.deviceToken, !hubBusy else { return }
+                hubPollFailure = error is DecodingError ? networkProblem("hub-response") : hubFailure(error)
+                updateTailnetMenu()
                 // Transient network failures never enroll a pending device.
                 nextHubPoll = Date().addingTimeInterval(15)
             }
@@ -1982,7 +2053,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if status == 404 {
                     showAlert("Teneva Hub", label("申请已失效或已在其他电脑上处理。", "This request expired or was handled on another Mac."))
                 } else if status != 200 { throw URLError(.badServerResponse) }
-            } catch { showAlert("Teneva Hub", error.localizedDescription) }
+            } catch { showAlert("Teneva Hub", hubFailure(error)) }
         }
     }
 
@@ -2030,7 +2101,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let message = status == 401 ? label("账户密钥无效。", "Invalid account key.")
                         : status == 409 ? label("账户或设备已存在，或已达设备上限。", "Account conflict or device limit reached.")
                         : label("请求失败，请稍后重试。", "Request failed. Try again later.")
-                    showAlert("Teneva Hub", message + " (HTTP \(status))")
+                    showAlert("Teneva Hub", message + " (hub.teneva.ai HTTP \(status))")
                     return
                 }
                 if operation == "login" && status == 202 {
@@ -2053,7 +2124,42 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 requireApproval = operation == "register" ? account.registrationApproval : nil
                 nextHubPoll = .distantPast
                 if operation == "register" { showHubKey() }
-            } catch { showAlert("Teneva Hub", error.localizedDescription) }
+            } catch { showAlert("Teneva Hub", hubFailure(error)) }
+        }
+    }
+
+    private func hubFailure(_ error: Error) -> String {
+        guard let urlError = error as? URLError else { return error.localizedDescription }
+        return label("无法访问 hub.teneva.ai，请检查网络并重试", "Cannot reach hub.teneva.ai. Check the connection and retry.")
+            + " (\(urlError.errorCode))"
+    }
+
+    private func networkProblem(_ issue: String?) -> String {
+        switch issue {
+        case "mesh-missing", "mesh-start", "mesh-invalid":
+            return label("内置 smart-mesh 缺失或启动异常，请重新安装 SmartReminder",
+                         "Missing or faulty smart-mesh. Reinstall SmartReminder.")
+        case "session-socket":
+            return label("无法建立本机会话，请检查数据目录权限和路径长度后重启",
+                         "Check the data folder permissions and path length, then restart SmartReminder.")
+        case "hub-session":
+            return label("hub.teneva.ai 拒绝了当前会话，请检查登录状态",
+                         "Session rejected by hub.teneva.ai. Check your sign-in.")
+        case "hub-limit":
+            return label("hub.teneva.ai 请求过多，请稍后重试", "Too many requests to hub.teneva.ai. Try again later.")
+        case "hub-response":
+            return label("hub.teneva.ai 响应异常，将自动重试", "Unexpected response from hub.teneva.ai. Retrying automatically.")
+        case "hub-unavailable":
+            return label("无法连接 hub.teneva.ai，请检查网络", "Cannot reach hub.teneva.ai. Check the network connection.")
+        case "mesh-join", "mesh-timeout":
+            return label("联机失败，请检查 hub.teneva.ai 的 HTTPS 和 WebSocket 连接",
+                         "Cannot join. Check HTTPS and WebSocket access to hub.teneva.ai.")
+        case "mesh-failed":
+            return label("联机组件运行异常，将自动重试", "Network helper failed. Retrying automatically.")
+        case "mesh-disconnected":
+            return label("联机已断开，将自动重连", "Disconnected. Reconnecting automatically.")
+        default:
+            return label("请检查网络连接和账户状态", "Check your network and account")
         }
     }
 
@@ -2071,7 +2177,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         } else if inbox?.tailnetError == true {
             status = label("状态异常", "Unavailable")
-            detail = label("请检查网络连接和账户状态", "Check your network and account")
+            detail = networkProblem(inbox?.tailnetIssue)
         } else if inbox?.tailnetConfigured == false {
             status = label("正在连接", "Connecting")
         } else if inbox?.tailnetConfigured != true {
@@ -2088,6 +2194,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             status = label("正在检查节点…", "Checking nodes…")
             detail = label("正在确认同组电脑", "Checking other computers in this group")
+        }
+        if let failure = hubPollFailure, hubAccount != nil, inbox?.tailnetError != true {
+            detail = [detail, failure].compactMap { $0 }.joined(separator: " · ")
         }
         let title = "Teneva Hub" + " · " + status
         if entry.title != title { entry.title = title }
@@ -2157,7 +2266,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .codexDesktop:
                 hint = installation.codexApp == nil
                     ? nil
-                    : label("更改后需要重新打开 ChatGPT", "Reopen ChatGPT after changing this setting")
+                    : label("未连接时请选择启用并立即重启 ChatGPT", "If disconnected, choose Enable and restart ChatGPT now")
             case .claude: hint = nil
             case .dsh: hint = label("需在 dsh profile 中加载 hooks 桥接", "Requires the hooks bridge in the dsh profile")
             case .workbuddy: hint = label("命令审批请回 WorkBuddy 确认", "Confirm command approvals in WorkBuddy")
@@ -2184,7 +2293,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             state = inbox?.agentIntegrations?[agent.rawValue].flatMap(IntegrationStatus.init(rawValue:)) ?? .unavailable
             ready = inbox?.canManageIntegrations == true && !updatingHookAgents.contains(agent)
         }
-        let status = agent == .codex && state == .enabled ? codexHookSummary() : integrationStatusLabel(state)
+        var status = agent == .codex && state == .enabled ? codexHookSummary() : integrationStatusLabel(state)
+        if agent == .codexDesktop, let dock = codexDockStatus {
+            if dock.bridgeRunning == true {
+                status = dock.dockOverrideActive ? label("已连接", "Connected") : label("重启后停用", "Disable on restart")
+            } else if dock.dockOverrideActive {
+                status = dock.bridgeRunning == false ? label("已配置，未连接", "Configured, disconnected")
+                                                     : label("已配置，连接未知", "Configured, connection unknown")
+            }
+        }
         row.title = "\(integrationTitle(agent)) · \(status)"
         if agent == .codex, let options = row.submenu {
             options.item(withTag: 1)?.title = "Stop · " + hookTrustLabel(codexHookStatus?.stop)
@@ -2395,14 +2512,24 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 restart.addButton(withTitle: label("稍后重开", "Reopen Later"))
                 restart.addButton(withTitle: label("现在重启", "Restart Now"))
 
-                if DialogDock.run(restart) == .alertSecondButtonReturn { try await restartCodex(app: app) }
+                if DialogDock.run(restart) == .alertSecondButtonReturn { try await restartCodex(app: app, enabled: enabled) }
             } catch {
                 showAlert(label("无法完成 Codex 设置", "Could not complete Codex setup"), error.localizedDescription)
             }
         }
     }
 
-    private func restartCodex(app: URL) async throws {
+    private func restartCodex(app: URL, enabled: Bool) async throws {
+        let launch = NSWorkspace.OpenConfiguration()
+        if enabled {
+            guard let dock = codexDockStatus, dock.dockOverrideActive,
+                  FileManager.default.isExecutableFile(atPath: dock.shim) else {
+                showAlert(label("双端审批未连接", "Desktop approvals disconnected"),
+                          label("请重新启用双端审批。", "Enable desktop approvals again."))
+                return
+            }
+            launch.environment = ["CODEX_CLI_PATH": dock.shim]
+        }
         let bundle = app.resolvingSymlinksInPath().standardizedFileURL
         let running = NSWorkspace.shared.runningApplications.filter {
             $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path == bundle.path
@@ -2410,7 +2537,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for application in running { _ = application.terminate() }
         for _ in 0..<60 {
             if running.allSatisfy({ $0.isTerminated || (kill($0.processIdentifier, 0) == -1 && errno == ESRCH) }) {
-                _ = try await NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
+                _ = try await NSWorkspace.shared.openApplication(at: app, configuration: launch)
                 return
             }
             try await Task.sleep(nanoseconds: 250_000_000)
@@ -2609,16 +2736,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defer { downloadingFirmware = false; redraw() }
             do {
                 let bundle = try package(board)
-                guard let repository = installation.repository.flatMap(UpdateRepository.init(rawValue:)),
-                      let revision = installation.revision,
-                      revision.range(of: #"^[0-9a-f]{40}\z"#, options: .regularExpression) != nil else {
+                if let repository = installation.repository, repository != UpdateRepository.smart.rawValue {
                     throw URLError(.badURL)
                 }
                 try await bundle.restore { file in
-                    try await self.fetchUpdateMetadata(repository, "releases/\(revision)/\(file)", accept: "*/*")
+                    let path = try bundle.repairPath(file, revision: self.installation.revision)
+                    return try await self.fetchUpdateMetadata(.smart, path, accept: "*/*")
                 }
                 guide.downloaded(bundle.ready)
-            } catch { guide.downloaded(false) }
+            } catch { guide.downloaded(false, failure: error as? UpdateFetchFailure) }
         }
     }
 

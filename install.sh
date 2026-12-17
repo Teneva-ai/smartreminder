@@ -25,6 +25,7 @@ refresh_codex_hooks=false
 init_tailnet=false
 autostart=true
 flash=false
+check_env=false
 board=
 flash_port=
 flash_baud=
@@ -39,8 +40,8 @@ agents=()
 auto_workbuddy=false
 say() { if [[ "$lang" == en ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
 usage() {
-  say '用法：bash install.sh [--agent codex|claude|dsh|workbuddy] [--ref REF] [--flash [--board waveshare-amoled-2.16|folotoy-passport] [--port DEVICE] [--baud RATE]] [--menu-bar|--no-menu-bar] [--skip-hooks] [--refresh-codex-hooks] [--no-pair] [--init-tailnet] [--no-autostart] [--lang zh|en]' \
-      'Usage: bash install.sh [--agent codex|claude|dsh|workbuddy] [--ref REF] [--flash [--board waveshare-amoled-2.16|folotoy-passport] [--port DEVICE] [--baud RATE]] [--menu-bar|--no-menu-bar] [--skip-hooks] [--refresh-codex-hooks] [--no-pair] [--init-tailnet] [--no-autostart] [--lang zh|en]'
+  say '用法：bash install.sh [--check-env] [--agent codex|claude|dsh|workbuddy] [--ref REF] [--flash [--board waveshare-amoled-2.16|folotoy-passport] [--port DEVICE] [--baud RATE]] [--menu-bar|--no-menu-bar] [--skip-hooks] [--refresh-codex-hooks] [--no-pair] [--init-tailnet] [--no-autostart] [--lang zh|en]' \
+      'Usage: bash install.sh [--check-env] [--agent codex|claude|dsh|workbuddy] [--ref REF] [--flash [--board waveshare-amoled-2.16|folotoy-passport] [--port DEVICE] [--baud RATE]] [--menu-bar|--no-menu-bar] [--skip-hooks] [--refresh-codex-hooks] [--no-pair] [--init-tailnet] [--no-autostart] [--lang zh|en]'
 }
 while (( $# )); do
   case "$1" in
@@ -58,6 +59,7 @@ while (( $# )); do
       if [[ ! ${2:-} =~ ^[A-Za-z0-9._/-]+$ || $2 == *..* || $2 == /* ]]; then usage >&2; exit 2; fi
       ref=$2; use_checkout=false
       shift 2;;
+    --check-env) check_env=true; shift;;
     --flash) flash=true; shift;;
     --board)
       case "${2:-}" in waveshare-amoled-2.16|folotoy-passport) board=$2;; *) usage >&2; exit 2;; esac
@@ -85,32 +87,85 @@ fi
 repo=${repo:-$publisher}
 
 case "$platform" in Darwin|Linux) ;; *) say '目前安装脚本支持 macOS 和 Linux。' 'The installer supports macOS and Linux.' >&2; exit 1;; esac
+# GUI updates and fresh shells may lack the package manager directories.
+export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+require_tool() {
+  command -v "$1" >/dev/null || {
+    say "缺少 ${1}，请安装后重试。" "Missing $1. Install it and retry." >&2
+    exit 1
+  }
+}
 command -v node >/dev/null && node -e 'process.exit(+process.versions.node.split(".")[0] < 18 ? 1 : 0)' || {
-  say '请先安装 Node.js 18 或更新版本。' 'Install Node.js 18 or newer first.' >&2
+  say '请安装或升级到 Node.js 18 或更新版本，再重新运行安装器。' 'Install or update to Node.js 18 or newer, then rerun the installer.' >&2
   exit 1
 }
+source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+install_dir="${AGENTREMINDER_HOME:-"$HOME/.agentreminder"}/app"
+download=false
+if ! "$use_checkout" || [[ ! -f "$source_dir/host/agentreminder.js" || "$source_dir" == "$install_dir" ]]; then
+  download=true
+  require_tool curl
+  require_tool tar
+fi
 if "$menu_bar"; then
   if [[ "$platform" != Darwin ]] || (( $(sw_vers -productVersion | cut -d. -f1) < 13 )) ||
-     ! xcrun --find swiftc >/dev/null 2>&1; then
-    say '菜单栏应用需要 macOS 13 或更新版本及 Xcode 命令行工具。仅安装后台程序可加 --no-menu-bar。' \
-        'The menu bar app requires macOS 13 or later and Xcode Command Line Tools. For a headless install, add --no-menu-bar.' >&2
+     ! xcrun --sdk macosx --show-sdk-path >/dev/null 2>&1 || ! xcrun swiftc --version >/dev/null 2>&1; then
+    say '菜单栏应用需要 macOS 13 或更新版本及可用的 Xcode 命令行工具。请运行 xcode-select --install 或更新工具。仅安装后台程序可加 --no-menu-bar。' \
+        'The menu bar app requires macOS 13 or later and working Xcode Command Line Tools. Run xcode-select --install or update the tools. For a headless install, add --no-menu-bar.' >&2
     exit 1
   fi
+  for tool in plutil ditto open shasum; do require_tool "$tool"; done
 fi
+if [[ "$platform" == Darwin ]]; then
+  case "$(uname -m)" in
+    arm64) mesh_arch=arm64 ;;
+    x86_64) mesh_arch=amd64 ;;
+    *) say '本机架构不支持内置联机组件。' 'Unsupported Mac architecture for embedded networking.' >&2; exit 1 ;;
+  esac
+  require_tool codesign
+fi
+mesh_error() {
+  say "内置联机组件 smart-mesh ($mesh_arch) 缺失、损坏或无法签名，请重新获取完整安装包。" \
+      "The embedded smart-mesh component ($mesh_arch) is missing, damaged or could not be signed. Download the complete installer again." >&2
+  exit 1
+}
+# The same preflight runs for a local checkout and a downloaded package.
+# The optional output is always inside the private staging directory.
+unpack_mesh() {
+  node -e 'const fs = require("node:fs");
+    const b = require("node:zlib").gunzipSync(fs.readFileSync(process.argv[1]), { maxOutputLength: 128 << 20 });
+    const cpu = process.argv[2] === "arm64" ? 0x0100000c : 0x01000007;
+    if (b.length < 32 || b.readUInt32LE(0) !== 0xfeedfacf || b.readUInt32LE(4) !== cpu) process.exit(1);
+    if (process.argv[3]) fs.writeFileSync(process.argv[3], b, { mode: 0o700, flag: "wx" })' \
+    "$source_dir/host/tsnet/darwin-$mesh_arch.gz" "$mesh_arch" "$@" 2>/dev/null || mesh_error
+}
 if "$init_tailnet" && ! "$menu_bar"; then
   say '--init-tailnet 需要 macOS 菜单栏应用。' '--init-tailnet requires the macOS menu bar app.' >&2
   exit 2
 fi
-if "$flash" || "$menu_bar"; then
-  command -v python3 >/dev/null && python3 -c "import hashlib, venv" || { say '刷机需要 Python 3。' 'Flashing requires Python 3.' >&2; exit 1; }
+python=$(command -v python3 || true)
+if "$flash"; then
+  python=${AGENTREMINDER_BOOTSTRAP_PYTHON:-$python}
+  if [[ -z "$python" ]] || ! "$python" -c 'import hashlib, venv' 2>/dev/null; then
+    say '刷机需要带 venv 的 Python 3。' 'Flashing requires Python 3 with venv.' >&2
+    exit 1
+  fi
 fi
 if ! "$flash" && [[ -n "$board$flash_port$flash_baud" ]]; then
   usage >&2
   exit 2
 fi
 
-# Native Claude Code installs here even before a shell has added it to PATH.
-export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+if "$check_env"; then
+  if [[ "$platform" == Darwin ]] && ! "$download"; then
+    unpack_mesh
+  fi
+  say '当前安装模式的环境检查通过。' 'Prerequisites for the selected installation mode passed.'
+  if "$menu_bar" && ! "$flash"; then
+    say '仅实际刷机时需要 Python 3 和 venv。' 'Writing device firmware also requires Python 3 with venv.'
+  fi
+  exit 0
+fi
 if "$install_hooks" && (( ${#agents[@]} == 0 )); then
   if command -v codex >/dev/null || [[ -n ${CODEX_HOME:-} || -d "$HOME/.codex" ||
     -x "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex" ||
@@ -122,7 +177,6 @@ if "$install_hooks" && (( ${#agents[@]} == 0 )); then
   fi
 fi
 
-install_dir="${AGENTREMINDER_HOME:-"$HOME/.agentreminder"}/app"
 mkdir -p "$install_dir/host/tools" "$install_dir/integrations/dsh"
 stage="$(mktemp -d "$install_dir/.install.XXXXXXXX")"
 menu_stage=
@@ -148,7 +202,6 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
-source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 sha=
 files=(uninstall.sh host/uninstall.js host/agentreminder.js host/bluetooth.js host/codex-approval-proxy.js host/codex-approval-cli host/open-codex.sh host/configure-codex-dock.js
   host/tools/hardware-check.js integrations/dsh/cordis.patch.yml)
@@ -181,11 +234,36 @@ if [[ "$platform" == Darwin ]]; then
 fi
 # The old and new menu both pass a full SHA. Only interactive branch/tag
 # installs need to spend a REST request resolving a ref.
-if ! "$use_checkout" || [[ ! -f "$source_dir/host/agentreminder.js" || "$source_dir" == "$install_dir" ]]; then
-  options=(-q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 12 --max-time 120 --retry 2)
+if "$download"; then
+  # Only pass a host and an error number to the terminal and the bell log.
+  network_error() {
+    say "下载失败（${1}，curl ${2}）。请检查网络或代理后重试。" \
+        "Download failed ($1, curl $2). Check your network or proxy and retry." >&2
+  }
+  # curl cannot rewind a pipe after a failed transfer. Keep each response separate.
+  fetch() {
+    local url=${!#} host attempt status
+    host=${url#https://}
+    host=${host%%/*}
+    for attempt in 1 2 3; do
+      if curl "$@" > "$stage/response" 2>/dev/null; then
+        cat "$stage/response"
+        return
+      else
+        status=$?
+      fi
+      case "$status" in
+        6|7|18|22|28|35|52|55|56|92) (( attempt == 3 )) && break; sleep "$attempt";;
+        *) break;;
+      esac
+    done
+    network_error "$host" "$status"
+    return "$status"
+  }
+  options=(-q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 12 --max-time 120)
   sha=$ref
   if [[ ! $sha =~ ^[a-f0-9]{40}$ ]]; then
-    sha=$(curl "${options[@]}" --max-redirs 0 -H 'Accept: application/vnd.github.sha' \
+    sha=$(fetch "${options[@]}" --max-redirs 0 -H 'Accept: application/vnd.github.sha' \
       "https://api.github.com/repos/$repo/commits/$ref")
     [[ $sha =~ ^[a-f0-9]{40}$ ]] || exit 1
   fi
@@ -200,9 +278,10 @@ if ! "$use_checkout" || [[ ! -f "$source_dir/host/agentreminder.js" || "$source_
       verified=false
       for attempt in 1 2 3; do
         : > "$stage/part"
-        if curl -q -fsSL --proto '=https' --max-redirs 0 --connect-timeout 15 --max-time 900 \
-             --max-filesize 8388608 -o "$stage/part" "https://updates.teneva.ai/v1/objects/$part.bin" &&
-           node -e 'const b=require("node:fs").readFileSync(process.argv[1]);
+        status=0
+        curl -q -fsSL --proto '=https' --max-redirs 0 --connect-timeout 15 --max-time 900 \
+             --max-filesize 8388608 -o "$stage/part" "https://updates.teneva.ai/v1/objects/$part.bin" 2>/dev/null || status=$?
+        if (( status == 0 )) && node -e 'const b=require("node:fs").readFileSync(process.argv[1]);
              process.exit(b.length > 0 && b.length <= 8388608 &&
                require("node:crypto").createHash("sha256").update(b).digest("hex") === process.argv[2] ? 0 : 1)' "$stage/part" "$part"; then
           verified=true
@@ -210,19 +289,27 @@ if ! "$use_checkout" || [[ ! -f "$source_dir/host/agentreminder.js" || "$source_
         fi
         if (( attempt < 3 )); then sleep "$attempt"; fi
       done
-      "$verified" || { echo 'Update chunk unavailable or corrupt.' >&2; exit 1; }
+      if ! "$verified"; then
+        if (( status != 0 )); then
+          network_error updates.teneva.ai "$status"
+          exit "$status"
+        fi
+        say '来自 updates.teneva.ai 的更新分块校验失败。' 'Update chunk verification failed for updates.teneva.ai.' >&2
+        exit 1
+      fi
       cat "$stage/part" >> "$stage/package.tar"
     done
   else
     # Authenticate the package against the selected commit, independently
     # of the mutable Release assets. Never take a download URL from metadata.
-    curl "${options[@]}" --max-redirs 0 --max-filesize 512 \
+    fetch "${options[@]}" --max-redirs 0 --max-filesize 512 \
       "https://raw.githubusercontent.com/$repo/$sha/release-package.sha256" > "$stage/checksum"
     record=$(cat "$stage/checksum")
     pattern='^([0-9a-f]{64})  (AgentReminder-([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})-([0-9a-f]{12})\.tar)$'
     if [[ ! $record =~ $pattern ]]; then echo 'Invalid release-package.sha256' >&2; exit 1; fi
     digest=${BASH_REMATCH[1]}
-    asset=${BASH_REMATCH[2]}
+    # The catalog retains the old client spelling. Both assets have the pinned digest.
+    asset=${BASH_REMATCH[2]/#AgentReminder-/SmartReminder-}
     version=${BASH_REMATCH[3]}
     prefix=${BASH_REMATCH[4]}
     if [[ ${digest:0:12} != "$prefix" || ( -n "$expected_version" && $version != "$expected_version" ) ]]; then
@@ -233,13 +320,13 @@ if ! "$use_checkout" || [[ ! -f "$source_dir/host/agentreminder.js" || "$source_
       local url=$1 output=$2 redirect
       # Release assets normally redirect to a signed GitHub CDN URL. Do not
       # follow arbitrary redirects or send any GitHub credentials.
-      redirect=$(curl -q -fsS --proto '=https' --connect-timeout 12 --max-time 900 --retry 2 \
+      redirect=$(fetch -q -fsS --proto '=https' --connect-timeout 12 --max-time 900 \
         --max-filesize 67108864 -o "$output" -w '%{redirect_url}' "$url") || return 1
       case "$redirect" in
         '') return 0;;
         https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*)
-          curl "${options[@]}" --max-redirs 0 --max-filesize 67108864 --max-time 900 -o "$output" "$redirect";;
-        *) return 1;;
+          fetch "${options[@]}" --max-redirs 0 --max-filesize 67108864 --max-time 900 -o "$output" "$redirect";;
+        *) say 'github.com 返回了不受支持的下载地址。' 'Unsupported download redirect from github.com.' >&2; return 1;;
       esac
     }
     if ! download_package "https://github.com/$repo/releases/download/v$version/$asset" "$stage/package.tar"; then
@@ -281,14 +368,9 @@ for module in tailnet workbuddy codex-hooks codex-voice voice-history wifi; do
   fi
 done
 if [[ "$platform" == Darwin ]] && grep -Fq 'tailnet.watchAccount(' "$stage/host/agentreminder.js"; then
-  case "$(uname -m)" in
-    arm64) mesh_arch=arm64 ;;
-    x86_64) mesh_arch=amd64 ;;
-    *) echo 'Unsupported Mac architecture' >&2; exit 1 ;;
-  esac
-  gzip -dc "$source_dir/host/tsnet/darwin-$mesh_arch.gz" > "$stage/host/smart-mesh"
-  chmod 700 "$stage/host/smart-mesh"
-  codesign --force --sign - "$stage/host/smart-mesh"
+  mesh="$stage/host/smart-mesh"
+  unpack_mesh "$mesh"
+  codesign --force --sign - "$mesh" && codesign --verify --strict "$mesh" || mesh_error
   files+=(host/smart-mesh)
 fi
 if "$auto_workbuddy" && [[ -f "$stage/host/workbuddy.js" ]]; then agents+=(workbuddy); fi
@@ -398,8 +480,12 @@ JS
           proceed=$(say '安装更新' 'Install update')
           choice=$(osascript - "SmartReminder $previous_version → $next_version" "$changes" "$later" "$proceed" <<'APPLESCRIPT'
 on run argv
-  set answer to display dialog (item 2 of argv) with title (item 1 of argv) buttons {item 3 of argv, item 4 of argv} default button 1
-  return button returned of answer
+  try
+    set answer to display dialog (item 2 of argv) with title (item 1 of argv) buttons {item 3 of argv, item 4 of argv} default button 2 cancel button 1
+    return button returned of answer
+  on error number -128
+    return item 3 of argv
+  end try
 end run
 APPLESCRIPT
 )
@@ -462,7 +548,7 @@ APPLESCRIPT
      [[ -z "$checkout_changes" ]]; then
     installed_revision="$(git -C "$source_dir" rev-parse HEAD 2>/dev/null || true)"
   fi
-  node - "$(cd "$install_dir" && pwd -P)" "$lang" "$(command -v node)" "$(command -v python3)" "$installed_revision" "$signing_identity" "$repo" "$previous_version" > "$menu_contents/Resources/Installation.json" <<'JS'
+  node - "$(cd "$install_dir" && pwd -P)" "$lang" "$(command -v node)" "$python" "$installed_revision" "$signing_identity" "$repo" "$previous_version" > "$menu_contents/Resources/Installation.json" <<'JS'
 const path = require('node:path');
 const [installDir, language, node, python, revision, signingIdentity, repository, previousVersion] = process.argv.slice(2);
 console.log(JSON.stringify({
@@ -470,7 +556,7 @@ console.log(JSON.stringify({
   // Preserve stable package-manager links across upgrades.
   node: ['/opt/homebrew/bin/node', '/usr/local/bin/node'].includes(node)
     && require('node:fs').realpathSync(node) === process.execPath ? node : process.execPath,
-  python: path.resolve(python), statePath: path.resolve(installDir, '..'), language,
+  ...(python ? { python: path.resolve(python) } : {}), statePath: path.resolve(installDir, '..'), language,
   ...(previousVersion ? { previousVersion } : {}),
   ...(signingIdentity ? { signingIdentity } : {}),
   ...(/^[a-f0-9]{40}$/.test(revision) ? { revision, repository } : {}),
@@ -537,7 +623,7 @@ run_host() {
 supports_codex_hook_status=false
 if grep -Fq "case 'codex-hook-status':" "$host"; then supports_codex_hook_status=true; fi
 if "$install_hooks"; then
-  for agent in "${agents[@]}"; do
+  for agent in ${agents[@]+"${agents[@]}"}; do
     if [[ "$agent" == codex ]] && "$supports_codex_hook_status"; then
       AGENTREMINDER_LANG="$lang" node "$host" install codex
     else
@@ -580,7 +666,7 @@ if "$menu_bar"; then
           'The updated menu bar app could not start. The previous app was restored.' >&2
       exit 1
     fi
-    say "未能自动启动菜单栏应用。登录 macOS 桌面后打开 $menu_path。" \
+    say "未能自动启动菜单栏应用。登录 macOS 桌面后打开 ${menu_path}。" \
         "The menu bar app could not open automatically. After signing in to macOS, open $menu_path." >&2
     exit 1
   fi

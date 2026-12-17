@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-17 · Release names and keyboard actions
+
+**Accepted.** Publish a SmartReminder service tar and two SmartReminder firmware ZIPs. Clients through 0.6.2 validate an exact AgentReminder tar name in `release-package.sha256`. Keep that catalog record and a byte-identical GitHub alias. Verify both digests. Keep the bundle ID, installed path, hook commands, update protocol and repair filenames stable.
+
+Return selects the update or setup action and Escape defers it. The last firmware write confirmation and device-side pairing confirmation stay separate. Approval decisions never inherit these keyboard shortcuts.
+
 > Purpose: preserve why consequential choices were made so future contributors do not repeatedly reopen settled questions. ChatGPT should help compare options and draft entries. Codex should read relevant entries before changing architecture or contracts and append an entry when a new durable decision is accepted. Never rewrite history; mark superseded entries and link to the replacement.
 
 ## Status vocabulary
@@ -769,3 +775,17 @@ Use the candidate service and its menu to update paired devices during hardware 
 Accepted. Use English as the default for new installations and unqualified document paths. Preserve Chinese documentation and independent settings per Mac and board. Keep the Mac preference in app/language outside the signed bundle. Use the prior installation language for migration. Boards with a prior pairing or saved display settings retain Chinese. Persist a new board’s initial language before pairing.
 
 PR checks run with read access. Only an explicit main-branch run after recorded acceptance may stage a draft. Keep signing keys and Cloudflare deployment on the publisher’s Mac. Verify public assets anonymously after publication. Manual upgrades on real hardware remain required before merge.
+
+## 2026-12-17 · Give Codex automatic review the first decision
+
+The pre-prompt hook must yield to Codex automatic review. Mirror supported native requests through the desktop bridge and keep native decisions available during device delivery. A missing bridge must not hold up a desktop configured for mirroring. Preserve the user's reviewer policy. Only an explicit approval grants permission.
+
+## 2026-12-17 · Approval input belongs to one visible request
+
+A highlighted middle control indicates a press only. Require a short release on the same visible card before approval. Discard ambiguous input, long holds and presses carried over from another card. Preserve the independent voice, scrolling and wake gestures.
+
+## 2026-12-17 · Public installation parity
+
+Compare the release artifact with the checkout in isolated homes before staging a draft. Require Python with venv at firmware write time. Keep installation and offline image verification independent of Python. Preserve revision-pinned repairs and publish identical firmware bytes by SHA-256 for installations without Git metadata. Only the signed app’s own manifest can authorize repaired files. Client updates keep their existing signatures and downgrade checks.
+
+Keep tsnet self-contained in the Mac installer. Verify both architectures against the pinned SDK and exercise the installed helper with a loopback proxy that rejects the Hub connection. Report the failing host and a short fault category. Keep raw helper output, credentials and signed download URLs out of user messages. Only show session handoff failures when enrollment is confirmed.

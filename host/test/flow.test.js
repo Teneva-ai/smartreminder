@@ -42,7 +42,7 @@ test('real hook processes → daemon → TCP device → agent-compatible JSON', 
   const wifiPort = await listen(device);
   const temp = net.createServer(); const httpPort = await listen(temp); await new Promise(r => temp.close(r));
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ httpPort, usb: { enabled: false }, wifi: { enabled: true, hosts: ['127.0.0.1'], port: wifiPort } }));
-  const env = { ...process.env, AGENTREMINDER_HOME: home };
+  const env = { ...process.env, AGENTREMINDER_HOME: home, CODEX_HOME: home };
   delete env.AGENTREMINDER_CODEX_DUAL_APPROVAL;
   const daemon = spawn(process.execPath, [host, 'daemon'], { env, stdio: 'ignore' });
   t.after(() => { daemon.kill(); for (const sock of sockets) sock.destroy(); device.close(); fs.rmSync(home, { recursive: true, force: true }); });
@@ -72,6 +72,14 @@ test('real hook processes → daemon → TCP device → agent-compatible JSON', 
     assert.equal(received.filter(m => m.t === 'notify').at(-1).project, '项目');
     assert.equal(received.filter(m => m.t === 'notify').at(-1).host, relayHost);
   }
+
+  const beforeReview = received.filter(m => m.t === 'approval').length;
+  fs.writeFileSync(path.join(home, 'config.toml'), 'approvals_reviewer = "auto_review"');
+  decision = 'allow';
+  assert.equal(await hook('codex', 'permission', { tool_name: 'Bash', tool_input: { command: 'echo fixture' } }), '');
+  assert.equal(received.filter(m => m.t === 'approval').length, beforeReview);
+  assert.equal((await inbox()).approvals.length, 0);
+  fs.unlinkSync(path.join(home, 'config.toml'));
 
   const foreignHostStatus = await new Promise((resolve, reject) => {
     http.get({ host: '127.0.0.1', port: httpPort, path: '/inbox', headers: { Host: 'example.test' } }, response => {
@@ -227,7 +235,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     body: JSON.stringify({ id, decision }),
   });
   assert.equal((await menuInbox()).canResolveApprovals, true);
-  assert.equal((await menuInbox()).serviceVersion, '0.6.4');
+  assert.equal((await menuInbox()).serviceVersion, '0.6.5');
   const setVoice = (enabled, headers, peers) => fetch(new URL('/codex-voice', menuURL), {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify({ enabled, peers }),

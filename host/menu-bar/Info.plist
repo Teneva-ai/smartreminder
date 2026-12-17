@@ -10,33 +10,33 @@
   <key>CFBundleDisplayName</key><string>SmartReminder</string>
   <key>CFBundleExecutable</key><string>AgentReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>51</string>
-  <key>CFBundleShortVersionString</key><string>0.6.4</string>
+  <key>CFBundleVersion</key><string>52</string>
+  <key>CFBundleShortVersionString</key><string>0.6.5</string>
   <key>AgentReminderUpdateProtocol</key><string>1</string>
   <key>AgentReminderFirmwareVersions</key>
   <dict>
-    <key>waveshare-amoled-2.16</key><string>0.3.37</string>
-    <key>folotoy-passport</key><string>0.3.52</string>
+    <key>waveshare-amoled-2.16</key><string>0.3.38</string>
+    <key>folotoy-passport</key><string>0.3.53</string>
   </dict>
   <key>SmartReminderChanges</key>
   <dict>
     <key>service</key>
     <dict>
-      <key>version</key><string>0.6.4</string>
-      <key>zh</key><string>在「设置 → 语言」切换英文或简体中文。新安装默认英文。设备需单独升级固件，在各自的设置里选择语言。本机 Codex 语音回复仍需手动开启。</string>
-      <key>en</key><string>Choose English or Simplified Chinese in Settings → Language. New installs use English. Each device has its own language setting after a separate firmware update. Local Codex voice replies remain opt-in.</string>
+      <key>version</key><string>0.6.5</string>
+      <key>zh</key><string>Codex 先自动审核，需人工确认时可在已连接的窗口、铃铛或设备上处理，一处决定后同步撤卡。改善联机重连和菜单响应，下载出错时显示域名。可在「设置 → 关于」回看说明。两款设备需单独升级固件。</string>
+      <key>en</key><string>Codex reviews requests first. When a decision is needed, use the connected window, bell or either board. One decision clears all prompts. Faster reconnects, a more responsive menu and download errors that name the host. See Settings → About. Update each board separately.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>
-      <key>version</key><string>0.3.52</string>
-      <key>zh</key><string>「设置 → 语言」可切换英文或中文。已配对设备升级后保留中文，新设备默认英文。语音仍可按住录制最长 30 秒，松开发送。</string>
-      <key>en</key><string>Choose English or Chinese under Settings → Language. Paired devices keep Chinese on upgrade. New devices start in English. Hold to record up to 30 seconds and release to send.</string>
+      <key>version</key><string>0.3.53</string>
+      <key>zh</key><string>短按中键，松手同意。按下时显示蓝色边框，松手响应更快。长按和跨卡按压无效。</string>
+      <key>en</key><string>Short press and release middle to allow. A blue outline shows the press. Faster release, with long holds and presses across cards ignored.</string>
     </dict>
     <key>waveshare-amoled-2.16</key>
     <dict>
-      <key>version</key><string>0.3.37</string>
-      <key>zh</key><string>按键或触屏进入「设置 → 语言」切换英文或中文。已配对设备保留中文，新设备默认英文。配对和审批仍按中键同意。</string>
-      <key>en</key><string>Choose English or Chinese under Settings → Language using touch or buttons. Paired devices keep Chinese. New devices start in English. The middle button still confirms pairing and approvals.</string>
+      <key>version</key><string>0.3.38</string>
+      <key>zh</key><string>短按中键 PWR 松手同意，或轻点同意。按下显示蓝色边框。长按、滑出和触屏按键冲突不批准。</string>
+      <key>en</key><string>Short press and release PWR or tap Allow. A blue outline shows the press. Long holds, slides off and mixed inputs cannot approve.</string>
     </dict>
   </dict>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

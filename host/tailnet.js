@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
+const { setTimeout: sleep } = require('node:timers/promises');
 const { spawn, execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const crypto = require('node:crypto');
@@ -19,6 +20,8 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const DISMISSAL_LIMIT = 100;
 // Relayed paths can take several seconds per round trip. Delivery includes the probe.
 const PROBE_TIMEOUT_MS = 6000;
+const COUNT_REFRESH_MS = 30000 - PROBE_TIMEOUT_MS - 2000;
+const JOIN_RETRY_MS = [750, 1500, 3000, 5000];
 const DELIVERY_TIMEOUT_MS = 12000;
 
 function notificationIds(ids) {
@@ -114,7 +117,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
   const peerDismissalVersions = new Map();
   let dismissalVersion = 0, syncingDismissals = false, dismissalTimer;
   let listening = false, closed = false, refreshing = false, timer, discoveryError;
-  let nodeSnapshot, nodeCheck;
+  let nodeSnapshot, nodeCheck, probeController;
   const secret = Buffer.from(key, 'hex');
   const mac = (scope, from, to, data) => crypto.createHmac('sha256', secret)
     .update(`${scope}:${from}:${to}:`).update(data).digest('hex');
@@ -165,25 +168,50 @@ function createMesh(config, hub, log, discover = discoverPeers) {
     return age >= 0 && age < maxAge ? nodeSnapshot.count : null;
   }
 
+  function resetNodeCheck() {
+    probeController?.abort();
+    probeController = nodeCheck = nodeSnapshot = undefined;
+  }
+
   function checkNodes() {
-    // Renew shortly before expiry so an open menu need not blink between checks.
-    if (closed || !listening || discoveryError || nodeCount(30000 - PROBE_TIMEOUT_MS - 2000) !== null) return;
+    if (closed || !listening || discoveryError || !peers.length) return;
     if (nodeCheck) return nodeCheck;
-    const targets = peers.values();
-    const source = peers;
-    let count = 1;
-    async function worker() {
-      for (const peer of targets) {
-        if (closed || !listening || source !== peers || discoveryError) return;
-        try {
-          if (await authenticate(peer)) count++;
-        } catch { /* A Tailscale candidate may not run AgentReminder. */ }
-      }
-    }
-    nodeCheck = Promise.all(Array.from({ length: Math.min(peers.length, 12) }, worker)).then(() => {
-      if (!closed && listening && source === peers && !discoveryError) nodeSnapshot = { time: Date.now(), count };
-    }).finally(() => { nodeCheck = undefined; });
+    if (nodeCount(COUNT_REFRESH_MS) !== null) return;
+    const controller = new AbortController();
+    probeController = controller;
+    nodeCheck = probeNodes(controller.signal).finally(() => {
+      if (probeController === controller) probeController = nodeCheck = undefined;
+    });
     return nodeCheck;
+  }
+
+  async function probeNodes(signal) {
+    // tsnet may see a peer before that peer has received our address. Retry
+    // only missing proofs, without prolonging the lifetime of earlier ones.
+    let pending = peers;
+    let firstResult;
+    for (let round = 0; !signal.aborted; round++) {
+      const targets = pending.values();
+      const missing = [];
+      async function worker() {
+        for (const peer of targets) {
+          if (signal.aborted) return;
+          try {
+            if (await authenticate(peer, signal)) continue;
+          } catch { /* The peer may not have a listener yet. */ }
+          missing.push(peer);
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(pending.length, 12) }, worker));
+      if (signal.aborted) return;
+      firstResult ??= Date.now();
+      nodeSnapshot = { time: firstResult, count: 1 + peers.length - missing.length };
+      const delay = JOIN_RETRY_MS[round];
+      if (!bridge || !missing.length || !delay ||
+          Date.now() - firstResult + delay >= COUNT_REFRESH_MS) return;
+      pending = missing;
+      await sleep(delay, undefined, { ref: false, signal }).catch(() => {});
+    }
   }
 
   async function post(peer, card, timeoutMs, signal) {
@@ -331,8 +359,13 @@ function createMesh(config, hub, log, discover = discoverPeers) {
   function refreshVoice() {
     if ([...hub.deviceMessages.values()].some(note => hub.voice.routes.has(note))) hub.refreshVoice();
   }
-  server.on('listening', () => { listening = true; log('Tailnet listener ready', listen, port); refreshVoice(); });
-  server.on('close', () => { listening = false; nodeSnapshot = undefined; });
+  server.on('listening', () => {
+    listening = true;
+    log('Tailnet listener ready', listen, port);
+    refreshVoice();
+    if (bridge) void checkNodes();
+  });
+  server.on('close', () => { listening = false; resetNodeCheck(); });
 
   function stopListener() {
     return new Promise(resolve => {
@@ -355,7 +388,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
           peers.some(peer => !discovered.has(peerKey(peer)))) {
         peers = candidates;
         if (listening) refreshVoice();
-        nodeSnapshot = undefined;
+        resetNodeCheck();
       }
       listen = next.listen;
       for (const id of peerDismissalVersions.keys()) {
@@ -366,11 +399,14 @@ function createMesh(config, hub, log, discover = discoverPeers) {
         if (bridge) server.listen(bridge + '/in');
         else server.listen(port, listen);
       }
-      else if (listen) void syncDismissals();
+      else if (listen) {
+        if (bridge && !nodeSnapshot) void checkNodes();
+        void syncDismissals();
+      }
     } catch (error) {
       if (error.message !== discoveryError) log('Tailnet discovery error', error.message);
       discoveryError = error.message;
-      nodeSnapshot = undefined;
+      resetNodeCheck();
     } finally { refreshing = false; }
   }
 
@@ -403,6 +439,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
     },
     async close() {
       closed = true;
+      resetNodeCheck();
       tickets.clear();
       receipts.clear();
       if (hub.voice.mesh === voiceTransport) {
@@ -488,6 +525,18 @@ function createMesh(config, hub, log, discover = discoverPeers) {
   };
 }
 
+// Map only known helper messages to public diagnostics. Never forward stderr,
+// which can contain paths, connection details or credentials.
+function networkIssue(line) {
+  if (line === 'hub unavailable') return 'hub-unavailable';
+  if (line === 'invalid session' || /^hub status (401|403)$/.test(line)) return 'hub-session';
+  if (line === 'hub status 429') return 'hub-limit';
+  if (/^hub status \d{3}$/.test(line) || line === 'invalid grant') return 'hub-response';
+  if (line === 'network join failed') return 'mesh-join';
+  if (line === 'node disconnected') return 'mesh-disconnected';
+  return 'mesh-failed';
+}
+
 // Only a confirmed Teneva enrollment can activate the embedded node.
 // stdin carries the device credential and closes when the daemon exits.
 function watchAccount(home, hub, log, update, executable = path.join(__dirname, 'smart-mesh')) {
@@ -496,7 +545,8 @@ function watchAccount(home, hub, log, update, executable = path.join(__dirname, 
 
   const directory = path.dirname(file);
   const socket = path.join(directory, 'session.sock');
-  let session;
+  let session, socketFailed = false, socketReported = false;
+  const ready = /^ready:[0-9A-F-]{36}$/;
   function marker() {
     try { return fs.readFileSync(file, 'utf8'); } catch { return ''; }
   }
@@ -517,7 +567,7 @@ function watchAccount(home, hub, log, update, executable = path.join(__dirname, 
     stream.on('end', () => {
       try {
         const { key, deviceToken, generation } = JSON.parse(body);
-        if (!hex.test(key) || !hex.test(deviceToken) || !/^ready:[0-9A-F-]{36}$/.test(generation) ||
+        if (!hex.test(key) || !hex.test(deviceToken) || !ready.test(generation) ||
             marker() !== generation) return;
         session = { key, deviceToken, generation };
         refresh();
@@ -525,7 +575,12 @@ function watchAccount(home, hub, log, update, executable = path.join(__dirname, 
     });
   });
   listener.maxConnections = 4;
-  listener.on('error', () => log('Cannot open private Teneva socket'));
+  function socketError() {
+    log('Cannot open private Teneva socket');
+    socketFailed = true;
+    refresh();
+  }
+  listener.on('error', socketError);
   try {
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     const stat = fs.lstatSync(directory);
@@ -535,27 +590,38 @@ function watchAccount(home, hub, log, update, executable = path.join(__dirname, 
     if (Buffer.byteLength(socket) >= 104) throw Error('Socket path too long');
     listener.listen(socket);
     listener.unref();
-  } catch { log('Cannot open private Teneva socket'); }
+  } catch { socketError(); }
 
   function stop(node, failed) {
     if (active !== node) return;
     active = undefined;
     retryAt = failed ? Date.now() + 20000 : 0;
-    update(undefined, failed ? 'Teneva connection unavailable' : undefined);
+    update(undefined, failed || undefined);
     node.child.stdin.end();
-    const kill = setTimeout(() => node.child.kill(), 2500);
-    kill.unref();
-    node.child.once('close', () => clearTimeout(kill));
+    if (node.child.pid && node.child.exitCode === null && node.child.signalCode === null) {
+      const kill = setTimeout(() => node.child.kill(), 2500);
+      kill.unref();
+      node.child.once('close', () => clearTimeout(kill));
+    }
     Promise.resolve(node.mesh?.close()).finally(() => {
       fs.rmSync(node.directory, { recursive: true, force: true });
     });
   }
 
   function refresh() {
+    // A local-only Mac has no session to hand off, even if its path is too long.
+    if (socketFailed) {
+      const enrolled = ready.test(marker());
+      if (enrolled !== socketReported) {
+        socketReported = enrolled;
+        update(undefined, enrolled ? 'session-socket' : undefined);
+      }
+      return;
+    }
     const account = readAccount();
     if (active) {
       if (active.token !== account?.deviceToken || active.key !== account?.key) stop(active, false);
-      else if (Date.now() > active.deadline) stop(active, true);
+      else if (Date.now() > active.deadline) stop(active, 'mesh-timeout');
       else return;
     }
     if (!account) {
@@ -567,13 +633,17 @@ function watchAccount(home, hub, log, update, executable = path.join(__dirname, 
     let directory;
     try {
       directory = fs.mkdtempSync('/tmp/teneva-');
-      const child = spawn(executable, [], { stdio: ['pipe', 'pipe', 'ignore'],
+      const child = spawn(executable, [], { stdio: ['pipe', 'pipe', 'pipe'],
         env: { HOME: home, PATH: '/usr/bin:/bin', TS_NO_LOGS_NO_SUPPORT: 'true' } });
       const node = { child, directory, key: account.key, token: account.deviceToken, deadline: Date.now() + 90000 };
       active = node;
-      child.on('error', () => stop(node, true));
-      child.on('close', () => stop(node, true));
-      child.stdin.on('error', () => stop(node, true));
+      let diagnostic = '';
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', chunk => { diagnostic = (diagnostic + chunk).slice(-512); });
+      child.on('error', error => stop(node, error.code === 'ENOENT' ? 'mesh-missing' : 'mesh-start'));
+      child.on('close', () => stop(node, networkIssue(diagnostic.trim().split('\n').pop())));
+      // close follows failed writes, after the helper's diagnostic pipe has drained.
+      child.stdin.on('error', () => child.kill());
       child.stdin.write(JSON.stringify({ token: node.token, directory }) + '\n');
       readline.createInterface({ input: child.stdout }).on('line', line => {
         if (active !== node) return;
@@ -590,12 +660,12 @@ function watchAccount(home, hub, log, update, executable = path.join(__dirname, 
             approvers: () => allowedAddresses(node.token) }, hub, log, () => node.state);
           node.mesh.start();
           update(node.mesh);
-        } catch { stop(node, true); }
+        } catch { stop(node, 'mesh-invalid'); }
       });
     } catch {
       if (directory) fs.rmSync(directory, { recursive: true, force: true });
       retryAt = Date.now() + 20000;
-      update(undefined, 'Could not start Teneva networking');
+      update(undefined, 'mesh-start');
     }
   }
   refresh();

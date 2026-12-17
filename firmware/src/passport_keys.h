@@ -37,12 +37,24 @@ public:
     armed = held = talking = false;
   }
 
-  PassportKeyEvent poll(int millivolts, uint32_t now, bool pushToTalk = false) {
+  bool middlePressed() const {
+    return armed && active == PassportKey::middle && sample == active && !held;
+  }
+
+  PassportKeyEvent poll(int millivolts, uint32_t now, bool pushToTalk = false,
+                        bool approval = false) {
     const PassportKey key = decode(millivolts);
     if (key == PassportKey::invalid || (talking && !pushToTalk)) {
       const bool cancel = talking;
       reset();
       return cancel ? PassportKeyEvent(TalkGesture::cancel) : PassportKeyEvent();
+    }
+    // A move between Deny and Allow is ambiguous even if shorter than
+    // debounce. The bottom ADC window is crossed normally on release.
+    if (approval && ((sample == PassportKey::top && key == PassportKey::middle) ||
+                     (active == PassportKey::middle && key == PassportKey::top))) {
+      reset();
+      return {};
     }
     if (sample != key) { sample = key; changedAt = now; }
     const uint32_t stableFor = now - changedAt;
@@ -53,7 +65,9 @@ public:
     } else if (active == PassportKey::released) {
       if (key != PassportKey::released && stableFor >= 40) {
         active = key;
-        pressedAt = now;
+        // Include debounce in the approval hold limit. A busy UI may
+        // observe the second stable sample much later than the first.
+        pressedAt = approval && key == PassportKey::middle ? changedAt : now;
         held = false;
         if (pushToTalk && key == PassportKey::bottom) {
           talking = true;
@@ -61,9 +75,14 @@ public:
         }
       }
     } else if (key == PassportKey::released) {
-      if (stableFor >= 120) {
+      // A slow redraw can hide the hold threshold between two samples.
+      // Bound a tap by the first release sample, excluding release debounce.
+      const bool confirm = approval && active == PassportKey::middle;
+      if (confirm && changedAt - pressedAt >= 500) held = true;
+      if (stableFor >= (confirm ? 55u : 120u)) {
         const PassportKey released = active;
         active = PassportKey::released;
+        if (confirm) armed = false; // Keep the full 120 ms quiet period before another press.
         if (talking) { talking = false; return TalkGesture::up; }
         if (!held) return {released, false};
       }

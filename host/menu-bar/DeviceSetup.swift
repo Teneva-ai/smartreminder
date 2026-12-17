@@ -91,7 +91,7 @@ enum FirmwareBoard: String, CaseIterable {
     var version: String {
         let versions = Bundle.main.object(forInfoDictionaryKey: "AgentReminderFirmwareVersions") as? [String: String]
         // Standalone Swift tools and tests run without the menu's Info.plist.
-        return versions?[rawValue] ?? (self == .waveshare ? "0.3.37" : "0.3.52")
+        return versions?[rawValue] ?? (self == .waveshare ? "0.3.38" : "0.3.53")
     }
     var folder: String { self == .waveshare ? rawValue : "folotoy-ai-passport" }
     var files: [String] {
@@ -123,6 +123,20 @@ struct FirmwarePackage {
         }
         guard values.count == board.files.count else { throw CocoaError(.fileReadCorruptFile) }
         hashes = values
+    }
+
+    // An extracted release has no Git checkout. Its signed manifest still
+    // pins every repair byte, including when a newer release is available.
+    func repairPath(_ path: String, revision: String?) throws -> String {
+        let name = (path as NSString).lastPathComponent
+        guard let hash = hashes[name], path == "firmware/release/\(board.folder)/\(name)" else {
+            throw URLError(.badURL)
+        }
+        guard let revision else { return "objects/\(hash).bin" }
+        guard revision.range(of: #"^[0-9a-f]{40}\z"#, options: .regularExpression) != nil else {
+            throw URLError(.badURL)
+        }
+        return "releases/\(revision)/\(path)"
     }
 
     func matches(_ data: Data, _ file: String) -> Bool {
@@ -343,14 +357,16 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         ready = selected.flatMap { packageReady?($0) } ?? false
         render()
     }
-    func downloaded(_ success: Bool) {
+    func downloaded(_ success: Bool, failure: UpdateFetchFailure? = nil) {
+        let problem = failure?.message(english: english) ??
+            text("固件校验或保存失败，请重试。", "Firmware verification or save failed. Try again.")
         downloading = false
         ready = success
         if pairedBoard?.offersLegacyUpgrade == true {
             testMessage = success ? text("固件已校验，请再次点「升级旧固件」。", "Firmware verified. Click Upgrade firmware again.")
-                                  : text("下载或校验失败，请检查网络后重试。", "Download or verification failed. Check your connection and retry.")
+                                  : problem
         }
-        firmwareMessage = success ? nil : text("下载或校验失败，请检查网络后重试。", "Download or verification failed. Check your connection and retry.")
+        firmwareMessage = success ? nil : problem
         render()
     }
     func flashed(migrationID: String? = nil) {
@@ -531,7 +547,8 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
                                        : NSRect(x: 260, y: 16, width: 228, height: 32)
         primary.title = button
         primary.isHidden = action == nil
-        primary.keyEquivalent = action == .finish ? "\r" : ""
+        primary.keyEquivalent = action != nil ? "\r" : ""
+        window?.defaultButtonCell = action == nil ? nil : primary.cell as? NSButtonCell
         let legacy = stage == .done && pairedBoard?.offersLegacyUpgrade == true
         later.isHidden = stage == .done && !offerBackup && !legacy
         later.isEnabled = !legacy || (attachmentID != nil && pairedBoard?.legacyUpgrade == "ready" && !downloading && testTask == nil)

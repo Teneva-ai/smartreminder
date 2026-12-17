@@ -2,11 +2,11 @@
 
 [简体中文](smartreminder-migration.zh.md) · [Merge and release checklist](release-checklist.md)
 
-The 0.6.4 candidate (build 51) bundles AI Passport 0.3.52 and Waveshare 0.3.37. A Mac update preserves the installation, settings and pairing state. Firmware always needs a separate confirmation.
+The 0.6.5 candidate (build 52) bundles AI Passport 0.3.53 and Waveshare 0.3.38. A Mac update preserves the installation, settings and pairing state. Firmware always needs a separate confirmation.
 
 ## GitHub Actions
 
-Pull requests and pushes to main run **Verify and prepare release**. Its read-only jobs check the macOS service, both languages of the AppKit menu, isolated migration, both PlatformIO targets, native tests, fonts, board manifests and the release package. A candidate artifact containing notes, the installer archive, two firmware ZIPs and SHA256SUMS is available for seven days. Keep untrusted PR artifacts out of the publishing directory.
+Pull requests and pushes to main run **Verify and prepare release**. Its read-only jobs check the macOS service, both languages of the AppKit menu, isolated migration, both PlatformIO targets, native tests, fonts, board manifests and the release package. A candidate artifact containing notes, the installer archive and its compatibility alias, two firmware ZIPs and SHA256SUMS is available for seven days. Keep untrusted PR artifacts out of the publishing directory.
 
 Reproduce the checks from a full clone. Use a Mac with Xcode tools, Node.js 22, Python 3 and PlatformIO 6.2.0. Choose an empty candidate directory.
 
@@ -14,18 +14,21 @@ Reproduce the checks from a full clone. Use a Mac with Xcode tools, Node.js 22, 
 bash host/tools/verify.sh mac
 bash host/tools/verify.sh firmware
 bash host/tools/verify.sh package dist/candidate
+bash host/tools/verify.sh installs dist/candidate
 ```
+
+The macOS install job consumes the Ubuntu candidate artifact and compares checkout, extracted tar and commit-pinned download installations. It uses separate homes, real compilation and signing, fixture downloads and simulated launch. Check versions, defaults, privileges, CLI help, menu resources, firmware and recovery. Each package is checked against the tracked digest. Keep firmware objects by hash alongside the existing revision paths for installations without Git metadata.
 
 Update the host version, build, board versions, bilingual summaries, guides and versioned release notes together. After replacing the checked-in board bundles and manifests, run `python3 host/tools/release-package.py --update` and commit the new digest. The Mac job uses real compilation and signing with simulated network, dialogs and launch. The migration test signs an isolated site with an ephemeral key. Never deploy that directory.
 
 ## Stage and publish
 
 1. Complete the [checklist](release-checklist.md), including real upgrades and evidence in the PR. Merge only after acceptance. Legacy menus can discover a new main revision immediately. Keep the gap before publishing short.
-2. On main, run **Verify and prepare release** manually. Enter the exact version without the v prefix and confirm recorded acceptance. An empty version runs verification only. The write job requires successful checks, a matching current main SHA and a new tag name. It stages a draft, then compares all four GitHub asset digests. Inspect any failed draft before retrying. No branch push publishes an update.
-3. On a trusted release Mac, check out the reviewed commit. Run `python3 host/tools/release-package.py` and compare the resulting archive with the draft. Keep the legacy name AgentReminder-X.Y.Z-<digest-prefix>.tar. Restore the complete previous dist/update-site from a trusted archive before rebuilding. Keep previous chunks and repair files for in-flight installs. Check that no credentials or private builds are present.
+2. On main, run **Verify and prepare release** manually. Enter the exact version without the v prefix and confirm recorded acceptance. An empty version runs verification only. The write job requires successful checks, a matching current main SHA and a new tag name. It stages a draft, then compares all five GitHub asset digests. Inspect any failed draft before retrying. No branch push publishes an update.
+3. On a trusted release Mac, check out the reviewed commit. Run `python3 host/tools/release-package.py` and compare the resulting archive with the draft. Ship `SmartReminder-X.Y.Z-<digest-prefix>.tar` and the two SmartReminder firmware ZIPs. Keep the byte-identical `AgentReminder-X.Y.Z-<digest-prefix>.tar` alias and its original entry in `release-package.sha256` for older GitHub clients. Verify both tar names in SHA256SUMS. Restore the complete previous dist/update-site from a trusted archive before rebuilding. Keep previous chunks and repair files for in-flight installs. Check that no credentials or private builds are present.
 4. Run `node host/tools/update-site.mjs <full-commit-sha>`. It checks tar members against Git and reads the publisher’s local Ed25519 key at `~/.config/teneva/smartreminder-update.pem`. Keep the key and Cloudflare credentials outside GitHub. Back up the key offline. Rotate through a client release trusted by the existing key first.
 5. With release authorization, deploy the whole directory using `wrangler pages deploy dist/update-site --project-name smartreminder-updates --branch main`. Verify the live signed feed and installation paths, then publish the checked GitHub draft at the same commit. Roll back Pages if validation fails. Installed clients reject downgrades.
-6. **Verify public release** checks a published stable release anonymously. Rerun manually from main or run `node host/tools/verify-published.mjs v0.6.4` for the active tag. It verifies the public checksums, tar, both ZIP downloads, signed metadata, exact commit, installer, ordered chunks and current and legacy repair files. Recheck the real menu after rollout.
+6. **Verify public release** checks a published stable release anonymously. Rerun manually from main or run `node host/tools/verify-published.mjs v0.6.5` for the active tag. It verifies the public checksums, tar, both ZIP downloads, signed metadata, exact commit, installer, ordered chunks and current and legacy repair files. Recheck the real menu after rollout.
 
 ## Compatibility contract
 

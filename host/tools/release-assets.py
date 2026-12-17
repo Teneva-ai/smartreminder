@@ -29,6 +29,9 @@ def main():
     for file, link in [("README.md", "README.zh.md"), ("README.zh.md", "README.md")]:
         text = (root / file).read_text()
         check(f"]({link})" in text and f"release-{version}.md" in text, f"Check links in {file}")
+    legacy = assets / archive.name.replace("SmartReminder-", "AgentReminder-", 1)
+    check(archive.name.startswith("SmartReminder-") and legacy.read_bytes() == archive.read_bytes(),
+          "Legacy update alias differs from the SmartReminder archive")
     with tarfile.open(archive) as package:
         for item in package:
             check(item.isfile() and package.extractfile(item).read() == (root / item.name).read_bytes(), item.name)
@@ -43,7 +46,7 @@ def main():
         directory = root / "firmware/release" / folder
         check(fw in (directory / "README.md").read_text(), f"Stale guide for {board}")
         files = sorted([*directory.glob("*.bin"), directory / "README.md", directory / "SHA256SUMS"])
-        target = assets / f"AgentReminder-{label}-{fw}.zip"
+        target = assets / f"SmartReminder-{label}-{fw}.zip"
         with zipfile.ZipFile(target, "w") as bundle:
             for file in files:
                 bundle.writestr(zipfile.ZipInfo(file.name), file.read_bytes(),

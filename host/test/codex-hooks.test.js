@@ -49,3 +49,31 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   fs.unlinkSync(binary);
   assert.deepEqual(await status('trusted'), { source: 'desktop', stop: 'unavailable', permissionRequest: 'unavailable' });
 });
+
+test('Codex automatic review and a bridged desktop skip the pre-prompt wait', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'reviewer-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const { deferPermission } = require('../codex-hooks');
+  const { execFileSync } = require('node:child_process');
+  const config = path.join(home, 'config.toml');
+  const state = path.join(home, 'state');
+  const desktop = () => true;
+  const cli = () => false;
+  assert.equal(deferPermission(home, state, cli), false);
+  assert.equal(deferPermission(home, state, desktop), true);
+  for (const reviewer of ['auto_review', 'guardian_subagent', 'user']) {
+    fs.writeFileSync(config, `approvals_reviewer = '${reviewer}' # local\n[profiles.other]\napprovals_reviewer = "auto_review"\n`);
+    const env = { ...process.env, CODEX_HOME: home, AGENTREMINDER_HOME: state,
+      AGENTREMINDER_CODEX_DUAL_APPROVAL: reviewer === 'user' ? '1' : '0' };
+    assert.equal(deferPermission(home, state, cli), reviewer !== 'user');
+    const output = execFileSync(process.execPath, [host, 'hook', '--agent', 'codex', '--event', 'permission'],
+      { env, input: '{}', timeout: 2000, encoding: 'utf8' });
+    assert.equal(output, '');
+    assert(!fs.existsSync(state), 'must not launch a daemon or create a device request');
+  }
+  assert.equal(deferPermission(home, state, desktop), false);
+  fs.mkdirSync(state);
+  fs.writeFileSync(path.join(state, 'codex-dock-enabled'), '');
+  assert.equal(deferPermission(home, state, desktop), true);
+  assert.equal(deferPermission(home, state, cli), false);
+});

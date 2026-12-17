@@ -34,14 +34,14 @@
 ## Current facts
 
 Read [the migration guide](../docs/smartreminder-migration.md) before changing update or installation behavior.
-SmartReminder through 0.6.2 checks GitHub. Versions from 0.6.3 use the signed updates.teneva.ai feed only. The 0.6.4 candidate bundles Passport 0.3.52 and Waveshare 0.3.37. English is the default for new installs. The menu and each board store separate language preferences. Both use middle to approve. Waveshare through 0.3.35 used right. Test both pairing instructions and both hardware targets. See host/tools/update-site.mjs for the Pages build.
+SmartReminder through 0.6.2 checks GitHub. Versions from 0.6.3 use the signed updates.teneva.ai feed only. The 0.6.5 candidate bundles Passport 0.3.53 and Waveshare 0.3.38. English is the default for new installs. The menu and each board store separate language preferences. Both use middle to approve. Waveshare through 0.3.35 used right. Test both pairing instructions and both hardware targets. See host/tools/update-site.mjs for the Pages build.
 Preserve the existing bundle identifier, executable, installation paths and firmware protocol.
 
 The app and CLI share Git-tracked host/help.zh.md and host/help.en.md. Follow docs/release-checklist.md before every service or firmware release. Package checks cover version headers and topic IDs. Compare instructions with real controls and defaults separately.
 
 ## Verification on macOS
 
-GitHub Actions uses `bash host/tools/verify.sh` with mac, firmware and package as separate commands. See [publishing](../docs/smartreminder-migration.md). CI cannot replace the pre-merge physical update checks.
+GitHub Actions uses `bash host/tools/verify.sh` with mac, firmware, package and installs as separate commands. The installs job consumes the exact candidate from package. See [publishing](../docs/smartreminder-migration.md). CI cannot replace the pre-merge physical update checks.
 
 ```sh
 node --test host/test/*.test.js

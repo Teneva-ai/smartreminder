@@ -38,6 +38,20 @@ function currentOverride() {
   return environment.match(/^\s*CODEX_CLI_PATH\s*=>\s*(.+)$/m)?.[1].trim() || '';
 }
 
+function bridgeRunning() {
+  const result = spawnSync('/bin/ps', ['-axww', '-o', 'pid=,ppid=,comm='],
+    { encoding: 'utf8', timeout: 1000, maxBuffer: 4 * 1024 * 1024 });
+  if (result.status !== 0) return null;
+  for (const line of result.stdout.split('\n')) {
+    const row = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
+    if (!row || row[3] !== cli) continue;
+    try {
+      if (fs.readFileSync(path.join(state, `codex-bridge-${row[2]}.pid`), 'utf8') === row[1]) return true;
+    } catch { /* A direct launch has no proxy marker. */ }
+  }
+  return false;
+}
+
 function running() {
   return launchctl('print', target).status === 0;
 }
@@ -184,6 +198,7 @@ function main() {
       console.log(JSON.stringify({
         loginAgentLoaded: running(),
         dockOverrideActive: currentOverride() === shim,
+        bridgeRunning: bridgeRunning(),
         shim,
       }, null, 2));
       break;

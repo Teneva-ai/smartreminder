@@ -12,15 +12,19 @@
 
 [发布检查清单](docs/release-checklist.zh.md) · [GitHub Actions 与发布流程](docs/smartreminder-migration.zh.md)
 
-## 0.6.4 有什么变化
+## 0.6.5 有什么变化
 
-[中英文版本说明](docs/release-0.6.4.md) · [操作指南](host/help.zh.md) · [English help](host/help.en.md)
+[中英文版本说明](docs/release-0.6.5.md) · [操作指南](host/help.zh.md) · [English help](host/help.en.md)
 
 | 组件 | 功能变化 | 如何使用 |
 | --- | --- | --- |
-| Mac 服务 0.6.4 | 默认英文，可保存语言偏好，内置双语帮助 | 打开「设置 → 语言」 |
-| AI Passport 0.3.52 | 双语操作与录音提示 | 单独更新固件后在设备设置中切换语言 |
-| 微雪 0.3.37 | 双语操作，支持横竖屏触控 | 单独升级，中键同意、右键回电脑 |
+| Mac 服务 0.6.5 | Codex 优先自动审核，人工审批多端撤卡。改善重连与下载错误提示 | 在铃铛检查窗口连接，设置 → 关于可回看变化 |
+| AI Passport 0.3.53 | 按下显示蓝框，松手响应更快 | 短按中键，松手同意 |
+| 微雪 0.3.38 | 同样的按压反馈，防止长按和触控误批 | 短按中键 PWR 或轻点「同意」 |
+
+在 Mac 更新预览或配对向导中，按回车安装更新或继续配对，按 Esc 暂缓。配对仍需在设备上确认。刷写前请核对目标并点击「开始刷写」。升级服务不会自动刷写设备。
+
+手动安装请选择 `SmartReminder-0.6.5-<摘要>.tar`。同摘要的 AgentReminder 文件供旧版更新器使用，只需安装一份。
 
 本机通知、审批和语音回复无需注册 Teneva 账户。跨电脑同步可单独开启，语音回复仅限本机。
 
@@ -44,19 +48,22 @@
 
 ### 1. 运行安装脚本
 
-需要 macOS 13 或更新版本、Node.js 18 或更新版本、Python 3 和 Xcode 命令行工具。在已经登录桌面的 Mac 上打开终端，从项目根目录运行：
+需要 macOS 13 或更新版本、Node.js 18 或更新版本和 Xcode 命令行工具。安装和更新时在本机编译铃铛。写入设备固件才需要带 venv 的 Python 3，首次写入可能通过 pip 下载 esptool 4.9.0。在已经登录桌面的 Mac 上打开终端，从项目根目录运行：
 
 ```bash
+bash install.sh --check-env --lang zh
 bash install.sh --lang zh
 ```
+
+解压 Release 的 tar 包后也可在其根目录运行这两条命令。第一条只检查环境。保留 `--check-env` 并加 `--flash` 可检查刷机用的 Python，加 `--ref main` 可检查下载工具。安装铃铛无需预装 Agent 或开发者签名证书。已发布的 0.6.4 仍需要 Python，尚不支持该检查参数。0.6.4 未安装 Agent 时请加 `--skip-hooks`。
 
 也可以直接从 GitHub 安装，无需登录。安装器从选定提交读取 SHA-256，下载一份包含主机、菜单源码和两套固件的 Release 安装包，校验通过后才解包。若附件尚未发布或下载失败，请稍后重试。
 
 ```bash
 repo=Teneva-ai/smartreminder
-revision="$(curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/main")" &&
+{ revision="$(curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/main")" || { echo "下载失败，请检查域名 api.github.com" >&2; false; }; } &&
 [[ $revision =~ ^[a-f0-9]{40}$ ]] &&
-curl -q -fsSL --max-redirs 0 "https://raw.githubusercontent.com/$repo/$revision/install.sh" -o smartreminder-install.sh &&
+{ curl -q -fsSL --max-redirs 0 "https://raw.githubusercontent.com/$repo/$revision/install.sh" -o smartreminder-install.sh || { echo "下载失败，请检查域名 raw.githubusercontent.com" >&2; false; }; } &&
   bash smartreminder-install.sh --ref "$revision" --lang zh
 ```
 
@@ -73,7 +80,7 @@ curl -q -fsSL --max-redirs 0 "https://raw.githubusercontent.com/$repo/$revision/
 
 本机开发构建默认使用临时签名，更新后 macOS 可能要求重新授权定位。如有开发者签名证书，可在安装时指定环境变量 `AGENTREMINDER_SIGN_IDENTITY` 为证书完整的 40 位 SHA-1 指纹。安装器会核对并沿用选定的签名身份，签名失败会停止更新。首次切换签名后需重新确认系统授权。
 
-**微雪和 AI Passport 都优先使用低功耗蓝牙**（微雪 0.3.37、Passport 0.3.52、主机 0.6.4）。首次使用按系统提示允许蓝牙。已配对的设备升级后，插一次 USB 即可沿用原配对。铃铛菜单会显示当前通知通道和 USB 接入状态。看到「低功耗蓝牙」或「备用 Wi-Fi」后可以拔线，请确保设备有电。
+**微雪和 AI Passport 都优先使用低功耗蓝牙**（微雪 0.3.38、Passport 0.3.53、主机 0.6.5）。首次使用按系统提示允许蓝牙。已配对的设备升级后，插一次 USB 即可沿用原配对。铃铛菜单会显示当前通知通道和 USB 接入状态。看到「低功耗蓝牙」或「备用 Wi-Fi」后可以拔线，请确保设备有电。
 
 两款设备在机器名右侧显示剩余电量。微雪的绿色闪电表示正在充电。Passport 的 USB 图标表示已接入 USB 主机，不能据此判断是否正在充电。电量计未就绪时，Passport 显示「--%」并保留 USB 接入提示，微雪隐藏电量。
 
@@ -110,16 +117,18 @@ Codex 桌面端移到其他文件夹后，铃铛会从正在运行的应用和 m
 | Agent | 安装后要做什么 |
 | --- | --- |
 | Codex Hooks | 在桌面端「设置 → Hooks」或 CLI `/hooks` 审核并信任 AgentReminder 的 `PermissionRequest` 和 `Stop`。在 **本地 Agent 接入 → Codex Hooks** 可分别查看两个 hook 的信任状态，也可立即重新检查。 |
-| Codex 桌面端 | 从铃铛选择 **本地 Agent 接入 → Codex 双端审批（桌面端）→ 启用**，再选择「现在重启」或「稍后重开」。需要审批时用手动审批，审核人设为用户。 |
+| Codex 桌面端 | 从铃铛选择 **本地 Agent 接入 → Codex 双端审批（桌面端）→ 启用**，再选择「现在重启」或「稍后重开」。 |
 | Claude Code CLI | 开启新的 `claude` 会话。支持 `AskUserQuestion`，2.1.76 及更新版本还支持 `Elicitation`。 |
 | dsh | 在 profile 中安装 Claude Code hooks 桥接，合并 Cordis 示例，并将 `configPath` 指向 `~/.agentreminder/dsh-hooks.json` 的绝对路径。 [Cordis 配置示例](integrations/dsh/cordis.patch.yml) |
 | WorkBuddy（macOS） | 重开 WorkBuddy。任务完成自动通知；命令触发 WorkBuddy 本地安全审批时，设备会提醒回 WorkBuddy 确认。审批提醒显示在「通知」。 |
+
+启用自动审核时，先由 Codex 判断。仍需人工确认且支持同步的请求会同时显示在 Codex 桌面端、铃铛和所有已连接且已授权的设备上。一处处理后，其他入口会撤卡。「回电脑」将决定权交给 Codex。铃铛显示「已配置，未连接」时，先保存工作，再次选择「启用」并点「现在重启」。连接恢复前请在 Codex 处理桌面审批。
 
 ### 4. 在 CLI 处理审批
 
 1. 从铃铛选择「设置 → 发送测试通知」。也可以运行 `node ~/.agentreminder/app/host/agentreminder.js test`，在铃铛和已连接的设备中查看模拟审批。
 2. 在项目目录打开新会话。Codex CLI 可用 `codex --sandbox read-only --ask-for-approval on-request` 测试，先在 `/hooks` 完成信任。Claude Code CLI 可用 `claude --permission-mode default`。请 Agent 执行一个需要批准的无害操作，例如创建临时测试文件。当前权限已允许的操作会直接执行。
-3. 收到真实审批卡后，在铃铛或设备上选择「同意」或「拒绝」。选「回原 Agent 处理」或等待超时后，可回原终端处理提示。CLI 先等待审批 hook 返回，再显示原生确认。同一时间也能在原窗口审批的功能由 Codex 桌面双端审批提供。
+3. 收到真实审批卡后，在铃铛或设备上选择「同意」或「拒绝」。选「回原 Agent 处理」或等待超时后，可回原终端处理提示。手动审核时，CLI 先等待审批 hook 返回，再显示原生确认。同一时间也能在原窗口审批的功能由 Codex 桌面双端审批提供。
 4. 任务结束后，在铃铛的「通知」查看完成卡。若 Codex 启动失败或没有 `/hooks`，先用 `codex --version` 检查 CLI，再安装支持 hooks 的版本。
 
 [Codex hooks 官方说明](https://learn.chatgpt.com/docs/hooks) · [Claude Code hooks 官方说明](https://code.claude.com/docs/en/hooks)
@@ -144,10 +153,10 @@ Codex 桌面端移到其他文件夹后，铃铛会从正在运行的应用和 m
 | **设置 → 阻止闲置睡眠** | macOS 后台服务启动时默认开启，让 Mac 在锁屏或熄屏后保持系统唤醒。手动关闭后，下次启动仍保持关闭。 |
 | **设置 → 自动检查更新** | 默认开启。首次启动和上次成功检查 24 小时后，静默检查 Mac 服务与两种固件包，失败后 1 小时重试。接入支持的 USB 设备时，如果距上次检查已满 1 小时，会提前联网检查。关闭自动检查仍会读取设备版本并与本机和缓存的版本比较。铃铛旁的 ↑ 表示有更新。设备信息不会上传。 |
 | **帮助…** | 本地搜索安装、两款设备按键、连接、语音回复、升级和故障处理。 |
-| **设置 → 本版新功能…** | 回看当前服务的功能变化和配对设备的升级要求。 |
 | **设置 → 检查设备固件…** | 直接对比设备与本机固件包，无需联网。可同时查看多台设备，每次只刷一台。 |
 | **设置 → Codex 语音回复（试用）** | 允许 AI Passport 和微雪回复本机 Codex 会话。默认关闭，需使用 ChatGPT 内置 Codex 和支持音频的模型。 |
 | **设置 → 检查更新…** | 一次查看 Mac 服务和各台设备的版本。离线设备连接后再检查。即使 Mac 版本相同，也能发现更新服务上的新固件包。选择「安装固件包」会安装附带新固件的 Mac 服务并重开铃铛，保留配对和联机设置。设备不会自动刷写。 |
+| **设置 → 关于** | 位于设置菜单最下方，可查看服务版本、功能变化和配对设备的升级要求。 |
 
 设备一次显示一张审批，默认等待 5 分钟。两个预设选项可以在设备上选择。多选项、文字输入和登录验证可回原对话完成。两款新固件短按右键（竖屏下键），可把问题交回电脑。
 
@@ -205,7 +214,7 @@ Codex 桌面端移到其他文件夹后，铃铛会从正在运行的应用和 m
 ## 更新或卸载
 
 1. **升级前看变化。** SmartReminder 0.6.1、0.6.2 通过 GitHub 发现新版。AgentReminder 0.5.46 和 SmartReminder 0.6.3 使用 updates.teneva.ai 的签名清单。旧菜单由安装器在替换服务前补充说明，可选「稍后」取消。服务更新不会自动刷写设备。
-2. **重启后看结果。** 新版服务响应且待审批事项处理完毕后，铃铛会显示一次功能变化。可从「设置 → 本版新功能」回看。如果提示审核 hooks，请按提示处理。
+2. **重启后看结果。** 新版服务响应且待审批事项处理完毕后，铃铛会显示一次功能变化。可从「设置 → 关于」回看。如果提示审核 hooks，请按提示处理。
 3. **对比每台设备。** 从「设置 → 检查设备固件」核对编号尾号和版本。读不到版本时，重新插入 USB 数据线。设备版本较高时保留原版本。要更新时只连接目标设备，查看新增功能后确认，保持 USB 连接直到重启。
 4. **确认生效。** 已配对设备会按编号、型号和目标版本核对 USB 响应。若超时未确认，先重新连接，按提示完成配对并再次检查版本，避免直接重复刷写。从「设置 → 发送测试通知」验证收卡。测试通知只读，语音请用真实的本机 Codex 完成通知验证。
 
@@ -225,7 +234,9 @@ Linux 运行同一安装脚本，通过 USB 使用。macOS 无图形会话或纯
 
 ## 多台电脑与多个设备
 
-单机模式可直接使用。跨电脑同步需要 Teneva 账户，无需安装 Tailscale 或注册 Tailscale 账号。
+单机模式可直接使用。跨电脑同步需要 Teneva 账户。
+
+Mac 安装包的 `smart-mesh` 已内置 tsnet，无需 Go、Tailscale 应用、命令行工具或 Tailscale 账号。打开 **Teneva Hub** 可查看故障提示。显示 1 个节点表示仅本机在线。联机失败时请检查登录状态，以及能否通过 HTTPS 和 WebSocket 访问 `hub.teneva.ai`。组件缺失或损坏时，请用完整安装包重新安装 SmartReminder。
 
 1. 在第一台 Mac 的铃铛菜单中选择 **Teneva Hub → 注册账户**，保存生成的账户密钥。
 2. 在其他 Mac 选择 **Teneva Hub → 用账户密钥登录**，粘贴同一把密钥。每个账户最多连接 8 台设备。

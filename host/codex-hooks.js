@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const { createInterface } = require('node:readline');
 
 function findExecutable(name, accept = () => true) {
@@ -21,6 +21,48 @@ function findExecutable(name, accept = () => true) {
 function realPath(file) {
   try { return fs.realpathSync(file); }
   catch (_) { return path.resolve(file); }
+}
+
+// PermissionRequest precedes Codex's own review. Never wait for a device
+// here if the desktop bridge or automatic reviewer should get first refusal.
+function configuredReviewer(home) {
+  try {
+    const config = fs.readFileSync(path.join(home, 'config.toml'), 'utf8');
+    // Only the global default is meaningful here. Never use an unrelated
+    // profile or app override to infer a manual decision.
+    for (const line of config.split(/\r?\n/)) {
+      if (/^\s*\[/.test(line)) break;
+      const match = line.match(/^\s*["']?approvals_reviewer["']?\s*=\s*["']([^"']+)["']/);
+      if (match) return match[1];
+    }
+  } catch { /* No user configuration. */ }
+}
+
+function desktopParent() {
+  if (process.platform !== 'darwin') return false;
+  // A shell can sit between the hook and the bundled app server. Inspect
+  // executable paths only and never collect commands or environment data.
+  let pid = process.ppid;
+  for (let level = 0; level < 3 && pid > 1; level++) {
+    try {
+      const row = execFileSync('/bin/ps', ['-ww', '-p', String(pid), '-o', 'ppid=,comm='],
+        { encoding: 'utf8', timeout: 100, stdio: ['ignore', 'pipe', 'ignore'] });
+      const match = row.trim().match(/^(\d+)\s+(.+)$/);
+      if (!match) return false;
+      if (match[2].endsWith('/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex')) return true;
+      if (!['bash', 'sh', 'zsh'].includes(path.basename(match[2]))) return false;
+      pid = Number(match[1]);
+    } catch { return false; }
+  }
+  return false;
+}
+
+function deferPermission(home, state, desktop = desktopParent) {
+  const reviewer = configuredReviewer(home);
+  if (reviewer && reviewer !== 'user') return true;
+  // A restored desktop can start before the Dock override takes effect.
+  // Hand control back immediately even when that process missed the bridge.
+  return (reviewer !== 'user' || fs.existsSync(path.join(state, 'codex-dock-enabled'))) && desktop();
 }
 
 function listHooks(binary, codexHome) {
@@ -93,4 +135,4 @@ async function trustStatus(file, positions, desktopApp) {
   return result;
 }
 
-module.exports = { findExecutable, realPath, trustStatus };
+module.exports = { deferPermission, findExecutable, realPath, trustStatus };

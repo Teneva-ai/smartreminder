@@ -26,6 +26,7 @@ function fixture(t, settings) {
     const childProcess = require('node:child_process');
     const launchd = process.env.DOCK_TEST_STATE;
     childProcess.spawnSync = (program, args) => {
+      if (program === '/bin/ps') return { status: 0, stdout: ' 201 101 ' + process.env.AGENTREMINDER_CODEX_REAL_CLI };
       if (program !== '/bin/launchctl') throw new Error('unexpected executable');
       const [command, target] = args;
       const state = JSON.parse(fs.readFileSync(launchd));
@@ -102,4 +103,16 @@ test('migration respects a disabled legacy item and a fresh opt-in creates no La
   run('uninstall');
   assert(!fs.existsSync(enabled));
   assert.equal(status().override, undefined);
+});
+
+test('a saved Dock override alone or a stale process marker cannot report a connection', { skip: process.platform !== 'darwin' }, t => {
+  const { shim, run } = fixture(t, { loaded: false });
+  run('install');
+  const marker = path.join(path.dirname(shim), 'codex-bridge-101.pid');
+  assert.equal(JSON.parse(run('status')).dockOverrideActive, true);
+  assert.equal(JSON.parse(run('status')).bridgeRunning, false);
+  fs.writeFileSync(marker, '200');
+  assert.equal(JSON.parse(run('status')).bridgeRunning, false);
+  fs.writeFileSync(marker, '201');
+  assert.equal(JSON.parse(run('status')).bridgeRunning, true);
 });
