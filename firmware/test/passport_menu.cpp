@@ -32,12 +32,22 @@ int main() {
   check(M::settings, K::top, A::back, "返回");
   check(M::settings, K::middle, A::adjust, "调整");
   check(M::settings, K::bottom, A::nextSetting, "下一条");
+  assert(!strcmp(settingActionText(S::wifiSync, false), "同步"));
+  assert(!*settingActionText(S::wifiJoin, false));
+  assert(!strcmp(settingActionText(S::wifiJoin, true), "重试"));
+  assert(!strcmp(settingActionText(S::bluetooth, false), "调整"));
   S selected = S::volume;
-  for (auto next : {S::font, S::orientation, S::details, S::screenTimeout, S::language, S::volume}) {
+  for (auto next : {S::font, S::orientation, S::details, S::screenTimeout, S::language, S::wifiMode, S::wifiSync, S::wifiJoin, S::bluetooth, S::volume}) {
     selected = nextSetting(selected);
     assert(selected == next);
+    assert(settingStart(selected) <= unsigned(selected) && unsigned(selected) < settingStart(selected) + 5);
+    assert(settingStart(selected) + 5 <= settingCount);
   }
   uiEnglish() = true;
+  assert(!strcmp(settingActionText(S::wifiSync, false), "Sync"));
+  assert(!*settingActionText(S::wifiJoin, false));
+  assert(!strcmp(settingActionText(S::wifiJoin, true), "Retry"));
+  assert(!strcmp(settingActionText(S::wifiMode, false), "Adjust"));
   check(M::home, K::middle, A::settings, "Settings");
   check(M::settings, K::middle, A::adjust, "Adjust");
   check(M::settings, K::bottom, A::nextSetting, "Next");

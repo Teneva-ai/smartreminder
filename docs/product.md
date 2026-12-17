@@ -1,8 +1,10 @@
 # SmartReminder product requirements
 
-SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.8 release notes](release-0.6.8.md) describe the update and how to recover a local Hub session.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.9 release notes](release-0.6.9.md) describe the update and how to review pending requests.
 
-## What to verify in 0.6.8
+## What to verify in 0.6.9
+
+On both boards, enable Wi-Fi and Bluetooth independently. A paired device can request sync over BLE or verified USB. On a dual-band network, prefer a compatible 2.4 GHz access point with the same name. Test an unavailable network, manual entry, Keychain consent and cancellation. A saved network must not turn Wi-Fi on. An unchanged connected profile must not interrupt current delivery. Verify the service picks only one path and Retry disappears when connected.
 
 Verify that the bell hands off a signed-in Hub session for both standard and long data paths. Keep account storage, pairing and the previous short address intact. A local-only installation should never prompt for a Hub account.
 
@@ -10,9 +12,9 @@ Leave the upgrade summary open while checking for updates. Review Codex hook tru
 
 Unpair either board online or offline. Confirm re-enrollment over USB. Interrupt a download and verify that a retry reuses verified chunks. Check the primary, Pages mirror and pinned archive fallback.
 
-The update preview offers the install action on Return and defers on Escape. The setup guide activates its available primary action. Pairing still requires the board and choosing a firmware package still opens a separate flash confirmation. The connected Codex window, bell and boards share one decision. [Release notes](release-0.6.8.md) describe compatibility with older updaters.
+The update preview offers the install action on Return and defers on Escape. The setup guide activates its available primary action. Pairing still requires the board and choosing a firmware package still opens a separate flash confirmation. The connected Codex window, bell and boards share one decision. [Release notes](release-0.6.9.md) describe compatibility with older updaters.
 
-New installations use English. The bell’s Settings → Language changes menu and help language. AI Passport 0.3.53 and Waveshare 0.3.38 offer the same independent setting. Existing paired Chinese-only firmware migrates to Chinese. Switching languages preserves original messages and existing controls.
+New installations use English. The bell’s Settings → Language changes menu and help language. AI Passport 0.3.54 and Waveshare 0.3.40 offer the same independent setting. Existing paired Chinese-only firmware migrates to Chinese. Switching languages preserves original messages and existing controls.
 
 | User task | Expected result | Limits and recovery |
 | --- | --- | --- |

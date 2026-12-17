@@ -1,5 +1,25 @@
 # Decision Log
 
+## 2026-12-18 · Keep the public firmware local
+
+Ship independent radios, paired Wi-Fi sync and retry on both boards. The public Waveshare build omits MicroLink enrollment and the experimental transport. The experimental build remains a separate PlatformIO environment. Publishing a full device session on a board is unsafe until the Hub can limit that session and revoke it on unpair. The release checks reject experimental firmware in a public package.
+
+An explicit board sync can use an exact, security-compatible 2.4 GHz match for the current Mac network. Discard a consent result after an association change. Ordinary USB reconnects stay noninteractive. Saving an identical network while connected must leave the radio and authenticated session running.
+
+## 2026-12-18 · Wi-Fi selection and Keychain consent
+
+The setup window can preselect a 2.4 GHz access point for a Mac on 5 or 6 GHz only when the scanned SSID matches byte for byte and authentication is compatible. This refines the previous manual choice rule for the visible form. A paired board’s explicit sync request can ask macOS for the current personal network password once in that window. Leave enterprise trust, manual pairing and silent reattachment policies unchanged. A declined or unavailable password leaves manual entry available.
+
+## Independent radios and a paired Waveshare Tailnet experiment
+
+Each board owns its Wi-Fi and Bluetooth switches. Legacy Auto and Always mean Wi-Fi on, and Off stays off. The Mac keeps a single preferred local delivery path. Older firmware that sleeps its radio with BLE keeps the old dialing policy. Wi-Fi can stay active while Bluetooth is connected, at a possible battery cost.
+
+Keep pairing, account authorization and Wi-Fi entry on the Mac. The paired Waveshare can use a sealed, revocable test session and reconnect on its own. Hub traffic is limited to membership and control. The board authenticates a paired Mac over the private network and polls for notifications with delivery and read receipts. Approval decisions and voice remain on their existing paths. The read action includes the existing automatic timer. Hardware enrollment is test-only until the Hub offers restricted credentials and automatic revocation on unpair.
+
+The ESP32-S3 has PSRAM. Use it for large TLS allocations on MicroLink tasks and reduce the internal display buffer to 16 rows. Passport retains its native transport and screen buffer. Its application uses about 98% of its 3 MiB partition and the board lacks the S3 memory budget. Keep MicroLink out of the C3 build.
+
+[Upstream ESP32-C3 tests](https://github.com/CamM2325/microlink/pull/43) demonstrate a small standalone client. Our isolated C3 build retained the full UI, BLE, Wi-Fi and voice, used the internal TLS allocator, two peers, 16 KiB H2 and JSON buffers and 32 filter entries. PlatformIO rejected the linked program at 3,325,012 bytes. Offline ELF conversion produced a 3,377,088-byte image for a 3,145,728-byte slot. The next region begins at 0x310000 and contains existing assets. Do not install that test image or expand into the next region. The normal C3 firmware keeps both independent switches and local networking.
+
 ## 2026-12-18 · Keep Hub session addresses within the macOS socket limit
 
 Keep the existing teneva/session.sock address whenever it fits in 103 UTF-8 bytes plus the terminating NUL. On longer paths the daemon uses a private directory under /tmp scoped to the user, filesystem device and inode of the installation’s teneva directory. This avoids relying on the same TMPDIR or spelling of accented characters in both processes. The bell checks for the old socket, including a canonically composed spelling, before trying the short address. Reject links, foreign owners and unsafe fallback permissions. Keep peer UID checks and generation matching. No Keychain account, state file or credential moves. Both components must support the fallback for long paths.

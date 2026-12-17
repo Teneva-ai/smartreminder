@@ -106,6 +106,56 @@ async function allowedAddresses(token) {
   return new Set(addresses.filter(isTailnetAddress));
 }
 
+// A board can only fetch notifications from its paired Mac. It never gets
+// the group HMAC key and cannot use this path for approvals or voice.
+function boardMailbox(hub, observe) {
+  const sessions = new Map();
+  return (from, to, body) => {
+    if (!isTailnetAddress(from) || !isTailnetAddress(to) || from === to) return;
+    const [nonce, ack, read, proof, ...extra] = body.split(':');
+    if (extra.length || !hex.test(nonce) || !hex.test(proof) ||
+        (ack !== '' && !uuid.test(ack)) || (read !== '' && !uuid.test(read))) return;
+    const request = `sr-poll-v1:${from}:${to}:${nonce}:${ack}:${read}`;
+    for (const { id, key } of hub.pairings().values()) {
+      if (!hex.test(key)) continue;
+      const sign = data => crypto.createHmac('sha256', Buffer.from(key, 'hex')).update(data).digest();
+      if (!crypto.timingSafeEqual(sign(request), Buffer.from(proof, 'hex'))) continue;
+      const binding = sign('sr-board-v1').toString('hex');
+      let session = sessions.get(id);
+      if (session?.binding !== binding) {
+        session = { binding, sent: new Set(), delivered: new Set(), nonces: new Set() };
+        sessions.set(id, session);
+      }
+      const remember = (set, value, max) => {
+        set.add(value);
+        if (set.size > max) set.delete(set.values().next().value);
+      };
+      if (session.nonces.has(nonce)) return;
+      remember(session.nonces, nonce, 128);
+      if (ack && session.sent.has(ack)) remember(session.delivered, ack, 32);
+      if (read && session.sent.has(read)) hub.markNotificationsRead([read]);
+      const notes = hub.recentNotifications(true, hub.deviceMessages);
+      const next = notes.find(note => note.unread && uuid.test(note.id) && !session.delivered.has(note.id));
+      const card = {};
+      if (next) {
+        remember(session.sent, next.id, 32);
+        Object.assign(card, { t: 'notify', id: next.id, ts: next.ts, sequence: next.sequence });
+        for (const field of ['agent', 'kind', 'title', 'project', 'conversation', 'detail', 'reason', 'receivedTime', 'host']) {
+          if (typeof next[field] === 'string') card[field] = next[field];
+        }
+        for (const field of ['detail', 'reason', 'conversation', 'project', 'title', 'host', 'agent', 'kind']) {
+          if (Buffer.byteLength(JSON.stringify(card)) <= 6144) break;
+          delete card[field];
+        }
+      }
+      observe?.({ from, ack: session.delivered.has(ack) ? ack : null, sent: card.id });
+      const payload = JSON.stringify(card);
+      const tag = sign(`sr-reply-v1:${from}:${to}:${nonce}:${payload}`).toString('hex');
+      return tag + ':' + payload;
+    }
+  };
+}
+
 function createMesh(config, hub, log, discover = discoverPeers) {
   const { port, key, bridge } = config;
   const automatic = config.peers === null;
@@ -300,6 +350,9 @@ function createMesh(config, hub, log, discover = discoverPeers) {
     return { status };
   }
 
+  // Only the isolated MicroLink test peer supplies this callback. Regular
+  // Mac sessions must not expose board polling or accept device credentials.
+  const pollBoard = typeof config.observeBoard === 'function' ? boardMailbox(hub, config.observeBoard) : null;
   const server = http.createServer(async (req, res) => {
     const reply = (code, result) => {
       if (res.destroyed) return;
@@ -310,6 +363,15 @@ function createMesh(config, hub, log, discover = discoverPeers) {
     const address = bridge ? req.headers['x-teneva-from'] : req.socket.remoteAddress;
     if (req.headers.origin || !peers.some(peer => peer.address === address)) return reply(403, {});
     const local = bridge ? listen : req.socket.localAddress;
+    if (bridge && req.url === PEER_PATH && req.headers['x-sr-board'] === '1') {
+      if (!pollBoard) return reply(403, {});
+      try {
+        const result = pollBoard(address, local, await readText(req, 256));
+        if (!result) return reply(403, {});
+        res.writeHead(200, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(result) });
+        return res.end(result);
+      } catch { return reply(400, {}); }
+    }
     const proof = req.headers['x-agentreminder-proof'];
     if (req.url === PEER_PATH) {
       const probe = req.headers['x-agentreminder-probe'];
@@ -706,4 +768,4 @@ function watchAccount(home, hub, log, update, executable = path.join(__dirname, 
   };
 }
 
-module.exports = { watchAccount, createMesh, validateConfig, discoverySnapshot, notificationIds, DISMISSAL_LIMIT };
+module.exports = { boardMailbox, watchAccount, createMesh, validateConfig, discoverySnapshot, notificationIds, DISMISSAL_LIMIT };

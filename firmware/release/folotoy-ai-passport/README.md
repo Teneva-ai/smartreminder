@@ -1,10 +1,17 @@
-# SmartReminder · AI Passport 0.3.53
+# SmartReminder · AI Passport 0.3.54
 
-[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.8.md)
+[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.9.md)
+
+**On the board**, open Settings and press Next six times from Volume. Use the middle key or tap the matching Waveshare control. These controls require AI Passport 0.3.54 or Waveshare 0.3.40 and SmartReminder 0.6.9 or later.
+
+- **Wi-Fi** switches On or Off independently of Bluetooth and USB. On reconnects to the saved 2.4 GHz network. Off keeps the saved settings. Previous Auto and Always settings both become On. Keeping both radios on can shorten battery life.
+- **Wi-Fi sync** copies the Mac’s network settings over paired Bluetooth or USB, even with Wi-Fi off. On 5 or 6 GHz, the Mac checks for a compatible 2.4 GHz network with the exact same name. If you see Check Mac, review the preselected network or pick another 2.4 GHz network. When you request sync on the board, macOS may ask once to autofill the current personal network’s password from Keychain. If you decline or no password is available, enter it in the Mac window. Saved confirms storage. Update Mac means the service needs updating.
+- **Status** shows the Wi-Fi connection. With Wi-Fi on and a saved network, press **Retry** while disconnected to reconnect immediately. When connected, the middle button is hidden. If you see Sync first, choose Wi-Fi sync.
+- **Bluetooth** toggles independently. Both switches survive a restart. With both off, use paired USB or turn a radio back on. Notifications and replies still go through the paired Mac.
 
 A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
 
-With SmartReminder 0.6.8, connect only the target over USB and use **Settings → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
+With SmartReminder 0.6.9, connect only the target over USB and use **Settings → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
 
 From Home press middle for **Settings**. Press **Next** five times for **Language** and **Adjust** to switch. In Chinese use 设置 → 下一条 → 语言 → 调整. New boards start in English. Previously paired boards keep Chinese on upgrade. Switching affects this board alone and survives a restart.
 
@@ -27,27 +34,34 @@ Choose **Unpair…** on a device row in the bell, check the ID and confirm. This
 
 ## 简体中文
 
+**在设备上**从首页进入「设置」，从「音量」开始按六次「下一条」。按中键操作，微雪也可点对应的屏幕按键。需要 AI Passport 0.3.54 或微雪 0.3.40，搭配 SmartReminder 0.6.9 或更高版本。
+
+- **Wi-Fi** 独立开关。开启后自动重连已保存的 2.4 GHz 网络，关闭保留配置。旧版「自动」和「常开」升级后均为开启。蓝牙连接和 USB 插拔不改变开关，同时开启两种无线功能可能缩短续航。
+- **同步网络** 通过已配对的蓝牙或 USB 获取 Mac 的网络配置。Wi-Fi 关闭时也能保存。若 Mac 使用 5 或 6 GHz，会先查找同名且认证方式兼容的 2.4 GHz 网络。看到「查看电脑」时，请核对备用 Wi-Fi 窗口预选的网络，或手动选择其他 2.4 GHz 网络。由设备发起同步时，macOS 可能会请求一次钥匙串授权，自动填入当前个人 Wi-Fi 的密码。若拒绝或没有保存密码，请在 Mac 窗口手动输入。「已保存」仅表示配置已写入。「升级服务」表示需要更新 Mac 服务。
+- **网络状态** 显示 Wi-Fi 连接情况。已保存网络且 Wi-Fi 开启时，掉线后可按中键「重试」。已连接时隐藏中键提示。看到「先同步」时，回到「同步网络」从电脑获取配置。
+- **蓝牙** 可单独开关。两个开关重启后保留。全部关闭时可通过已配对的 USB 使用，或在设备上重新打开无线连接。通知和回复仍经过配对的 Mac。
+
 在铃铛的设备行选择「解绑…」，核对编号后确认。在线、离线均可。只删除这台 Mac 上的配对和本地名称，其他设备仍保持配对。设备上的历史消息和 Wi-Fi 设置会保留。再次使用时，请接入 USB 并在设备上确认新配对。若线还连着，点「继续配对… → 重新配对」。
 
 审批时按下中键会出现蓝框，在同一卡片上短按松手即可同意。长按或换卡会取消这次按压。微雪也可轻点「同意」并原地松开，滑出或混用触屏和实体键不会批准。
 
 首页中键进设置，按五次「下一条」选到「语言」，中键「调整」切换。英文界面用 Settings → Next → Language → Adjust。新设备默认英文，已配对设备首次升级保留中文。与 Mac 分开保存，重启后保持。
 
-[0.3.53 功能变化与升级步骤](../../../docs/release-0.6.8.md) · [Changes and upgrade steps in English](../../../docs/release-0.6.8.md#english)
+[0.3.54 功能变化与升级步骤](../../../docs/release-0.6.9.md) · [Changes and upgrade steps in English](../../../docs/release-0.6.9.md#english)
 
-可同时接入多块板核对版本。刷写时请只保留这一台，通过「设置 → 检查设备固件」核对 USB 编号和升级说明。刷写后保持连接，等待同一设备报告 0.3.53。若超时先重插检查，不要立即再次刷写。
+可同时接入多块板核对版本。刷写时请只保留这一台，通过「设置 → 检查设备固件」核对 USB 编号和升级说明。刷写后保持连接，等待同一设备报告 0.3.54。若超时先重插检查，不要立即再次刷写。
 
-适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.53 配合主机 0.6.8 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
+适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.54 搭配 SmartReminder 0.6.9 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
 
 设备从 CW2017 读取电量。USB 图标表示接入 USB 主机，单独接充电器时可能不显示。公开固件沿用电量计已有的电芯参数，读数无效时在机器名右侧显示「--%」，USB 接入提示独立显示。请勿仅凭电池容量选择其他电芯参数。
 
 **换电脑时**，把 Passport 用 USB 接到新 Mac，核对设备上的电脑名称后按中键确认。确认后会替换原电脑的配对，换回去也需要再次确认。拒绝或等待 60 秒会保留原配对。本次连接不会重复提醒，可从铃铛菜单点「配对设备并同步 Wi-Fi…」重试。接回当前配对的 Mac 无需再确认。
 
-蓝牙认证成功并保持 2 秒后关闭 Wi-Fi。开机或失去蓝牙后等待 8 秒，再尝试已配置的 Wi-Fi。两种无线连接均不可用时，可以继续用 USB。配对时通过 USB 自动同步 Mac 当前的 2.4 GHz 网络。首次或手动配对缺少信息时，可在配对窗口补填或点「跳过」。日常重插 USB 会静默重试，仍需补填时可从铃铛菜单设置。Mac 使用其他频段时可选择同一局域网的 2.4 GHz 接入点。支持个人网络和 PEAP/MSCHAPv2，要求设备和电脑可以互访。保存配置和实际连通是两个状态。密码只保存在设备 NVS，不写入主机配置或日志，设备未开启 NVS 静态加密。
+Wi-Fi 和蓝牙独立重连。电脑为每块板选择一条本地投递路径，优先蓝牙，其次 Wi-Fi 和 USB。两种无线连接均不可用时，可以继续用 USB。配对时通过 USB 自动同步 Mac 当前的 2.4 GHz 网络。首次或手动配对缺少信息时，可在配对窗口补填或点「跳过」。日常重插 USB 会静默重试，仍需补填时可从铃铛菜单设置。Mac 使用其他频段时可选择同一局域网的 2.4 GHz 接入点。支持个人网络和 PEAP/MSCHAPv2，要求设备和电脑可以互访。保存配置和实际连通是两个状态。密码只保存在设备 NVS，不写入主机配置或日志，设备未开启 NVS 静态加密。
 
 无待审批时，默认 30 秒无操作后关闭背光。可在设置中选择 15、30 或 60 秒。短按任一键唤醒，首次短按只唤醒屏幕。新通知和审批会自动点亮屏幕。开机或断开后，蓝牙前 30 秒快速广播，未连接时再降低广播频率。认证完成后，设备向 Mac 请求省电连接参数，实际参数由双方协商。
 
-Firmware 0.3.53 and host 0.6.8 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. Reconnecting USB retries silently. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. With no pending approval, the backlight turns off after 15, 30 (default) or 60 seconds of inactivity. Tap once to wake the screen.
+Firmware 0.3.54 and SmartReminder 0.6.9 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. Reconnecting USB retries silently. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. With no pending approval, the backlight turns off after 15, 30 (default) or 60 seconds of inactivity. Tap once to wake the screen.
 
 The USB symbol indicates host presence. The public build preserves the CW2017 cell profile and hides invalid readings. A blank gauge may need a vendor-confirmed profile before it can report a percentage.
 
@@ -105,11 +119,11 @@ In Details, press middle to prepare a voice reply or see why a gray Reply is una
 
 Show Details defaults to on. When off, the middle key is inactive on the list. A visible summary becomes read after two seconds. Voice indicators and replies are disabled on this device. Approvals and questions still work. Re-enabling Details still requires the Mac to authorize replies. Notifications never create Codex conversations. A confirmed recording goes only to the original conversation. Sending stops if it cannot be resumed.
 
-横竖屏空闲页均在主机名下方固定显示「蓝牙」「USB」「Wi-Fi」。绿色表示已连到服务，灰色表示未连接或待机。下一行显示「音量：大声」「音量：小声」或「音量：静音」。横屏通知页也显示音量档位，消息卡片上的主机名和项目名各占一行。
+横竖屏空闲页均在主机名下方固定显示「蓝牙」「USB」「Wi-Fi」。绿色表示已连到服务，灰色表示未连接或已关闭。下一行显示「音量：大声」「音量：小声」或「音量：静音」。横屏通知页也显示音量档位，消息卡片上的主机名和项目名各占一行。
 
 收到新审批、问题或通知时，屏幕点亮并显示卡片。默认播放两声短促的「滴滴」，每声 120 毫秒，间隔 208 毫秒。1 秒内连续收到多张卡片只播放一组提示音。在设置页选中「音量」后按「调整」，按「大声 → 小声 → 静音 → 大声」循环切换，每次短按切换一档。切换到有声档时自动试听两声。小声档将相同波形的振幅减半，音高、时长和间隔保持不变。重启后保留档位，升级前打开提示音的设备沿用大声档，静音设备保持静音。
 
-In both orientations the idle screen shows Bluetooth, USB and Wi-Fi in one row. Green means connected to the service. Gray means disconnected or on standby. The idle and notification screens show the volume level. By default, incoming cards play two 120 ms beeps separated by 208 ms. Cards arriving within one second share one cue. Adjust Volume in Settings to cycle through Loud, Soft and Mute. Each audible level plays a preview. Soft uses the same two beeps at half the digital amplitude. The setting survives a restart. Upgrades preserve mute and map the previous On setting to Loud.
+In both orientations the idle screen shows Bluetooth, USB and Wi-Fi in one row. Green means connected to the service. Gray means disconnected or switched off. The idle and notification screens show the volume level. By default, incoming cards play two 120 ms beeps separated by 208 ms. Cards arriving within one second share one cue. Adjust Volume in Settings to cycle through Loud, Soft and Mute. Each audible level plays a preview. Soft uses the same two beeps at half the digital amplitude. The setting survives a restart. Upgrades preserve mute and map the previous On setting to Loud.
 
 ## 安装与恢复
 
@@ -133,11 +147,15 @@ bash firmware/build-passport.sh
 
 旧版蓝牙固件曾实测在原分区表上仅刷应用后启动，设备通过 USB 握手及字库自检。右侧中间键可确认配对。关闭主机测试服务的 USB 数据链路并重启服务后，设备通过蓝牙重新连接，完成了一次实体键审批和完成通知显示。
 
+## Enterprise Wi-Fi · PEAP/MSCHAPv2
+
+Use **Backup Wi-Fi settings** with paired USB or encrypted Bluetooth. Select the board and a reachable 2.4 GHz network. The Mac tries the current authenticated network, Keychain credentials and the server certificate chain. Supply missing information in the Mac window. Verify the CA chain and server fingerprint again when the server certificate changes. The board checks both. It does not support EAP-TLS, TTLS, MFA or web sign-in. Finish pending approvals, pairing or flashing if the board reports busy.
+
 ## 公司 Wi-Fi（PEAP/MSCHAPv2）
 
-USB 配网会读取 Mac 当前成功认证的网络、对应的钥匙串账号密码和服务器证书链。无法读取账号时，Mac 会显示安全输入框。设备要求 CA 链校验和服务器证书指纹均通过；不关闭证书校验，也不导出客户端私钥。认证服务器换证后需通过 USB 重新配网。此流程暂不支持 EAP-TLS、TTLS、MFA 或网页认证。
+在已配对的 USB 或加密蓝牙连接上配网时，Mac 会尝试读取当前已认证的网络、对应的钥匙串凭据和服务器证书链。无法读取账号时，Mac 会显示安全输入框。设备要求 CA 链校验和服务器证书指纹均通过；不关闭证书校验，也不导出客户端私钥。认证服务器换证后需重新核对证书并配网。此流程暂不支持 EAP-TLS、TTLS、MFA 或网页认证。
 
-新版铃铛菜单提供备用 Wi-Fi 设置：可选择 USB 设备和独立的 2.4 GHz 网络，补填账号密码，读取或选择 CA 和服务器指纹，并查看 Wi-Fi 与服务连接状态。普通审批无需先结束才能配网；设备正在配对或刷机时暂不可保存。
+新版铃铛菜单提供备用 Wi-Fi 设置：可选择已配对的设备和独立的 2.4 GHz 网络，补填账号密码，读取或选择 CA 和服务器指纹，并查看 Wi-Fi 与服务连接状态。若设备忙，请先完成待处理的审批、配对或刷写，再保存。
 
 0.3.23 已在公司 PEAP/MSCHAPv2 网络上完成真实关联，证书链检查和服务器指纹匹配均通过。主机暂停 USB 数据通道后，设备仍通过加密 Wi-Fi 接收测试通知并返回心跳，随后 USB 通道恢复。主机优先使用从 USB 学到的设备 IP，并在认证成功后保存地址，以兼容不提供 mDNS 发现的企业网络。随后曾观察到 USB 串口消失时，Wi-Fi 服务仍在线。电池续航和断电冷启动仍需另行验收。
 

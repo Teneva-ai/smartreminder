@@ -460,6 +460,12 @@ extension MenuBar {
         }
         let wifi = WifiSettingsController(endpoint: installation.endpoint, tokenFile: installation.configFile,
                                          helper: installation.host, language: installation.language)
+        precondition(matchesCurrentWifi("Home", current: "Home", compatible: true))
+        precondition(!matchesCurrentWifi("Home", current: "Home", compatible: false))
+        precondition(!matchesCurrentWifi("Home-2.4G", current: "Home-5G", compatible: true))
+        precondition(!matchesCurrentWifi("Home", current: "home", compatible: true))
+        precondition(!matchesCurrentWifi("Café", current: "Cafe\u{301}", compatible: true))
+        precondition(!matchesCurrentWifi(nil, current: "", compatible: true))
         wifi.verifyCompletion()
         wifi.deviceName = deviceNames.name(for:)
         wifi.selectDevice(waveID, optionalBackup: false, manualPairing: false)

@@ -33,6 +33,9 @@ int main(void) {
         const bool large = i != 1;
         passport_fonts(&text, &hint, large);
         assert(measure(&text, U"通知详情") == 4 * (large ? 24 : 21));
+        assert(measure(&hint, U"网络状态认证失败") + 14 <= 178);
+        assert(measure(&hint, U"同步网络查看电脑") + 14 <= 178);
+        assert(measure(&PACKED_FONT, U"重试") == 48);
         assert(measure(&PACKED_FONT, U"下一条") == 72);
         assert(measure(&PACKED_FONT, U"下一页") == 72);
         // Portrait leaves 178 px, including two 5 px insets and a 4 px gap.

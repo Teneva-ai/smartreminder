@@ -133,7 +133,7 @@ test('legacy paired flag alone cannot sync Wi-Fi, and an expired approval cannot
   assert.equal(hub.pairings().get(id).key, key);
 });
 
-test('USB Wi-Fi sync needs a matching acknowledgement and never sends credentials over a wireless link', async t => {
+test('USB Wi-Fi sync needs a matching acknowledgement and legacy BLE cannot provision', async t => {
   const hub = new Hub({ pairedDevices: [{ id, key }] });
   const usb = board(hub), ble = board(hub, 'ble', id, id);
   t.after(() => { usb.link.close(); ble.link.close(); });
@@ -614,4 +614,80 @@ test('a sleeping backup is not dialed until LE disconnects and saving it leaves 
   board(hub, 'ble', id, id); manager.tick();
   assert(sockets[0].destroyed);
   assert.equal(hub.readyLinks()[0].kind, 'ble');
+});
+
+test('board sync requires negotiated authenticated USB or BLE and returns only on the requesting link', async t => {
+  const other = { id: '112233445566', key: 'cd'.repeat(32) };
+  const hub = new Hub({ pairedDevices: [{ id, key }, other] });
+  const usb = board(hub), ble = board(hub, 'ble', id, id), lan = board(hub, 'wifi', id, id);
+  const second = board(hub, 'ble', other.id, other.id);
+  const links = [usb, ble, lan, second];
+  t.after(() => links.forEach(b => b.link.close()));
+  assert.equal(usb.sent[0].wifiSync, 1);
+  assert.equal(ble.sent[0].wifiSync, 1);
+  assert.equal(lan.sent[0].wifiSync, undefined);
+  const requests = [];
+  hub.onWifiSync = (link, n) => requests.push([link.kind, n]);
+  const request = (b, n) => hub.onMessage(b.link, { t: 'wifi-sync', id: n });
+  request(usb, 1); // old firmware
+  for (const b of links) b.link.info.wifiSync = 1;
+  request(usb, 2);
+  request(ble, 3); // no session key
+  ble.link.verifiedKey = other.key;
+  request(ble, 4); // stale session
+  ble.link.verifiedKey = key;
+  second.link.verifiedKey = other.key;
+  request(ble, -1);
+  request(ble, 0xffffffff);
+  request(lan, 5);
+  assert.deepEqual(requests, [['usb', 2], ['ble', 0xffffffff]]);
+  const config = { ssid: 'Local', pass: 'test-password' };
+  const pending = provision(ble.link, config, 1000);
+  const wire = ble.sent.at(-1);
+  assert.equal(wire.t, 'wifi');
+  assert.equal(wire.pass, config.pass);
+  for (const b of [usb, lan, second]) {
+    assert(!b.sent.some(msg => msg.pass));
+    hub.onMessage(b.link, { t: 'wifi-result', id: wire.id, ok: true });
+  }
+  assert.equal(typeof ble.link.wifiResult, 'function');
+  hub.onMessage(ble.link, { t: 'wifi-result', id: wire.id, ok: true });
+  assert.deepEqual(await pending, { ok: true });
+  hub.onMessage(ble.link, { t: 'pong', wifiStatus: { configured: true, enabled: false } });
+  assert.equal(ble.link.info.wifiStatus.enabled, false);
+  ble.link.close();
+  lan.link.close();
+  hub.onMessage(usb.link, { t: 'pong', bluetooth_enabled: false });
+  assert.equal(hub.passportStatus([]).find(b => b.id === id).bluetoothState, 'board-off');
+  hub.onMessage(usb.link, { t: 'pong', bluetooth_enabled: true });
+  assert.equal(hub.passportStatus([{ id, state: 'scanning' }]).find(b => b.id === id).bluetoothState, 'scanning');
+  hub.revokeDevice(id, { pairedDevices: [other] }, new WeakSet());
+  request(usb, 6);
+  request(ble, 7);
+  assert.equal(requests.length, 2);
+});
+
+test('independent Wi-Fi remains available with BLE and stops only on explicit Off', t => {
+  const hub = new Hub({ pairedDevices: [{ id, key, wifiHost: 'agentreminder-aabbccddeeff.local' }] });
+  const ble = board(hub, 'ble', id, id);
+  ble.link.info.wifiSync = 1;
+  const sockets = [];
+  const manager = startPairedWifi(hub, Link, () => {}, () => {
+    const socket = new net.Socket();
+    sockets.push(socket);
+    return socket;
+  });
+  t.after(() => { manager.stop(); ble.link.close(); });
+  assert.equal(sockets.length, 1);
+  assert.equal(hub.readyLinks()[0], ble.link);
+  hub.onMessage(ble.link, { t: 'pong', wifiStatus: { enabled: false } });
+  manager.tick();
+  assert(sockets[0].destroyed);
+  assert.equal(hub.readyLinks()[0], ble.link);
+  hub.onMessage(ble.link, { t: 'pong', wifiStatus: { enabled: true } });
+  manager.tick();
+  assert.equal(sockets.length, 2);
+  ble.link.close();
+  manager.tick();
+  assert.equal(sockets[1].destroyed, false);
 });

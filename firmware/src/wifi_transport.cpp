@@ -6,8 +6,9 @@
 #include <mbedtls/md.h>
 #include <vector>
 #include "ble_transport.h"
-#include "passport_radio.h"
 #include "enterprise_wifi.h"
+#include "wifi_profile.h"
+#include "ui_language.h"
 #include <sys/time.h>
 
 namespace {
@@ -18,9 +19,9 @@ WifiMessage receiveMessage;
 void (*linkClosed)();
 String hostname;
 bool listening, mdnsUp, encrypted, authenticated;
-PassportRadio radio;
+WifiPolicy mode = WifiPolicy::on;
 bool configured, running, enterpriseNetwork;
-uint16_t disconnectReason;
+volatile uint16_t disconnectReason;
 uint64_t savedClock;
 uint32_t lastPacket, retryAt;
 uint64_t sent, received;
@@ -119,8 +120,8 @@ void connectWifi() {
   WiFi.setAutoReconnect(true);
   enterpriseNetwork = !strcmp(config["auth"] | "", "wpa2-enterprise");
   enterprise_clear();
+  wifi_set_time(std::max(savedClock, config["unixTime"] | uint64_t(0)));
   if (enterpriseNetwork) {
-    wifi_set_time(std::max(savedClock, config["unixTime"] | uint64_t(0)));
     enterprise_begin(config.as<JsonObjectConst>());
   } else WiFi.begin(ssid.c_str(), pass.c_str());
 }
@@ -129,10 +130,10 @@ void connectWifi() {
 void wifi_init(const String &id, WifiMessage receive, void (*disconnected)()) {
   hostname = "agentreminder-" + id; hostname.toLowerCase();
   receiveMessage = receive; linkClosed = disconnected;
-  radio.reset(millis());
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) { disconnectReason = info.wifi_sta_disconnected.reason; }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   Preferences prefs;
   if (prefs.begin("ar", true)) {
+    mode = wifiPolicyFrom(prefs.getUChar("wifi-mode", 0));
     configured = prefs.isKey("wifi-config");
 #ifndef AGENTREMINDER_PASSPORT
     if (!configured) configured = !prefs.getString("ssid", "").isEmpty();
@@ -156,10 +157,11 @@ void wifi_set_time(uint64_t seconds) {
 
 void wifi_status(JsonObject result) {
   result["configured"] = configured;
-  result["standby"] = configured && !running && ble_active();
+  result["enabled"] = mode != WifiPolicy::off;
+  result["standby"] = false;
   result["connected"] = running && WiFi.status() == WL_CONNECTED;
   result["auth"] = enterpriseNetwork ? "wpa2-enterprise" : "personal";
-  result["reason"] = disconnectReason;
+  result["reason"] = uint16_t(disconnectReason);
   if (enterpriseNetwork) enterprise_status(result);
   const String ip = wifi_ip();
   if (ip.length()) result["ip"] = ip;
@@ -184,18 +186,26 @@ bool wifi_configure(JsonObjectConst message) {
         (length == 64 && strspn(pass.c_str(), "0123456789abcdefABCDEF") != 64)) return false;
     config["pass"] = pass;
   }
-  String serialized; serializeJson(config, serialized);
-  if (serialized.length() > 8192) return false;
+  if (config.overflowed()) return false;
+  const size_t size = measureJson(config);
+  String serialized;
+  if (size > 8192 || !serialized.reserve(size) || serializeJson(config, serialized) != size) return false;
   Preferences prefs;
   if (!prefs.begin("ar", false)) return false;
+  if (wifiKeepAssociation(configured, running && WiFi.status() == WL_CONNECTED, [&]() {
+        return wifiSameProfile(prefs.getString("wifi-config", ""), serialized, config.as<JsonObjectConst>());
+      })) {
+    prefs.end();
+    if (config["unixTime"].is<uint64_t>()) wifi_set_time(config["unixTime"].as<uint64_t>());
+    return true;
+  }
   const bool saved = prefs.putString("wifi-config", serialized) == serialized.length();
   prefs.end();
   if (!saved) return false;
   configured = true;
   stopWifi();
   disconnectReason = 0;
-  // Saving a backup over USB never interrupts a BLE connection.
-  radio.reset(millis());
+  // Keep BLE available for the acknowledgement and preserve the selected Wi-Fi mode.
   return true;
 }
 
@@ -205,12 +215,51 @@ void wifi_pairing_changed() {
   // Retire the previous computer's session keys, even if no new Wi-Fi
   // credentials are available. Keep the saved access point for fallback.
   stopWifi();
-  radio.reset(millis());
+}
+
+WifiPolicy wifi_policy() { return mode; }
+bool wifi_configured() { return configured; }
+
+bool wifi_set_policy(WifiPolicy value) {
+  Preferences prefs;
+  if (!prefs.begin("ar", false)) return false;
+  const bool saved = prefs.putUChar("wifi-mode", uint8_t(value)) == sizeof(uint8_t);
+  prefs.end();
+  if (!saved) return false;
+  mode = value;
+  if (value == WifiPolicy::off) stopWifi();
+  return true;
+}
+
+bool wifi_can_retry() {
+  return wifiCanRetry(mode, configured, ble_paired(), running && WiFi.status() == WL_CONNECTED);
+}
+
+void wifi_connect_now() {
+  if (!wifi_can_retry()) return;
+  stopWifi();
+  disconnectReason = 0;
+  retryAt = 0;
+}
+
+const char *wifi_state_text() {
+  if (mode == WifiPolicy::off) return uiText("Off", "关闭");
+  if (!configured) return uiText("Sync first", "先同步");
+  if (!ble_paired()) return uiText("Pair first", "先配对");
+  if (running && WiFi.status() == WL_CONNECTED) return uiText("Connected", "已连接");
+  switch (disconnectReason) {
+    case WIFI_REASON_NO_AP_FOUND: return uiText("No AP", "无网络");
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT: return uiText("Auth error", "认证失败");
+    case 0: return uiText("Joining", "连接中");
+    default: return uiText("Retrying", "重试中");
+  }
 }
 
 void wifi_poll() {
   const uint32_t now = millis();
-  if (!configured || !ble_paired() || !radio.wifiNeeded(now, ble_active(), running)) {
+  if (!wifiNeeded(mode, configured, ble_paired())) {
     stopWifi();
     return;
   }

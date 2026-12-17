@@ -3,7 +3,38 @@
 extension WifiSettingsController {
     func verifyCompletion() {
         let id = "00112233ABCD"
+        selectDevice(id, optionalBackup: true, manualPairing: false, deviceSync: true)
+        func request(_ current: String, edited: Set<String> = [], enterprise: Bool = false,
+                     background: Bool = false) -> Bool {
+            keychain.begin(id: id, ssid: "Home", phase: "credentials-required", attached: true, edited: edited,
+                           currentSSID: current, enterprise: enterprise, background: background)
+        }
+        precondition(!request("Other") && !request("Home", edited: ["password"]))
+        precondition(!request("Home", enterprise: true) && !request("Home", background: true))
+        precondition(request("Home") && !request("Home"))
+        // An old sync action cannot authorize the next network.
+        for _ in 0..<2 {
+            macNetworkChanged()
+            precondition(pendingConnect == nil && !request("Home"))
+        }
+        showNetworks(["Café"], selected: "Café")
+        showNetworks(["Cafe\u{301}"], selected: "Cafe\u{301}")
+        precondition((network.objectValues.first as? String)?.utf8.elementsEqual("Cafe\u{301}".utf8) == true)
+        loadedSSID = "Café"
+        password.stringValue = "fixture"
+        controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: network))
+        precondition(password.stringValue.isEmpty)
+        selectDevice(id, optionalBackup: true, manualPairing: false)
+        precondition(!request("Home"))
         selectDevice(id, optionalBackup: false, manualPairing: false)
+        showNetworks(["Guest", "Home"], selected: "Home")
+        precondition(network.indexOfSelectedItem == 1 && network.stringValue == "Home")
+        showNetworks(["Guest", "Home"], selected: "Guest")
+        precondition(network.indexOfSelectedItem == 0 && network.stringValue == "Guest")
+        showNetworks(["Guest"], selected: "Typed")
+        precondition(network.indexOfSelectedItem == -1 && network.stringValue == "Typed")
+        showNetworks(["Guest"], selected: "")
+        precondition(network.indexOfSelectedItem == -1 && network.stringValue.isEmpty)
         ids = [id]
         device.addItem(withTitle: "AI Passport · ABCD")
         device.selectItem(at: 0)
@@ -43,6 +74,12 @@ extension WifiSettingsController {
         changeNetwork()
         usbIds = ["00112233DCBA"]
         precondition(!resumeNetworkChange() && dismissAction == .cancelChange)
+        syncBleIds = ["00112233DCBA"]
+        precondition(!resumeNetworkChange())
+        syncBleIds.insert(id)
+        precondition(provisionIds.contains(id) && !usbIds.contains(id))
+        syncBleIds.remove(id)
+        precondition(!resumeNetworkChange())
         usbIds.insert(id)
         precondition(resumeNetworkChange())
         precondition(viewMode == .configuration && changeRequestedID == nil && pendingConnect == nil)

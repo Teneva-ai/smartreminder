@@ -43,6 +43,8 @@ def check_firmware(versions):
             if not name.startswith(prefix) or not name.endswith('.bin'):
                 continue
             data = (ROOT / name).read_bytes()
+            if b'tailnetChallenge' in data or b'tailnet-config' in data:
+                raise SystemExit(f'Experimental board enrollment must not ship in {name}')
             expected.append(f'{hashlib.sha256(data).hexdigest()}  {Path(name).name}')
             # The firmware reports the NUL-terminated fwVersion string from the image.
             if name.endswith(('firmware.bin', '-app.bin', '-full.bin')):

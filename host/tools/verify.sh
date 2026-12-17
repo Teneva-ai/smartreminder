@@ -11,6 +11,11 @@ case "${1:-}" in
   mac)
     node --test --test-concurrency=2 host/test/*.test.js
     bash host/test/menu-bar.sh
+    xcrun swiftc -parse-as-library host/menu-bar/WiFiSettings.swift host/test/wifi-setup-presentation.swift -o "$work/wifi-setup"
+    "$work/wifi-setup" --appkit
+    cat host/menu-bar/WiFiSettings.swift host/test/wifi-sync-form.swift > "$work/WifiSyncForm.swift"
+    xcrun swiftc -parse-as-library "$work/WifiSyncForm.swift" -o "$work/wifi-sync-form"
+    python3 host/test/wifi-sync-form.py "$work/wifi-sync-form"
     for test in device-setup update-check; do
       xcrun swiftc -parse-as-library host/menu-bar/{DeviceSetup,UpdateCheck}.swift "host/test/$test.swift" -o "$work/$test"
       "$work/$test"
@@ -23,6 +28,9 @@ case "${1:-}" in
       "$work/test"
     done
     "${PLATFORMIO:-pio}" run -d firmware -e folotoy-passport -e esp32s3
+    "${CXX:-c++}" -std=c++17 -O2 -Ifirmware/.pio/libdeps/esp32s3/ArduinoJson/src \
+      firmware/test/wifi_profile.cc -o "$work/wifi-profile"
+    "$work/wifi-profile"
     grep -qxF 'static constexpr const uint8_t *passportCell = nullptr;' firmware/.pio/build/folotoy-passport/generated/passport_cell.inc
     for board in folotoy-passport esp32s3; do
       python3 firmware/test/passport_font.py "$board"

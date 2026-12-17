@@ -140,6 +140,21 @@ test('automatic discovery follows the current network instead of stored or cache
   assert.equal(result.config.eap, undefined);
 });
 
+test('only an empty Wi-Fi form looks for the current SSID on another band', async () => {
+  const reads = [];
+  const service = createSetupProfiles(async options => {
+    reads.push(options);
+    if (options.preferCurrent) return { ssid: 'Home', currentSSID: 'Home', currentChannel: 36, security: 'personal' };
+    return options.ssid ? { ssid: options.ssid } : { phase: 'choose-network' };
+  });
+  const form = await service.prepare('board', {});
+  assert.equal(form.config.ssid, 'Home');
+  assert.equal(form.phase, 'credentials-required');
+  assert.equal((await service.prepare('board', { ssid: 'Guest' })).config.ssid, 'Guest');
+  assert.equal((await service.prepare('board', { fresh: true, silent: true })).phase, 'choose-network');
+  assert.deepEqual(reads, [{ ssid: '', preferCurrent: true }, { ssid: 'Guest' }, { ssid: '' }]);
+});
+
 test('5GHz-only and read timeout results are explicit and cannot be marked ready by cache', async () => {
   for (const phase of ['unsupported-band', 'read-timeout']) {
     const service = createSetupProfiles(async () => ({ ssid: config.ssid, phase, currentSSID: config.ssid, currentChannel: 36 }));
@@ -205,4 +220,37 @@ test('a lookup started before re-pairing cannot repopulate or replace the new Wi
   finishes[0]({ ...profile, pass: 'old-password' });
   await old;
   assert.equal((await service.prepare('board', { ssid })).config.pass, 'new-password');
+});
+
+test('current-only consent never supplies cached or newly read credentials after a network change', async () => {
+  const saved = { ssid: 'Home', pass: 'fixture-value' };
+  for (const change of [{ currentSSID: 'Other' }, { ssid: 'Other' }, { security: 'open' },
+    { security: undefined, auth: 'wpa2-enterprise' }]) {
+    let reads = 0;
+    const service = createSetupProfiles(async options => {
+      reads++;
+      assert.equal(options.allowKeychain, true);
+      assert.equal(options.currentOnly, true);
+      return { ...saved, currentSSID: 'Home', passwordKnown: true, security: 'personal', ...change };
+    });
+    service.remember('board', saved);
+    const result = await service.prepare('board', { ssid: 'Home', allowKeychain: true, currentOnly: true });
+    assert.equal(reads, 1);
+    assert.equal(result.phase, 'choose-network');
+    assert.equal(result.config.pass, '');
+  }
+});
+
+test('current-only interactive lookup cannot join a concurrent manual lookup for another association', async () => {
+  const service = createSetupProfiles(async options => ({
+    ssid: 'Home', currentSSID: options.currentOnly ? 'Other' : 'Home',
+    pass: 'fixture-value', passwordKnown: true, security: 'personal'
+  }));
+  const manual = { ssid: 'Home', allowKeychain: true, refresh: true };
+  const [selected, changed] = await Promise.all([
+    service.prepare('board', manual), service.prepare('board', { ...manual, currentOnly: true })
+  ]);
+  assert.equal(selected.phase, 'ready');
+  assert.equal(changed.phase, 'choose-network');
+  assert.equal(changed.config.pass, '');
 });

@@ -105,6 +105,7 @@ function bluetoothDevice(id, key, hub, Link, log) {
     const session = new Session(key, bytes => child.stdin.write(bytes), () => {
       link = new Link('ble', id, line => session.send(line), stop, hub);
       link.pairedDeviceId = id;
+      link.verifiedKey = key;
       hub.add(link);
     }, line => {
       link.feed(line);

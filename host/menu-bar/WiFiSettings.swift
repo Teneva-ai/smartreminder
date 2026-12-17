@@ -25,15 +25,25 @@ enum WifiDismissAction {
         if self == .done { window?.defaultButtonCell = button.cell as? NSButtonCell }
     }
 }
-// A manual pairing may ask macOS for a saved password once per selected
-// network. An automatic USB refresh never starts an interactive lookup.
+// Manual pairing may prompt once per network. A board request may prompt
+// only for the Mac's current personal network. Reconnects stay silent.
 struct PairingKeychain {
     let deviceID: String?
     private var attempted = Set<String>()
 
-    init(deviceID: String? = nil) { self.deviceID = deviceID }
+    let deviceSync: Bool
 
-    mutating func begin(id: String, ssid: String, phase: String, attached: Bool, edited: Set<String>) -> Bool {
+    init(deviceID: String? = nil, deviceSync: Bool = false) {
+        self.deviceID = deviceID
+        self.deviceSync = deviceSync
+    }
+
+    mutating func begin(id: String, ssid: String, phase: String, attached: Bool, edited: Set<String>,
+                        currentSSID: String = "", enterprise: Bool = false, background: Bool = false) -> Bool {
+        if deviceSync {
+            guard !background, attempted.isEmpty, !enterprise, !edited.contains("network"),
+                  ssid.utf8.elementsEqual(currentSSID.utf8) else { return false }
+        }
         guard id == deviceID, attached, !ssid.isEmpty, phase == "credentials-required",
               edited.isDisjoint(with: ["password", "username", "auth", "identity", "trust"]) else { return false }
         return attempted.insert(ssid).inserted
@@ -102,6 +112,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     private var hasConnected = false
     private var serviceConnected = false
     private var bluetoothConnected = false
+    private var wifiOff = false
     private var backupSaved = false
     private var awaitingConnection = false
     private var renderedViewMode: WifiSetupViewMode?
@@ -124,6 +135,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     private var lastNetworkEdit = Date.distantPast
     private var pendingConnect: Date?
     private var usbIds: Set<String> = []
+    private var syncBleIds: Set<String> = []
+    private var provisionIds: Set<String> { usbIds.union(syncBleIds) }
     private var ids: [String] = []
     private var boardNames: [String: String] = [:]
     var deviceName: ((String) -> String?)?
@@ -180,8 +193,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         updateFields()
         Task { await refresh() }
     }
-    func selectDevice(_ id: String, optionalBackup: Bool, manualPairing: Bool) {
-        keychain = PairingKeychain(deviceID: manualPairing ? id : nil)
+    func selectDevice(_ id: String, optionalBackup: Bool, manualPairing: Bool, deviceSync: Bool = false) {
+        keychain = PairingKeychain(deviceID: manualPairing || deviceSync ? id : nil, deviceSync: deviceSync)
         networkGeneration += 1
         changeRequestedID = nil
         selectedDeviceID = id
@@ -208,6 +221,9 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     }
     func macNetworkChanged() {
         // A new association invalidates the old form and all loaded secrets.
+        // A board requested the previous network. Do not silently save the
+        // next association or ask again, even if another change follows.
+        if keychain.deviceSync { keychain = PairingKeychain(deviceSync: true) }
         networkGeneration += 1
         if changeRequestedID != nil {
             applyingProfile = true; network.stringValue = ""; applyingProfile = false
@@ -216,7 +232,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         }
         hasConnected = false; serviceConnected = false; editingConfiguration = pairingDeviceID != nil; awaitingConnection = false
         applyingProfile = true; network.stringValue = ""; applyingProfile = false
-        clearLoadedSecrets(); pendingConnect = Date()
+        clearLoadedSecrets()
+        if !keychain.deviceSync { pendingConnect = Date() }
         if window?.isVisible == true { Task { await refresh() } }
     }
     var onClose: (() -> Void)?
@@ -253,8 +270,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         headerLabel = title
         title.font = .systemFont(ofSize: 21, weight: .semibold)
         let description = NSTextField(wrappingLabelWithString: text(
-            "用 USB 连接已配对的设备。设备可连接与电脑不同的 2.4 GHz 接入点。",
-            "Connect a paired device by USB. The board can use a different 2.4 GHz access point from this Mac."))
+            "通过 USB 或蓝牙连接已配对的设备。设备可连接与电脑不同的 2.4 GHz 接入点。",
+            "Use USB or paired Bluetooth on supported firmware. The board can use a different 2.4 GHz access point from this Mac."))
         descriptionLabel = description
         network.isEditable = true; network.completes = true; network.delegate = self
         network.placeholderString = text("选择或输入 Wi-Fi 名称", "Choose or enter the Wi-Fi name")
@@ -294,8 +311,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 1).xPlacement = .fill
         let note = NSTextField(wrappingLabelWithString: text(
-            "优先读取服务和 Mac 已有信息，缺少的内容才需要填写。企业网络可先在 Mac 登录并信任服务器，证书取得后会自动继续。密码只通过 USB 发给设备。",
-            "Existing service and Mac settings are read first. Fill in only missing fields. For enterprise networks, sign in and trust the server on the Mac first; setup continues when its certificate is available. Passwords go to the device over USB only."))
+            "优先读取服务和 Mac 已有信息，缺少的内容才需要填写。企业网络可先在 Mac 登录并信任服务器，证书取得后会自动继续。密码只通过已配对的 USB 或加密蓝牙连接发送。",
+            "Existing service and Mac settings are read first. Fill in only missing fields. For enterprise networks, sign in and trust the server on the Mac first; setup continues when its certificate is available. Passwords use paired USB or encrypted Bluetooth only."))
         noteLabel = note
         note.font = .systemFont(ofSize: 12); note.textColor = .secondaryLabelColor
         status.font = .systemFont(ofSize: 13, weight: .medium)
@@ -412,8 +429,9 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                 let channel = bluetoothConnected ? text("蓝牙", "Bluetooth") : "Wi-Fi"
                 let subject = ids.count == 1 ? name : text("设备", "The device")
                 let active = text("\(subject) 正通过\(channel)接收通知。", "\(subject) is receiving notifications over \(channel).")
-                let detail = attached ? text("现在可以拔掉 USB 线。", "You can unplug USB now.")
-                    : bluetoothConnected ? text("蓝牙断开时，设备会自动尝试备用 Wi-Fi。", "The device will try backup Wi-Fi if Bluetooth disconnects.")
+                let detail = wifiOff ? text("设备 Wi-Fi 已关闭，请在设备设置中开启。", "Wi-Fi is off. Enable it in device settings.")
+                    : attached ? text("现在可以拔掉 USB 线。", "You can unplug USB now.")
+                    : bluetoothConnected ? text("优先使用蓝牙，断开后可通过已连接的 Wi-Fi 接收通知。", "Bluetooth takes priority. Connected Wi-Fi can take over if Bluetooth disconnects.")
                     : text("可以关闭此窗口。", "You can close this window.")
                 descriptionLabel?.stringValue = active + "\n" + detail
             } else {
@@ -439,9 +457,13 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             headerLabel?.stringValue = hasConnected && editingConfiguration
                 ? text("更换备用 Wi-Fi", "Change backup Wi-Fi")
                 : text("设置备用 Wi-Fi", "Set up backup Wi-Fi")
-            descriptionLabel?.stringValue = text("蓝牙已连接。仅在蓝牙断开时使用 Wi-Fi。", "Bluetooth connected. Wi-Fi is used when Bluetooth disconnects.")
+            descriptionLabel?.stringValue = text("通知优先通过蓝牙投递，Wi-Fi 可作为备用连接。", "Notifications prefer Bluetooth. Wi-Fi provides a backup connection.")
         }
-        if let id = pairingDeviceID {
+        if keychain.deviceSync {
+            headerLabel?.stringValue = text("同步网络", "Sync Wi-Fi")
+            descriptionLabel?.stringValue = text("请核对设备和 2.4 GHz 网络。可允许钥匙串填入当前网络的密码，也可手动输入。",
+                "Check the board and 2.4 GHz network. Allow Keychain to fill the current password or enter it manually.")
+        } else if let id = pairingDeviceID {
             headerLabel?.stringValue = text("设备已配对", "Device paired")
             let target = (deviceName?(id).map { $0 + " " } ?? "") + id.suffix(4)
             descriptionLabel?.stringValue = text("为设备 " + target + " 设置备用 Wi-Fi（可选）。优先使用蓝牙，也可以跳过，稍后从铃铛菜单设置。",
@@ -505,7 +527,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     func controlTextDidChange(_ obj: Notification) {
         guard !applyingProfile else { return }
         if obj.object as? NSComboBox === network {
-            if loadedSSID != network.stringValue { clearLoadedSecrets() }
+            if !loadedSSID.utf8.elementsEqual(network.stringValue.utf8) { clearLoadedSecrets() }
             edited.insert("network"); lastNetworkEdit = Date()
         } else if let field = obj.object as? NSTextField {
             if field === username { edited.insert("username") }
@@ -516,7 +538,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     }
     func comboBoxSelectionDidChange(_ notification: Notification) {
         guard !applyingProfile else { return }
-        if loadedSSID != network.stringValue { clearLoadedSecrets() }
+        if !loadedSSID.utf8.elementsEqual(network.stringValue.utf8) { clearLoadedSecrets() }
         pendingConnect = Date()
         Task { await prepareProfile(refresh: false) }
     }
@@ -556,6 +578,11 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             let usb = response["usbDevices"] as? [[String: Any]] ?? devices.filter { $0["kind"] as? String == "usb" }
             let previous = ids.indices.contains(device.indexOfSelectedItem) ? ids[device.indexOfSelectedItem] : nil
             usbIds = Set(usb.compactMap { ($0["info"] as? [String: Any])?["id"] as? String })
+            syncBleIds = Set(devices.compactMap { entry -> String? in
+                guard entry["kind"] as? String == "ble", let info = entry["info"] as? [String: Any],
+                      info["wifiSync"] as? Int == 1 else { return nil }
+                return info["id"] as? String
+            })
             var seen: Set<String> = []
             let selected = (usb + devices).filter { item in
                 guard let info = item["info"] as? [String: Any], let id = info["id"] as? String,
@@ -579,14 +606,14 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             if let requested = requestedDeviceID {
                 guard let index = ids.firstIndex(of: requested) else {
                     saveButton.isEnabled = false
-                    status.stringValue = text("请用 USB 连接所选设备。", "Connect the selected device by USB.")
+                    status.stringValue = text("请通过蓝牙或 USB 连接所选设备。", "Connect the selected device via Bluetooth or USB.")
                     return
                 }
                 device.selectItem(at: index); requestedDeviceID = nil
             }
             saveButton.isEnabled = !busy && !ids.isEmpty && profilePhase != "unsupported-band"
             guard ids.indices.contains(device.indexOfSelectedItem) else {
-                status.stringValue = text("需要 USB 连接才能配网。", "A USB connection is required to configure Wi-Fi."); return
+                status.stringValue = text("请连接已配对的蓝牙或 USB。", "Connect via paired Bluetooth or USB."); return
             }
             let id = ids[device.indexOfSelectedItem]
             let all = usb + devices
@@ -608,6 +635,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             }
             if profilePhase == "pair-first" { clearLoadedSecrets() }
             let radio = info["wifiStatus"] as? [String: Any] ?? [:]
+            let off = radio["enabled"] as? Bool == false
+            if wifiOff != off { wifiOff = off; renderedViewMode = nil }
             let service = devices.contains { $0["kind"] as? String == "wifi" && ($0["info"] as? [String: Any])?["id"] as? String == id }
             let bluetooth = devices.contains { $0["kind"] as? String == "ble" && ($0["info"] as? [String: Any])?["id"] as? String == id }
             if bluetoothConnected != bluetooth {
@@ -637,16 +666,21 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                 return
             }
             status.textColor = .labelColor
-            if bluetooth && hasConnected && editingConfiguration && !awaitingConnection {
-                status.stringValue = usbIds.contains(id)
+            if off {
+                if awaitingConnection && !bluetooth { awaitingConnection = false }
+                status.stringValue = text("设备 Wi-Fi 已关闭。可先保存，再在设备设置中开启。", "Wi-Fi is off. Save now and enable it on the board later.")
+            } else if bluetooth && hasConnected && editingConfiguration && !awaitingConnection {
+                status.stringValue = provisionIds.contains(id)
                     ? text("请选择或输入新的 2.4 GHz 网络。", "Choose or enter a new 2.4 GHz network.")
                     : text("请重新连接 USB 后再保存。", "Reconnect USB before saving.")
             } else if bluetooth {
-                status.stringValue = usbIds.contains(id)
+                status.stringValue = provisionIds.contains(id)
                     ? text("蓝牙已连接。备用网络可稍后设置。", "Bluetooth connected. Backup Wi-Fi is optional.")
                     : text("蓝牙已连接。设置备用网络需要接入 USB。", "Bluetooth connected. Attach USB to set up backup Wi-Fi.")
+            } else if info["bluetooth_enabled"] as? Bool == false && !awaitingConnection {
+                status.stringValue = text("设备蓝牙已关闭。请保持 USB 连接，直至 Wi-Fi 连通。", "Bluetooth is off on the board. Keep USB connected until Wi-Fi connects.")
             } else if pairingDeviceID != nil && !awaitingConnection {
-                status.stringValue = usbIds.contains(id)
+                status.stringValue = provisionIds.contains(id)
                     ? text("正在连接蓝牙。请保持 USB 连接以保存备用网络。", "Connecting Bluetooth. Keep USB connected to save a backup network.")
                     : text("请接入 USB 以保存备用网络。", "Connect USB to save a backup network.")
             } else if radio["connected"] as? Bool == true || service {
@@ -672,7 +706,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                 await prepareProfile(refresh: waiting, background: waiting)
             }
             if let intent = pendingConnect, Date().timeIntervalSince(intent) > 300 { pendingConnect = nil }
-            if pendingConnect != nil && !busy && profilePhase == "ready" && usbIds.contains(id) { save() }
+            if pendingConnect != nil && !busy && profilePhase == "ready" && provisionIds.contains(id) { save() }
         } catch {
             guard generation == networkGeneration, window?.isVisible == true else { return }
             serviceConnected = false
@@ -698,6 +732,22 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         }
         return (try JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
+    private func showNetworks(_ names: [String], selected: String) {
+        let previous = applyingProfile
+        applyingProfile = true
+        defer { applyingProfile = previous }
+        if !(network.objectValues as? [String] ?? []).elementsEqual(names, by: { $0.utf8.elementsEqual($1.utf8) }) {
+            network.removeAllItems()
+            network.addItems(withObjectValues: names)
+        }
+        if let index = names.firstIndex(where: { $0.utf8.elementsEqual(selected.utf8) }) {
+            if network.indexOfSelectedItem != index { network.selectItem(at: index) }
+        } else if network.indexOfSelectedItem >= 0 {
+            network.deselectItem(at: network.indexOfSelectedItem)
+        }
+        if !network.stringValue.utf8.elementsEqual(selected.utf8) { network.stringValue = selected }
+    }
+
     @objc private func scan() {
         guard !busy else { return }; setBusy(true)
         feedback.stringValue = text("正在扫描 2.4 GHz 网络…", "Scanning 2.4 GHz networks…")
@@ -713,8 +763,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                 let nearby = result["networks"] as? [[String: Any]] ?? []
                 let names = Set(nearby.filter { (1...14).contains($0["channel"] as? Int ?? 0) }.compactMap { $0["name"] as? String }).sorted()
                 let current = network.stringValue
-                network.removeAllItems(); network.addItems(withObjectValues: names)
-                network.stringValue = current
+                showNetworks(names, selected: current)
                 if let ssid = result["currentSSID"] as? String, (result["currentBand"] as? Int ?? 0) > 1, !names.contains(ssid) {
                     feedback.stringValue = text("当前 Mac 网络仅检测到 5/6 GHz。设备只支持 2.4 GHz，请开启路由器或热点的 2.4 GHz，或选择其他接入点。", "The Mac network was detected only on 5/6 GHz. This device requires 2.4 GHz. Enable it on the router/hotspot or choose another access point.")
                     return
@@ -726,7 +775,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     @objc private func readProfile() { Task { await prepareProfile(refresh: true) } }
     private func prepareProfile(refresh: Bool, background: Bool = false) async {
         guard viewMode == .configuration, profilePhase != "pair-first", !busy, !preparing, ids.indices.contains(device.indexOfSelectedItem) else { return }
-        let id = ids[device.indexOfSelectedItem], target = network.stringValue
+        let id = ids[device.indexOfSelectedItem]
+        var target = network.stringValue
         let generation = networkGeneration
         preparing = true; lastPrepare = Date()
         if !background {
@@ -738,22 +788,37 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             func stillSelected() -> Bool {
                 generation == networkGeneration && viewMode == .configuration && window?.isVisible == true &&
                     ids.indices.contains(device.indexOfSelectedItem) && ids[device.indexOfSelectedItem] == id &&
-                    network.stringValue == target
+                    network.stringValue.utf8.elementsEqual(target.utf8)
             }
             var result = try await request("wifi/prepare", body: ["deviceId": id, "ssid": target, "refresh": refresh])
             guard stillSelected() else { return }
             if let intent = pendingConnect, Date().timeIntervalSince(intent) <= 300,
-               let ssid = (result["config"] as? [String: Any])?["ssid"] as? String,
+               let profile = result["config"] as? [String: Any], let ssid = profile["ssid"] as? String,
                keychain.begin(id: id, ssid: ssid, phase: result["phase"] as? String ?? "",
-                              attached: usbIds.contains(id), edited: edited) {
+                              attached: provisionIds.contains(id), edited: edited,
+                              currentSSID: result["currentSSID"] as? String ?? "",
+                              enterprise: profile["auth"] as? String == "wpa2-enterprise", background: background) {
+                // Identify the network in the visible form before the system asks for consent.
+                if target.isEmpty {
+                    target = ssid
+                    showNetworks([ssid], selected: ssid)
+                }
                 if background { setBusy(true) }
                 defer { if background { setBusy(false) } }
                 feedback.stringValue = text("如 macOS 提示，请允许读取此网络的钥匙串密码。", "If macOS asks, allow Keychain access for this network.")
                 let approved = try await request("wifi/prepare", body: ["deviceId": id, "ssid": ssid,
-                    "refresh": true, "allowKeychain": true])
+                    "refresh": true, "allowKeychain": true, "currentOnly": keychain.deviceSync])
                 guard stillSelected() else { return }
-                if (approved["config"] as? [String: Any])?["ssid"] as? String == ssid {
+                let approvedSSID = (approved["config"] as? [String: Any])?["ssid"] as? String
+                let current = approved["currentSSID"] as? String ?? ""
+                if approvedSSID?.utf8.elementsEqual(ssid.utf8) == true,
+                   !keychain.deviceSync || current.utf8.elementsEqual(ssid.utf8) {
                     result = approved
+                } else if keychain.deviceSync {
+                    // Never apply a stale response or a response for another network.
+                    pendingConnect = nil
+                    feedback.stringValue = text("未能确认当前网络，请核对网络后重试。", "Check the current network and try again.")
+                    return
                 }
             }
             guard let config = result["config"] as? [String: Any] else {
@@ -761,14 +826,10 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             }
             applyingProfile = true; defer { applyingProfile = false }
             let desiredSSID = config["ssid"] as? String ?? target
-            if network.stringValue != desiredSSID { network.stringValue = desiredSSID }
+            let names = Set((result["networks"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }).sorted()
+            showNetworks(names, selected: desiredSSID)
             loadedSSID = network.stringValue
             prepareKey = id + "\0" + network.stringValue
-            let names = Set((result["networks"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }).sorted()
-            let selectedSSID = network.stringValue
-            if (network.objectValues as? [String] ?? []) != names {
-                network.removeAllItems(); network.addItems(withObjectValues: names); network.stringValue = selectedSSID
-            }
             country = config["country"] as? String
             if !edited.contains("auth") { auth.selectItem(at: config["auth"] as? String == "wpa2-enterprise" ? 1 : 0) }
             if let eap = config["eap"] as? [String: Any] {
@@ -802,7 +863,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             default: feedback.stringValue = text("可读取的信息已填好，请只补填下面缺少的账号或密码。", "Available information is filled in. Enter only the missing account or password.")
             }
             updateFields()
-            if profilePhase == "ready", pendingConnect != nil, usbIds.contains(id) {
+            if profilePhase == "ready", pendingConnect != nil, provisionIds.contains(id) {
                 Task { @MainActor in
                     // prepareProfile's defer releases its busy flag before this task runs.
                     if !self.busy && self.pendingConnect != nil && self.window?.isVisible == true && generation == self.networkGeneration { self.save() }
@@ -835,7 +896,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     }
 
     private func resumeNetworkChange() -> Bool {
-        guard let id = changeRequestedID, !busy, usbIds.contains(id),
+        guard let id = changeRequestedID, !busy, provisionIds.contains(id),
               ids.indices.contains(device.indexOfSelectedItem), ids[device.indexOfSelectedItem] == id else { return false }
         changeRequestedID = nil
         pairingDeviceID = nil
@@ -858,7 +919,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         }
         if ["unsupported-auth", "certificate-invalid", "unsupported-band", "network-not-found", "read-timeout"].contains(profilePhase) && !edited.contains("auth") { return }
         let selected = ids[device.indexOfSelectedItem]
-        guard usbIds.contains(selected) else {
+        guard provisionIds.contains(selected) else {
             pendingConnect = Date()
             feedback.stringValue = text("请插入 USB 以更新备用网络，连接后将自动继续。", "Connect USB to save the network. Setup will continue automatically."); return
         }
@@ -880,7 +941,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         networkGeneration += 1
         let generation = networkGeneration
         saving = true; editingConfiguration = true
-        setBusy(true); feedback.stringValue = text("正在通过 USB 保存配置…", "Saving settings over USB…")
+        setBusy(true); feedback.stringValue = text("正在保存 Wi-Fi 配置…", "Saving Wi-Fi settings…")
         Task {
             defer {
                 saving = false; setBusy(false)
@@ -894,23 +955,24 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                     awaitingConnection = true
                     UserDefaults.standard.set(ssid, forKey: "AgentReminder.WifiTargetSSID")
                     password.stringValue = ""; edited.removeAll(); prepareKey = ""
-                    feedback.stringValue = bluetoothConnected
-                        ? text("备用 Wi-Fi 已保存，蓝牙仍在使用中。", "Backup saved. Bluetooth is still active.")
+                    feedback.stringValue = wifiOff
+                        ? text("已保存。Wi-Fi 仍关闭，可在设备设置中开启。", "Saved. Wi-Fi stays off until enabled on the board.")
+                        : bluetoothConnected ? text("备用 Wi-Fi 已保存，蓝牙仍在使用中。", "Backup saved. Bluetooth is still active.")
                         : text("设置已保存，请等待无线连接。", "Saved. Waiting for a wireless connection.")
                 } else {
                     let code = result["error"] as? String ?? ""
                     switch code {
                     case "wifi-password-required": feedback.stringValue = text("未能确认这是免密网络，请输入 Wi-Fi 密码。", "The network could not be confirmed as open. Enter its Wi-Fi password.")
                     case "pair-first": feedback.stringValue = text("请先从铃铛菜单重新配对。", "Pair again from the bell menu first.")
-                    case "paired-usb-required": feedback.stringValue = text("请连接选中的已配对设备。", "Connect the selected paired device by USB.")
-                    case "wifi-setup-busy": feedback.stringValue = text("设备正在配对或刷机，请完成后再保存 Wi-Fi。", "The device is pairing or flashing. Finish that operation before saving Wi-Fi.")
+                    case "paired-usb-required": feedback.stringValue = text("请连接选中的已配对设备。", "Connect the selected paired device via Bluetooth or USB.")
+                    case "wifi-setup-busy": feedback.stringValue = text("请先完成审批、配对或刷机，再保存 Wi-Fi。", "Finish pending approvals, pairing or flashing before saving Wi-Fi.")
                     case "wifi-firmware-update-required": feedback.stringValue = text("请先更新设备固件以支持企业 Wi-Fi。", "Update the device firmware for enterprise Wi-Fi first.")
-                    default: feedback.stringValue = text("配置未保存，请检查输入、USB 和设备固件。", "Settings were not saved. Check the fields, USB and firmware.")
+                    default: feedback.stringValue = text("配置未保存，请检查输入、设备连接和固件。", "Settings were not saved. Check the fields, connection and firmware.")
                     }
                 }
             } catch {
                 guard generation == networkGeneration, window?.isVisible == true else { return }
-                feedback.stringValue = text("保存失败，请检查本机服务和 USB 连接。", "Save failed. Check the local service and USB connection.")
+                feedback.stringValue = text("保存失败，请检查本机服务和设备连接。", "Save failed. Check the service and device connection.")
             }
         }
     }

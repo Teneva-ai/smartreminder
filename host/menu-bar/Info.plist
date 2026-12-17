@@ -10,33 +10,33 @@
   <key>CFBundleDisplayName</key><string>SmartReminder</string>
   <key>CFBundleExecutable</key><string>AgentReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>55</string>
-  <key>CFBundleShortVersionString</key><string>0.6.8</string>
+  <key>CFBundleVersion</key><string>56</string>
+  <key>CFBundleShortVersionString</key><string>0.6.9</string>
   <key>AgentReminderUpdateProtocol</key><string>1</string>
   <key>AgentReminderFirmwareVersions</key>
   <dict>
-    <key>waveshare-amoled-2.16</key><string>0.3.38</string>
-    <key>folotoy-passport</key><string>0.3.53</string>
+    <key>waveshare-amoled-2.16</key><string>0.3.40</string>
+    <key>folotoy-passport</key><string>0.3.54</string>
   </dict>
   <key>SmartReminderChanges</key>
   <dict>
     <key>service</key>
     <dict>
-      <key>version</key><string>0.6.8</string>
-      <key>zh</key><string>修复数据目录路径过长时 Teneva Hub 无法连接的问题。更新后会自动使用较短的本地通信路径，原有账户、设置和配对保留。AI Passport 0.3.53 和微雪 0.3.38 固件未变，无需重刷。</string>
-      <key>en</key><string>Teneva Hub now connects when the data folder path is long. SmartReminder automatically uses a shorter local address and keeps your account, settings and pairings. AI Passport 0.3.53 and Waveshare 0.3.38 firmware is unchanged. No reflash is needed.</string>
+      <key>version</key><string>0.6.9</string>
+      <key>zh</key><string>请再从「设置 → 检查设备固件」逐台升级 AI Passport 至 0.3.54、微雪至 0.3.40。两款设备可独立开关 Wi-Fi 和蓝牙。在设备上选「设置 → 同步网络」，通过已配对的蓝牙或 USB 获取配置。Mac 会查找同名的 2.4 GHz 网络，可能会请求钥匙串授权。原配对和设置会保留。</string>
+      <key>en</key><string>Next, use Settings → Check device firmware to update AI Passport to 0.3.54 or Waveshare to 0.3.40, one at a time. Switch Wi-Fi and Bluetooth independently. Choose Settings → Wi-Fi sync on the board over paired Bluetooth or USB. Your Mac looks for a matching 2.4 GHz network and may request Keychain access. Pairings and settings are preserved.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>
-      <key>version</key><string>0.3.53</string>
-      <key>zh</key><string>短按中键，松手同意。按下时显示蓝色边框，松手响应更快。长按和跨卡按压无效。</string>
-      <key>en</key><string>Short press and release middle to allow. A blue outline shows the press. Faster release, with long holds and presses across cards ignored.</string>
+      <key>version</key><string>0.3.54</string>
+      <key>zh</key><string>在设置中独立开关 Wi-Fi 和蓝牙。「同步网络」从电脑获取配置，「网络状态」显示连接情况，断线时按「重试」。短按中键，松手同意。按下时显示蓝色边框，松手响应更快。长按和跨卡按压无效。</string>
+      <key>en</key><string>Turn Wi-Fi and Bluetooth on or off independently. Use Wi-Fi sync to copy settings from your Mac. Status offers Retry when disconnected. Short press and release middle to allow. A blue outline shows the press. Faster release, with long holds and presses across cards ignored.</string>
     </dict>
     <key>waveshare-amoled-2.16</key>
     <dict>
-      <key>version</key><string>0.3.38</string>
-      <key>zh</key><string>短按中键 PWR 松手同意，或轻点同意。按下显示蓝色边框。长按、滑出和触屏按键冲突不批准。</string>
-      <key>en</key><string>Short press and release PWR or tap Allow. A blue outline shows the press. Long holds, slides off and mixed inputs cannot approve.</string>
+      <key>version</key><string>0.3.40</string>
+      <key>zh</key><string>在设置中独立开关 Wi-Fi 和蓝牙。「同步网络」从电脑获取配置，「网络状态」显示连接情况，断线时按「重试」。短按中键 PWR 松手同意，或轻点同意。按下显示蓝色边框。长按、滑出和触屏按键冲突不批准。</string>
+      <key>en</key><string>Turn Wi-Fi and Bluetooth on or off independently. Use Wi-Fi sync to copy settings from your Mac. Status offers Retry when disconnected. Short press and release PWR or tap Allow. A blue outline shows the press. Long holds, slides off and mixed inputs cannot approve.</string>
     </dict>
   </dict>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

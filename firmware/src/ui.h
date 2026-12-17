@@ -2,7 +2,7 @@
 #include <Arduino.h>
 
 // Channel bitmask: which link(s) an item came from, so the decision goes back the same way.
-enum : uint8_t { CH_USB = 1, CH_WIFI = 2, CH_BLE = 4 };
+enum : uint8_t { CH_USB = 1, CH_WIFI = 2, CH_BLE = 4, CH_TAILNET = 8 };
 constexpr uint32_t DEFAULT_APPROVAL_SECONDS = 300;
 constexpr size_t NOTIFICATION_DISMISSAL_LIMIT = 100;
 
@@ -18,6 +18,8 @@ struct Item {
 };
 
 // Implemented in main.cpp: send a decision ("allow" | "deny" | "skip") back to the host.
+void requestWifiSync();
+const char *wifiSyncText();
 void sendDecision(const Item &it, const char *decision);
 void sendNotificationDismissal(const String &id);
 void voiceTransport(uint8_t channel, bool active, bool abort = false);

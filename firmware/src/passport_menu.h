@@ -9,8 +9,13 @@ enum class MenuAction {
   deny, allow, handoff, up, down
 };
 
-enum class PassportSetting { volume, font, orientation, details, screenTimeout, language, count };
+enum class PassportSetting { volume, font, orientation, details, screenTimeout, language, wifiMode, wifiSync, wifiJoin, bluetooth, count };
 constexpr unsigned settingCount = static_cast<unsigned>(PassportSetting::count);
+
+inline unsigned settingStart(PassportSetting item) {
+  const unsigned i = static_cast<unsigned>(item);
+  return i < 5 ? 0 : i - 4;
+}
 
 inline PassportSetting nextSetting(PassportSetting item) {
   return static_cast<PassportSetting>((static_cast<unsigned>(item) + 1) % settingCount);
@@ -28,6 +33,12 @@ struct MenuControl {
   MenuAction action;
   const char *caption;
 };
+
+inline const char *settingActionText(PassportSetting item, bool retryAvailable) {
+  if (item == PassportSetting::wifiSync) return uiText("Sync", "同步");
+  if (item == PassportSetting::wifiJoin) return retryAvailable ? uiText("Retry", "重试") : "";
+  return uiText("Adjust", "调整");
+}
 
 struct HoldControl {
   PassportKey key;
