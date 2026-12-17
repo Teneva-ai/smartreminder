@@ -63,10 +63,28 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  installs:
+    name: Compare source and release installs on macOS
+    needs: package
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: candidate
+          path: ${{ runner.temp }}/candidate
+      - run: bash host/tools/verify.sh installs "$RUNNER_TEMP/candidate"
+
   draft:
     name: Stage a verified draft on main
     if: github.event_name == 'workflow_dispatch' && inputs.draft_version != ''
-    needs: [mac, firmware, package]
+    needs: [mac, firmware, package, installs]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: smartreminder-draft
@@ -97,7 +115,7 @@ jobs:
           sha256sum -c SHA256SUMS
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "SmartReminder $VERSION" --notes-file ../notes.md ./*
           gh release view "v$VERSION" --json assets,isDraft,targetCommitish > ../draft.json
-          jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha and (.assets | length == 4)' ../draft.json
+          jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha and (.assets | length == 5)' ../draft.json
           for file in *; do
             digest=$(sha256sum "$file" | cut -d' ' -f1)
             jq -e --arg file "$file" --arg digest "sha256:$digest" 'any(.assets[]; .name == $file and .digest == $digest)' ../draft.json

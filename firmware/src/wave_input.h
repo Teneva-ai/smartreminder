@@ -2,6 +2,7 @@
 #include <initializer_list>
 #include "passport_keys.h"
 #include "waveshare_key.h"
+#include "wave_power.h"
 
 // The controller reports unrotated coordinates. LVGL rotates the top edge to
 // the right in portrait, preserving the order of the three physical keys.
@@ -11,6 +12,8 @@ class WaveInput {
   Key contact = Key::released, tap = Key::released;
   bool touching = false, blocked = false, resetPending = true;
   bool talking = false, touchTalk = false, releasing = false;
+  bool approval = false, powerDown = false, powerReady = false;
+  uint32_t powerAt = 0;
   uint32_t since = 0, releaseAt = 0, armedAt = 0;
 
 public:
@@ -24,6 +27,7 @@ public:
   }
   void reset() {
     resetPending = true;
+    powerDown = powerReady = false;
     talking = releasing = false;
     blocked = touching;
     tap = contact = Key::released;
@@ -33,25 +37,37 @@ public:
     contact = Key::invalid;
     tap = Key::released;
   }
+  bool middlePressed() const {
+    return powerDown || (touching && !blocked && contact == Key::middle);
+  }
   bool touch(int x, int y, uint32_t now) {
     const auto key = hit(x, y);
     if (!touching) {
       touching = true;
       contact = key;
       since = now;
+      if (approval && (resetPending || now - armedAt < 120 || powerDown)) {
+        powerDown = false;
+        cancelTouch();
+      }
     } else if (contact != key) cancelTouch();
     return blocked || contact != Key::invalid;
   }
-  void releaseTouch() {
+  void releaseTouch(uint32_t now) {
+    if (approval && contact == Key::middle && now - since >= 500) cancelTouch();
     if (touching && !blocked && !talking && contact != Key::invalid) tap = contact;
     touching = false;
     if (!talking) blocked = false;
     contact = Key::released;
   }
 
-  PassportKeyEvent poll(bool minus, bool powerTap, bool plus, uint32_t now, bool pushToTalk) {
+  PassportKeyEvent poll(bool minus, int power, bool plus, uint32_t now, bool pushToTalk,
+                        bool approvalCard = false) {
+    approval = approvalCard;
+    bool powerTap = power > 0 && (power & WavePower::tap);
     if (resetPending) {
       resetPending = false;
+      if (approval && touching) cancelTouch();
       left.reset(minus, now);
       right.reset(plus, now);
       armedAt = now;
@@ -74,6 +90,31 @@ public:
         return TalkGesture::up;
       }
       return {};
+    }
+    if (approval) {
+      // Discard any queued PMIC interrupt until a clean sample on this card.
+      // An I2C failure can otherwise replay a tap after another card appears.
+      const bool screenActive = touching || screen != Key::released;
+      const bool sideActive = minus || plus || l != KeyGesture::none || r != KeyGesture::none;
+      if (power == WavePower::fault) powerDown = powerReady = false;
+      const bool powerActive = power > 0 || powerDown;
+      if ((power > 0 && (power & WavePower::longPress)) ||
+          (screenActive && sideActive) || (powerActive && (screenActive || sideActive))) {
+        reset();
+        return {};
+      }
+      if (now - armedAt < 120) return {};
+      if (power == 0) powerReady = true;
+      if (powerDown && now - powerAt >= 500) powerDown = false;
+      if (power > 0 && (power & WavePower::down)) {
+        powerDown = powerReady && !powerTap;
+        powerAt = now;
+      }
+      if (powerTap) {
+        powerTap = powerDown;
+        powerDown = false;
+      }
+      if (touching && contact == Key::middle && now - since >= 500) cancelTouch();
     }
     if ((minus && plus) || (powerTap && (minus || plus))) { reset(); return {}; }
     if (touching && (minus || plus || powerTap)) { cancelTouch(); reset(); return {}; }

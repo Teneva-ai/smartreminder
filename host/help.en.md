@@ -1,8 +1,8 @@
-# SmartReminder 0.6.4 · AI Passport 0.3.52 · Waveshare 0.3.37
+# SmartReminder 0.6.5 · AI Passport 0.3.53 · Waveshare 0.3.38
 
 ## 01 · First install and local use
 
-1. Install from a signed-in Mac desktop. You need macOS 13 or later, Node.js 18 or later, Python 3 and Xcode Command Line Tools. Open the bell in the menu bar.
+1. Install from a signed-in Mac desktop. You need macOS 13 or later, Node.js 18 or later and Xcode Command Line Tools. The bell compiles locally during installation and updates. Writing firmware requires Python 3 with venv. The first write may download esptool 4.9.0 using pip. Open the bell in the menu bar.
 2. Local use requires no Teneva account. You can read notifications and handle approvals without a board. Choose Set up later and return through Add device.
 3. Choose Settings → Send test notification. Then enable your client under Local agent integrations, reopen its session and finish a real task. The default is English. Close the setup guide before switching languages. Choose Settings → Language → English or 简体中文 on the Mac. CLI help follows this setting. Use --lang zh or --lang en to override it.
 4. If the bell is missing, open ~/Applications/AgentReminder.app in Finder. Upgrades keep this filename. If the local service is unavailable, choose Retry connection. For a port conflict, finish any device operation and quit the previous bell before reopening the app.
@@ -24,15 +24,19 @@ After about eight seconds without Bluetooth, the board tries saved Wi-Fi. If bot
 
 ## 04 · Agent integrations, approvals and missing notifications
 
+A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
+
 If even a test is missing, check the service, connection and pairing. If the bell receives it but the board does not, reconnect USB and send a targeted test from the setup guide. Press once to wake a dark screen.
 
 If tests work but real tasks are silent, check Local agent integrations. Review AgentReminder’s PermissionRequest and Stop in Codex Settings → Hooks or CLI /hooks. Reopen ChatGPT after configuring desktop approvals. Reopen Claude Code or WorkBuddy after setup. WorkBuddy command approvals stay on the Mac. dsh also needs the hooks bridge.
 
 Previously granted operations may proceed directly. Read each request before deciding. When unsure, continue on the computer. The first valid decision wins. Reading a card never grants permission.
 
+With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. To Mac leaves the choice with Codex. If the bell shows Configured, disconnected, save your work, choose Enable again and select Restart Now. Until the bridge connects, handle desktop requests in Codex.
+
 ## 05 · Controls and notification history on both boards
 
-On AI Passport 0.3.52 and Waveshare 0.3.37, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
+On AI Passport 0.3.53 and Waveshare 0.3.38, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
 
 Battery status appears to the right of the computer name. A green bolt on Waveshare means charging. Passport shows a USB icon when connected to a USB host and “--%” when the battery reading is unavailable.
 
@@ -64,14 +68,20 @@ Before upgrading, note the change from 0.3.34 and 0.3.35. The middle button now 
 
 ## 08 · Service updates and device firmware
 
-1. Check for updates from the bell and review changes. On older clients the installer shows the summary. Choose Later to defer. After restart, reopen Settings → What’s new. Service upgrades preserve pairing and leave board firmware untouched.
+Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.5-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
+
+With the installer on disk, run bash install.sh --check-env to check prerequisites without installing. If a download fails, check the exact domain shown in the alert or terminal, including any GitHub download host, then retry. A checksum failure requires a fresh verified download. Old GitHub updaters and the signed updates.teneva.ai feed use different hosts.
+
+1. Check for updates from the bell and review changes. On older clients the installer shows the summary. Choose Later to defer. After restart, open Settings → About to review the version and changes. Service upgrades preserve pairing and leave board firmware untouched.
 2. Settings → Check device firmware compares boards against local packages offline. Keep any newer firmware. Install the Mac update first for new firmware packages. On legacy Passport, keep Bluetooth connected and follow Upgrade legacy firmware.
 3. Finish approvals. Connect only the target and check the model, ID suffix, version and changes. Leave USB connected throughout writing and restart. Once the version is verified, send a test notification. If unconfirmed, reconnect and check the version before considering another flash.
 4. Retry failed online checks later. For missing or damaged firmware packages, follow Add device to download and verify them or reinstall the same service version. Keep your existing configuration and pairings.
 
 ## 09 · Multiple Macs and account safety
 
-Local use requires no sign-in. To sync Macs, register through Teneva Hub and save your account key. Sign in on other Macs using that key. No Tailscale installation or account is required. If join approval is enabled, approve a new Mac from a signed-in computer. Keep keys out of chat and logs.
+Local use requires no sign-in. To sync Macs, register through Teneva Hub and save your account key. Sign in on other Macs using that key. If join approval is enabled, approve a new Mac from a signed-in computer. Keep keys out of chat and logs.
+
+The Mac installer includes tsnet in smart-mesh. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open Teneva Hub for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to hub.teneva.ai. If the component is missing or damaged, reinstall SmartReminder from a complete package.
 
 Check both Macs in Account devices. Remote approvals are off by default. Grant access to a specific Mac from the originating computer. Remote messages are readable. Voice replies are local only. Offline computers can miss events.
 

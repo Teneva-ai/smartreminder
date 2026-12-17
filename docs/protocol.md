@@ -183,7 +183,13 @@ waiting for the same decision in the menu bar or on a device. A desktop
 response or `serverRequest/resolved` aborts the matching `/approval` call,
 which closes the menu and device cards. A menu or device choice sends a single
 native `accept` or `decline` response.
-The AgentReminder permission hook exits early only in this launcher mode.
+The Codex permission hook returns without a decision for a bridged desktop
+or a configured automatic reviewer. It also defers on a detected unbridged
+desktop with default review or desktop integration enabled. Only the native
+App Server requests trigger mirroring in these cases. With CLI automatic
+review, any remaining manual prompts stay in the CLI. A manual CLI hook
+still waits for an answer. To Mac closes the mirrored cards without answering
+the native request. Late responses for a settled request are ignored.
 
 An active menu keeps ordinary requests pending after the last compatible device disconnects. With no available local receiver, the daemon hands those requests back. USB pairing always requires its target board. Device heartbeats expire after 40 seconds without a response. Approval IDs are UUIDs. Reconnects replay outstanding approvals with their remaining timeout. The device also expires stale approval cards locally if a cancellation cannot arrive.
 

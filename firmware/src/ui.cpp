@@ -66,6 +66,8 @@ static bool atHome() {
 static std::vector<String> dismissedNotes;
 static lv_obj_t *content;
 static lv_obj_t *approvalCountLabel;
+static lv_obj_t *approvalMiddleCue;
+static bool middleHighlighted;
 static String displayedApprovalId;
 static bool dirty = true;
 static uint32_t dimAt = 0;
@@ -127,7 +129,7 @@ static void touch_cb(lv_indev_t *, lv_indev_data_t *data) {
     if (controls.touch(x, y, millis())) { data->state = LV_INDEV_STATE_RELEASED; return; }
     data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_PRESSED;
     readingScrollAt = millis() + 5500;
-  } else { controls.releaseTouch(); wakeOnly = false; data->state = LV_INDEV_STATE_RELEASED; }
+  } else { controls.releaseTouch(millis()); wakeOnly = false; data->state = LV_INDEV_STATE_RELEASED; }
 }
 #endif
 
@@ -336,6 +338,7 @@ static void keyCue(PassportKey key, const char *text, uint32_t color, bool enabl
   center = WaveInput::center(key);
 #endif
   auto *cue = lv_obj_create(content);
+  if (approvalCountLabel && key == PassportKey::middle) approvalMiddleCue = cue;
   lv_obj_remove_style_all(cue);
   lv_obj_add_flag(cue, LV_OBJ_FLAG_IGNORE_LAYOUT);
   lv_obj_remove_flag(cue, LV_OBJ_FLAG_CLICKABLE);
@@ -968,7 +971,8 @@ static void rebuild(bool force = false) {
     dirty = false;
     return;
   }
-  approvalCountLabel = nullptr;
+  approvalCountLabel = approvalMiddleCue = nullptr;
+  middleHighlighted = false;
   readingArea = nullptr;
   if (!streamActive || replyMode != ReplyMode::recording) controls.reset();
   voiceClock = voiceHeading = nullptr;
@@ -1303,13 +1307,22 @@ static void pollKeys(uint32_t now) {
   }
   // Never apply a release to a screen the user has not seen yet.
   if (dirty && dimAt) return;
+  const bool approval = !approvals.empty();
+  if (approval && displayedApprovalId != approvals.front().id) { controls.reset(); return; }
   const bool talk = talkControl() && (!streamActive || !talkReleased);
 #ifdef AGENTREMINDER_PASSPORT
-  const auto event = controls.poll(lcd.readKeyMillivolts(), now, talk);
+  const auto event = controls.poll(lcd.readKeyMillivolts(), now, talk, approval);
 #else
   const auto event = controls.poll(digitalRead(BUTTON_DENY_PIN) == LOW, lcd.pollPowerKey(),
-                                    digitalRead(BUTTON_ALLOW_PIN) == LOW, now, talk);
+                                    digitalRead(BUTTON_ALLOW_PIN) == LOW, now, talk, approval);
 #endif
+  // Highlight a debounced press without rebuilding or committing a decision.
+  if (approvalMiddleCue && middleHighlighted != controls.middlePressed()) {
+    middleHighlighted = controls.middlePressed();
+    lv_obj_set_style_border_color(approvalMiddleCue, lv_color_hex(middleHighlighted ? 0x64D9FF : 0xD5D5D5), 0);
+    lv_obj_set_style_border_side(approvalMiddleCue, middleHighlighted ? LV_BORDER_SIDE_FULL :
+                                 (ui_landscape() ? LV_BORDER_SIDE_TOP : LV_BORDER_SIDE_RIGHT), 0);
+  }
   if (event.key == PassportKey::released) return;
   const bool wasDark = !dimAt;
   wake();

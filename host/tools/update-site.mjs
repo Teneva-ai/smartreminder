@@ -18,7 +18,8 @@ const show = file => testing ? readFileSync(file) : blob(revision, file);
 const sha = data => createHash('sha256').update(data).digest('hex');
 const [digest, filename] = show('release-package.sha256').toString().trim().split('  ');
 assert.match(filename, /^AgentReminder-\d+\.\d+\.\d+-[a-f0-9]{12}\.tar$/);
-const archive = testing ? process.argv[4] : 'dist/' + filename;
+const publicName = filename.replace(/^AgentReminder-/, 'SmartReminder-');
+const archive = testing ? process.argv[4] : 'dist/' + publicName;
 const bytes = readFileSync(archive);
 assert.equal(sha(bytes), digest);
 assert(bytes.length > 0 && bytes.length <= 64 * 1024 * 1024);
@@ -65,16 +66,19 @@ const legacy = execFileSync('git', ['ls-tree', '-r', '--name-only', bridge, 'fir
 assert.equal(legacy.length, 6);
 for (const file of legacy) write('v1/releases/' + bridge + '/' + file, blob(bridge, file));
 for (const [file, data] of files) {
-  if (firmware.test(file)) write('v1/releases/' + revision + '/' + file, data);
+  if (firmware.test(file)) {
+    write('v1/releases/' + revision + '/' + file, data);
+    write('v1/objects/' + sha(data) + '.bin', data);
+  }
 }
 write('v1/releases/' + revision + '/install.sh', script);
 const payload = Buffer.from(JSON.stringify({
   revision, plist: plist.toString('base64'), digest, chunks, installer: sha(script),
-  supportsChunks: true
+  supportsChunks: true, firmwareObjects: true
 }));
 write('_headers', '/v1/latest.json\n  Cache-Control: no-store\n/v1/objects/*\n  Cache-Control: public, max-age=31536000, immutable\n/v1/releases/*\n  Cache-Control: public, max-age=31536000, immutable\n');
 write('404.html', 'Not found\n');
 write('v1/latest.json', JSON.stringify({
   payload: payload.toString('base64'), signature: sign(null, payload, key).toString('base64')
 }) + '\n');
-console.log(filename, chunks.length, 'chunks');
+console.log(publicName, chunks.length, 'chunks');

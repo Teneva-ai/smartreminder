@@ -30,6 +30,9 @@ case "${1:-}" in
     sh firmware/test/passport_sizes.sh
     sh firmware/test/waveshare_font.sh
     ;;
+  installs)
+    python3 host/test/install-parity.py "${2:-dist/candidate}"
+    ;;
   package)
     git ls-files --error-unmatch host/help.{en,zh}.md README{,.zh}.md
     for model in folotoy-passport waveshare-amoled-2.16; do
@@ -37,5 +40,5 @@ case "${1:-}" in
     done
     python3 host/tools/release-assets.py "${2:-dist/candidate}"
     ;;
-  *) echo "Usage: bash host/tools/verify.sh mac|firmware|package [output]" >&2; exit 2;;
+  *) echo "Usage: bash host/tools/verify.sh mac|firmware|package|installs [output]" >&2; exit 2;;
 esac

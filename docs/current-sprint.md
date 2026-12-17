@@ -1,5 +1,66 @@
 # Current Sprint
 
+## SmartReminder 0.6.5 build 52 · 2026-12-17 · Release preparation
+
+The release branch combines the menu responsiveness, About, public installation, networking, approval routing and board input changes. The Mac tar has digest prefix `a75d43c4bb48`. Both firmware ZIPs and the main tar use SmartReminder. The legacy tar is identical.
+
+- The signed production feed, GitHub assets, installer, ordered chunks and both firmware repair sets passed anonymous checks for 0.6.4. On an Apple silicon Mac, a separate 0.6.3 installation found the public 0.6.4 update. Later retained the running menu and service. Reopening the preview and installing replaced both processes and displayed the new features.
+- For 0.6.4 → 0.6.5 the 0.6.4 test menu used a temporary signing key, local metadata and local chunk transport. The service and installer ran on the Mac. Later fetched no chunks. The second attempt verified all four chunks, replaced the menu and service and showed the bilingual catalog's selected Chinese summary. Both upgrades preserved the test configuration, two offline pairing records, both notification IDs and their unread count. No public 0.6.5 feed was deployed.
+- The assembled update, checked-out installer, archive and installed helpers matched. Source, extracted archive and pinned download installs passed on macOS with fixture transport and launch in the parity test. Both packaged CLI languages passed topic 06. An offscreen AppKit check loaded the installed English and Chinese resources, found ten topics, cleared a failed search, selected Updates, copied text to a private pasteboard and opened Pairing. In the installed bell we opened Help and About in both languages, selected topic 08 from ten entries, confirmed version 0.6.5 and restored Chinese. The temporary processes were closed. The daily daemon, desktop bridge and both physical boards stayed online. The Mac menu, setup, scheduling, migration, failed-launch rollback and both firmware builds passed locally. The six firmware binaries match those used in the earlier bell-driven hardware tests below.
+- Release gates still include GitHub PR checks, a reviewed commit and validation of the live signed distribution after rollout. The two actual board updates used the earlier approval candidate. They were not repeated on the combined host. The public updater on 0.6.4 remains unchanged until release.
+
+## 2026-12-17 · Codex approval routing (unreleased)
+
+The permission hook defers to automatic review. The bell checks for a live desktop bridge and explicitly passes its launch path on a confirmed restart. Synthetic tests cover the native prompt, bell, two simultaneous boards and delayed answers.
+
+Local acceptance on macOS used the candidate archive installer from 0.6.4 to 0.6.5, with the approval key changes included. The installed menu and daemon took over, preserved the signing identity, settings, both pairings, two notifications and hook definitions, and displayed the upgrade notes. The pre-prompt hook stopped creating device requests during automatic review. No public update was published.
+
+An isolated ephemeral client used the bundled Codex App Server, a loopback model fixture, the installed bridge and the real menu and Waveshare. A client refusal cancelled the device request. A device approval completed the print command once. A refusal from the bell closed the native request and restored the device summary. Zero pending requests remained.
+
+With AI Passport 0.3.53 and Waveshare 0.3.38 simultaneously connected over BLE, the 0.6.5 service and native App Server test client verified one Passport approval, a Waveshare denial, a Passport denial and a handoff. Each ID had one device decision. Two queued requests advanced together without a carried-over press approving the second. Both boards cleared the handed-off request while the native request stayed open until the client declined it. Zero pending requests remained.
+
+After restarting ChatGPT, we tested three print-only requests in a separate Codex desktop conversation with manual review enabled. The Codex window and both boards showed the same requests for the first two tests. One short press on Passport approved the first command, which ran once and cleared all three prompts. Rejecting the second in the Codex window cleared both boards without executing or retrying the command. The bridge recorded a Waveshare approval for the third command, which ran once. We restored automatic review and confirmed that the bridge was running, both boards were connected and no requests were pending.
+
+The service upgrade checks above used a separate installation. The daily installation and its live pairings were left in place.
+
+## 2026-12-17 · Approval keys (unreleased)
+
+Both firmware targets highlight middle while pressed on a request. Passport keeps 40 ms press debounce and 120 ms rearming, with 55 ms release debounce for the middle key on requests. Waveshare requires a fresh PWR down edge plus short-press interrupt, or a short in-place touch. The reported missed tap did not recur in these checks. The original press timing remains unknown.
+
+Local acceptance with the 0.6.5 candidate used the bell’s Settings → Check device firmware flow on Waveshare ESP32-S3 Touch AMOLED 2.16 from 0.3.37 to 0.3.38. USB and BLE confirmed the target version and the existing pairing. The user verified the connection notification, blue border, ignored long touch and slide-off, and single PWR tap. Codex App Server received one approval. The bell’s refusal of the next test cleared the card.
+
+AI Passport upgraded from 0.3.52 to 0.3.53 through the same 0.6.5 bell while Waveshare stayed online over BLE. USB and BLE reported the new version, the pairing configuration was unchanged and the user confirmed the targeted notification and blue press outline. Holding middle did not approve. One short tap submitted once. While Passport middle was held, a Waveshare touch denial advanced both boards to the next request. Releasing middle kept that request pending until Passport left denied it. Passport right returned a separate request to Codex without granting permission. Both boards cleared the cards and the final pending count was zero.
+
+## Unreleased — Public installation and update checks
+
+The candidate includes a local prerequisites check, firmware validation without Python, bounded download retries and firmware repair by hash for installs without Git metadata. The bell, setup guide and terminal identify failing download hosts without displaying signed URLs. A macOS job compares three installation paths against the packaged artifact. Both Mac architectures are checked for the pinned tsnet SDK, OS minimum and system libraries. Installed helpers get an offline launch probe. The Hub menu distinguishes local component, authentication and connectivity failures. See the combined build verification above. GitHub PR checks and publication are pending.
+
+Local validation on Apple silicon covered the three install paths, including a simulated pinned download with the real package. The installed helpers detected an unreachable hub.teneva.ai through a local proxy. The Intel helper passed the same connection failure test under Rosetta. The isolated service reported a missing helper to the authenticated menu and cleared the issue at logout. Native Intel hardware remains unverified.
+
+### Two-Mac discovery follow-up · f416e89b165e
+
+The embedded service probes when the listener or peer set becomes ready. Missing identity proofs retry after 0.75, 1.5, 3 and 5 seconds. A changed peer set cancels stale checks. Successful peers retain the normal cache and every notification still requires authentication.
+
+Two Apple silicon Macs using Node 20 and 22 ran the isolated candidate with system Tailscale access restricted. The online count converged in 8.7 s at first connection and in 5.7 s and 13.4 s after the second Mac rejoined. The two departures took 7.1 s and 1.4 s. Six notifications arrived exactly once with matching IDs, and clearing on the receiving Mac synchronized each time. Delivery checks took 0.06–0.15 s. Both sessions were revoked. The Node 25 Mac was offline. The same two Macs on the prior candidate took 31.9 s initially and 30.2 s and 34.7 s on rejoin. These are individual samples including network and polling delay.
+
+### Live Mac networking · 2026-12-17
+
+Three Apple silicon Macs ran isolated headless installs of candidate archive `87c95855968a` with Node.js 20, 22 and 25. The production Hub coordinated a dedicated test account. The test harness supplied the session through the normal local socket. The sandbox blocked access to the system Tailscale app, CLI, daemon socket and direct TCP connections to port 47323. Each service used the bundled smart-mesh Unix sockets and an address distinct from the system interfaces. The system VPN stayed active for SSH.
+
+All three pairs passed in both directions. Each Mac also sent one notification to both peers. Across nine sends, all twelve remote inbox deliveries had the expected ID, with one copy per recipient. Clearing each notification on a receiving Mac removed it from every participating inbox. Measured delivery checks took 0.10–0.29 seconds. All Macs agreed on the online count after 38.9 seconds for the first pair, 30.1 seconds when the third joined and 38.1 seconds after a node left and rejoined. Investigate the delay before changing discovery or retry behavior. All test sessions were revoked and both test runs left zero registered devices and zero control nodes. This check did not exercise GUI sign-in or hardware upgrades.
+
+## Unreleased — About in the bell menu
+
+Settings → About (设置 → 关于) shows the installed version, change summary and firmware requirements. About stays last in Settings, directly below Check for updates when that action is in Settings. The one-time notice after an upgrade keeps its original title. Both views retain the device firmware check.
+
+## 2026-12-17 — Published 0.6.4 upgrade checks and menu responsiveness
+
+Two Macs upgraded from 0.6.1 to 0.6.4 through the bell. Both retained their configuration and pairings and switched between English and Simplified Chinese. The first retained all six notification IDs, with the unread count changing from two to zero before the test notification. The cause is unconfirmed. The second retained both notification IDs and both unread flags. The first Mac updated AI Passport from 0.3.51 to 0.3.52 and Waveshare from 0.3.36 to 0.3.37 through the bell. Both reconnected and passed language switching on the devices.
+
+On the second Mac, repeated samples of the unresponsive 0.6.1 menu showed the main thread waiting for CoreWLAN to return the SSID. Restarting only the menu restored update discovery. After installation, a manual check reported 0.6.4 as current.
+
+The development branch moves the association read off the main thread and allows one outstanding read. Both menu languages passed a simulated stall, repeated polls and network changes. This fix is outside the published 0.6.4 build and still needs a real sleep and wake test.
+
 ## 0.6.4 candidate · 2026-12-16
 
 English-first documentation, persistent Mac and device languages, automated PR checks, draft packaging and public download verification. Firmware targets are AI Passport 0.3.52 and Waveshare 0.3.37. Pending before merge are a normal service update on a real Mac and both physical upgrades through the bell, including portrait, landscape and touch checks in both languages.

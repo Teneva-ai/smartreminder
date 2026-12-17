@@ -25,7 +25,9 @@ Record the source and target versions, actual hardware, results and issues in th
 
 ## Validate the package and upgrade paths
 
-- [ ] Run the three verification commands in the publishing guide. Confirm Git tracks all help and manuals. Check the final archive and installed copies against the exact commit. Automation checks structure and integrity. Review the meaning of each instruction on the actual devices.
+- [ ] Run all four verification commands in the publishing guide. Confirm Git tracks all help and manuals. Check the final archive and installed copies against the exact commit. Automation checks structure and integrity. Review the meaning of each instruction on the actual devices.
+- [ ] Verify the same candidate via checkout, extracted tar and pinned download. Check missing dependencies, a fresh home without agents, interrupted downloads and recovery without Git.
+- [ ] Check the embedded tsnet version and system dependencies on both Mac architectures. Verify local mode without Tailscale and confirm the Hub menu identifies a missing helper, rejected session and unreachable hub.teneva.ai.
 - [ ] Upgrade a released service through the normal updater on a real Mac. Verify preview, cancellation, install, restart, handoff, post-update notice, running version, settings, pairings and notifications.
 - [ ] Upgrade one physical board of **each** type through the candidate bell’s Settings → Check device firmware. Verify ID, versions, preview, reboot, pairing, reconnection, test notification and old and new features. Use Add device for first setup. Direct flashing and simulated upgrades do not satisfy these checks.
 - [ ] Keep historical update files, sign only the reviewed commit and verify both public distribution paths after publication.

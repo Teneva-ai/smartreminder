@@ -37,8 +37,29 @@ struct FirmwareVerification {
 enum UpdateRepository: String, Decodable {
     case smart = "Teneva-ai/smartreminder"
 
+    static let host = "updates.teneva.ai"
+
     func url(_ path: String) -> URL {
-        URL(string: "https://updates.teneva.ai/v1/")!.appendingPathComponent(path)
+        URL(string: "https://\(Self.host)/v1/")!.appendingPathComponent(path)
+    }
+}
+
+// Only failures at the transport boundary get network advice. The menu never
+// displays the request URL, query parameters or underlying proxy diagnostics.
+enum UpdateFetchFailure: Error {
+    case network(Int)
+    case http(Int)
+
+    func message(english: Bool) -> String {
+        let host = UpdateRepository.host
+        switch self {
+        case .network(let code):
+            return english ? "Could not reach \(host) (\(code)). Check your network or proxy and retry."
+                           : "无法连接 \(host)（\(code)）。请检查网络或代理后重试。"
+        case .http(let status):
+            return english ? "\(host) returned HTTP \(status). Try again later."
+                           : "\(host) 返回 HTTP \(status)，请稍后重试。"
+        }
     }
 }
 

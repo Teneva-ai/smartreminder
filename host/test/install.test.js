@@ -540,6 +540,10 @@ fs.appendFileSync(process.env.INSTALL_TEST_REQUESTS, url + '\\n');
 if (url === 'https://api.github.com/repos/Teneva-ai/smartreminder/commits/main') {
   process.stdout.write(process.env.INSTALL_TEST_REV);
 } else if (url.endsWith('/release-package.sha256')) {
+  if (fs.existsSync(process.env.MANIFEST + '.reset')) {
+    process.stdout.write('truncated');
+    process.exit(35);
+  }
   process.stdout.write(fs.readFileSync(process.env.MANIFEST));
 } else if (url.endsWith('.tar')) {
   if (process.env.MISSING) process.exit(22);
@@ -552,6 +556,95 @@ if (url === 'https://api.github.com/repos/Teneva-ai/smartreminder/commits/main')
 
   return { ...fixtureHome, downloaded, revision, opened, requests, asset, manifest, endpoints, build };
 }
+
+test('installation preflight checks only the selected mode and leaves no installation', async t => {
+  const { home, state, env } = fixture(t);
+  env.PATH = home + ':' + env.PATH;
+  const check = (...args) => run('/bin/bash', ['install.sh', '--check-env', ...args], { cwd: root, env });
+  const block = tool => fs.writeFileSync(path.join(home, tool), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  for (const name of ['node', 'python3', 'xcrun', 'curl']) block(name);
+  await assert.rejects(check('--no-menu-bar'), /Node\.js 18/);
+  fs.unlinkSync(path.join(home, 'node'));
+  assert.match((await check('--no-menu-bar')).stdout, /Prerequisites/);
+  await assert.rejects(check('--no-menu-bar', '--flash', '--lang', 'zh'), /Python 3.*|venv/);
+  if (process.platform === 'darwin') {
+    await assert.rejects(check('--ref', 'main'), /xcode-select --install/);
+    fs.unlinkSync(path.join(home, 'xcrun'));
+    assert.match((await check('--lang', 'zh')).stdout, /环境检查通过/);
+  }
+  assert(!fs.existsSync(path.join(state, 'app')));
+});
+
+test('firmware verification works without Python and rejects altered manifests and image layout', async t => {
+  const { home, env } = fixture(t);
+  const board = 'folotoy-passport';
+  const folder = 'firmware/release/folotoy-ai-passport';
+  fs.cpSync(path.join(root, folder), path.join(home, folder), { recursive: true });
+  fs.copyFileSync(path.join(root, 'flash.sh'), path.join(home, 'flash.sh'));
+  env.AGENTREMINDER_BOOTSTRAP_PYTHON = '/usr/bin/false';
+  const verify = () => run('bash', ['flash.sh', '--check', '--board', board], { cwd: home, env });
+  await verify();
+  const manifest = path.join(home, folder, 'SHA256SUMS');
+  const lines = fs.readFileSync(manifest, 'utf8').trimEnd().split('\n');
+  const skipped = lines[0].replace(/^[a-f0-9]{64}  /, '0'.repeat(64) + ' ') + '\n' + lines[1];
+  for (const bad of [lines[0], lines[0] + '\n' + lines[0], lines.join('\n').replace('AgentReminder-', '../'), skipped]) {
+    fs.writeFileSync(manifest, bad + '\n');
+    await assert.rejects(verify(), /failed verification/);
+  }
+  const merged = path.join(home, folder, 'AgentReminder-AI-Passport-full.bin');
+  fs.appendFileSync(merged, 'partial');
+  const hash = createHash('sha256').update(fs.readFileSync(merged)).digest('hex');
+  fs.writeFileSync(manifest, lines.join('\n').replace(/^[a-f0-9]{64}(?=  .*full\.bin)/m, hash) + '\n');
+  await assert.rejects(verify(), /failed verification/);
+});
+
+test('download failures name the actual host without exposing redirect URLs in either language', async t => {
+  const { home, state, env, downloaded, revision, manifest } = await packageFixture(t);
+  fs.writeFileSync(path.join(home, 'sleep'), '#!/bin/bash\nexit 0\n', { mode: 0o700 });
+  fs.writeFileSync(path.join(home, 'curl'), [
+    '#!/bin/bash', 'url=${!#}',
+    'case "$url" in',
+    '  "https://$BROKEN/"*) echo "https://$BROKEN/path?sig=secret" >&2; exit 35;;',
+    '  https://api.github.com/*) echo "$INSTALL_TEST_REV";;',
+    '  https://raw.githubusercontent.com/*) cat "$MANIFEST";;',
+    '  https://github.com/*) echo "https://$BROKEN/path?sig=secret";;',
+    '  *) exit 2;;', 'esac', '',
+  ].join('\n'), { mode: 0o700 });
+  const runFailure = async (domain, args) => {
+    await assert.rejects(run('/bin/bash', args, { cwd: home, env: { ...env, BROKEN: domain } }),
+      error => error.stderr.includes(domain) && !error.stderr.includes('secret') && !error.stderr.includes('https://'));
+  };
+  for (const lang of ['zh', 'en']) {
+    const readme = fs.readFileSync(path.join(root, lang === 'zh' ? 'README.zh.md' : 'README.md'), 'utf8');
+    const bootstrap = readme.split('```bash\n').find(s => s.startsWith('repo=')).split('```')[0];
+    for (const host of ['api.github.com', 'raw.githubusercontent.com']) {
+      await assert.rejects(run('/bin/bash', ['-c', bootstrap], { cwd: home, env: { ...env, BROKEN: host } }),
+        error => error.stderr.includes(host) && !error.stderr.includes('syntax error'));
+    }
+    for (const host of ['api.github.com', 'raw.githubusercontent.com', 'github.com',
+                         'objects.githubusercontent.com', 'release-assets.githubusercontent.com']) {
+      await runFailure(host, [downloaded, '--no-menu-bar', '--skip-hooks', '--no-pair', '--lang', lang, '--ref', 'main']);
+    }
+    if (process.platform === 'darwin') {
+      const digest = fs.readFileSync(manifest, 'utf8').split(' ')[0];
+      await runFailure('updates.teneva.ai', [downloaded, '--lang', lang, '--ref', revision,
+        '--repository', 'Teneva-ai/smartreminder', '--expected-version', '1.0.0', '--plist-sha256', digest,
+        '--update-digest', digest, '--update-chunks', digest, '--skip-hooks', '--no-pair']);
+    }
+  }
+  assert(!fs.existsSync(path.join(state, 'app/host/agentreminder.js')));
+});
+
+test('flash dependency errors report the package mirror without credentials or query strings', async t => {
+  const { home, env } = fixture(t);
+  const python = path.join(home, 'fake-pip');
+  fs.writeFileSync(python, '#!/bin/bash\necho "ERROR: Could not fetch URL https://name:password@mirror.example.org/simple?sig=secret"\nexit 1\n', { mode: 0o700 });
+  for (const lang of ['zh', 'en']) {
+    await assert.rejects(run('bash', ['flash.sh', '--lang', lang, '--port', '/dev/null'], {
+      cwd: root, env: { ...env, AGENTREMINDER_FLASH_PYTHON: python },
+    }), error => error.stderr.includes('mirror.example.org') && !/password|secret|https:/.test(error.stderr));
+  }
+});
 
 test('Release packages reproduce and fail closed before replacing an installed host', async t => {
   const { home, state, env, downloaded, asset, revision, manifest, requests, endpoints, build } = await packageFixture(t);
@@ -572,6 +665,12 @@ test('Release packages reproduce and fail closed before replacing an installed h
   await install({ REDIRECT: 'https://release-assets.githubusercontent.com/fixture' });
   await assert.rejects(install({ REDIRECT: 'https://release-assets.githubusercontent.com.example.invalid/fixture' }), /package unavailable/);
   await assert.rejects(install({ MISSING: '1' }), /package unavailable/);
+  const count = fs.readFileSync(requests, 'utf8').trim().split('\n').length;
+  fs.writeFileSync(manifest + '.reset', '');
+  await assert.rejects(install(), error => error.code === 35 && /raw\.githubusercontent\.com, curl 35/.test(error.stderr));
+  fs.unlinkSync(manifest + '.reset');
+  assert.equal(fs.readFileSync(requests, 'utf8').trim().split('\n').length, count + 3);
+  assert.deepEqual(fs.readFileSync(host), original);
   fs.appendFileSync(downloaded, '\n# different installer\n');
   await assert.rejects(install(), /Installer mismatch/);
   fs.copyFileSync(path.join(root, 'install.sh'), downloaded);
@@ -606,7 +705,7 @@ test('package checkout rejects unsupported Tailnet setup and a stale release dig
   const build = () => run('python3', ['host/tools/release-package.py', '--update'], { cwd: checkout, env });
   const guide = path.join(checkout, 'host/help.en.md');
   const manual = fs.readFileSync(guide, 'utf8');
-  fs.writeFileSync(guide, manual.replace('SmartReminder 0.6.4', 'SmartReminder 0.6.2'));
+  fs.writeFileSync(guide, manual.replace('SmartReminder 0.6.5', 'SmartReminder 0.6.2'));
   await assert.rejects(build(), /Stale help versions/);
   fs.writeFileSync(guide, manual.replace('## 02 ·', '## 99 ·'));
   await assert.rejects(build(), /misplaced topic/);
@@ -854,3 +953,22 @@ test('Codex upgrade preserves unchanged hook definitions and their positions', a
   assert.equal(current.hooks.PermissionRequest[1].hooks[0].timeout, 630);
   assert.equal(fs.readFileSync(trustFile, 'utf8'), trustText);
 });
+
+test('Mac preflight rejects missing and damaged embedded networking before touching the app',
+  { skip: process.platform !== 'darwin' }, async t => {
+    const { env, home, state } = fixture(t);
+    const script = path.join(home, 'install.sh');
+    fs.copyFileSync(path.join(root, 'install.sh'), script);
+    fs.mkdirSync(path.join(home, 'host/tsnet'), { recursive: true });
+    fs.writeFileSync(path.join(home, 'host/agentreminder.js'), '');
+    for (const [language, hint, data] of [
+      ['en', /embedded smart-mesh/, null],
+      ['zh', /内置联机组件 smart-mesh/, 'broken'],
+      ['en', /embedded smart-mesh/, require('node:zlib').gzipSync(Buffer.alloc(64))],
+    ]) {
+      if (data) for (const arch of ['arm64', 'amd64']) fs.writeFileSync(path.join(home, 'host/tsnet/darwin-' + arch + '.gz'), data);
+      await assert.rejects(run('/bin/bash', [script, '--no-menu-bar', '--check-env', '--lang', language], { env }),
+        error => error.code === 1 && hint.test(error.stderr));
+      assert.deepEqual(fs.readdirSync(state), []);
+    }
+  });

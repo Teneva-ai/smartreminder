@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include "battery.h"
+#include "wave_power.h"
 #include <databus/Arduino_ESP32QSPI.h>
 #include <display/Arduino_CO5300.h>
 #include <touch/TouchDrvCST92xx.h>
@@ -29,9 +30,9 @@ class BoardDisplay {
   uint16_t lastX = 0, lastY = 0;
   uint32_t lastPowerPoll = 0;
 
-  // AXP2101 PEK IRQ register group 1, short-press bit. The status bit is W1C.
+  // AXP2101 PEK IRQ register group 1, key events. The status bit is W1C.
   static constexpr uint8_t pmicAddress = 0x34;
-  static constexpr uint8_t keyIrqEnable = 0x41, keyIrqStatus = 0x49, shortPress = 1 << 3;
+  static constexpr uint8_t keyIrqEnable = 0x41, keyIrqStatus = 0x49;
 
   static int readPmic(uint8_t reg) {
     Wire.beginTransmission(pmicAddress);
@@ -66,8 +67,9 @@ public:
     }
     const int keyInterrupts = readPmic(keyIrqEnable);
     if (keyInterrupts >= 0) {
-      powerKeyReady = ((keyInterrupts & shortPress) || writePmic(keyIrqEnable, keyInterrupts | shortPress)) &&
-        writePmic(keyIrqStatus, shortPress);
+      powerKeyReady = ((keyInterrupts & WavePower::mask) == WavePower::mask ||
+                       writePmic(keyIrqEnable, keyInterrupts | WavePower::mask)) &&
+                      writePmic(keyIrqStatus, WavePower::mask);
     }
     Serial.printf("{\"t\":\"log\",\"msg\":\"AXP2101 PWR short press %s\"}\n", powerKeyReady ? "ready" : "unavailable");
     pinMode(TP_INT, INPUT_PULLUP);
@@ -79,12 +81,15 @@ public:
   }
   int width() { return TFT_W; }
   int height() { return TFT_H; }
-  bool pollPowerKey() {
+  int pollPowerKey() {
     const uint32_t now = millis();
-    if (!powerKeyReady || now - lastPowerPoll < 24) return false;
+    if (!powerKeyReady || now - lastPowerPoll < 24) return WavePower::notPolled;
     lastPowerPoll = now;
     const int interrupts = readPmic(keyIrqStatus);
-    return interrupts >= 0 && (interrupts & shortPress) && writePmic(keyIrqStatus, shortPress);
+    if (interrupts < 0) return WavePower::fault;
+    const int events = interrupts & WavePower::mask;
+    if (events && !writePmic(keyIrqStatus, events)) return WavePower::fault;
+    return events;
   }
   void setBrightness(uint8_t value) { panel.setBrightness(value); }
   void draw(int x, int y, int w, int h, uint16_t *pixels) {

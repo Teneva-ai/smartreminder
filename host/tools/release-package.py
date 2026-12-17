@@ -101,7 +101,9 @@ def main():
             archive.addfile(entry, io.BytesIO(data))
     digest = hashlib.sha256(buffer.getvalue()).hexdigest()
     asset = f'AgentReminder-{version}-{digest[:12]}.tar'
+    # Old GitHub clients hard-code this filename in their catalog parser.
     record = f'{digest}  {asset}\n'.encode('ascii')
+    public = f'SmartReminder-{version}-{digest[:12]}.tar'
     manifest = ROOT / 'release-package.sha256'
     if args.update:
         manifest.write_bytes(record)
@@ -109,7 +111,8 @@ def main():
         raise SystemExit('Stale release-package.sha256. Rebuild with --update before committing.')
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / asset).write_bytes(buffer.getvalue())
-    print(args.output / asset)
+    (args.output / public).write_bytes(buffer.getvalue())
+    print(args.output / public)
 
 
 if __name__ == '__main__':

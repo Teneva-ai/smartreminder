@@ -54,35 +54,51 @@ case "$board" in
     image_dir="$root/firmware/release/waveshare-amoled-2.16"
     chip=esp32s3;;
 esac
-"$bootstrap_python" - "$image_dir" "$lang" "$board" <<'PY'
-import hashlib, sys
-from pathlib import Path
-root = Path(sys.argv[1])
-english = sys.argv[2] == 'en'
-passport = sys.argv[3] == 'folotoy-passport'
-app = 'AgentReminder-AI-Passport-app.bin'
-full = 'AgentReminder-AI-Passport-full.bin'
-names = {app, full} if passport else {"bootloader.bin", "partitions.bin", "boot_app0.bin", "firmware.bin"}
-try:
-    for line in (root / "SHA256SUMS").read_text().splitlines():
-        expected, name = line.split()
-        names.remove(name)
-        if hashlib.sha256((root / name).read_bytes()).hexdigest() != expected:
-            raise ValueError(name)
-    if names:
-        raise ValueError(", ".join(sorted(names)))
-    if passport:
-        application = (root / app).read_bytes()
-        merged = (root / full).read_bytes()
-        if (application[:1] != b'\xe9' or int.from_bytes(application[12:14], 'little') != 5
-                or len(merged) > 0x310000 or merged[0x10000:] != application):
-            raise ValueError("AI Passport image layout")
-except (OSError, ValueError, KeyError) as error:
-    message = "Firmware files are missing or failed verification. Download them again." if english else "固件不完整或校验失败。请从仓库完整下载后重试。"
-    sys.exit(f"{message} {error}")
-print("Firmware SHA-256 verification passed." if english else "固件 SHA-256 校验通过。")
-PY
+# Both installation paths check bundled images before touching a live app.
+# Use system utilities so checking firmware never requires a Python environment.
+verify_images() (
+  cd "$image_dir" || exit 1
+  if [[ "$board" == folotoy-passport ]]; then
+    app=AgentReminder-AI-Passport-app.bin
+    full=AgentReminder-AI-Passport-full.bin
+    expected="$app $full"
+  else
+    expected="bootloader.bin partitions.bin boot_app0.bin firmware.bin"
+  fi
+  # Reject duplicate, missing and unexpected names before giving the list to a checksum tool.
+  awk -v names="$expected" '
+    BEGIN { n=split(names, files); for (i=1; i<=n; i++) need[files[i]]=1 }
+    NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ || !($2 in need) { exit 1 }
+    # Some checksum utilities skip malformed lines and still return success.
+    $0 != ($1 "  " $2) { exit 1 }
+    { delete need[$2] }
+    END { if (NR != n) exit 1 }
+  ' SHA256SUMS || exit 1
+  if command -v sha256sum >/dev/null; then
+    sha256sum -c SHA256SUMS >/dev/null || exit 1
+  else
+    shasum -a 256 -c SHA256SUMS >/dev/null || exit 1
+  fi
+  if [[ "$board" == folotoy-passport ]]; then
+    # ESP image magic, little-endian ESP32-C3 chip ID and the app at offset 0x10000.
+    [[ $(od -An -tx1 -N1 "$app" | tr -d '[:space:]') == e9 &&
+       $(od -An -tx1 -j12 -N2 "$app" | tr -d '[:space:]') == 0500 &&
+       $(wc -c < "$full") -le 3211264 ]] || exit 1
+    tail -c +65537 "$full" | cmp -s - "$app" || exit 1
+  fi
+)
+if ! verify_images; then
+  say '固件不完整或校验失败。请从仓库完整下载后重试。' 'Firmware files are missing or failed verification. Download them again.' >&2
+  exit 1
+fi
+say '固件 SHA-256 校验通过。' 'Firmware SHA-256 verification passed.'
 if "$check"; then exit 0; fi
+
+if [[ "$bootstrap_python" = /* && ! -x "$bootstrap_python" ]]; then bootstrap_python=python3; fi
+if ! "$bootstrap_python" -c 'import hashlib, venv' 2>/dev/null; then
+  say '刷机需要带 venv 的 Python 3。请安装后重试。' 'Install Python 3 with venv before writing device firmware.' >&2
+  exit 1
+fi
 
 state_dir="${AGENTREMINDER_HOME:-"$HOME/.agentreminder"}"
 export AGENTREMINDER_HOME="$state_dir"
@@ -96,7 +112,40 @@ if [[ ! -x "$python" ]]; then
   "$bootstrap_python" -m venv "$env_dir"
 fi
 if ! "$python" -c 'import esptool, serial; assert esptool.__version__ == "4.9.0"' 2>/dev/null; then
-  "$python" -m pip install 'esptool==4.9.0'
+  # pip may use a private mirror or a signed wheel URL. Only report hosts to the bell.
+  "$bootstrap_python" - "$python" "$lang" <<'PY'
+import os, re, subprocess, sys
+from urllib.parse import urlsplit
+
+result = subprocess.run([sys.argv[1], '-m', 'pip', '--disable-pip-version-check', 'install', '-v', 'esptool==4.9.0'],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
+if result.returncode:
+    english = sys.argv[2] == 'en'
+    def domains(line):
+        names = re.findall(r"""host=['"]([a-zA-Z0-9.-]+)['"]""", line)
+        for url in re.findall(r'https?://[^\s]+', line):
+            try:
+                names.append(urlsplit(url).hostname or '')
+            except ValueError:
+                pass
+        return {host for host in names if re.fullmatch(r'[a-zA-Z0-9.-]{1,253}', host)}
+
+    failed, indexes = set(), set()
+    for line in result.stdout.splitlines():
+        if 'Looking in indexes:' in line:
+            indexes.update(domains(line))
+        elif re.search(r'retrying|could not fetch|error|timed out|connection|failed', line, re.I):
+            failed.update(domains(line))
+    if failed:
+        hosts = ', '.join(sorted(failed))
+        sys.exit(f'Could not download esptool dependencies from {hosts}. Check your network or proxy and retry.'
+                 if english else f'刷机工具依赖下载失败（{hosts}）。请检查网络或代理后重试。')
+    if re.search(r'retrying|timed out|connection|could not fetch|network is unreachable', result.stdout, re.I):
+        hosts = ', '.join(sorted(indexes or domains(os.getenv('PIP_INDEX_URL', '')) or {'pypi.org', 'files.pythonhosted.org'}))
+        sys.exit(f'pip did not identify the failed host. Check access to {hosts}.'
+                 if english else f'pip 未提供失败的域名，请检查能否访问 {hosts}。')
+    sys.exit('Could not install esptool 4.9.0. Check Python and pip.' if english else '无法安装 esptool 4.9.0，请检查 Python 和 pip。')
+PY
 fi
 
 if [[ -z "$port" ]]; then

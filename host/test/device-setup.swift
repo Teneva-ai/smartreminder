@@ -1,3 +1,4 @@
+import CryptoKit
 import AppKit
 
 @main
@@ -25,7 +26,16 @@ struct DeviceSetupTest {
                 try await package.restore { _ in Data("damaged".utf8) }
                 fatalError("accepted corrupt data")
             } catch { precondition(!package.ready) }
-            try await package.restore { try Data(contentsOf: URL(fileURLWithPath: $0)) }
+            try await package.restore { path in
+                let data = try Data(contentsOf: URL(fileURLWithPath: path))
+                let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                let revision = String(repeating: "a", count: 40)
+                let object = try package.repairPath(path, revision: nil)
+                let pinned = try package.repairPath(path, revision: revision)
+                precondition(object == "objects/\(hash).bin" && pinned == "releases/\(revision)/\(path)")
+                precondition((try? package.repairPath(path, revision: "../")) == nil)
+                return data
+            }
             precondition(package.ready)
             do {
                 try await package.restore { _ in Data() }
@@ -91,10 +101,24 @@ struct DeviceSetupTest {
             let late = SetupDevice(id: "ABCDEF001234", board: "unknown", fw: nil, phase: "waiting")
             guide.update(devices: [late], count: 1, writing: false, now: now.addingTimeInterval(14), attachmentID: 2)
             precondition(guide.stage == .waiting && picker.isHidden && guide.action == .pair)
+            let pairingButtons = content.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
+            let start = pairingButtons.first { $0.title == (english ? "Start pairing" : "开始配对") }
+            precondition(start?.keyEquivalent == "\r" && guide.window?.defaultButtonCell === start?.cell)
+            let later = pairingButtons.first { $0.title == (english ? "Set up later" : "稍后设置") }
+            precondition(later?.keyEquivalent == "\u{1b}")
+            var picked: DeviceGuideController.Action?
+            guide.onAction = { picked = $0 }
+            start?.performClick(nil)
+            precondition(picked == .pair)
+            guide.onAction = nil
             detect(16, 2)
             detect(26, 2)
             precondition(guide.stage == .choose && !picker.isHidden && guide.action == nil)
             pick(2)
+            precondition(guide.action == .download(.passport))
+            guide.downloaded(false, failure: .network(-1001))
+            let failure = content.subviews.compactMap { $0 as? NSTextField }.map(\.stringValue).joined()
+            precondition(failure.contains("updates.teneva.ai") && failure.contains("-1001"))
             precondition(guide.action == .download(.passport))
             guide.downloaded(true)
             precondition(guide.action == .install(.passport))
@@ -130,6 +154,9 @@ struct DeviceSetupTest {
             precondition(upgrade.isEnabled && !testButton.isHidden)
             upgrade.performClick(nil)
             precondition(upgrades == [old.id])
+            guide.downloaded(false, failure: .http(503))
+            let legacyFailure = content.subviews.compactMap { $0 as? NSTextField }.map(\.stringValue).joined()
+            precondition(legacyFailure.contains("updates.teneva.ai") && legacyFailure.contains("HTTP 503"))
             guide.update(devices: [legacy], count: 2, writing: false, board: old)
             precondition(guide.stage == .multiple && guide.action == nil)
             guide.flashed(migrationID: old.id)
@@ -160,8 +187,9 @@ struct DeviceSetupTest {
                 precondition(content.subviews.compactMap { $0 as? NSTextField }.contains {
                     $0.stringValue.contains(english ? "Firmware 0.3.35" : "固件 0.3.35") && $0.stringValue.contains("0.4.0") == (phase == "paired")
                 })
-                let done = content.subviews.compactMap { $0 as? NSButton }.contains { !$0.isHidden && $0.keyEquivalent == "\r" }
-                precondition(done == (phase == "paired"))
+                let hasPrimary = content.subviews.compactMap { $0 as? NSButton }.contains { !$0.isHidden && $0.keyEquivalent == "\r" }
+                precondition(hasPrimary == (phase == "paired" || phase == "retry"))
+                precondition((guide.window?.defaultButtonCell != nil) == hasPrimary)
                 precondition(testButton.isHidden == (phase != "paired"))
             }
             for attempt in 1...2 {

@@ -354,6 +354,50 @@ test('node count excludes other groups, shares checks, expires and never sends a
   assert.equal(local.status().nodeCount, null);
 });
 
+test('embedded discovery retries missing proofs only and cancels a stale group on reconnect', async t => {
+  const bridge = fs.mkdtempSync('/tmp/teneva-probe-');
+  const local = '100.64.1.1', ready = '100.64.1.2', joining = '100.64.1.3', stale = '100.64.1.4';
+  let peers = [ready, joining];
+  const calls = [];
+  const proxy = http.createServer((req, res) => {
+    const address = req.headers['x-teneva-to'];
+    calls.push([address, req.url]);
+    const challenge = 'b'.repeat(64);
+    const probe = req.headers['x-agentreminder-probe'];
+    const proof = require('node:crypto').createHmac('sha256', Buffer.from(key, 'hex'))
+      .update('peer:' + local + ':' + address + ':' + probe + challenge).digest('hex');
+    if (address === stale) return; // Hang until the old check is aborted.
+    const valid = address === ready || calls.filter(([a]) => a === address).length > 1;
+    res.end(JSON.stringify({ challenge, proof: valid ? proof : 'c'.repeat(64) }));
+  });
+  const mesh = createMesh({ key, port: 47323, peers: null, bridge }, new Hub({}), () => {},
+    () => ({ listen: local, peers }));
+  t.after(async () => {
+    await mesh.close();
+    proxy.closeAllConnections();
+    await new Promise(resolve => proxy.close(resolve));
+    fs.rmSync(bridge, { recursive: true, force: true });
+  });
+  await once(proxy.listen(bridge + '/out'), 'listening');
+  await mesh.start();
+  await until(() => mesh.status().nodeCount === 2);
+  assert.equal(mesh.checkNodes(), mesh.checkNodes());
+  await until(() => mesh.status().nodeCount === 3, 300);
+  assert.equal(calls.filter(([a]) => a === ready).length, 1);
+  assert.equal(calls.filter(([a]) => a === joining).length, 2);
+  await mesh.refresh();
+  await mesh.checkNodes();
+  assert.equal(calls.length, 3);
+  peers = [stale];
+  await mesh.refresh();
+  await until(() => calls.some(([a]) => a === stale));
+  peers = [ready];
+  await mesh.refresh();
+  await until(() => mesh.status().nodeCount === 2);
+  assert.equal(calls.length, 5);
+  assert(calls.every(([, route]) => route === '/v1/peer'));
+});
+
 test('an unrecognized peer receives neither the card nor the shared key', async t => {
   const observed = [];
   const intruder = http.createServer(async (req, res) => {
@@ -370,6 +414,66 @@ test('an unrecognized peer receives neither the card nor the shared key', async 
   assert.equal(observed[0].path, '/v1/peer');
   assert.equal(observed[0].body, '');
   assert(!JSON.stringify(observed[0].headers).includes(key));
+});
+
+test('embedded node reports safe diagnostics only after a confirmed session', async () => {
+  const { watchAccount } = require('../tailnet');
+  for (const [command, expected] of [
+    [null, 'mesh-missing'], ['not executable', 'mesh-start'],
+    ['echo "hub unavailable" >&2', 'hub-unavailable'],
+    ['echo "hub status 401" >&2', 'hub-session'],
+    ['echo "hub status 403" >&2', 'hub-session'],
+    ['echo "invalid session" >&2', 'hub-session'],
+    ['echo "hub status 429" >&2', 'hub-limit'],
+    ['echo "hub status 503" >&2', 'hub-response'],
+    ['echo "invalid grant" >&2', 'hub-response'],
+    ['echo "network join failed" >&2', 'mesh-join'],
+    ['echo "node disconnected" >&2', 'mesh-disconnected'],
+    ['echo "$value" >&2', 'mesh-failed'], ['echo invalid', 'mesh-invalid'],
+    ['echo \'{"listen":"100.64.0.1","peers":[]}\'; read more', 'ready'],
+  ]) {
+    const root = fs.mkdtempSync('/tmp/teneva-diagnostics-');
+    const executable = path.join(root, 'helper');
+    if (command) fs.writeFileSync(executable, '#!/bin/sh\nread value\n' + command + '\nexit 1\n',
+      { mode: command === 'not executable' ? 0o600 : 0o700 });
+    const events = [];
+    const stop = watchAccount(root, new Hub({}), () => {}, (node, issue) => {
+      events.push(node ? 'ready' : issue);
+    }, executable);
+    try {
+      assert.deepEqual(events, []);
+      const generation = 'ready:' + require('node:crypto').randomUUID().toUpperCase();
+      fs.writeFileSync(path.join(root, 'teneva/account.json'), generation);
+      const channel = require('node:net').connect(path.join(root, 'teneva/session.sock'));
+      channel.end(JSON.stringify({ generation, key, deviceToken: 'cd'.repeat(32) }));
+      await once(channel, 'close');
+      for (let n = 0; n < 500 && !events.length; n++) await sleep(20);
+      assert.deepEqual(events, [expected], command || 'missing executable');
+    } finally {
+      stop();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test('long socket paths report a local issue only while signed in', async () => {
+  const root = fs.mkdtempSync('/tmp/teneva-diagnostics-');
+  const state = path.join(root, 'a'.repeat(100));
+  const file = path.join(state, 'teneva/account.json');
+  const events = [];
+  const stop = require('../tailnet').watchAccount(state, {}, () => {}, (_, issue) => events.push(issue));
+  try {
+    assert.deepEqual(events, []);
+    fs.writeFileSync(file, 'ready:' + require('node:crypto').randomUUID().toUpperCase());
+    for (let i = 0; i < 100 && !events.length; i++) await sleep(50);
+    assert.deepEqual(events, ['session-socket']);
+    fs.unlinkSync(file);
+    for (let i = 0; i < 100 && events.length < 2; i++) await sleep(50);
+    assert.deepEqual(events, ['session-socket', undefined]);
+  } finally {
+    stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('Keychain handoff accepts only the active generation and stops on logout', async t => {

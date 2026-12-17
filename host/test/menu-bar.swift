@@ -1,6 +1,38 @@
 
 // Appended to Main.swift by menu-bar.sh to exercise its private AppKit menu.
 extension MenuBar {
+    private func verifyWifiPolling(settings: String, check: String) {
+        let gate = DispatchSemaphore(value: 0)
+        var changes = 0
+        func drainRead() {
+            let deadline = Date().addingTimeInterval(3)
+            while wifiAssociation.reading && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            }
+            precondition(!wifiAssociation.reading)
+        }
+        wifiAssociation.poll(read: {
+            precondition(!Thread.isMainThread)
+            precondition(gate.wait(timeout: .now() + 3) == .success)
+            return "office-2"
+        }, onChange: { changes += 1 })
+        wifiAssociation.poll(read: { fatalError("overlapping Wi-Fi read") }, onChange: {})
+        redraw()
+        precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: check)?.isEnabled == true)
+        gate.signal()
+        drainRead()
+        precondition(changes == 0)
+        let samples: [(String?, Int)] = [("office-2", 0), (nil, 0), ("office-5", 1), ("home-5", 2)]
+        for (signature, expected) in samples {
+            wifiAssociation.poll(read: { signature }, onChange: {
+                precondition(Thread.isMainThread)
+                changes += 1
+            })
+            drainRead()
+            precondition(changes == expected)
+        }
+    }
+
     func verifyMenu() throws {
         defer { NSStatusBar.system.removeStatusItem(item) }
         let suite = UUID().uuidString
@@ -48,6 +80,14 @@ extension MenuBar {
         inbox = nil
         redraw()
         precondition(menu.item(withTitle: help)?.isEnabled == true)
+        for connected in [false, true] {
+            codexDockStatus = CodexDockStatus(dockOverrideActive: true, bridgeRunning: connected, shim: "/fixture")
+            let row = NSMenuItem()
+            updateAgentMenuItem(row, agent: .codexDesktop)
+            let expected = connected ? label("已连接", "Connected") : label("已配置，未连接", "Configured, disconnected")
+            precondition(row.title.hasSuffix(expected))
+        }
+        codexDockStatus = nil
         let original = installation.language
         try FileManager.default.createDirectory(at: installation.languageFile.deletingLastPathComponent(), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: installation.languageFile) }
@@ -72,6 +112,19 @@ extension MenuBar {
         precondition(topics.numberOfItems == 1 && page.string.hasPrefix("06 · "))
         manual.filter("___nomatch___")
         precondition(!topics.isEnabled && page.string.contains(label("没有匹配", "No matching")))
+        manual.filter("")
+        precondition(topics.numberOfItems == 10 && page.isSelectable)
+        topics.selectItem(at: 7)
+        topics.sendAction(topics.action, to: topics.target)
+        precondition(page.string.hasPrefix("08 · ") && page.string.contains(label("设置 → 关于", "Settings → About")))
+        manual.window?.makeFirstResponder(page)
+        page.setSelectedRange(NSRange(location: 0, length: 12))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let types = page.writablePasteboardTypes
+        board.declareTypes(types, owner: nil)
+        precondition(page.writeSelection(to: board, types: types))
+        precondition(board.string(forType: .string)?.hasPrefix("08 · ") == true)
         manual.openPairing()
         precondition(topics.numberOfItems == 10 && page.string.hasPrefix("02 · ") && page.string.contains("USB"))
         try render([])
@@ -81,7 +134,15 @@ extension MenuBar {
         precondition(firstSetup.0.informativeText.contains("USB"))
         let settingsMenu = menu.item(withTitle: settings)?.submenu
         precondition(settingsMenu?.item(withTitle: label("检查设备固件…", "Check device firmware…")) != nil)
-        precondition(settingsMenu?.item(withTitle: label("本版新功能…", "What’s new…")) != nil)
+        let aboutTitle = label("关于", "About")
+        precondition(settingsMenu?.items.suffix(2).map { $0.title } == [check, aboutTitle])
+        precondition(settingsMenu?.items.last?.action == #selector(showAbout))
+        let about = versionSummary(afterUpgrade: false)
+        let notice = versionSummary(afterUpgrade: true)
+        precondition(about.messageText == label("关于 SmartReminder 1.0.0", "About SmartReminder 1.0.0"))
+        precondition(notice.messageText == label("SmartReminder 1.0.0 新功能", "What’s new in SmartReminder 1.0.0"))
+        precondition(about.informativeText == notice.informativeText && about.informativeText.contains("AI Passport"))
+        precondition(about.buttons.last?.title == label("检查设备固件…", "Check device firmware…"))
         precondition(menu.items.contains { $0.title.contains(label("本机服务已就绪", "Local service ready")) })
         let voiceLabel = label("Codex 语音回复（试用）", "Codex voice replies (preview)")
         network["codexVoicePeers"] = true  // Older preview daemon
@@ -205,6 +266,20 @@ extension MenuBar {
         network["tailnetError"] = true
         try render([wave, passport])
         precondition(active.title.contains(label("状态异常", "Unavailable")))
+        for (issue, hint) in [("mesh-missing", "smart-mesh"), ("mesh-start", "smart-mesh"),
+                              ("mesh-invalid", "smart-mesh"), ("mesh-timeout", "WebSocket"),
+                              ("mesh-join", "WebSocket"), ("hub-session", "hub.teneva.ai"),
+                              ("hub-unavailable", "hub.teneva.ai"), ("hub-limit", "hub.teneva.ai"),
+                              ("hub-response", "hub.teneva.ai"), ("private-data", networkProblem(nil))] {
+            network["tailnetIssue"] = issue
+            try render([wave, passport])
+            precondition(active.submenu!.items.first!.title.contains(hint))
+        }
+        hubPollFailure = hubFailure(URLError(.timedOut))
+        network["tailnetError"] = false
+        try render([wave, passport])
+        precondition(active.submenu!.items.first!.title.contains("hub.teneva.ai"))
+        hubPollFailure = nil
         trackingMenu = false
         network = ["tailnetConfigured": true, "tailnetListening": true, "tailnetNodeCount": 2]
         try render([wave, passport])
@@ -212,7 +287,7 @@ extension MenuBar {
         let test = label("发送测试通知", "Send test notification")
         precondition(menu.item(withTitle: test) == nil)
         precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: test)?.isEnabled == true)
-        precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: check) != nil)
+        verifyWifiPolling(settings: settings, check: check)
         for id in [waveID, passportID] {
             let row = boardRows[id]!
             precondition(row.title.hasPrefix("办公桌 " + id.suffix(4)))
@@ -292,7 +367,7 @@ extension MenuBar {
         try render([wave, passport], usb: usb)
         let (direct, actions) = updateSummary(same)
         guard actions.count == 1, case .flash(let selected) = actions[0] else { fatalError("Missing flash action") }
-        precondition(selected.id == waveID && direct.buttons.last!.title.contains("办公桌"))
+        precondition(selected.id == waveID && direct.buttons.first!.title.contains("办公桌"))
         precondition(canFlash(selected, model: .waveshare))
         try render([wave], pending: true, usb: usb)
         precondition(updateSummary(same).1.isEmpty)
@@ -358,7 +433,7 @@ extension MenuBar {
         precondition(boardRows[passportID]!.title.contains("0.3.20 → " + FirmwareBoard.passport.version))
         precondition(updateSummary(same).1.count == 1)
         let local = updateSummary(nil, localCheck: true)
-        precondition(local.0.informativeText.contains(label("最长 30 秒", "30 seconds")))
+        precondition(local.0.informativeText.contains(label("蓝色边框", "blue outline")))
         precondition(local.1.count == 1)
         let passportUSB = ["id": passportID, "board": FirmwareBoard.passport.rawValue, "phase": "paired", "fw": "0.3.50"]
         try render([wiredPassport, wave], usb: waveUSB("0.3.35") + [passportUSB])
@@ -366,7 +441,7 @@ extension MenuBar {
         precondition(dual.0.informativeText.contains(label("多台 USB", "Multiple USB")))
         precondition(dual.0.informativeText.contains(FirmwareBoard.waveshare.version))
         precondition(dual.0.informativeText.contains(FirmwareBoard.passport.version))
-        precondition(dual.0.informativeText.contains(label("中键同意", "middle button")))
+        precondition(dual.0.informativeText.contains(label("滑出", "slides off")))
         precondition(dual.1.isEmpty)
         precondition(inbox!.boards!.allSatisfy { !canFlash($0, model: $0.model!) })
         try render([wiredPassport, wave], usb: [passportUSB.merging(["fw": "0.3.33"]) { _, next in next }] + waveUSB("0.3.35"))
@@ -390,7 +465,7 @@ extension MenuBar {
         let (package, packageActions) = updateSummary(firmwareOnly)
         guard case .install(let ref) = packageActions.first else { fatalError("Missing package upgrade") }
         precondition(ref.revision == sha && package.informativeText.contains("0.4.0"))
-        precondition(package.buttons[1].title == label("安装固件包", "Install firmware package"))
+        precondition(package.buttons[0].title == label("安装固件包", "Install firmware package"))
         precondition(item.button!.title.contains("↑") && boardRows[waveID]!.title.contains("0.4.0"))
         precondition(menu.item(withTitle: label("有新固件包…", "Firmware update available…")) != nil)
         var combined = UpdateCheck.Release(revision: sha, version: "1.0.1", firmware: newer, repository: .smart, metadataHash: "", installer: nil)
@@ -399,7 +474,12 @@ extension MenuBar {
             FirmwareBoard.waveshare.rawValue: ["version": "0.4.0", "zh": "新版设备说明", "en": "New device features"]
         ]])
         updates.record(combined)
-        let combinedText = updateSummary(combined).0.informativeText
+        let (preview, choices) = updateSummary(combined)
+        guard case .install = choices.first else { preconditionFailure("Return must offer the Mac update") }
+        precondition(preview.buttons.first?.keyEquivalent == "\r")
+        precondition(preview.buttons.last?.keyEquivalent == "\u{1b}")
+        precondition(preview.buttons.count == choices.count + 1)
+        let combinedText = preview.informativeText
         precondition(combinedText.contains("1.0.1") && combinedText.contains("0.4.0"))
         precondition(combinedText.contains(label("新版服务说明", "New service features")))
         precondition(combinedText.contains(label("新版设备说明", "New device features")))
@@ -408,6 +488,13 @@ extension MenuBar {
         let (failed, localActions) = updateSummary(nil)
         precondition((failed.informativeText.contains("无法读取在线版本") || failed.informativeText.contains("Update service unavailable")) && !failed.informativeText.contains("0.4.0"))
         guard localActions.count == 1, case .flash = localActions[0] else { fatalError("Offline install offered") }
+        let timeout = updateSummary(nil, failure: .network(URLError.timedOut.rawValue))
+        precondition(timeout.0.informativeText.contains("updates.teneva.ai") &&
+                     timeout.0.informativeText.contains("-1001") && timeout.1.count == 1)
+        let http = updateSummary(nil, failure: .http(503)).0.informativeText
+        precondition(http.contains("updates.teneva.ai") && http.contains("HTTP 503") && !http.contains("https://"))
+        precondition(!updateSummary(nil, localCheck: true).0.informativeText.contains("updates.teneva.ai"))
+
         updates.record(same)
         wave["fw"] = FirmwareBoard.waveshare.version
         try render([wave, passport])
@@ -418,6 +505,7 @@ extension MenuBar {
         try render([passport])
         precondition(menu.items.contains { $0.title.contains("1.0.1") })
         precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: check) == nil)
+        precondition(menu.item(withTitle: settings)?.submenu?.items.last?.title == aboutTitle)
         wave["needsPairing"] = true
         try render([wave], usb: [["id": waveID, "board": FirmwareBoard.waveshare.rawValue, "phase": "retry"]])
         precondition(menu.item(withTitle: label("继续配对…", "Continue pairing…"))?.isEnabled == true)
