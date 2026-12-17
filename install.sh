@@ -235,36 +235,167 @@ fi
 # The old and new menu both pass a full SHA. Only interactive branch/tag
 # installs need to spend a REST request resolving a ref.
 if "$download"; then
-  # Only pass a host and an error number to the terminal and the bell log.
+  # The bell may have no shell environment. Let macOS evaluate proxies,
+  # bypass rules and PAC for each URL, just as it does for the signed feed.
+  # Keep the installer self-contained for previously released menus.
+  transport=curl
+  if [[ $platform == Darwin && $menu_bar == true && -z ${https_proxy:-}${HTTPS_PROXY:-}${all_proxy:-}${ALL_PROXY:-} ]]; then
+    transport=URLSession
+    cat > "$stage/Download.swift" <<'SWIFT'
+import Foundation
+
+// Stream into private staging only. Report a numeric error, never a signed
+// redirect URL, credentials or the underlying proxy diagnostics.
+final class Download: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    let output: FileHandle
+    let limit: Int
+    let allowRedirect: Bool
+    var offset = 0
+    var received = 0
+    init(_ output: FileHandle, _ limit: Int, _ allowRedirect: Bool) {
+        self.output = output
+        self.limit = limit
+        self.allowRedirect = allowRedirect
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        // Only hand a GitHub release redirect back to the shell's allowlist.
+        guard allowRedirect, let url = request.url, url.scheme == "https" else { exit(47) }
+        print(url.absoluteString)
+        exit(0)
+    }
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let http = response as? HTTPURLResponse else { exit(22) }
+        switch http.statusCode {
+        case 200:
+            // An edge may ignore Range and return a complete object.
+            do { try output.truncate(atOffset: 0) } catch { exit(23) }
+        case 206 where offset > 0:
+            let prefix = "bytes \(offset)-"
+            guard let range = http.value(forHTTPHeaderField: "Content-Range"), range.hasPrefix(prefix),
+                  let size = Int(range.split(separator: "/").last ?? ""), size > offset, size <= limit,
+                  range == "\(prefix)\(size - 1)/\(size)" else { exit(33) }
+            do { try output.seek(toOffset: UInt64(offset)) } catch { exit(23) }
+            received = offset
+        case 416: exit(33)
+        default: exit(22)
+        }
+        guard response.expectedContentLength <= limit - received else { exit(63) }
+        completionHandler(.allow)
+    }
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard data.count <= limit - received else { exit(63) }
+        do { try output.write(contentsOf: data) } catch { exit(23) }
+        received += data.count
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error = error {
+            let code = (error as NSError).code
+            try? FileHandle.standardError.write(contentsOf: Data("\(code)\n".utf8))
+            exit(56)
+        }
+        exit(received > 0 ? 0 : 18)
+    }
+}
+let args = CommandLine.arguments
+guard args.count == 5, let url = URL(string: args[1]), url.scheme == "https",
+      let file = FileHandle(forWritingAtPath: args[2]), let limit = Int(args[3]) else { exit(2) }
+let config = URLSessionConfiguration.ephemeral
+config.timeoutIntervalForRequest = limit > 512 ? 120 : 30
+config.timeoutIntervalForResource = limit > 512 ? 900 : 120
+config.httpCookieStorage = nil
+let delegate = Download(file, limit, args[4] == "release")
+let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+var request = URLRequest(url: url)
+if args[4] == "chunk" {
+    let offset = try file.seekToEnd()
+    guard offset < limit else { exit(33) }
+    request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+    if offset > 0 {
+        delegate.offset = Int(offset)
+        request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
+    }
+}
+if args[4] == "revision" { request.setValue("application/vnd.github.sha", forHTTPHeaderField: "Accept") }
+session.dataTask(with: request).resume()
+dispatchMain()
+SWIFT
+    if ! xcrun swiftc "$stage/Download.swift" -o "$stage/download"; then
+      say '无法构建系统下载工具，请检查 Xcode 命令行工具。' \
+          'Cannot build the system downloader. Check Xcode Command Line Tools.' >&2
+      exit 1
+    fi
+  fi
   network_error() {
-    say "下载失败（${1}，curl ${2}）。请检查网络或代理后重试。" \
-        "Download failed ($1, curl $2). Check your network or proxy and retry." >&2
+    local code=$2
+    if [[ $transport == URLSession && -s "$stage/network-error" ]]; then
+      local detail
+      detail=$(head -c 12 "$stage/network-error")
+      if [[ $detail =~ ^-?[0-9]+$ ]]; then code=$detail; fi
+    fi
+    say "下载失败（$1，$transport ${code}）。请检查网络或代理后重试。" \
+        "Download failed ($1, $transport $code). Check your network or proxy and retry." >&2
   }
-  # curl cannot rewind a pipe after a failed transfer. Keep each response separate.
+  # The caller checks the digest before using the file. Never append a retry.
+  transfer() {
+    local mode=$1 url=$2 output=$3 limit=$4
+    if [[ $mode == chunk ]]; then : >> "$output"; else : > "$output"; fi
+    if [[ $transport == URLSession ]]; then
+      "$stage/download" "$url" "$output" "$limit" "$mode" 2>"$stage/network-error"
+      return
+    fi
+    local flags=(-q -fsS --proto '=https' --connect-timeout 15 --max-filesize "$limit")
+    if [[ $mode != release ]]; then flags+=(-L --proto-redir '=https' --max-redirs 0); fi
+    case "$mode" in
+      chunk)
+        flags+=(-H 'Accept-Encoding: identity')
+        if [[ -s $output ]]; then flags+=(--continue-at -); fi;;
+      revision) flags+=(-H 'Accept: application/vnd.github.sha');;
+      release) flags+=(-w '%{redirect_url}');;
+    esac
+    if [[ $mode == revision || $mode == checksum ]]; then
+      curl "${flags[@]}" --max-time 120 "$url" > "$output" 2>/dev/null
+    else
+      curl "${flags[@]}" --max-time 900 -o "$output" "$url" 2>/dev/null
+    fi
+  }
   fetch() {
-    local url=${!#} host attempt status
+    local mode=$1 url=$2 output=$3 limit=$4 host attempt status
     host=${url#https://}
     host=${host%%/*}
     for attempt in 1 2 3; do
-      if curl "$@" > "$stage/response" 2>/dev/null; then
+      if transfer "$mode" "$url" "$output" "$limit" > "$stage/response"; then
         cat "$stage/response"
         return
       else
         status=$?
       fi
       case "$status" in
-        6|7|18|22|28|35|52|55|56|92) (( attempt == 3 )) && break; sleep "$attempt";;
+        5|6|7|18|22|28|35|52|55|56|92) (( attempt == 3 )) && break; sleep "$attempt";;
         *) break;;
       esac
     done
     network_error "$host" "$status"
     return "$status"
   }
-  options=(-q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 12 --max-time 120)
+  download_package() {
+    local url=$1 output=$2 redirect
+    # Release assets normally redirect to a signed GitHub CDN URL. Do not
+    # follow arbitrary redirects or send any GitHub credentials.
+    redirect=$(fetch release "$url" "$output" 67108864) || return 1
+    case "$redirect" in
+      '') return 0;;
+      https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*)
+        fetch asset "$redirect" "$output" 67108864;;
+      *) say 'github.com 返回了不受支持的下载地址。' 'Unsupported download redirect from github.com.' >&2; return 1;;
+    esac
+  }
   sha=$ref
   if [[ ! $sha =~ ^[a-f0-9]{40}$ ]]; then
-    sha=$(fetch "${options[@]}" --max-redirs 0 -H 'Accept: application/vnd.github.sha' \
-      "https://api.github.com/repos/$repo/commits/$ref")
+    fetch revision "https://api.github.com/repos/$repo/commits/$ref" "$stage/revision" 512
+    sha=$(cat "$stage/revision")
     [[ $sha =~ ^[a-f0-9]{40}$ ]] || exit 1
   fi
   if [[ -n $update_digest || -n $update_chunks ]]; then
@@ -273,37 +404,78 @@ if "$download"; then
     version=$expected_version
     digest=$update_digest
     IFS=, read -ra parts <<< "$update_chunks"
+    # Private, bounded cache outside the rollback stage. A partial file is
+    # never trusted, even when it came from a previous signed update.
+    cache="$install_dir/.update-cache"
+    node - "$cache" "$digest" "${parts[@]}" <<'NODE'
+const fs = require('node:fs');
+const [dir, digest, ...parts] = process.argv.slice(2);
+try { fs.mkdirSync(dir, {mode:0o700}); }
+catch (error) { if (error.code !== 'EEXIST') throw error; }
+const owner = fs.lstatSync(dir);
+if (!owner.isDirectory() || owner.uid !== process.getuid() || (owner.mode & 0o077)) {
+  throw Error('Unsafe update cache');
+}
+const keep = new Set(parts.map(hash => digest + '-' + hash));
+for (const file of fs.readdirSync(dir)) {
+  if (!/^[a-f0-9]{64}-[a-f0-9]{64}$/.test(file)) continue;
+  const path = dir + '/' + file;
+  const stat = fs.lstatSync(path);
+  if (!keep.has(file) || !stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid() ||
+      (stat.mode & 0o077) || stat.size > 8388608) fs.unlinkSync(path);
+}
+NODE
+    append_verified() {
+      [[ -s "$1" ]] || return 1
+      node -e 'const fs = require("node:fs");
+        const [file, hash, target] = process.argv.slice(1);
+        const b = fs.readFileSync(file);
+        if (!b.length || b.length > 8388608 ||
+            require("node:crypto").createHash("sha256").update(b).digest("hex") !== hash) process.exit(1);
+        fs.appendFileSync(target, b)' "$1" "$2" "$stage/package.tar"
+    }
+    get_part() {
+      local part=$1 file="$cache/$digest-$1" host attempt status
+      if append_verified "$file" "$part"; then return 0; fi
+      for host in updates.teneva.ai smartreminder-updates.pages.dev; do
+        for attempt in 1 2; do
+          status=0
+          transfer chunk "https://$host/v1/objects/$part.bin" "$file" 8388608 || status=$?
+          if append_verified "$file" "$part"; then return 0; fi
+          case "$status" in
+            # Bad digest, refused range, or excessive length. Retry cleanly.
+            0|33|36|63) : > "$file";;
+            23) return 23;;
+          esac
+          if (( attempt == 1 )); then sleep 1; fi
+        done
+        if (( status != 0 )); then
+          network_error "$host" "$status"
+        else
+          say "来自 ${host} 的更新分块校验失败。" "Update chunk verification failed for $host." >&2
+        fi
+      done
+      return 1
+    }
     : > "$stage/package.tar"
     for part in "${parts[@]}"; do
-      verified=false
-      for attempt in 1 2 3; do
-        : > "$stage/part"
-        status=0
-        curl -q -fsSL --proto '=https' --max-redirs 0 --connect-timeout 15 --max-time 900 \
-             --max-filesize 8388608 -o "$stage/part" "https://updates.teneva.ai/v1/objects/$part.bin" 2>/dev/null || status=$?
-        if (( status == 0 )) && node -e 'const b=require("node:fs").readFileSync(process.argv[1]);
-             process.exit(b.length > 0 && b.length <= 8388608 &&
-               require("node:crypto").createHash("sha256").update(b).digest("hex") === process.argv[2] ? 0 : 1)' "$stage/part" "$part"; then
-          verified=true
-          break
-        fi
-        if (( attempt < 3 )); then sleep "$attempt"; fi
-      done
-      if ! "$verified"; then
-        if (( status != 0 )); then
-          network_error updates.teneva.ai "$status"
-          exit "$status"
-        fi
-        say '来自 updates.teneva.ai 的更新分块校验失败。' 'Update chunk verification failed for updates.teneva.ai.' >&2
-        exit 1
+      if get_part "$part"; then continue; else status=$?; fi
+      if (( status == 23 )); then
+        say '无法写入更新缓存，请检查磁盘空间和权限。' 'Cannot write the update cache. Check disk space and permissions.' >&2
+        exit 23
       fi
-      cat "$stage/part" >> "$stage/package.tar"
+      # No version discovery, unsigned checksum or remote URL from GitHub.
+      # Use only the exact public tar named by the verified feed.
+      asset="SmartReminder-$version-${digest:0:12}.tar"
+      say '两个更新域名均失败，正在尝试 github.com 官方发布包。' \
+          'Both update hosts failed. Trying the official release on github.com.' >&2
+      download_package "https://github.com/$primary_repo/releases/download/v$version/$asset" "$stage/package.tar" || exit 1
+      break
     done
   else
     # Authenticate the package against the selected commit, independently
     # of the mutable Release assets. Never take a download URL from metadata.
-    fetch "${options[@]}" --max-redirs 0 --max-filesize 512 \
-      "https://raw.githubusercontent.com/$repo/$sha/release-package.sha256" > "$stage/checksum"
+    fetch checksum "https://raw.githubusercontent.com/$repo/$sha/release-package.sha256" "$stage/checksum" 512
     record=$(cat "$stage/checksum")
     pattern='^([0-9a-f]{64})  (AgentReminder-([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})-([0-9a-f]{12})\.tar)$'
     if [[ ! $record =~ $pattern ]]; then echo 'Invalid release-package.sha256' >&2; exit 1; fi
@@ -316,19 +488,6 @@ if "$download"; then
       echo 'Inconsistent package version or digest.' >&2; exit 1
     fi
     expected_version=$version
-    download_package() {
-      local url=$1 output=$2 redirect
-      # Release assets normally redirect to a signed GitHub CDN URL. Do not
-      # follow arbitrary redirects or send any GitHub credentials.
-      redirect=$(fetch -q -fsS --proto '=https' --connect-timeout 12 --max-time 900 \
-        --max-filesize 67108864 -o "$output" -w '%{redirect_url}' "$url") || return 1
-      case "$redirect" in
-        '') return 0;;
-        https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*)
-          fetch "${options[@]}" --max-redirs 0 --max-filesize 67108864 --max-time 900 -o "$output" "$redirect";;
-        *) say 'github.com 返回了不受支持的下载地址。' 'Unsupported download redirect from github.com.' >&2; return 1;;
-      esac
-    }
     if ! download_package "https://github.com/$repo/releases/download/v$version/$asset" "$stage/package.tar"; then
       say '完整安装包暂不可用，请稍后重试。' 'Release package unavailable. Please try again later.' >&2
       exit 1
@@ -337,7 +496,21 @@ if "$download"; then
   actual=$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256")
     .update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$stage/package.tar")
   if [[ $actual != "$digest" ]]; then
-    say '安装包 SHA-256 校验失败。' 'Release package SHA-256 mismatch.' >&2; exit 1
+    say '安装包 SHA-256 校验失败，请检查下载来源。' 'Release package SHA-256 mismatch. Check the download source.' >&2; exit 1
+  fi
+  if [[ -n $update_chunks ]]; then
+    # Verify the same signed object list for the independent archive too.
+    node - "$stage/package.tar" "${parts[@]}" <<'NODE'
+const [file, ...parts] = process.argv.slice(2);
+const data = require('node:fs').readFileSync(file);
+const size = 8388608;
+if (Math.ceil(data.length / size) !== parts.length || parts.some((hash, i) =>
+    require('node:crypto').createHash('sha256').update(data.subarray(i * size, (i + 1) * size)).digest('hex') !== hash)) {
+  throw Error('Signed update chunk list mismatch');
+}
+NODE
+    for part in "${parts[@]}"; do rm -f "$cache/$digest-$part"; done
+    rmdir "$cache" 2>/dev/null || true
   fi
   source_dir="$stage/package"
   mkdir "$source_dir"

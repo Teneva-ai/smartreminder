@@ -30,4 +30,5 @@ Record the source and target versions, actual hardware, results and issues in th
 - [ ] Check the embedded tsnet version and system dependencies on both Mac architectures. Verify local mode without Tailscale and confirm the Hub menu identifies a missing helper, rejected session and unreachable hub.teneva.ai.
 - [ ] Upgrade a released service through the normal updater on a real Mac. Verify preview, cancellation, install, restart, handoff, post-update notice, running version, settings, pairings and notifications.
 - [ ] Upgrade one physical board of **each** type through the candidate bell’s Settings → Check device firmware. Verify ID, versions, preview, reboot, pairing, reconnection, test notification and old and new features. Use Add device for first setup. Direct flashing and simulated upgrades do not satisfy these checks.
+- [ ] Check interrupted downloads, both Cloudflare hostnames and archive fallback after both chunk paths fail. Reject corrupt archives.
 - [ ] Keep historical update files, sign only the reviewed commit and verify both public distribution paths after publication.

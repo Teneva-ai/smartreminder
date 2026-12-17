@@ -12,19 +12,19 @@ Each board remembers its own language. On Home press **Settings** (middle), then
 
 [Release checklist](docs/release-checklist.md) · [GitHub Actions and publishing](docs/smartreminder-migration.md)
 
-## What changes in 0.6.5
+## What changes in 0.6.6
 
-[Bilingual release notes](docs/release-0.6.5.md) · [Operating guide](host/help.en.md) · [中文帮助](host/help.zh.md)
+[Bilingual release notes](docs/release-0.6.6.md) · [Operating guide](host/help.en.md) · [中文帮助](host/help.zh.md)
 
 | Component | What you get | What to do |
 | --- | --- | --- |
-| Mac service 0.6.5 | Codex reviews first. Manual decisions clear shared prompts. Improved reconnection and download diagnostics | Check the desktop connection in the bell and open Settings → About |
-| AI Passport 0.3.53 | Blue press feedback and faster release detection | Short press and release middle to approve |
-| Waveshare 0.3.38 | Touch and key safeguards with the same feedback | Short press PWR or tap Allow |
+| Mac service 0.6.6 | Unpair online or offline devices. Resume downloads with system proxy and backup sources | Choose Unpair… in the device row or retry from Check for updates… |
+| AI Passport 0.3.53 | Unchanged firmware.  Blue press feedback and faster release detection | Short press and release middle to approve |
+| Waveshare 0.3.38 | Unchanged firmware.  Touch and key safeguards with the same feedback | Short press PWR or tap Allow |
 
 Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched.
 
-For manual installation, choose `SmartReminder-0.6.5-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
+For manual installation, choose `SmartReminder-0.6.6-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
 
 Local notifications, approvals and voice replies work without a Teneva account. Multi-Mac sync is optional. Voice replies are limited to the paired Mac.
 
@@ -59,6 +59,8 @@ The same commands work inside an extracted Release tar. The first command checks
 
 You can also install from GitHub without signing in. The installer reads the SHA-256 from the selected commit and verifies one Release archive containing the host, menu sources and both firmware bundles before extraction. If the asset is unavailable, retry later.
 
+The graphical Mac installer and bell updates use macOS network settings, including the system proxy and automatic proxy configuration. If you set `HTTPS_PROXY` or `ALL_PROXY` in the installer environment, package downloads use curl with those settings. The two initial terminal commands below and headless installs use curl. If your network requires a proxy, set it in the terminal first or use a browser to download the Release archive.
+
 ```bash
 repo=Teneva-ai/smartreminder
 { revision="$(curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/main")" || { echo "Download failed for api.github.com" >&2; false; }; } &&
@@ -80,7 +82,7 @@ After setup, click the **SmartReminder bell** in the menu bar. The installer put
 
 Local builds use ad hoc signing by default, so macOS may ask for Location access again after updates. To opt into stable signing, set `AGENTREMINDER_SIGN_IDENTITY` to the full 40-digit SHA-1 fingerprint of a code signing certificate when installing. The installer verifies and reuses that identity for subsequent updates and stops if signing fails. Changing identities may require fresh consent.
 
-**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.38, Passport 0.3.53 and host 0.6.5. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
+**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.38, Passport 0.3.53 and host 0.6.6. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
 Both boards display battery status to the right of the computer name. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. When a reading is unavailable, Passport shows “--%” and retains its USB indicator. Waveshare hides the battery.
 
@@ -139,6 +141,7 @@ Only the bell appears when idle. It shows unread groups as a number and flags pe
 | **Pending approvals** | Shows approvals and questions even when the board is offline. Open a card to approve, deny, answer a two-choice question, or hand it back to its agent. With Codex Desktop approvals enabled, settling a request in Codex, the menu, or on a board clears the other copies. **Hand back all approvals and clear notifications…** asks for confirmation before returning approvals to the originating clients and clearing notifications locally and on connected boards. |
 | **Device status** | Shows each paired device, ID suffix, active connection, USB attachment and available battery percentage. A bolt and Charging indicate charge on Waveshare. Passport reports USB host presence only. Sleeping boards keep their last reading. Offline rows hide battery data. |
 | **Add device…** | Detects USB boards, guides firmware download, verification and installation when needed, and shows pairing progress. |
+| **Device → Unpair…** | Choose **Unpair…** on a device row in the bell, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose **Continue pairing… → Retry pairing**. |
 | **Device → Rename…** | Set a local name of up to 24 characters. Clear it to restore the default. The ID suffix helps distinguish devices with identical names. |
 | **Device → Pair device and sync Wi-Fi…** | Appears when this device is detected over USB. Pair again or sync its backup network. |
 | **Device → Update firmware…** | Connecting USB automatically shows the firmware version reported over USB, even when notifications use Bluetooth. The device row shows “installed → available” for updates. Reconnect USB if the version is unknown. On a paired pre-Wi-Fi AI Passport (0.3.0–0.3.21) without USB verification, select **Upgrade legacy firmware…**. Enable Bluetooth, leave just this board connected by USB and confirm the upgrade in the guide. Only the application partition is written. Confirm pairing after restart if prompted. Other unverified devices cannot update directly. Connect only that device over USB and confirm before flashing. You can reinstall the same version. Downgrades are disabled. Keep USB connected during the update. |
@@ -202,6 +205,10 @@ Show Details defaults to on. Turning it off hides voice indicators and disables 
 On Waveshare with USB facing down, the keys are BOOT/−, PWR and + from left to right. Tap the on-screen controls or swipe the text. Hold the on-screen recording button, release in place to send or slide off to cancel. On both current builds, left denies, middle approves and right returns an approval to the Mac. Hold right to scroll. Waveshare 0.3.34 and 0.3.35 used right for approval. Volume and rotation are now in Settings on Home. [Waveshare firmware guide](firmware/release/waveshare-amoled-2.16/README.md) · [Passport controls](firmware/release/folotoy-ai-passport/README.md)
 
 ## Update or uninstall
+
+If a Mac update stops, choose Settings → Check for updates again and confirm the same version. The installer rechecks saved chunks and resumes interrupted ones where supported. If the server ignores the requested range, only that chunk restarts. The installer clears the download cache after verification.
+
+The bell checks updates.teneva.ai first and tries smartreminder-updates.pages.dev on network errors. Only if neither host supplies a verified chunk can the installer download the complete matching archive from the official GitHub Release. A trusted signed manifest and installer are required. The updater verifies every chunk and the archive before installation.
 
 1. **Review the Mac changes.** SmartReminder 0.6.1 and 0.6.2 discover this release on GitHub. AgentReminder 0.5.46 and SmartReminder 0.6.3 use the signed feed at updates.teneva.ai. Older menus show the change summary through the installer before replacement. Choose **Later** to cancel. The service update leaves the board untouched.
 2. **Verify the restart.** Once the new service responds and approvals are clear, the bell shows the changes once. Open **Settings → About** to see them again. Review any hook trust prompts.

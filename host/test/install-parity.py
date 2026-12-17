@@ -209,7 +209,7 @@ esac''')
                    PATH=str(tools) + ":/usr/bin:/bin:/usr/sbin:/sbin",
                    AGENTREMINDER_HOME=str(home / ".agentreminder"))
         if name == "download":
-            env.update(ASSET=str(package), REF=revision, VERSION=info["CFBundleShortVersionString"],
+            env.update(HTTPS_PROXY="http://127.0.0.1:1", ASSET=str(package), REF=revision, VERSION=info["CFBundleShortVersionString"],
                        CHECKSUM=str(ROOT / "release-package.sha256"))
         command = ["/bin/bash", script, *args, "--no-pair", "--no-autostart"]
         # Exercise a fresh user's default install whenever the host has no global agents.

@@ -10,8 +10,8 @@
   <key>CFBundleDisplayName</key><string>SmartReminder</string>
   <key>CFBundleExecutable</key><string>AgentReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>52</string>
-  <key>CFBundleShortVersionString</key><string>0.6.5</string>
+  <key>CFBundleVersion</key><string>53</string>
+  <key>CFBundleShortVersionString</key><string>0.6.6</string>
   <key>AgentReminderUpdateProtocol</key><string>1</string>
   <key>AgentReminderFirmwareVersions</key>
   <dict>
@@ -22,9 +22,9 @@
   <dict>
     <key>service</key>
     <dict>
-      <key>version</key><string>0.6.5</string>
-      <key>zh</key><string>Codex 先自动审核，需人工确认时可在已连接的窗口、铃铛或设备上处理，一处决定后同步撤卡。改善联机重连和菜单响应，下载出错时显示域名。可在「设置 → 关于」回看说明。两款设备需单独升级固件。</string>
-      <key>en</key><string>Codex reviews requests first. When a decision is needed, use the connected window, bell or either board. One decision clears all prompts. Faster reconnects, a more responsive menu and download errors that name the host. See Settings → About. Update each board separately.</string>
+      <key>version</key><string>0.6.6</string>
+      <key>zh</key><string>在铃铛的设备菜单中可解绑在线或离线设备，仅移除本机配对。重新使用时请通过 USB 配对。更新支持系统代理、断点续传和备用下载源。AI Passport 0.3.53 和微雪 0.3.38 固件未变，已是这两个版本的设备无需刷写。</string>
+      <key>en</key><string>Unpair an online or offline board from its bell menu. Only this Mac forgets it. Reconnect by USB to pair again. Updates follow system proxy settings, resume interrupted downloads and try backup sources. AI Passport 0.3.53 and Waveshare 0.3.38 are unchanged. No firmware update is needed for these versions.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>

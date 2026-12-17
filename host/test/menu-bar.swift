@@ -293,6 +293,12 @@ extension MenuBar {
             precondition(row.title.hasPrefix("办公桌 " + id.suffix(4)))
             let actions = row.submenu!
             precondition(actions.item(withTitle: pair)?.isHidden == true)
+            let unpair = actions.item(withTitle: label("解绑…", "Unpair…"))!
+            precondition(unpair.isEnabled && !unpair.isHidden)
+            let warning = unpairConfirmation(selectedBoard(unpair)!)
+            precondition(warning.informativeText.contains(id) && warning.informativeText.contains("USB"))
+            precondition(warning.buttons[0].title == label("取消", "Cancel") && warning.buttons[0].keyEquivalent == "\r")
+            precondition(warning.buttons[1].hasDestructiveAction && warning.buttons[1].keyEquivalent.isEmpty)
             precondition(actions.item(withTitle: label("重命名…", "Rename…"))?.isEnabled == true)
             precondition(actions.items.last?.isEnabled == false && actions.items.last!.title.contains("USB"))
             for entry in actions.items where entry.action != nil {
@@ -342,6 +348,7 @@ extension MenuBar {
         wave["transport"] = "offline"
         try render([wave, passport], notices: [first, next])
         precondition(!waveActions.items.last!.isEnabled && row.title.contains("办公桌"))
+        precondition(waveActions.item(withTitle: label("解绑…", "Unpair…"))?.isEnabled == true)
         precondition(approvalMenuItem?.isHidden == true && !row.title.contains("%"))
         precondition(read.representedObject as? [String] == ["n"] && item.button?.title == "2")
         try render([wave, passport], notices: [next])

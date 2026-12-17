@@ -39,8 +39,39 @@ enum UpdateRepository: String, Decodable {
 
     static let host = "updates.teneva.ai"
 
-    func url(_ path: String) -> URL {
-        URL(string: "https://\(Self.host)/v1/")!.appendingPathComponent(path)
+    static let mirror = "smartreminder-updates.pages.dev"
+
+    func url(_ path: String, backup: Bool = false) -> URL {
+        URL(string: "https://\(backup ? Self.mirror : Self.host)/v1/")!.appendingPathComponent(path)
+    }
+
+    // Only retry transport failures. The caller verifies the signature or
+    // pinned digest once, outside this loop. A bad signature is terminal.
+    @MainActor func fetch(_ path: String, accept: String,
+                          send: (URLRequest) async throws -> (Data, URLResponse) = {
+                              try await UpdateTransport.session.data(for: $0)
+                          }) async throws -> Data {
+        var failures: [UpdateFetchFailure] = []
+        for backup in [false, true] {
+            try Task.checkCancellation()
+            let endpoint = url(path, backup: backup)
+            var request = URLRequest(url: endpoint)
+            request.timeoutInterval = 12
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.setValue(accept, forHTTPHeaderField: "Accept")
+            do {
+                let (data, result) = try await send(request)
+                guard let response = result as? HTTPURLResponse, response.url == endpoint else {
+                    throw URLError(.badServerResponse)
+                }
+                if response.statusCode == 200 { return data }
+                failures.append(.http(response.statusCode))
+            } catch let error as URLError {
+                if error.code == .cancelled { throw error }
+                failures.append(.network(error.errorCode))
+            }
+        }
+        throw UpdateFetchFailure.both(failures[0], failures[1])
     }
 }
 
@@ -49,10 +80,12 @@ enum UpdateRepository: String, Decodable {
 enum UpdateFetchFailure: Error {
     case network(Int)
     case http(Int)
+    indirect case both(UpdateFetchFailure, UpdateFetchFailure)
 
-    func message(english: Bool) -> String {
-        let host = UpdateRepository.host
+    func message(english: Bool, host: String = UpdateRepository.host) -> String {
         switch self {
+        case .both(let primary, let secondary):
+            return primary.message(english: english) + "\n" + secondary.message(english: english, host: UpdateRepository.mirror)
         case .network(let code):
             return english ? "Could not reach \(host) (\(code)). Check your network or proxy and retry."
                            : "无法连接 \(host)（\(code)）。请检查网络或代理后重试。"

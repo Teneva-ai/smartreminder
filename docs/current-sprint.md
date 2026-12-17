@@ -1,5 +1,27 @@
 # Current Sprint
 
+## SmartReminder 0.6.6 build 53 · Candidate
+
+Combined per-Mac unpairing with system proxy support, resumable signed downloads and fallback sources. The firmware binaries remain unchanged from 0.6.5. Production remains on 0.6.5 pending acceptance and release.
+
+- Local checks passed on macOS for 153 Node tests, English and Chinese menus, migration and rollback, both firmware builds, control and font checks, packaging, and checkout, extracted archive and pinned download installation parity.
+- The two Mac archives share SHA-256 prefix `e2b74c572666`. The six shipped board images match the published 0.6.5 archive byte for byte. For this release the owner approved reusing the earlier service-driven upgrades (Passport 0.3.52 → 0.3.53 and Waveshare 0.3.37 → 0.3.38) with a fresh check of both menu entries instead of reflashing identical firmware.
+- The candidate URLSession helper fetched identical signed 0.6.5 metadata from both production domains. Starting 10 KiB short, it recovered the first chunk from each host with the expected SHA-256. Local fault injection covered the GitHub archive fallback. No 0.6.6 changes have been published.
+
+## Unreleased · Online and offline unpairing
+
+The bell can revoke an AI Passport or Waveshare pairing from this Mac. Both languages passed menu checks. Isolated tests cover active USB, offline removal, late radio approvals, last-device removal, persistence and fresh USB confirmation. Those isolated checks used test pairings.
+
+## Production follow-up · 0.6.5
+
+The public 0.6.4 → 0.6.5 bell update completed on two Macs. One Mac first returned from a candidate to its signed 0.6.4 backup. Both had two pairings before and after, unchanged config and language, the correct main revision and no repeat update. The Mac with both boards reconnected over BLE and retained all four inbox items. The second inbox was empty throughout.
+
+## Unreleased · System proxy for package downloads
+
+The Mac installer uses system network settings by default. The native transfer helper downloaded the published 0.6.5 manifest and four chunks through a local proxy. The 29,358,080-byte archive matched the release digest. A first trial with a 30-second idle timeout stalled. Large transfers now allow 120 seconds of inactivity. Signed service chunks get two attempts per Cloudflare hostname, followed by a digest-pinned official archive only on failure of both. Other downloads retain three attempts.
+
+The production Pages mirror returned the same manifest and installer as the primary. A local cache seeded with three complete objects and all but 10 KiB of the last object needed one request to reproduce the published digest. Offline tests cover cancellation, incorrect Content-Range, full responses, interrupted restarts, corrupt backups and redirect rejection. No production changes were made.
+
 ## SmartReminder 0.6.5 build 52 · 2026-12-17 · Release preparation
 
 The release branch combines the menu responsiveness, About, public installation, networking, approval routing and board input changes. The Mac tar has digest prefix `a75d43c4bb48`. Both firmware ZIPs and the main tar use SmartReminder. The legacy tar is identical.

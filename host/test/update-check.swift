@@ -28,8 +28,8 @@ struct UpdateCheckTest {
         precondition(local["AgentReminderFirmwareVersions"] as? [String: String] == bundled)
         let notes = UpgradeNotes(local)
         let current = local["CFBundleShortVersionString"] as! String
-        precondition(notes.text(version: current, english: true)?.contains("Codex reviews") == true)
-        precondition(notes.text(version: current, english: false)?.contains("Codex 先自动审核") == true)
+        precondition(notes.text(version: current, english: true)?.contains("Unpair an online") == true)
+        precondition(notes.text(version: current, english: false)?.contains("解绑在线或离线") == true)
         precondition(notes.text(version: "9.9.9", english: true) == nil)
         precondition(notes.text(for: .passport, version: "0.3.53", english: true)?.contains("blue outline") == true)
         precondition(notes.text(for: .waveshare, version: "0.3.53", english: true) == nil)
@@ -71,6 +71,36 @@ struct UpdateCheckTest {
             let signature = try key.signature(for: fault == "signature" ? Data() : payload)
             return try JSONEncoder().encode(["payload": payload, "signature": signature])
         }
+        var hosts: [String] = []
+        let pages = UpdateRepository.smart
+        let backup = try await pages.fetch("latest.json", accept: "application/json") { request in
+            let url = request.url!
+            hosts.append(url.host!)
+            precondition(url.path == "/v1/latest.json" && request.value(forHTTPHeaderField: "Accept") == "application/json")
+            if hosts.count == 1 { throw URLError(.timedOut) }
+            return (script, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        precondition(backup == script && hosts == ["updates.teneva.ai", "smartreminder-updates.pages.dev"])
+        do {
+            _ = try await pages.fetch("latest.json", accept: "*/*") { request in
+                if request.url?.host == UpdateRepository.mirror { throw URLError(.cannotConnectToHost) }
+                return (Data(), HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!)
+            }
+            fatalError("expected both sources to fail")
+        } catch let error as UpdateFetchFailure {
+            for en in [true, false] {
+                let detail = error.message(english: en)
+                precondition(hosts.allSatisfy(detail.contains) && detail.contains("HTTP 503") && !detail.contains("https:"))
+            }
+        }
+        var attempts = 0
+        do {
+            _ = try await pages.fetch("latest.json", accept: "*/*") { _ in
+                attempts += 1
+                throw URLError(.cancelled)
+            }
+            fatalError("expected cancellation")
+        } catch let error as URLError { precondition(error.code == .cancelled && attempts == 1) }
         var paths: [String] = []
         let result = try await UpdateCheck.query(installed: updates.installed, key: publicKey) { repo, path, _ in
             precondition(repo.url(path).absoluteString == "https://updates.teneva.ai/v1/" + path)

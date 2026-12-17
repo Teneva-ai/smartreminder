@@ -30,7 +30,7 @@ const voice = require('./codex-voice');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.6.5';
+const VERSION = '0.6.6';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const PASSPORT_BOARD = 'folotoy-passport';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
@@ -246,6 +246,31 @@ class Hub {
   }
   connectedLinks() { return [...this.links].filter(l => l.ready); }
   pairings() { return registeredDevices(this.cfg); }
+  revokeDevice(id, saved, prompted) {
+    // Apply the committed registry before closing links so no fallback transport
+    // can replay a pending approval to the removed board.
+    this.cfg.pairedDevices = saved.pairedDevices;
+    this.cfg.usb = { ...DEFAULT_CONFIG.usb, ...saved.usb };
+    this.cfg.bluetooth = { ...DEFAULT_CONFIG.bluetooth, ...saved.bluetooth };
+    for (const link of [...this.links]) {
+      if (link.info?.id !== id && link.pairedDeviceId !== id) continue;
+      this.voice.clear(link);
+      clearTimeout(link.notificationReplay);
+      if (link.ready) {
+        for (const [request, item] of this.pending) {
+          if (!item.target) link.send({ t: 'cancel', id: request, why: 'unpaired' });
+        }
+      }
+      if (link.kind === 'usb') {
+        // Keep the USB port available for an explicit retry in the guide.
+        prompted.add(link);
+        link.verifiedKey = undefined;
+        link.pairNonce = undefined;
+        link.info.usbPairVerified = false;
+      } else link.close('unpaired');
+    }
+    this.cancelUnreachableApprovals('device-disconnected');
+  }
   wirelessPairings() {
     const devices = this.pairings();
     const links = this.connectedLinks();
@@ -859,6 +884,29 @@ function savePairingConfig(usb, device) {
   return config;
 }
 
+function forgetPairing(device) {
+  const config = readSavedConfig();
+  const devices = registeredDevices(config);
+  if (devices.get(device.id)?.key !== device.key) return;
+  devices.delete(device.id);
+  config.pairedDevices = (config.pairedDevices || []).filter(entry => entry?.id !== device.id);
+  config.usb ||= {};
+  if (config.usb.pairedDeviceId === device.id || !devices.size) {
+    // Older hosts also read this single-device mirror.
+    delete config.usb.pairedDeviceId;
+    if (config.bluetooth) delete config.bluetooth.key;
+    const next = devices.values().next().value;
+    if (next) {
+      config.usb.pairedDeviceId = next.id;
+      if (next.key) config.bluetooth = { ...config.bluetooth, key: next.key };
+    }
+  }
+  // Empty legacy installations otherwise accept anonymous USB/Wi-Fi traffic.
+  if (!devices.size) config.usb.autoPair = true;
+  writePrivateFile(CONFIG_PATH, JSON.stringify(config, null, 2) + '\n');
+  return config;
+}
+
 function createSleepPrevention() {
   const supported = process.platform === 'darwin';
   let enabled = false;
@@ -1042,7 +1090,7 @@ function runDaemon() {
     const reply = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
     try {
       if (req.headers.origin) return reply(403, { error: 'browser requests are not supported' });
-      if (req.url === '/inbox' || req.url === '/inbox/read' || req.url === '/inbox/clear' || req.url === '/inbox/test' || req.url === '/inbox/decision' || req.url === '/firmware/prepare' || req.url === '/tailnet/setup' || req.url === '/agent-integrations' || req.url === '/codex-voice' || req.url === '/sleep-prevention' || req.url === '/wifi/configure' || req.url === '/wifi/prepare') {
+      if (req.url === '/unpair' || req.url === '/inbox' || req.url === '/inbox/read' || req.url === '/inbox/clear' || req.url === '/inbox/test' || req.url === '/inbox/decision' || req.url === '/firmware/prepare' || req.url === '/tailnet/setup' || req.url === '/agent-integrations' || req.url === '/codex-voice' || req.url === '/sleep-prevention' || req.url === '/wifi/configure' || req.url === '/wifi/prepare') {
         if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(req.headers.host || '')) {
           return reply(403, { error: 'endpoint requires a loopback host' });
         }
@@ -1202,6 +1250,21 @@ function runDaemon() {
         }
         await usb?.pauseForFirmware();
         return reply(200, { ok: true, deviceId: body?.deviceId, expectedFirmware: body?.expectedFirmware });
+      }
+      if (req.url === '/unpair') {
+        if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
+        const id = body?.deviceId;
+        if (!validDeviceId(id)) return reply(400, { error: 'invalid-device' });
+        if (pairingBusy || firmwareUpdateActive()) return reply(409, { error: 'device-busy' });
+        const device = hub.pairings().get(id);
+        const saved = device && forgetPairing(device);
+        if (!saved) return reply(409, { error: 'pairing-changed' });
+        hub.revokeDevice(id, saved, prompted);
+        wifiProfiles.clear(id);
+        if (wifiSetupNotice?.deviceId === id) wifiSetupNotice = undefined;
+        ble.tick();
+        pairedWifi.tick();
+        return reply(200, { deviceId: id });
       }
       if (req.url === '/pair' || req.url === '/setup-usb') {
         if (req.url === '/setup-usb') {

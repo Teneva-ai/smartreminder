@@ -6,11 +6,11 @@
 
 每次准备发布先按[帮助与功能核对清单](release-checklist.zh.md)检查中英文帮助、实际菜单与固件操作。打包脚本会校验帮助中的三个版本和主题编号。安装器在签名前把两份帮助复制到应用资源中，同时为命令行安装副本。
 
-## GitHub Actions 与 0.6.5
+## GitHub Actions 与 0.6.6
 
 PR 和 main 的推送自动运行 Mac 服务、双语菜单、模拟升级、两款固件编译及打包检查。运行结果中的 candidate 保留 7 天。使用本地命令 `bash host/tools/verify.sh mac`、`bash host/tools/verify.sh firmware` 和 `bash host/tools/verify.sh package` 可复现检查。打包输出目录须为空。然后运行 `bash host/tools/verify.sh installs dist/candidate`。macOS 安装任务直接使用 Ubuntu 生成的候选包，用独立目录对照源码、解压包和指定提交下载安装。实际编译和签名，模拟网络与启动。核对版本、默认值、执行权限、帮助、固件与修复路径。更新站保留按提交号和按哈希访问的固件，以便没有 Git 信息的安装也能修复。
 
-0.6.5（构建号 52）对应 Passport 0.3.53 和微雪 0.3.38。先记录真实服务升级及两种设备通过铃铛更新的结果。合并后，在 main 手动运行 Verify and prepare release，填写版本号并确认实机和文档验收，才会创建草稿并核对五个附件。已有标签不会覆盖。不要把签名私钥或 Cloudflare 凭据上传到 GitHub。按下文保留完整历史目录、在本地签名并部署，确认更新站可用后由发布者公开 GitHub 草稿。Verify public release 自动核对公开下载、签名和两代修复文件，也可运行 `node host/tools/verify-published.mjs v0.6.5`。以下 0.6.3 说明保留为迁移示例。
+0.6.6（构建号 53）对应 Passport 0.3.53 和微雪 0.3.38。先记录真实服务升级及两种设备通过铃铛更新的结果。合并后，在 main 手动运行 Verify and prepare release，填写版本号并确认实机和文档验收，才会创建草稿并核对五个附件。已有标签不会覆盖。不要把签名私钥或 Cloudflare 凭据上传到 GitHub。按下文保留完整历史目录、在本地签名并部署，确认更新站可用后由发布者公开 GitHub 草稿。Verify public release 自动核对公开下载、签名和两代修复文件，也可运行 `node host/tools/verify-published.mjs v0.6.6`。以下 0.6.3 说明保留为迁移示例。
 
 ## 发布顺序
 
@@ -28,11 +28,15 @@ PR 和 main 的推送自动运行 Mac 服务、双语菜单、模拟升级、两
 
 ## Cloudflare Pages 更新服务（从 SmartReminder 0.6.3 起）
 
+清单、安装脚本和固件修复文件发生网络错误时，从 updates.teneva.ai 切换到 smartreminder-updates.pages.dev。两个域名属于同一个 Pages 项目，部署后都要检查。签名错误即停止。旧版铃铛在收到新版之前仍需访问主域名。
+
+签名安装器按整包和分块 SHA-256 将可续传内容暂存在私有目录 app/.update-cache。复用前逐块校验，每个域名最多尝试两次。服务器忽略 Range 时接收完整分块。两个域名均无法提供有效分块才可使用 GitHub Release，由签名版本号和摘要生成文件名，只允许已有的 GitHub 下载域名跳转。备用包必须同时符合签名清单的整包摘要和有序分块摘要。8 MiB 分块大小须与 update-site.mjs 一致，不通过 GitHub 发现新版。
+
 已发布的 0.6.1 和 0.6.2 使用 GitHub 检查更新。线上首份清单归档原版 0.6.1，原安装器不支持分片，因此只用于核对和下载验证。下一版必须提升版本和构建号，保留 GitHub 正式版和原安装契约供旧菜单过渡。不要覆盖已发布的附件。
 
 AgentReminder 0.5.46 已使用同一签名服务，并跳过仅归档的清单。它固定从 SmartReminder 0.6.1 归档修复两款设备的固件。构建工具从该提交补齐 6 个固件文件。SmartReminder 0.6.3 则按实际安装的提交修复，发布时必须同时保留历史目录。
 
-新菜单的检查和下载仅访问 https://updates.teneva.ai/v1/ ，拒绝重定向。latest.json 包含 Base64 编码的 payload 原始字节和 Ed25519 签名 signature。内置公钥验证通过后，读取提交、原始 plist、脚本摘要、整包摘要和有序分片摘要。仅有可用升级时才取 releases/{commit}/install.sh，校验后传入 --update-digest 和 --update-chunks。安装器从 objects/{sha256}.bin 顺序下载，每片最多 8 MiB，每次重试清空临时文件，最多三次。合并后仍需验证整包、安装器、plist 和版本。固件修复使用 releases/{commit}/firmware/release/ 下的文件及已安装应用内的 SHA256SUMS。检查失败时保留本机功能，不自动切换来源。
+新菜单按上面的顺序访问两个固定域名的 /v1/ 路径，拒绝重定向。latest.json 包含 Base64 编码的 payload 原始字节和 Ed25519 签名 signature。内置公钥验证通过后，读取提交、原始 plist、脚本摘要、整包摘要和有序分片摘要。仅有可用升级时才取 releases/{commit}/install.sh，校验后传入 --update-digest 和 --update-chunks。安装器从 objects/{sha256}.bin 顺序下载，每片最多 8 MiB，按摘要复用缓存并校验续传结果。合并后仍需验证整包、安装器、plist 和版本。固件修复使用 releases/{commit}/firmware/release/ 下的文件及已安装应用内的 SHA256SUMS。两个域名都无法提供可信更新信息时保留本机功能，不通过 GitHub 查询版本。
 
 发布步骤
 

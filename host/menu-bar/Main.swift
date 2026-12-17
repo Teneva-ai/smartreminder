@@ -492,7 +492,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private var serviceNeedsStartup = true
     private var lastStart = Date.distantPast
-    private var pairing = false
+    private enum PairingOperation { case pair, unpair }
+    private var pairingOperation: PairingOperation?
+    private var pairing: Bool { pairingOperation != nil }
     private var wifiSettings: WifiSettingsController?
     private let wifiAssociation = WifiAssociationObserver()
     private let wifiLocationManager = CLLocationManager()
@@ -653,7 +655,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode) || (path == "pair" && http.statusCode == 409)
+              (200..<300).contains(http.statusCode) || ((path == "pair" || path == "unpair") && http.statusCode == 409)
         else { throw URLError(.badServerResponse) }
         return try JSONDecoder().decode(T.self, from: data)
     }
@@ -938,6 +940,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             options.addItem(action("", enabled: false))
             add(label("重命名…", "Rename…"), #selector(renameDevice(_:)))
+            add(label("解绑…", "Unpair…"), #selector(unpairDevice(_:)))
             options.addItem(.separator())
             add(label("配对设备并同步 Wi-Fi…", "Pair device and sync Wi-Fi…"), #selector(pairDevice(_:)))
             add(board.bluetooth ? label("备用 Wi-Fi 设置…", "Backup Wi-Fi settings…")
@@ -960,6 +963,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if let pending = verifyingFirmware {
             menu.addItem(action(label("等待设备重启并核对固件 \(pending.model.version)",
                                       "Waiting for restart to verify firmware \(pending.model.version)"), enabled: false))
+        } else if pairingOperation == .unpair {
+            menu.addItem(action(label("正在解绑…", "Unpairing…"), enabled: false))
         } else if pairing {
             menu.addItem(action(label("配对中，请按设备提示确认", "Pairing… Check your device"), enabled: false))
         }
@@ -987,6 +992,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let attached = inbox?.setupDevices?.contains { $0.id == board.id } == true
         for entry in options.items {
             switch entry.action {
+            case #selector(unpairDevice(_:)):
+                entry.isEnabled = !deviceBusy && !installingUpdate
             case #selector(pairDevice(_:)):
                 entry.title = board.wifiSupported == false ? label("配对设备…", "Pair device…")
                     : label("配对设备并同步 Wi-Fi…", "Pair device and sync Wi-Fi…")
@@ -1051,6 +1058,46 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func selectedBoard(_ sender: NSMenuItem) -> WirelessBoardStatus? {
         guard let id = sender.representedObject as? String else { return nil }
         return inbox?.boards?.first { $0.id == id }
+    }
+
+    private func unpairConfirmation(_ board: WirelessBoardStatus) -> NSAlert {
+        let name = board.displayName(english: installation.language == "en", alias: deviceNames.name(for: board.id))
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = label("从这台 Mac 解绑 \(name)？", "Unpair \(name) from this Mac?")
+        alert.informativeText = label(
+            "设备编号 \(board.id)\n这台 Mac 将停止向它发送通知和审批。设备上的历史消息和 Wi-Fi 设置会保留。再次使用时，请通过 USB 重新配对。",
+            "Device ID \(board.id)\nThis Mac will stop sending notifications and approvals to this device. Its history and Wi-Fi settings will remain on the device. Pair again over USB to reconnect.")
+        alert.addButton(withTitle: label("取消", "Cancel")).keyEquivalent = "\r"
+        alert.addButton(withTitle: label("解绑", "Unpair")).hasDestructiveAction = true
+        return alert
+    }
+
+    @objc private func unpairDevice(_ sender: NSMenuItem) {
+        guard !deviceBusy, !installingUpdate, let board = selectedBoard(sender),
+              DialogDock.run(unpairConfirmation(board)) == .alertSecondButtonReturn,
+              !deviceBusy, !installingUpdate, selectedBoard(sender)?.id == board.id else { return }
+        pairingOperation = .unpair
+        redraw()
+        Task {
+            defer { pairingOperation = nil; redraw(); refresh() }
+            do {
+                let body = try JSONEncoder().encode(["deviceId": board.id])
+                let result: Pairing = try await request("unpair", method: "POST", body: body, requireSetup: true)
+                guard result.deviceId == board.id else {
+                    let busy = result.error == "device-busy"
+                    showAlert(label("未能解绑", "Could not unpair"),
+                              busy ? label("请等配对或固件升级完成后重试。", "Wait for pairing or the firmware update to finish and try again.")
+                                   : label("配对已变化，请重新打开铃铛核对设备。", "Pairing changed. Reopen the bell and check the device."))
+                    return
+                }
+                _ = deviceNames.save("", for: board.id)
+                wifiSettings?.closeIfSelected(board.id)
+            } catch {
+                showAlert(label("无法确认解绑结果", "Could not confirm unpairing"),
+                          label("请检查本机服务，重新打开铃铛查看设备列表。", "Check the local service and reopen the bell to review paired devices."))
+            }
+        }
     }
 
     @objc private func renameDevice(_ sender: NSMenuItem) {
@@ -1398,24 +1445,6 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         redraw()
     }
 
-    private func fetchUpdateMetadata(_ repository: UpdateRepository, _ path: String, accept: String) async throws -> Data {
-        let url = repository.url(path)
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 12
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue(accept, forHTTPHeaderField: "Accept")
-        do {
-            let (data, result) = try await UpdateTransport.session.data(for: request)
-            guard let response = result as? HTTPURLResponse, response.url == url else {
-                throw URLError(.badServerResponse)
-            }
-            guard response.statusCode == 200 else { throw UpdateFetchFailure.http(response.statusCode) }
-            return data
-        } catch let error as URLError {
-            throw UpdateFetchFailure.network(error.errorCode)
-        }
-    }
-
     @objc private func toggleAutomaticUpdates() {
         updates.toggle()
         redraw()
@@ -1626,7 +1655,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defer { checkingUpdates = false; redraw() }
             do {
                 let result = try await UpdateCheck.query(installed: updates.installed) { repository, path, accept in
-                    try await self.fetchUpdateMetadata(repository, path, accept: accept)
+                    try await repository.fetch(path, accept: accept)
                 }
                 updates.record(result)
                 if manual { await presentUpdates(result) }
@@ -2741,7 +2770,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 try await bundle.restore { file in
                     let path = try bundle.repairPath(file, revision: self.installation.revision)
-                    return try await self.fetchUpdateMetadata(.smart, path, accept: "*/*")
+                    return try await UpdateRepository.smart.fetch(path, accept: "*/*")
                 }
                 guide.downloaded(bundle.ready)
             } catch { guide.downloaded(false, failure: error as? UpdateFetchFailure) }
@@ -2979,10 +3008,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func pair(deviceID: String) {
         guard !pairing, firmwareUpdate == nil else { return }
-        pairing = true
+        pairingOperation = .pair
         redraw()
         Task {
-            defer { pairing = false; redraw(); refresh() }
+            defer { pairingOperation = nil; redraw(); refresh() }
             do {
                 let body = try JSONEncoder().encode(["deviceId": deviceID])
                 let result: Pairing = try await request("pair", method: "POST", body: body, timeout: 250)

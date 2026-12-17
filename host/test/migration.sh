@@ -43,7 +43,7 @@ import Foundation
                                         encoding: .utf8).split(whereSeparator: { $0.isWhitespace })
                 let asset = ["name": String(fields[1]), "state": "uploaded", "digest": "sha256:" + fields[0]]
                 return try JSONSerialization.data(withJSONObject: [
-                    "tag_name": "v0.6.5", "draft": false, "prerelease": false, "assets": [asset]])
+                    "tag_name": "v0.6.6", "draft": false, "prerelease": false, "assets": [asset]])
             }
             let file = path.hasPrefix("raw/") ? String(path.dropFirst(45)) : String(path.dropFirst(9).prefix { $0 != "?" })
             return try Data(contentsOf: dir.appendingPathComponent(file))
@@ -59,6 +59,8 @@ for old_version in 0.6.1 0.6.2; do
   xcrun swiftc -parse-as-library "$work/$old_version/host/menu-bar/"{DeviceSetup,UpdateCheck}.swift "$work/Query.swift" -o "$work/query-$old_version"
 done
 export HOME=$work/home PATH="$work/bin:$PATH" CODEX_HOME=$work/home/.codex CLAUDE_CONFIG_DIR=$work/home/.claude
+# Select the explicit-proxy curl fixture. Never contact the live update server.
+export HTTPS_PROXY=http://127.0.0.1:1
 export AGENTREMINDER_HOME=$HOME/.agentreminder
 unset AGENTREMINDER_SIGN_IDENTITY GH_TOKEN GITHUB_TOKEN
 app=$AGENTREMINDER_HOME/app
@@ -73,7 +75,7 @@ cat > "$work/bin/osascript" <<'SH'
 set -eu
 dialog=$(cat)
 [[ "$dialog" == *"default button 2 cancel button 1"* && "$dialog" == *"on error number -128"* ]] || exit 4
-[[ $2 == "SmartReminder ${PREVIOUS:-0.5.45} → 0.6.5" && $3 == *'Codex reviews'* && $4 == Later && $5 == 'Install update' ]] || exit 3
+[[ $2 == "SmartReminder ${PREVIOUS:-0.5.45} → 0.6.6" && $3 == *'Unpair an online'* && $4 == Later && $5 == 'Install update' ]] || exit 3
 echo "$2" >> "$HOME/changes.log"
 if [[ ${DEFER_UPDATE:-} == 1 ]]; then echo "$4"; else echo "$5"; fi
 SH
@@ -106,7 +108,7 @@ chmod +x "$work/bin/"*
 verify() {
   [[ $(node "$app/host/agentreminder.js" version) == "$1" ]]
   codesign --verify --strict "$bundle"
-  if [[ $1 == 0.6.5 ]]; then
+  if [[ $1 == 0.6.6 ]]; then
     for lang in en zh; do
       cmp "$future_root/host/help.$lang.md" "$bundle/Contents/Resources/help.$lang.md"
       cmp "$future_root/host/help.$lang.md" "$app/host/help.$lang.md"
@@ -144,7 +146,7 @@ verify 0.5.45
 resources=$bundle/Contents/Resources
 [[ $(plutil -extract repository raw "$resources/Installation.json") == "$REPO" ]]
 [[ $(plutil -extract 0.repository raw "$resources/UpdateSources.json") == Teneva-ai/smartreminder ]]
-export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.5
+export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.6
 result=$("$work/query" "$FIXTURE" 0.5.45)
 read -ra args <<< "$result"
 update() { bash install.sh "${args[@]}" "${flags[@]}" "$@"; }
@@ -169,7 +171,9 @@ read -ra site_args <<< "$site_result"
 pages=("${site_args[@]:${#args[@]}}")
 [[ ${pages[0]} == --update-digest && ${pages[2]} == --update-chunks ]]
 IFS=, read -ra parts <<< "${pages[3]}"
-if BAD_PART=1 update "${pages[@]}"; then exit 1; fi
+if BAD_PART=1 FAIL_DOWNLOAD=1 update "${pages[@]}"; then exit 1; fi
+grep -q '^https://smartreminder-updates.pages.dev/v1/objects/' "$HOME/downloads"
+grep -q '^https://github.com/Teneva-ai/smartreminder/releases/download/' "$HOME/downloads"
 verify 0.5.45
 : > "$HOME/downloads"
 mv "$HOME/partial" "$HOME/first-failure"
@@ -177,7 +181,7 @@ SMARTREMINDER_REVIEWED_REVISION=$SHA update "${pages[@]}"
 [[ $(wc -l < "$HOME/changes.log") -eq 2 ]]
 [[ $(wc -l < "$HOME/downloads") -eq $((${#parts[@]} + 1)) ]]
 if grep -v '^https://updates.teneva.ai/v1/objects/' "$HOME/downloads"; then exit 1; fi
-verify 0.6.5
+verify 0.6.6
 [[ $(plutil -extract previousVersion raw "$resources/Installation.json") == 0.5.45 ]]
 [[ $(plutil -extract CFBundleDisplayName raw "$bundle/Contents/Info.plist") == SmartReminder ]]
 [[ $(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist") == io.github.popomars.agentreminder.menu ]]
@@ -188,14 +192,14 @@ verify 0.6.5
 [[ $(cat "$HOME/open.log") == "-n "*" --args --replace-existing" ]]
 if update 2>"$work/error"; then exit 1; fi
 grep 'Refusing stale update' "$work/error"
-verify 0.6.5
+verify 0.6.6
 echo 'Rejecting downgrade via legacy arguments'
 export REPO=popomars/agentreminder SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa FIXTURE=$root ASSET=$original VERSION=0.5.45
 if bash "$root/install.sh" --ref "$SHA" "${flags[@]}" 2>"$work/error"; then exit 1; fi
 grep 'Refusing stale update' "$work/error"
-verify 0.6.5
+verify 0.6.6
 echo 'Checking original 0.6.1 and 0.6.2 menus and installing over 0.6.2'
-export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.5
+export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.6
 for old_version in 0.6.1 0.6.2; do
   result=$("$work/query-$old_version" "$FIXTURE" "$old_version")
   [[ $result == *"--expected-version $VERSION"* ]]
@@ -205,9 +209,9 @@ mv "$app" "$work/pages-result"
 bash "$work/0.6.2/install.sh" "${flags[@]}"
 verify 0.6.2
 PREVIOUS=0.6.2 update
-verify 0.6.5
+verify 0.6.6
 [[ $(plutil -extract previousVersion raw "$resources/Installation.json") == 0.6.2 ]]
-[[ $(tail -1 "$HOME/changes.log") == 'SmartReminder 0.6.2 → 0.6.5' ]]
+[[ $(tail -1 "$HOME/changes.log") == 'SmartReminder 0.6.2 → 0.6.6' ]]
 echo 'Checking the original 0.6.3 signed updater and Chinese language migration'
 mv "$app" "$work/github-result"
 bash "$work/0.6.3/install.sh" "${flags[@]}" --lang zh
@@ -216,7 +220,7 @@ verify 0.6.3
 result=$("$work/site-063" "$work/site" "$future_root" 0.6.3)
 read -ra args <<< "$result"
 SMARTREMINDER_REVIEWED_REVISION=$SHA bash install.sh "${args[@]}" --skip-hooks --no-pair --no-autostart
-expected_language=zh verify 0.6.5
+expected_language=zh verify 0.6.6
 [[ $(plutil -extract language raw "$resources/Installation.json") == zh ]]
 [[ $(plutil -extract previousVersion raw "$resources/Installation.json") == 0.6.3 ]]
 echo 'Migration passed'

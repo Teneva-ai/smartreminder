@@ -28,7 +28,8 @@ test(model + ' ' + language + ' A → B → A: confirm replacement once, verify 
     await new Promise(resolve => server.close(resolve));
     fs.mkdirSync(path.join(root, name));
     write(name + '/config.json', JSON.stringify({ httpPort, pairedDevices, preventIdleSleep: false,
-      usb: { enabled: false }, bluetooth: { enabled: true } }));
+      usb: { enabled: false, pairedDeviceId: pairedDevices[0]?.id },
+      bluetooth: { enabled: true, key: pairedDevices[0]?.key } }));
   };
   await computer('A', [other, { id, key, wifiHost: 'agentreminder-aabbccddeeff.local',
     wifiSetup: { ssid: 'Old' }, wifiAddress: '192.0.2.30' }]);
@@ -113,7 +114,13 @@ test(model + ' ' + language + ' A → B → A: confirm replacement once, verify 
   assert.deepEqual(await (await post('/inbox/test', { deviceId: id })).json(), { delivered: 1, transport: 'usb' });
   assert.deepEqual(events(), ['Test24', 'wifi', 'notify']);
 
+  const unpair = deviceId => post('/unpair', { deviceId });
+  assert.equal((await fetch(base + '/unpair', { method: 'POST', body: JSON.stringify({ deviceId: id }) })).status, 403);
+  assert.equal((await unpair('../invalid')).status, 400);
+  assert.equal((await unpair('unknown')).status, 409);
+  assert.deepEqual((await status()).pairedDeviceIds.sort(), [other.id, id].sort());
   write('A/firmware-update.pid', String(process.pid));
+  assert.equal((await unpair(id)).status, 409);
   // An apparently blank USB board may finish its handshake during tool setup.
   assert.deepEqual(await (await post('/firmware/prepare', {})).json(), { error: 'firmware-target-changed' });
   const target = { deviceId: id, board: model, port: 'fixture', expectedFirmware: '0.3.30' };
@@ -141,5 +148,35 @@ test(model + ' ' + language + ' A → B → A: confirm replacement once, verify 
     await flash(target.expectedFirmware);
     assert.match(read('A/flashed'), /write_flash/);
   }
+
+  write('A/firmware-update.pid', '');
+  // Remove the legacy primary while the other board is still paired over USB.
+  assert.equal(cfg('A').usb.pairedDeviceId, other.id);
+  assert.deepEqual(await (await unpair(other.id)).json(), { deviceId: other.id });
+  assert.deepEqual(cfg('A').pairedDevices, [paired]);
+  assert.deepEqual((await status()).pairedDeviceIds, [id]);
+  assert.equal((await post('/inbox/test', { deviceId: id })).status, 200);
+  assert.equal((await unpair(other.id)).status, 409);
+  // Last board, with the old single-device mirror. No spontaneous re-enrollment.
+  assert.equal(cfg('A').usb.pairedDeviceId, id);
+  assert.equal(cfg('A').bluetooth.key, paired.key);
+  assert.deepEqual(await (await unpair(id)).json(), { deviceId: id });
+  assert.deepEqual(cfg('A').pairedDevices, []);
+  assert.equal(cfg('A').usb.pairedDeviceId, undefined);
+  assert.equal(cfg('A').bluetooth.key, undefined);
+  assert.equal(cfg('A').usb.autoPair, true);
+  assert(!read('A/config.json').includes(paired.key));
+  assert.equal((await post('/inbox/test', { deviceId: id })).status, 409);
+  await delay(1150);
+  assert.deepEqual((await menu()).passports, []);
+  assert.equal((await menu()).setupDevices[0].phase, 'retry');
+  assert.deepEqual((await status()).devices, []);
+  assert.equal(read('key'), paired.key);
+  await attach('A', 'deny', replace);
+  assert.deepEqual((await status()).pairedDeviceIds, []);
+  write('choice', 'allow');
+  assert.equal((await post('/pair', { deviceId: id })).status, 200);
+  assert.notEqual(cfg('A').pairedDevices[0].key, paired.key);
+  assert.equal((await post('/inbox/test', { deviceId: id })).status, 200);
 });
 }

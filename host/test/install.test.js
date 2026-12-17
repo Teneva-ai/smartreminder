@@ -523,7 +523,7 @@ async function packageFixture(t) {
     'https://github.com/' + repo + '/releases/download/v' + version + '/' + path.basename(asset),
   ];
   Object.assign(env, {
-    PATH: home + ':' + env.PATH, ASSET: asset, MANIFEST: manifest,
+    HTTPS_PROXY: 'http://127.0.0.1:1', PATH: home + ':' + env.PATH, ASSET: asset, MANIFEST: manifest,
     GH_TOKEN: 'must-not-be-sent', GITHUB_TOKEN: 'must-not-be-sent',
     INSTALL_TEST_REV: revision, INSTALL_TEST_REQUESTS: requests, OPEN_LOG: opened,
   });
@@ -705,7 +705,7 @@ test('package checkout rejects unsupported Tailnet setup and a stale release dig
   const build = () => run('python3', ['host/tools/release-package.py', '--update'], { cwd: checkout, env });
   const guide = path.join(checkout, 'host/help.en.md');
   const manual = fs.readFileSync(guide, 'utf8');
-  fs.writeFileSync(guide, manual.replace('SmartReminder 0.6.5', 'SmartReminder 0.6.2'));
+  fs.writeFileSync(guide, manual.replace('SmartReminder 0.6.6', 'SmartReminder 0.6.2'));
   await assert.rejects(build(), /Stale help versions/);
   fs.writeFileSync(guide, manual.replace('## 02 ·', '## 99 ·'));
   await assert.rejects(build(), /misplaced topic/);
@@ -972,3 +972,61 @@ test('Mac preflight rejects missing and damaged embedded networking before touch
       assert.deepEqual(fs.readdirSync(state), []);
     }
   });
+
+test('macOS system download and explicit proxy selection', { skip: process.platform !== 'darwin', timeout: 90000 }, async t => {
+  const { home, env } = fixture(t);
+  const script = fs.readFileSync(path.join(root, 'install.sh'), 'utf8');
+  const start = script.indexOf('  transport=curl');
+  const end = script.indexOf('  sha=$ref', start);
+  assert(start > 0 && end > start);
+  const fragment = script.slice(start, end).replace('config.httpCookieStorage = nil', `config.httpCookieStorage = nil
+final class Fixture: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let url = request.url!
+        let partial = url.path.hasPrefix("/range")
+        let status = url.path == "/error" ? 503 : partial ? 206 : 200
+        if partial { precondition(request.value(forHTTPHeaderField: "Range") == "bytes=2-") }
+        let headers = ["Content-Range": url.path == "/range" ? "bytes 2-6/7" : "bytes 1-5/6"]
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        let value = request.value(forHTTPHeaderField: "Accept") ?? "bytes"
+        client?.urlProtocol(self, didLoad: Data(value.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+config.protocolClasses = [Fixture.self]`);
+  const file = path.join(home, 'transfer.sh');
+  fs.writeFileSync(file, [
+    'set -euo pipefail', 'stage=$HOME', 'platform=Darwin', 'menu_bar=true',
+    'say() { echo "$2"; }', 'sleep() { :; }',
+    'curl() { exit 99; }', fragment,
+    'if [[ $1 == explicit ]]; then [[ $transport == curl ]]; exit; fi',
+    '[[ $transport == URLSession ]]',
+    'transfer chunk https://fixture.invalid/ok "$stage/part" 8',
+    '[[ $(cat "$stage/part") == bytes ]]',
+    'printf 12 > "$stage/part"',
+    'if transfer chunk https://fixture.invalid/range-wrong "$stage/part" 8; then exit 1; else [[ $? == 33 ]]; fi',
+    '[[ $(cat "$stage/part") == 12 ]]',
+    'transfer chunk https://fixture.invalid/range "$stage/part" 8',
+    '[[ $(cat "$stage/part") == 12bytes ]]',
+    'transfer chunk https://fixture.invalid/ok "$stage/part" 8',
+    '[[ $(cat "$stage/part") == bytes ]]',
+    'transfer revision https://fixture.invalid/ok "$stage/part" 512',
+    '[[ $(cat "$stage/part") == application/vnd.github.sha ]]',
+    ': > "$stage/part"',
+    'if transfer chunk https://fixture.invalid/too-long "$stage/part" 4; then exit 1; else [[ $? == 63 ]]; fi',
+    '[[ ! -s "$stage/part" ]]',
+    'if transfer chunk http://fixture.invalid/ok "$stage/part" 8; then exit 1; else [[ $? == 2 ]]; fi',
+    'fetch checksum "https://fixture.invalid/error?sig=secret" "$stage/part" 512',
+  ].join('\n'));
+  const variables = ['HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy'];
+  for (const key of variables) delete env[key];
+  for (const key of variables) {
+    await run('bash', [file, 'explicit'], { env: { ...env, [key]: 'http://127.0.0.1:1' } });
+  }
+  await assert.rejects(run('bash', [file, 'system'], { env }), error =>
+    error.code === 22 && /fixture\.invalid, URLSession 22/.test(error.stderr) && !error.stderr.includes('secret'));
+});
