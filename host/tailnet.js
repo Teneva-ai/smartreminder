@@ -544,7 +544,8 @@ function watchAccount(home, hub, log, update, executable = path.join(__dirname, 
   let active, retryAt = 0;
 
   const directory = path.dirname(file);
-  const socket = path.join(directory, 'session.sock');
+  let socket = path.join(directory, 'session.sock');
+  let temporaryDirectory;
   let session, socketFailed = false, socketReported = false;
   const ready = /^ready:[0-9A-F-]{36}$/;
   function marker() {
@@ -586,8 +587,25 @@ function watchAccount(home, hub, log, update, executable = path.join(__dirname, 
     const stat = fs.lstatSync(directory);
     if (!stat.isDirectory() || stat.uid !== process.getuid()) throw Error('Invalid directory');
     fs.chmodSync(directory, 0o700);
-    if (fs.existsSync(socket) && fs.lstatSync(socket).isSocket()) fs.unlinkSync(socket);
-    if (Buffer.byteLength(socket) >= 104) throw Error('Socket path too long');
+    // Match HubAccount.sessionSocket. The directory identity is independent of
+    // path spelling, TMPDIR and Unicode normalization. Keep old paths when they fit.
+    if (Buffer.byteLength(socket) >= 104) {
+      const { dev, ino } = fs.lstatSync(directory, { bigint: true });
+      const short = '/tmp/sr-hub-' + process.getuid() + '-' + BigInt.asUintN(32, dev) + '-' + ino;
+      try { fs.mkdirSync(short, { mode: 0o700 }); }
+      catch (error) { if (error.code !== 'EEXIST') throw error; }
+      const parent = fs.lstatSync(short);
+      if (!parent.isDirectory() || parent.uid !== process.getuid() || (parent.mode & 0o777) !== 0o700) {
+        throw Error('Invalid private socket directory');
+      }
+      socket = path.join(short, 'session.sock');
+      temporaryDirectory = short;
+    }
+    const existing = fs.lstatSync(socket, { throwIfNoEntry: false });
+    if (existing) {
+      if (!existing.isSocket() || existing.uid !== process.getuid()) throw Error('Invalid session socket');
+      fs.unlinkSync(socket);
+    }
     listener.listen(socket);
     listener.unref();
   } catch { socketError(); }
@@ -609,7 +627,7 @@ function watchAccount(home, hub, log, update, executable = path.join(__dirname, 
   }
 
   function refresh() {
-    // A local-only Mac has no session to hand off, even if its path is too long.
+    // A local-only Mac has no session to hand off.
     if (socketFailed) {
       const enrolled = ready.test(marker());
       if (enrolled !== socketReported) {
@@ -668,13 +686,22 @@ function watchAccount(home, hub, log, update, executable = path.join(__dirname, 
       update(undefined, 'mesh-start');
     }
   }
+  function closeListener() {
+    listener.close();
+    if (temporaryDirectory) {
+      // Only remove an empty directory. A crash can leave a socket for the next launch.
+      try { fs.rmdirSync(temporaryDirectory); } catch {}
+    }
+  }
+  if (temporaryDirectory) process.once('exit', closeListener);
   refresh();
   const timer = setInterval(refresh, 1500);
   timer.unref();
   return () => {
     clearInterval(timer);
     session = undefined;
-    listener.close();
+    process.off('exit', closeListener);
+    closeListener();
     if (active) stop(active, false);
   };
 }

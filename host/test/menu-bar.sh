@@ -10,3 +10,4 @@ cat host/test/menu-bar.swift >> "$work/Menu.swift"
 xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macos13" \
   "$work/Menu.swift" host/menu-bar/{DeviceSetup,UpdateCheck,Help}.swift "$work/WiFiSettings.swift" -o "$work/menu"
 "$work/menu" "$work"
+node host/test/hub-session.js "$work/menu"

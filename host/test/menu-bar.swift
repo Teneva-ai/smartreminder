@@ -420,6 +420,7 @@ extension MenuBar {
         precondition(active.title.contains(label("状态异常", "Unavailable")))
         for (issue, hint) in [("mesh-missing", "smart-mesh"), ("mesh-start", "smart-mesh"),
                               ("mesh-invalid", "smart-mesh"), ("mesh-timeout", "WebSocket"),
+                              ("session-socket", label("临时目录", "temporary folders")),
                               ("mesh-join", "WebSocket"), ("hub-session", "hub.teneva.ai"),
                               ("hub-unavailable", "hub.teneva.ai"), ("hub-limit", "hub.teneva.ai"),
                               ("hub-response", "hub.teneva.ai"), ("private-data", networkProblem(nil))] {
@@ -754,6 +755,11 @@ extension MenuBar {
 
 @main struct MenuTests {
     @MainActor static func main() throws {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--hub-session" {
+            let directory = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+            HubAccount(key: HubAccount.secret(), deviceToken: HubAccount.secret()).connect(in: directory)
+            return
+        }
         NSApplication.shared.setActivationPolicy(.prohibited)
         for language in ["zh", "en"] {
             let installation = Installation(node: CommandLine.arguments[1] + "/missing-node", python: nil, revision: nil,

@@ -24,19 +24,19 @@ Each board remembers its own language. On Home press **Settings** (middle), then
 
 [Release checklist](docs/release-checklist.md) · [GitHub Actions and publishing](docs/smartreminder-migration.md)
 
-## What changes in 0.6.7
+## What changes in 0.6.8
 
-[Bilingual release notes](docs/release-0.6.7.md) · [Operating guide](host/help.en.md) · [中文帮助](host/help.zh.md)
+[Bilingual release notes](docs/release-0.6.8.md) · [Operating guide](host/help.en.md) · [中文帮助](host/help.zh.md)
 
 | Component | What you get | What to do |
 | --- | --- | --- |
-| Mac service 0.6.7 | Hook trust reminders and update summaries leave the bell usable. Manual checks show results. | Review hooks in Local agent integrations and new Mac requests in Teneva Hub. |
+| Mac service 0.6.8 | Teneva Hub reconnects even when the data folder path is long. | Update from the bell. Keep your existing account and pairings. |
 | AI Passport 0.3.53 | Unchanged firmware.  Blue press feedback and faster release detection | Short press and release middle to approve |
 | Waveshare 0.3.38 | Unchanged firmware.  Touch and key safeguards with the same feedback | Short press PWR or tap Allow |
 
 Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched.
 
-For manual installation, choose `SmartReminder-0.6.7-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
+For manual installation, choose `SmartReminder-0.6.8-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
 
 ## Help and troubleshooting
 
@@ -92,7 +92,7 @@ After setup, click the **SmartReminder bell** in the menu bar. The installer put
 
 Local builds use ad hoc signing by default, so macOS may ask for Location access again after updates. To opt into stable signing, set `AGENTREMINDER_SIGN_IDENTITY` to the full 40-digit SHA-1 fingerprint of a code signing certificate when installing. The installer verifies and reuses that identity for subsequent updates and stops if signing fails. Changing identities may require fresh consent.
 
-**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.38, Passport 0.3.53 and host 0.6.7. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
+**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.38, Passport 0.3.53 and host 0.6.8. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
 Both boards display battery status to the right of the computer name. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. When a reading is unavailable, Passport shows “--%” and retains its USB indicator. Waveshare hides the battery.
 

@@ -1,4 +1,4 @@
-# SmartReminder 0.6.7 · AI Passport 0.3.53 · Waveshare 0.3.38
+# SmartReminder 0.6.8 · AI Passport 0.3.53 · Waveshare 0.3.38
 
 ## 01 · First install and local use
 
@@ -76,7 +76,7 @@ Before upgrading, note the change from 0.3.34 and 0.3.35. The middle button now 
 
 ## 08 · Service updates and device firmware
 
-Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.7-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
+Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.8-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
 
 With the installer on disk, run bash install.sh --check-env to check prerequisites without installing. If a download fails, check the exact domain shown in the alert or terminal, including any GitHub download host, then retry. A checksum failure requires a fresh verified download. Old GitHub updaters and the signed updates.teneva.ai feed use different hosts.
 
@@ -94,6 +94,8 @@ The bell checks updates.teneva.ai first and tries smartreminder-updates.pages.de
 ## 09 · Multiple Macs and account safety
 
 Local use requires no sign-in. To sync Macs, register through Teneva Hub and save your account key. Sign in on other Macs using that key. If join approval is enabled, open Teneva Hub → Review join request on a signed-in Mac. Compare the codes before allowing access. Later keeps the request pending for the rest of its ten-minute lifetime. Keep keys out of chat and logs.
+
+The bell and service automatically use a shorter local address when the data folder path is long. Keep your data folder and account in place. If the local session still fails, check your Mac user’s permissions on the data and temporary folders and restart SmartReminder.
 
 The Mac installer includes tsnet in smart-mesh. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open Teneva Hub for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to hub.teneva.ai. If the component is missing or damaged, reinstall SmartReminder from a complete package.
 

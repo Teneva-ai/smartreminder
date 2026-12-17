@@ -456,11 +456,50 @@ test('embedded node reports safe diagnostics only after a confirmed session', as
   }
 });
 
-test('long socket paths report a local issue only while signed in', async () => {
+function shortSessionDirectory(state) {
+  const { dev, ino } = fs.statSync(path.join(state, 'teneva'), { bigint: true });
+  return '/tmp/sr-hub-' + process.getuid() + '-' + BigInt.asUintN(32, dev) + '-' + ino;
+}
+
+test('long Hub paths use separate private sockets and recover after restart', async t => {
+  const root = fs.mkdtempSync('/tmp/teneva-session-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const states = ['one', 'two'].map(name => path.join(root, '目录'.repeat(24), name));
+  const { watchAccount } = require('../tailnet');
+  const dirs = [];
+  const start = state => {
+    const stop = watchAccount(state, {}, () => {}, () => {});
+    const dir = shortSessionDirectory(state);
+    assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+    assert.deepEqual(fs.readdirSync(dir), ['session.sock']);
+    assert.ok(fs.lstatSync(path.join(dir, 'session.sock')).isSocket());
+    return { stop, dir };
+  };
+  for (const state of states) {
+    const { stop, dir } = start(state);
+    dirs.push(dir);
+    stop();
+    assert.equal(fs.existsSync(dir), false);
+  }
+  assert.notEqual(dirs[0], dirs[1]);
+  const [a, b] = states.map(start);
+  try {
+    assert.equal(a.dir, dirs[0]);
+    assert.equal(b.dir, dirs[1]);
+    a.stop();
+    assert.equal(fs.existsSync(a.dir), false);
+    assert.ok(fs.existsSync(path.join(b.dir, 'session.sock')));
+  } finally { b.stop(); }
+});
+
+test('unsafe short socket directories report a local issue only while signed in', async () => {
   const root = fs.mkdtempSync('/tmp/teneva-diagnostics-');
   const state = path.join(root, 'a'.repeat(100));
   const file = path.join(state, 'teneva/account.json');
   const events = [];
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const short = shortSessionDirectory(state);
+  fs.symlinkSync(root, short);
   const stop = require('../tailnet').watchAccount(state, {}, () => {}, (_, issue) => events.push(issue));
   try {
     assert.deepEqual(events, []);
@@ -470,10 +509,34 @@ test('long socket paths report a local issue only while signed in', async () => 
     fs.unlinkSync(file);
     for (let i = 0; i < 100 && events.length < 2; i++) await sleep(50);
     assert.deepEqual(events, ['session-socket', undefined]);
+    assert.ok(fs.lstatSync(short).isSymbolicLink());
+    assert.equal(fs.existsSync(path.join(root, 'session.sock')), false);
   } finally {
     stop();
+    fs.unlinkSync(short);
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('a short socket path must never replace a file or follow a symlink', () => {
+  const state = fs.mkdtempSync('/tmp/teneva-session-');
+  const dir = path.join(state, 'teneva');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'account.json'), 'ready:' + require('node:crypto').randomUUID().toUpperCase());
+  const socket = path.join(dir, 'session.sock');
+  const keep = path.join(dir, 'keep');
+  fs.writeFileSync(keep, 'unchanged');
+  try {
+    for (const make of [() => fs.writeFileSync(socket, 'unchanged'), () => fs.symlinkSync(keep, socket)]) {
+      make();
+      const issues = [];
+      const stop = require('../tailnet').watchAccount(state, {}, () => {}, (_, issue) => issues.push(issue));
+      stop();
+      assert.deepEqual(issues, ['session-socket']);
+      assert.equal(fs.readFileSync(socket, 'utf8'), 'unchanged');
+      fs.unlinkSync(socket);
+    }
+  } finally { fs.rmSync(state, { recursive: true, force: true }); }
 });
 
 test('Keychain handoff accepts only the active generation and stops on logout', async t => {

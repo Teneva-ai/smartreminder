@@ -165,6 +165,31 @@ private struct HubAccount: Codable {
         try FileManager.default.removeItem(at: file)
     }
 
+    // Keep the legacy address whenever it fits, including its terminating NUL.
+    // For longer paths, match watchAccount in tailnet.js without moving account.json.
+    private static func sessionSocket(in directory: URL) -> String? {
+        func ownedSocket(_ path: String) -> Bool {
+            var endpoint = stat()
+            return lstat(path, &endpoint) == 0 && endpoint.st_uid == getuid()
+                && (endpoint.st_mode & S_IFMT) == S_IFSOCK
+        }
+        let legacy = directory.appendingPathComponent("session.sock").path
+        let limit = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
+        if legacy.utf8.count < limit && ownedSocket(legacy) { return legacy }
+        // Foundation can decompose an accent, pushing a working old address over the limit.
+        let composed = legacy.precomposedStringWithCanonicalMapping
+        if composed.utf8.count < limit && ownedSocket(composed) { return composed }
+        var state = stat()
+        guard lstat(directory.path, &state) == 0, state.st_uid == getuid(),
+              (state.st_mode & S_IFMT) == S_IFDIR else { return nil }
+        let short = "/tmp/sr-hub-\(getuid())-\(UInt32(bitPattern: state.st_dev))-\(state.st_ino)"
+        var parent = stat()
+        guard lstat(short, &parent) == 0, parent.st_uid == getuid(),
+              (parent.st_mode & S_IFMT) == S_IFDIR, (parent.st_mode & 0o777) == 0o700 else { return nil }
+        let socket = short + "/session.sock"
+        return ownedSocket(socket) ? socket : nil
+    }
+
     // Only the daemon's private Unix socket receives the scoped session.
     func connect(in directory: URL) {
         guard pending == nil, key.utf8.count == 64 else { return }
@@ -177,7 +202,7 @@ private struct HubAccount: Codable {
             .map { String(format: "%02x", $0) }.joined()
         guard let generation = try? String(contentsOf: directory.appendingPathComponent("account.json")),
               let data = try? JSONEncoder().encode(["key": peer, "deviceToken": deviceToken, "generation": generation]) else { return }
-        let path = directory.appendingPathComponent("session.sock").path.utf8CString
+        guard let path = Self.sessionSocket(in: directory)?.utf8CString else { return }
         var address = sockaddr_un()
         guard path.count <= MemoryLayout.size(ofValue: address.sun_path) else { return }
         address.sun_family = sa_family_t(AF_UNIX)
@@ -2359,8 +2384,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return label("内置 smart-mesh 缺失或启动异常，请重新安装 SmartReminder",
                          "Missing or faulty smart-mesh. Reinstall SmartReminder.")
         case "session-socket":
-            return label("无法建立本机会话，请检查数据目录权限和路径长度后重启",
-                         "Check the data folder permissions and path length, then restart SmartReminder.")
+            return label("无法建立本机会话，请检查数据目录和临时目录的权限，再重启 SmartReminder",
+                         "Check permissions on the data and temporary folders, then restart SmartReminder.")
         case "hub-session":
             return label("hub.teneva.ai 拒绝了当前会话，请检查登录状态",
                          "Session rejected by hub.teneva.ai. Check your sign-in.")
