@@ -2723,8 +2723,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // Launch Services cannot tell us which section the app displayed.
             try await open(URL(string: "codex://settings/hooks-settings")!, app)
             banner.show(.hookSettings, title: label("在 Codex 中审核 Hooks", "Review hooks in Codex"),
-                        detail: label("如果只打开了设置首页，请搜索「钩子」或 Hooks。核对 agentreminder.js 命令后，回到铃铛点「重新检查」。",
-                                      "If the settings home opens, search for Hooks. Review the agentreminder.js commands, then return to the bell and choose Recheck."))
+                        detail: hookSettingsPath + label("核对 agentreminder.js 命令后，回到铃铛点「重新检查」。",
+                                                        " Review the agentreminder.js commands, then return to the bell and choose Recheck."))
         } catch {
             showAlert(label("无法打开 Codex 设置", "Could not open Codex settings"), hookReviewDetail)
         }
@@ -2734,9 +2734,14 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         label("请在 Codex 中审核 Hooks", "Review hooks in Codex")
     }
 
+    private var hookSettingsPath: String {
+        label("在 Codex 设置中，中文界面搜「钩子」，打开「钩子 → 用户配置」。英文界面搜 Hooks，打开 Hooks → User config。",
+              "In Codex Settings, search for Hooks and open Hooks → User config. In Simplified Chinese, search for 钩子 and open 钩子 → 用户配置.")
+    }
+
     private var hookReviewDetail: String {
-        label("打开 Codex「设置 → 钩子（Hooks）」或在 CLI 输入 /hooks。找到命令中含 agentreminder.js 的待审核项，核对后只信任你认可的命令。",
-              "Open Codex Settings → Hooks or enter /hooks in the CLI. Look for pending commands containing agentreminder.js. Review each command and trust only those you recognize.")
+        hookSettingsPath + label("也可在 CLI 输入 /hooks。展开待审核项，核对含 agentreminder.js 的命令，只信任你认可的命令。",
+                                 " Or enter /hooks in the CLI. Expand pending entries, review commands containing agentreminder.js and trust only commands you recognize.")
     }
 
     private var hookNextSteps: String {

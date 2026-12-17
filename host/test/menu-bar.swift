@@ -166,7 +166,9 @@ extension MenuBar {
         showHookInstructions()
         precondition(banner.panel == nil && InformationWindow.open.count == 1)
         precondition(InformationWindow.open[0].alert.informativeText.contains("/hooks"))
-        precondition(InformationWindow.open[0].alert.informativeText.contains(label("钩子（Hooks）", "Settings → Hooks")))
+        let instructions = InformationWindow.open[0].alert.informativeText
+        precondition(instructions.contains("钩子 → 用户配置") && instructions.contains("Hooks → User config"))
+        precondition(instructions.contains(label("中文界面搜「钩子」", "In Simplified Chinese, search for 钩子")))
         showVersionSummary(afterUpgrade: true)
         precondition(InformationWindow.open.count == 2 && NSApp.modalWindow == nil)
         redraw()
