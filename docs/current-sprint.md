@@ -4,6 +4,8 @@
 
 Codex hook trust and incoming Hub requests now use a brief in-app banner and a persistent menu entry. Opening an informational window leaves the bell usable. A manual update check during an automatic fetch displays the shared result. A paired board waiting for reconnection no longer gets a new pairing prompt in the upgrade summary.
 
+Review in Codex is available in the submenu and in the pending trust report. It targets the selected desktop app. Desktop build 26.1212.42035 accepted the link but opened Account. The banner explains how to find Hooks in Settings, including its Chinese name. The app never approves commands on the user’s behalf.
+
 The Codex Hooks submenu separates the local switch from trust for task notifications and approval requests. Manual checks show progress and a modeless report even when joining a background check or receiving the same result. English and Chinese AppKit tests covered both pending hooks, a retry from the report, successful review, missing or disabled hooks and a failed read.
 
 English and Chinese AppKit tests exercised the upgrade sequence with the hook instructions and summary left open. They verified one fetch, visible update feedback and no modal window. The new behavior has not yet been tested through a live upgrade on a locked Mac.

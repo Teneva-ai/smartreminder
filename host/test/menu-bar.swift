@@ -166,6 +166,7 @@ extension MenuBar {
         showHookInstructions()
         precondition(banner.panel == nil && InformationWindow.open.count == 1)
         precondition(InformationWindow.open[0].alert.informativeText.contains("/hooks"))
+        precondition(InformationWindow.open[0].alert.informativeText.contains(label("钩子（Hooks）", "Settings → Hooks")))
         showVersionSummary(afterUpgrade: true)
         precondition(InformationWindow.open.count == 2 && NSApp.modalWindow == nil)
         redraw()
@@ -181,7 +182,9 @@ extension MenuBar {
         codexHookStatus = pendingTrust
         try render([])
         let hooks = codexHookMenuItem!.submenu!
-        precondition(hooks.items.first?.action == #selector(showHookInstructions))
+        precondition(hooks.items.first?.action == #selector(goToHookSettings))
+        precondition(hooks.items.first?.title == label("去授权…", "Review in Codex…"))
+        precondition(hooks.items.contains { $0.action == #selector(showHookInstructions) })
         precondition(hooks.item(withTitle: label("启用本机接入", "Enable local integration"))?.state == .on)
         precondition(hooks.item(withTag: 1)!.title.contains(label("任务完成通知", "Task notifications")))
         precondition(hooks.item(withTag: 2)!.title.contains(label("审批请求", "Approval requests")))
@@ -208,10 +211,38 @@ extension MenuBar {
         for term in ["Stop", "PermissionRequest", "agentreminder.js", "/hooks", label("不会自动授权", "never grants trust")] {
             precondition(unchanged.informativeText.contains(term))
         }
+        precondition((unchanged.accessoryView as? NSButton)?.action == #selector(goToHookSettings))
+        // Navigating is not authorization. A successful open can still land on Settings home.
+        let selectedApp = URL(fileURLWithPath: "/fixture/Selected ChatGPT.app")
+        var navigationFinished = false
+        Task {
+            await openHookSettings(in: selectedApp) { url, app in
+                precondition(app == selectedApp && url.absoluteString == "codex://settings/hooks-settings")
+            }
+            precondition(banner.topic == .hookSettings && hooksNeedReview && unchanged.window.isVisible)
+            banner.hide(.hookSettings)
+            await openHookSettings(in: nil) { _, _ in fatalError("Unexpected default application") }
+            precondition(InformationWindow.open.count == 2)
+            let absent = InformationWindow.open.last!.alert
+            precondition(absent.informativeText.contains("/hooks"))
+            absent.buttons[0].performClick(nil)
+            await openHookSettings(in: selectedApp) { _, _ in throw URLError(.unsupportedURL) }
+            let rejected = InformationWindow.open.last!.alert
+            precondition(rejected !== unchanged && rejected.informativeText.contains("/hooks"))
+            rejected.buttons[0].performClick(nil)
+            navigationFinished = true
+        }
+        let navigationDeadline = Date().addingTimeInterval(3)
+        while !navigationFinished && Date() < navigationDeadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        precondition(navigationFinished && hooksNeedReview && NSApp.modalWindow == nil)
         // The report's own button can recheck without revisiting the nested menu.
         refreshCodexHooks(force: true) { CodexHookStatus(source: "cli", stop: .trusted, permissionRequest: .trusted) }
         unchanged.buttons[1].performClick(nil)
         let success = awaitHookResult()
+        precondition(success.accessoryView == nil)
+        precondition(codexHookMenuItem?.submenu?.items.first?.title == label("打开 Hooks 设置…", "Open hook settings…"))
         precondition(!hooksNeedReview && success.messageText.contains(label("两项均已信任", "Both hooks trusted")))
         precondition(success.informativeText.contains("CLI") && success.informativeText.contains(label("无需操作", "No action")))
         precondition(!menu.items.contains { $0.action == #selector(showHookInstructions) })

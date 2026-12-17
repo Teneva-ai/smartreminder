@@ -445,7 +445,7 @@ private final class InformationWindow: NSObject, NSWindowDelegate {
 // The corresponding bell entry remains available after the banner disappears.
 @MainActor
 private final class BellBanner {
-    enum Topic { case hooks, checkingHooks, join }
+    enum Topic { case hooks, checkingHooks, hookSettings, join }
     private(set) var topic: Topic?
     private(set) var panel: NSPanel?
     private var expiry: Task<Void, Never>?
@@ -2463,6 +2463,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let row = action(name)
             let options = submenu(row, in: agents)
             if agent == .codex {
+                let authorize = action(hookSettingsTitle, #selector(goToHookSettings))
+                authorize.toolTip = hookReviewDetail
+                options.addItem(authorize)
                 options.addItem(action(label("查看状态与操作步骤…", "View status and next steps…"), #selector(showHookInstructions)))
                 options.addItem(action(label("重新检查信任状态", "Recheck hook trust"), #selector(checkCodexHooks)))
                 options.addItem(.separator())
@@ -2529,6 +2532,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         row.title = "\(integrationTitle(agent)) · \(status)"
         if agent == .codex, let options = row.submenu {
+            options.items.first { $0.action == #selector(goToHookSettings) }?.title = hookSettingsTitle
             options.item(withTag: 1)?.title = hookCompletionStatus
             options.item(withTag: 2)?.title = hookApprovalStatus
             options.item(withTag: 3)?.title = hookSource ?? ""
@@ -2691,12 +2695,47 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return status.stop.needsReview || status.permissionRequest.needsReview
     }
 
+    private var hookSettingsTitle: String {
+        hooksNeedReview ? label("去授权…", "Review in Codex…") : label("打开 Hooks 设置…", "Open hook settings…")
+    }
+
+    @objc private func goToHookSettings() {
+        Task {
+            await openHookSettings(in: installation.codexApp) { url, app in
+                // Use the same desktop app as the trust check, never the system's default URL handler.
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = true
+                _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: configuration)
+            }
+        }
+    }
+
+    private func openHookSettings(in app: URL?, open: @MainActor (URL, URL) async throws -> Void) async {
+        banner.hide(.hooks)
+        guard let app else {
+            showAlert(label("未找到 Codex 桌面端", "Codex desktop app not found"),
+                      label("在「本地 Agent 接入 → Codex 双端审批（桌面端）→ 选择桌面应用」中选择包含 Codex 的应用，或在 Codex CLI 输入 /hooks。",
+                            "Choose an app under Local agent integrations → Codex Desktop approvals → Choose Desktop App, or enter /hooks in the Codex CLI."))
+            return
+        }
+        do {
+            // Some builds accept the URL but open the default settings section.
+            // Launch Services cannot tell us which section the app displayed.
+            try await open(URL(string: "codex://settings/hooks-settings")!, app)
+            banner.show(.hookSettings, title: label("在 Codex 中审核 Hooks", "Review hooks in Codex"),
+                        detail: label("如果只打开了设置首页，请搜索「钩子」或 Hooks。核对 agentreminder.js 命令后，回到铃铛点「重新检查」。",
+                                      "If the settings home opens, search for Hooks. Review the agentreminder.js commands, then return to the bell and choose Recheck."))
+        } catch {
+            showAlert(label("无法打开 Codex 设置", "Could not open Codex settings"), hookReviewDetail)
+        }
+    }
+
     private var hookReviewTitle: String {
         label("请在 Codex 中审核 Hooks", "Review hooks in Codex")
     }
 
     private var hookReviewDetail: String {
-        label("打开 Codex「设置 → Hooks」或在 CLI 输入 /hooks。找到命令中含 agentreminder.js 的待审核项，核对后只信任你认可的命令。",
+        label("打开 Codex「设置 → 钩子（Hooks）」或在 CLI 输入 /hooks。找到命令中含 agentreminder.js 的待审核项，核对后只信任你认可的命令。",
               "Open Codex Settings → Hooks or enter /hooks in the CLI. Look for pending commands containing agentreminder.js. Review each command and trust only those you recognize.")
     }
 
@@ -2711,11 +2750,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             steps.append(label("选择「启用本机接入」补齐配置，再到 Codex 审核。", "Choose Enable local integration to configure missing hooks, then review them in Codex."))
         }
         if states.contains(.disabled) {
-            steps.append(label("在 Codex「设置 → Hooks」或 CLI /hooks 中启用已停用的项目。", "Enable disabled entries in Codex Settings → Hooks or CLI /hooks."))
+            steps.append(label("在 Codex「设置 → 钩子（Hooks）」或 CLI /hooks 中启用已停用的项目。", "Enable disabled entries in Codex Settings → Hooks or CLI /hooks."))
         }
         if states.contains(where: { $0?.needsReview == true }) { steps.append(hookReviewDetail) }
         if codexHookStatus == nil || states.contains(.unavailable) {
-            steps.append(label("无法读取完整状态。请确认 Codex 可用，也可在「设置 → Hooks」或 CLI /hooks 中查看。", "Could not read all trust settings. Check that Codex is available, or inspect Settings → Hooks or CLI /hooks."))
+            steps.append(label("无法读取完整状态。请确认 Codex 可用，也可在「设置 → 钩子（Hooks）」或 CLI /hooks 中查看。", "Could not read all trust settings. Check that Codex is available, or inspect Settings → Hooks or CLI /hooks."))
         }
         if hookIntegration == .unavailable || hookIntegration == .notInstalled {
             steps.append(label("请检查铃铛中的本机服务状态。", "Check local service status in the bell."))
@@ -2741,6 +2780,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             label("桌面双端审批的连接状态与 Hooks 信任状态相互独立。", "Desktop approval connectivity and hook trust are checked separately.")].joined(separator: "\n\n")
         alert.addButton(withTitle: label("好", "OK"))
         alert.addButton(withTitle: label("重新检查", "Recheck"))
+        if hooksNeedReview {
+            // Leave the report available for a recheck when the user returns.
+            let authorize = NSButton(title: hookSettingsTitle, target: self, action: #selector(goToHookSettings))
+            authorize.sizeToFit()
+            alert.accessoryView = authorize
+        }
         hookReport?.close()
         InformationWindow.show(alert) { [weak self] in self?.checkCodexHooks() }
         hookReport = alert.window
