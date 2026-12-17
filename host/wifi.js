@@ -8,8 +8,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { Session } = require('./bluetooth');
 
-const run = (file, args) => new Promise((resolve, reject) => {
-  execFile(file, args, { encoding: 'utf8', timeout: args.includes('--wifi-credentials') || args.includes('--wifi-allow-keychain') ? 120000 : 30000, killSignal: 'SIGKILL', maxBuffer: 65536 }, (error, stdout) => {
+const run = (file, args, interactive = false) => new Promise((resolve, reject) => {
+  execFile(file, args, { encoding: 'utf8', timeout: interactive ? 120000 : 30000, killSignal: 'SIGKILL', maxBuffer: 65536 }, (error, stdout) => {
     if (error) reject(new Error(error.killed || error.signal === 'SIGKILL' ? 'wifi-read-timeout' : 'wifi-information-unavailable'));
     else resolve(stdout.replace(/\r?\n$/, ''));
   });
@@ -62,7 +62,7 @@ async function currentCredentials(execute = run, platform = process.platform, pr
     if (probe.enterprise) {
       if (options.ssid !== undefined && !boundedText(options.ssid, 1, 32)) throw new Error('invalid-wifi-ssid');
       const args = ['--wifi-credentials', ...(options.ssid ? ['--wifi-target', options.ssid] : [])];
-      const result = JSON.parse(await execute(probe.path, args));
+      const result = JSON.parse(await execute(probe.path, args, true));
       if (result.error) throw new Error(/^wifi-[a-z-]{1,80}$/.test(result.error) ? result.error : 'wifi-information-unavailable');
       if (!validCredentials(result)) throw new Error('invalid-wifi-credentials');
       return wireCredentials(result);
@@ -281,11 +281,12 @@ function setupProfile(native = {}, stored = {}, cached = {}) {
 
 async function readSetupProfile(options = {}, execute = run, probe = networkProbe()) {
   if (!probe?.enterprise) return { phase: 'read-failed', ssid: options.ssid || '' };
+  const interactive = options.allowKeychain === true && !!options.ssid;
   const result = JSON.parse(await execute(probe.path, ['--wifi-form-profile',
     ...(options.preferCurrent && !options.ssid ? ['--wifi-prefer-current'] : []),
     ...(options.currentOnly ? ['--wifi-current-only'] : []),
     ...(options.ssid ? ['--wifi-target', options.ssid] : []),
-    ...(options.allowKeychain && options.ssid ? ['--wifi-allow-keychain'] : [])]));
+    ...(interactive ? ['--wifi-allow-keychain'] : [])], interactive));
   return result;
 }
 

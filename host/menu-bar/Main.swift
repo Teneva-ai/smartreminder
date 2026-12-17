@@ -3573,6 +3573,19 @@ private func matchesCurrentWifi(_ name: String?, current: String, compatible: Bo
     return name.utf8.elementsEqual(current.utf8)
 }
 
+// An SSID may be identical to any helper flag. Consume the target value
+// before deciding which mode to run or whether Keychain may show a prompt.
+private func wifiProbeOptions(_ arguments: [String]) -> (flags: Set<String>, target: String?) {
+    var flags = Set<String>()
+    var target: String?
+    var tokens = arguments.makeIterator()
+    while let token = tokens.next() {
+        if token == "--wifi-target" { target = tokens.next() ?? "" }
+        else { flags.insert(token) }
+    }
+    return (flags, target)
+}
+
 @MainActor
 private final class WifiNetworkProbe: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
@@ -3580,14 +3593,14 @@ private final class WifiNetworkProbe: NSObject, CLLocationManagerDelegate {
         guard let data = try? JSONSerialization.data(withJSONObject: value) else { exit(2) }
         FileHandle.standardOutput.write(data); exit(0)
     }
-    func run() -> Never {
+    func run(flags args: Set<String>, target requested: String?) -> Never {
         // CoreWLAN/Keychain can block inside macOS. This independent watchdog also
         // covers synchronous calls so callers always receive a bounded result.
-        let allowKeychain = ProcessInfo.processInfo.arguments.contains("--wifi-allow-keychain")
+        let allowKeychain = args.contains("--wifi-allow-keychain") && requested?.isEmpty == false
         DispatchQueue.global().asyncAfter(deadline: .now() + (allowKeychain ? 115 : 25)) {
             FileHandle.standardOutput.write(Data("{\"phase\":\"read-timeout\"}".utf8)); exit(0)
         }
-        let profile = ProcessInfo.processInfo.arguments.contains("--wifi-form-profile")
+        let profile = args.contains("--wifi-form-profile")
         if profile && !allowKeychain { SecKeychainSetUserInteractionAllowed(false) }
         manager.delegate = self
         // A new helper may briefly see .notDetermined before locationd returns
@@ -3598,9 +3611,6 @@ private final class WifiNetworkProbe: NSObject, CLLocationManagerDelegate {
             switch manager.authorizationStatus {
             case .authorizedAlways, .authorizedWhenInUse:
                 guard let interface = CWWiFiClient.shared().interface(), interface.powerOn() else { output(["phase": "wifi-unavailable"]) }
-                let args = ProcessInfo.processInfo.arguments
-                let index = args.firstIndex(of: "--wifi-target")
-                let requested = index.flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
                 let current = interface.ssid() ?? ""
                 if args.contains("--wifi-ssid") { output(["ssid": current]) }
                 if args.contains("--wifi-state") { output(["ssid": current, "channel": interface.wlanChannel()?.channelNumber ?? 0]) }
@@ -3652,7 +3662,7 @@ private final class WifiNetworkProbe: NSObject, CLLocationManagerDelegate {
                 if currentOnly && enterprise { output(["phase": "choose-network", "networks": list]) }
                 if enterprise {
                     let source = sameFamily && currentEnterprise ? current : target
-                    result = enterpriseCredentials(interface, ssid: source, allowPrompt: !args.contains("--wifi-form-profile"), allowMissing: args.contains("--wifi-form-profile"))
+                    result = enterpriseCredentials(interface, ssid: source, allowPrompt: !profile, allowMissing: profile)
                     if let error = result["error"] as? String {
                         result["auth"] = "wpa2-enterprise"
                         result["phase"] = error == "wifi-network-changed" ? "login-required" : "permissions-required"
@@ -3669,7 +3679,7 @@ private final class WifiNetworkProbe: NSObject, CLLocationManagerDelegate {
                     }
                     result = ["ssid": target, "pass": password as String? ?? "", "passwordKnown": password != nil || open,
                               "security": open ? "open" : "personal"]
-                    if password == nil && !open && !args.contains("--wifi-form-profile") { result["error"] = "wifi-password-unavailable" }
+                    if password == nil && !open && !profile { result["error"] = "wifi-password-unavailable" }
                 }
                 // Successful scans need the same association fields as failures.
                 // Never return credentials for a network left during the scan.
@@ -3696,10 +3706,11 @@ private final class WifiNetworkProbe: NSObject, CLLocationManagerDelegate {
 private struct AgentReminderApp {
     @MainActor static func main() {
         let app = NSApplication.shared
-        if ProcessInfo.processInfo.arguments.contains("--wifi-state") || ProcessInfo.processInfo.arguments.contains("--wifi-ssid") || ProcessInfo.processInfo.arguments.contains("--wifi-credentials") || ProcessInfo.processInfo.arguments.contains("--wifi-radio") || ProcessInfo.processInfo.arguments.contains("--wifi-form-profile") {
+        let options = wifiProbeOptions(Array(CommandLine.arguments.dropFirst()))
+        if !options.flags.isDisjoint(with: ["--wifi-state", "--wifi-ssid", "--wifi-credentials", "--wifi-radio", "--wifi-form-profile"]) {
             app.setActivationPolicy(.accessory)
             let probe = WifiNetworkProbe()
-            withExtendedLifetime(probe) { probe.run() }
+            withExtendedLifetime(probe) { probe.run(flags: options.flags, target: options.target) }
         }
         guard let config = Bundle.main.url(forResource: "Installation", withExtension: "json"),
               let data = try? Data(contentsOf: config),
@@ -3709,7 +3720,7 @@ private struct AgentReminderApp {
             DialogDock.run(error)
             exit(1)
         }
-        if ProcessInfo.processInfo.arguments.contains("--unregister-login") {
+        if options.flags.contains("--unregister-login") {
             let service = SMAppService.mainApp
             if service.status == .enabled || service.status == .requiresApproval {
                 do { try service.unregister() } catch { exit(1) }

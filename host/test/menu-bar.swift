@@ -491,6 +491,15 @@ extension MenuBar {
         }
         let wifi = WifiSettingsController(endpoint: installation.endpoint, tokenFile: installation.configFile,
                                          helper: installation.host, language: installation.language)
+        for name in ["--wifi-allow-keychain", "--wifi-current-only", "--wifi-ssid", "--wifi-radio",
+                     "--wifi-target", "--unregister-login", "--wifi-credentials", "--wifi-prefer-current"] {
+            let request = ["--wifi-form-profile", "--wifi-target", name]
+            let silent = wifiProbeOptions(request)
+            precondition(silent.flags == ["--wifi-form-profile"] && silent.target == name)
+            let visible = wifiProbeOptions(request + ["--wifi-allow-keychain", "--wifi-current-only"])
+            precondition(visible.flags == ["--wifi-form-profile", "--wifi-allow-keychain", "--wifi-current-only"])
+            precondition(visible.target == name)
+        }
         precondition(matchesCurrentWifi("Home", current: "Home", compatible: true))
         precondition(!matchesCurrentWifi("Home", current: "Home", compatible: false))
         precondition(!matchesCurrentWifi("Home-2.4G", current: "Home-5G", compatible: true))

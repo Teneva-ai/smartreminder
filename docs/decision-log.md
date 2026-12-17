@@ -12,7 +12,7 @@ An explicit board sync can use an exact, security-compatible 2.4 GHz match for t
 
 ## 2026-12-18 · Wi-Fi selection and Keychain consent
 
-The setup window can preselect a 2.4 GHz access point for a Mac on 5 or 6 GHz only when the scanned SSID matches byte for byte and authentication is compatible. This refines the previous manual choice rule for the visible form. A paired board’s explicit sync request can ask macOS for the current personal network password once in that window. Leave enterprise trust, manual pairing and silent reattachment policies unchanged. A declined or unavailable password leaves manual entry available.
+The setup window can preselect a 2.4 GHz access point for a Mac on 5 or 6 GHz only when the scanned SSID matches byte for byte and authentication is compatible. This refines the previous manual choice rule for the visible form. A paired board’s explicit sync request can ask macOS for the current personal network password once in that window. Leave enterprise trust, manual pairing and silent reattachment policies unchanged. A declined or unavailable password leaves manual entry available. Treat the value after `--wifi-target` as network data even when the name matches an option. Only explicit helper flags control the probe mode and Keychain consent.
 
 ## Independent radios and a paired Waveshare Tailnet experiment
 
