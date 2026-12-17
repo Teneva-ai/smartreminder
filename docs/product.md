@@ -1,14 +1,16 @@
 # SmartReminder product requirements
 
-SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.7 release notes](release-0.6.7.md) describe the update and how to review pending requests.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.8 release notes](release-0.6.8.md) describe the update and how to recover a local Hub session.
 
-## What to verify in 0.6.7
+## What to verify in 0.6.8
+
+Verify that the bell hands off a signed-in Hub session for both standard and long data paths. Keep account storage, pairing and the previous short address intact. A local-only installation should never prompt for a Hub account.
 
 Leave the upgrade summary open while checking for updates. Review Codex hook trust, recheck without changing trust and verify the reminder clears after review. Confirm that deferring a Hub join request leaves it pending.
 
 Unpair either board online or offline. Confirm re-enrollment over USB. Interrupt a download and verify that a retry reuses verified chunks. Check the primary, Pages mirror and pinned archive fallback.
 
-The update preview offers the install action on Return and defers on Escape. The setup guide activates its available primary action. Pairing still requires the board and choosing a firmware package still opens a separate flash confirmation. The connected Codex window, bell and boards share one decision. [Release notes](release-0.6.7.md) describe compatibility with older updaters.
+The update preview offers the install action on Return and defers on Escape. The setup guide activates its available primary action. Pairing still requires the board and choosing a firmware package still opens a separate flash confirmation. The connected Codex window, bell and boards share one decision. [Release notes](release-0.6.8.md) describe compatibility with older updaters.
 
 New installations use English. The bell’s Settings → Language changes menu and help language. AI Passport 0.3.53 and Waveshare 0.3.38 offer the same independent setting. Existing paired Chinese-only firmware migrates to Chinese. Switching languages preserves original messages and existing controls.
 

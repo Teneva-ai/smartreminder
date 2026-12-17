@@ -10,8 +10,8 @@
   <key>CFBundleDisplayName</key><string>SmartReminder</string>
   <key>CFBundleExecutable</key><string>AgentReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>54</string>
-  <key>CFBundleShortVersionString</key><string>0.6.7</string>
+  <key>CFBundleVersion</key><string>55</string>
+  <key>CFBundleShortVersionString</key><string>0.6.8</string>
   <key>AgentReminderUpdateProtocol</key><string>1</string>
   <key>AgentReminderFirmwareVersions</key>
   <dict>
@@ -22,9 +22,9 @@
   <dict>
     <key>service</key>
     <dict>
-      <key>version</key><string>0.6.7</string>
-      <key>zh</key><string>Codex Hooks 信任提醒不再阻挡铃铛菜单。在「本地 Agent 接入 → Codex Hooks」点「去授权」，若进入设置首页，搜索「钩子」并打开「用户配置」。重新检查会显示结果。新电脑加入申请可在 Teneva Hub 中审核。AI Passport 0.3.53 和微雪 0.3.38 固件未变，无需重刷。</string>
-      <key>en</key><string>Codex hook reviews no longer block the bell. Choose Local agent integrations → Codex Hooks → Review in Codex. If Settings opens, search for Hooks and open User config. Recheck shows the result. Review new Mac requests in Teneva Hub. AI Passport 0.3.53 and Waveshare 0.3.38 firmware is unchanged. No reflash is needed.</string>
+      <key>version</key><string>0.6.8</string>
+      <key>zh</key><string>修复数据目录路径过长时 Teneva Hub 无法连接的问题。更新后会自动使用较短的本地通信路径，原有账户、设置和配对保留。AI Passport 0.3.53 和微雪 0.3.38 固件未变，无需重刷。</string>
+      <key>en</key><string>Teneva Hub now connects when the data folder path is long. SmartReminder automatically uses a shorter local address and keeps your account, settings and pairings. AI Passport 0.3.53 and Waveshare 0.3.38 firmware is unchanged. No reflash is needed.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>

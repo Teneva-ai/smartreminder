@@ -1,6 +1,12 @@
 # Current Sprint
 
-## SmartReminder 0.6.7 build 54 · Release candidate
+## SmartReminder 0.6.8 build 55 · Hub session compatibility
+
+Keep the original local session address on short paths and select a private address when it exceeds the macOS limit. Test real Swift to Node connections across the UTF-8 boundary, separate installations, stale files and logout. Both device firmwares remain unchanged.
+
+保留原有短路径。路径超过 macOS 限制时，铃铛和后台改用私有短地址。验证中英文路径边界、多实例隔离、残留文件和退出登录。两款设备固件保持不变。
+
+## SmartReminder 0.6.7 build 54 · Released
 
 Mac changes only. The firmware versions remain AI Passport 0.3.53 and Waveshare 0.3.38. Two Macs ran the pre-release bell on the 0.6.6 service. On the second Mac both hooks went from pending to trusted after manual review. Recheck showed both trusted and the reminder disappeared. The real Mac bell upgrade from 0.6.6 to 0.6.7 passed in an isolated home with a temporary signed feed and cached chunks. After cancellation the old bell stayed available. Installation restarted the bell and service, showed the release notes and preserved the settings, two test pairings and one unread notification. Both languages passed the offline help, setup and firmware menu checks. All six firmware files match v0.6.6. The owner approved reusing the earlier service-driven upgrades without flashing again.
 

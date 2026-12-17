@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-18 · Keep Hub session addresses within the macOS socket limit
+
+Keep the existing teneva/session.sock address whenever it fits in 103 UTF-8 bytes plus the terminating NUL. On longer paths the daemon uses a private directory under /tmp scoped to the user, filesystem device and inode of the installation’s teneva directory. This avoids relying on the same TMPDIR or spelling of accented characters in both processes. The bell checks for the old socket, including a canonically composed spelling, before trying the short address. Reject links, foreign owners and unsafe fallback permissions. Keep peer UID checks and generation matching. No Keychain account, state file or credential moves. Both components must support the fallback for long paths.
+
 ## Open Codex settings without automating trust
 
 Use the same desktop app for navigation and hook checks. A successful link handoff cannot confirm which settings section opened or whether the user approved a hook. Show the manual navigation path, keep CLI instructions available and read trust again on request. Do not require accessibility permissions or simulate clicks.
