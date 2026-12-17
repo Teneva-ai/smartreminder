@@ -10,8 +10,8 @@
   <key>CFBundleDisplayName</key><string>SmartReminder</string>
   <key>CFBundleExecutable</key><string>AgentReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>53</string>
-  <key>CFBundleShortVersionString</key><string>0.6.6</string>
+  <key>CFBundleVersion</key><string>54</string>
+  <key>CFBundleShortVersionString</key><string>0.6.7</string>
   <key>AgentReminderUpdateProtocol</key><string>1</string>
   <key>AgentReminderFirmwareVersions</key>
   <dict>
@@ -22,9 +22,9 @@
   <dict>
     <key>service</key>
     <dict>
-      <key>version</key><string>0.6.6</string>
-      <key>zh</key><string>在铃铛的设备菜单中可解绑在线或离线设备，仅移除本机配对。重新使用时请通过 USB 配对。更新支持系统代理、断点续传和备用下载源。AI Passport 0.3.53 和微雪 0.3.38 固件未变，已是这两个版本的设备无需刷写。</string>
-      <key>en</key><string>Unpair an online or offline board from its bell menu. Only this Mac forgets it. Reconnect by USB to pair again. Updates follow system proxy settings, resume interrupted downloads and try backup sources. AI Passport 0.3.53 and Waveshare 0.3.38 are unchanged. No firmware update is needed for these versions.</string>
+      <key>version</key><string>0.6.7</string>
+      <key>zh</key><string>Codex Hooks 信任提醒不再阻挡铃铛菜单。在「本地 Agent 接入 → Codex Hooks」点「去授权」，若进入设置首页，搜索「钩子」并打开「用户配置」。重新检查会显示结果。新电脑加入申请可在 Teneva Hub 中审核。AI Passport 0.3.53 和微雪 0.3.38 固件未变，无需重刷。</string>
+      <key>en</key><string>Codex hook reviews no longer block the bell. Choose Local agent integrations → Codex Hooks → Review in Codex. If Settings opens, search for Hooks and open User config. Recheck shows the result. Review new Mac requests in Teneva Hub. AI Passport 0.3.53 and Waveshare 0.3.38 firmware is unchanged. No reflash is needed.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>

@@ -1,4 +1,4 @@
-# SmartReminder 0.6.6 · AI Passport 0.3.53 · Waveshare 0.3.38
+# SmartReminder 0.6.7 · AI Passport 0.3.53 · Waveshare 0.3.38
 
 ## 01 · 第一次安装与单机使用
 
@@ -76,7 +76,7 @@ Wi-Fi 可以跳过。用 USB 接好设备，在对应设备的「备用 Wi-Fi �
 
 ## 08 · 更新服务与设备固件
 
-在 Mac 更新预览或配对向导中，按回车安装更新或继续配对，按 Esc 暂缓。配对仍需在设备上确认。刷写前请核对目标并点击「开始刷写」。升级服务不会自动刷写设备。 手动安装请选择 `SmartReminder-0.6.6-<摘要>.tar`。同摘要的 AgentReminder 文件供旧版更新器使用，只需安装一份。
+在 Mac 更新预览或配对向导中，按回车安装更新或继续配对，按 Esc 暂缓。配对仍需在设备上确认。刷写前请核对目标并点击「开始刷写」。升级服务不会自动刷写设备。 手动安装请选择 `SmartReminder-0.6.7-<摘要>.tar`。同摘要的 AgentReminder 文件供旧版更新器使用，只需安装一份。
 
 在安装脚本目录运行 bash install.sh --check-env --lang zh 可只检查环境。下载失败时检查弹窗或终端中具体域名的网络或代理后重试，包括 GitHub 跳转后的下载域名。校验失败时请重新下载并验证。旧版从 GitHub 获取更新，新版使用 updates.teneva.ai 签名源。
 

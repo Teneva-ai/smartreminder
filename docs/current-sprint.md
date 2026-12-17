@@ -1,6 +1,8 @@
 # Current Sprint
 
-## Unreleased · Nonblocking Mac notices
+## SmartReminder 0.6.7 build 54 · Release candidate
+
+Mac changes only. The firmware versions remain AI Passport 0.3.53 and Waveshare 0.3.38. Two Macs ran the pre-release bell on the 0.6.6 service. On the second Mac both hooks went from pending to trusted after manual review. Recheck showed both trusted and the reminder disappeared. The versioned updater check is tracked separately in the PR.
 
 Codex hook trust and incoming Hub requests now use a brief in-app banner and a persistent menu entry. Opening an informational window leaves the bell usable. A manual update check during an automatic fetch displays the shared result. A paired board waiting for reconnection no longer gets a new pairing prompt in the upgrade summary.
 
