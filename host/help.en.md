@@ -1,4 +1,4 @@
-# SmartReminder 0.6.5 · AI Passport 0.3.53 · Waveshare 0.3.38
+# SmartReminder 0.6.6 · AI Passport 0.3.53 · Waveshare 0.3.38
 
 ## 01 · First install and local use
 
@@ -13,6 +13,8 @@
 2. Wait about nine seconds. Existing firmware should proceed to pairing. If the board worked before, reconnect and check again. A first flash replaces the existing application. Back it up and check the physical model first. Both boards share a USB identifier. Cancel if the model looks wrong.
 3. Check the Mac name on the board. Press middle on AI Passport and Waveshare 0.3.36 or later. On Waveshare 0.3.34 or 0.3.35 press right. Follow the screen labels. Pairing with another Mac replaces the old pairing. Reconnecting to the paired Mac normally needs no confirmation.
 4. Leave USB connected and send a test notification from the guide. You can use both boards together after setup. Identify them by the last four ID characters. Pair or flash one at a time.
+
+Choose Unpair… on a device row in the bell, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose Continue pairing… → Retry pairing.
 
 ## 03 · Bluetooth, backup Wi-Fi and offline boards
 
@@ -68,7 +70,7 @@ Before upgrading, note the change from 0.3.34 and 0.3.35. The middle button now 
 
 ## 08 · Service updates and device firmware
 
-Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.5-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
+Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.6-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
 
 With the installer on disk, run bash install.sh --check-env to check prerequisites without installing. If a download fails, check the exact domain shown in the alert or terminal, including any GitHub download host, then retry. A checksum failure requires a fresh verified download. Old GitHub updaters and the signed updates.teneva.ai feed use different hosts.
 
@@ -76,6 +78,12 @@ With the installer on disk, run bash install.sh --check-env to check prerequisit
 2. Settings → Check device firmware compares boards against local packages offline. Keep any newer firmware. Install the Mac update first for new firmware packages. On legacy Passport, keep Bluetooth connected and follow Upgrade legacy firmware.
 3. Finish approvals. Connect only the target and check the model, ID suffix, version and changes. Leave USB connected throughout writing and restart. Once the version is verified, send a test notification. If unconfirmed, reconnect and check the version before considering another flash.
 4. Retry failed online checks later. For missing or damaged firmware packages, follow Add device to download and verify them or reinstall the same service version. Keep your existing configuration and pairings.
+
+The bell uses macOS system proxy settings. If downloads stall, check the proxy or automatic configuration in System Settings → Network, then retry. An explicit HTTPS_PROXY or ALL_PROXY in the installer environment takes precedence for package downloads. Terminal bootstrap commands and headless installs use curl.
+
+If a Mac update stops, choose Settings → Check for updates again and confirm the same version. The installer rechecks saved chunks and resumes interrupted ones where supported. If the server ignores the requested range, only that chunk restarts. The installer clears the download cache after verification.
+
+The bell checks updates.teneva.ai first and tries smartreminder-updates.pages.dev on network errors. Only if neither host supplies a verified chunk can the installer download the complete matching archive from the official GitHub Release. A trusted signed manifest and installer are required. The updater verifies every chunk and the archive before installation.
 
 ## 09 · Multiple Macs and account safety
 

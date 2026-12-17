@@ -1,5 +1,32 @@
 # Current Sprint
 
+## SmartReminder 0.6.6 build 53 · Candidate
+
+Combined per-Mac unpairing with system proxy support, resumable signed downloads and fallback sources. The firmware binaries remain unchanged from 0.6.5. Production remains on 0.6.5 pending acceptance and release.
+
+- Local checks passed on macOS for 153 Node tests, English and Chinese menus, migration and rollback, both firmware builds, control and font checks, packaging, and checkout, extracted archive and pinned download installation parity.
+- The two Mac archives share SHA-256 prefix `e2b74c572666`. The six shipped board images match the published 0.6.5 archive byte for byte. For this release the owner approved reusing the earlier service-driven upgrades (Passport 0.3.52 → 0.3.53 and Waveshare 0.3.37 → 0.3.38) with a fresh check of both menu entries instead of reflashing identical firmware.
+- The candidate URLSession helper fetched identical signed 0.6.5 metadata from both production domains. Starting 10 KiB short, it recovered the first chunk from each host with the expected SHA-256. Local fault injection covered the GitHub archive fallback. No 0.6.6 changes have been published.
+- On a real Mac the isolated 0.6.5 bell used a temporary verification key, local signed metadata and local chunk responses. Cancel downloaded nothing. The retry skipped one verified object, resumed another at 1 MiB and used the mirror after two injected resets on the third. The unmodified 0.6.6 installer and service preserved the language, two test pairings and one unread notification. The post-upgrade notice appeared. Cancelling offline unpair kept the row, confirming removed only the selected test record.
+- The same verified candidate archive temporarily replaced the 0.6.5 app on the hardware Mac. Both real pairings, all four notifications and the language survived handoff. Both English and Chinese bell help searches found the pairing and update topics, showed the empty state and recovered after clearing the search. CLI topic 06 opened in both languages. The initial summary preceded BLE reconnection and showed a connection prompt for the already paired Passport. Reopening Settings → Check device firmware after reconnection showed both models up to date.
+- On Waveshare 0.3.38, unpairing from the bell rejected further delivery while the Passport remained connected. The service requested a fresh pairing over USB. Device confirmation rotated the key, verified USB and restored BLE delivery. The tester saw the targeted connection notification.
+- With Passport 0.3.53 as the only USB board, the firmware check again showed both versions current. Unpairing stopped delivery to Passport and kept Waveshare online. An expired first pairing request left the board available in Continue pairing. The retry and physical confirmation created a new key, verified USB and reconnected over BLE. The service reported one targeted BLE delivery.
+- After restoring the official 0.6.5 app and service, both boards reconnected over BLE with their new keys. All four original inbox records, the language, hook configuration and prior upgrade notice marker were preserved. The test app and temporary update site were removed. Public PR checks, review, publication and verification of the live 0.6.6 feed remain pending.
+
+## Unreleased · Online and offline unpairing
+
+The bell can revoke an AI Passport or Waveshare pairing from this Mac. Both languages passed menu checks. Isolated tests cover active USB, offline removal, late radio approvals, last-device removal, persistence and fresh USB confirmation. Those isolated checks used test pairings.
+
+## Production follow-up · 0.6.5
+
+The public 0.6.4 → 0.6.5 bell update completed on two Macs. One Mac first returned from a candidate to its signed 0.6.4 backup. Both had two pairings before and after, unchanged config and language, the correct main revision and no repeat update. The Mac with both boards reconnected over BLE and retained all four inbox items. The second inbox was empty throughout.
+
+## Unreleased · System proxy for package downloads
+
+The Mac installer uses system network settings by default. The native transfer helper downloaded the published 0.6.5 manifest and four chunks through a local proxy. The 29,358,080-byte archive matched the release digest. A first trial with a 30-second idle timeout stalled. Large transfers now allow 120 seconds of inactivity. Signed service chunks get two attempts per Cloudflare hostname, followed by a digest-pinned official archive only on failure of both. Other downloads retain three attempts.
+
+The production Pages mirror returned the same manifest and installer as the primary. A local cache seeded with three complete objects and all but 10 KiB of the last object needed one request to reproduce the published digest. Offline tests cover cancellation, incorrect Content-Range, full responses, interrupted restarts, corrupt backups and redirect rejection. No production changes were made.
+
 ## SmartReminder 0.6.5 build 52 · 2026-12-17 · Release preparation
 
 The release branch combines the menu responsiveness, About, public installation, networking, approval routing and board input changes. The Mac tar has digest prefix `a75d43c4bb48`. Both firmware ZIPs and the main tar use SmartReminder. The legacy tar is identical.

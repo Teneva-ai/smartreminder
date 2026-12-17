@@ -2,7 +2,7 @@
 
 [简体中文](smartreminder-migration.zh.md) · [Merge and release checklist](release-checklist.md)
 
-The 0.6.5 candidate (build 52) bundles AI Passport 0.3.53 and Waveshare 0.3.38. A Mac update preserves the installation, settings and pairing state. Firmware always needs a separate confirmation.
+The 0.6.6 candidate (build 53) bundles AI Passport 0.3.53 and Waveshare 0.3.38. A Mac update preserves the installation, settings and pairing state. Firmware always needs a separate confirmation.
 
 ## GitHub Actions
 
@@ -28,9 +28,13 @@ Update the host version, build, board versions, bilingual summaries, guides and 
 3. On a trusted release Mac, check out the reviewed commit. Run `python3 host/tools/release-package.py` and compare the resulting archive with the draft. Ship `SmartReminder-X.Y.Z-<digest-prefix>.tar` and the two SmartReminder firmware ZIPs. Keep the byte-identical `AgentReminder-X.Y.Z-<digest-prefix>.tar` alias and its original entry in `release-package.sha256` for older GitHub clients. Verify both tar names in SHA256SUMS. Restore the complete previous dist/update-site from a trusted archive before rebuilding. Keep previous chunks and repair files for in-flight installs. Check that no credentials or private builds are present.
 4. Run `node host/tools/update-site.mjs <full-commit-sha>`. It checks tar members against Git and reads the publisher’s local Ed25519 key at `~/.config/teneva/smartreminder-update.pem`. Keep the key and Cloudflare credentials outside GitHub. Back up the key offline. Rotate through a client release trusted by the existing key first.
 5. With release authorization, deploy the whole directory using `wrangler pages deploy dist/update-site --project-name smartreminder-updates --branch main`. Verify the live signed feed and installation paths, then publish the checked GitHub draft at the same commit. Roll back Pages if validation fails. Installed clients reject downgrades.
-6. **Verify public release** checks a published stable release anonymously. Rerun manually from main or run `node host/tools/verify-published.mjs v0.6.5` for the active tag. It verifies the public checksums, tar, both ZIP downloads, signed metadata, exact commit, installer, ordered chunks and current and legacy repair files. Recheck the real menu after rollout.
+6. **Verify public release** checks a published stable release anonymously. Rerun manually from main or run `node host/tools/verify-published.mjs v0.6.6` for the active tag. It verifies the public checksums, tar, both ZIP downloads, signed metadata, exact commit, installer, ordered chunks and current and legacy repair files. Recheck the real menu after rollout.
 
 ## Compatibility contract
+
+The catalog, installer and firmware repair files use updates.teneva.ai followed by smartreminder-updates.pages.dev on transport errors. Both names serve the same Pages project. Check both after deployment. A signature failure stops the update. Older bells need the primary domain until they receive the new bell.
+
+The signed installer stores resumable content under the private app/.update-cache, keyed by archive and chunk SHA-256. Recheck each saved object, retry each host twice and accept a full response when Range is unavailable. Only a failed chunk on both hosts permits a GitHub Release archive. Derive its name from the signed version and digest. Only allow existing GitHub release CDN redirects. The fallback must match the signed archive and ordered 8 MiB chunks. Keep this size in sync with update-site.mjs. Never discover a version through GitHub for this flow.
 
 - Preserve the old publisher popomars/agentreminder and its original files and assets. Versions through 0.5.43 use the original bridge. 0.5.44 adds repository and catalog pinning. 0.5.45 checks release availability. SmartReminder 0.6.0–0.6.2 use GitHub and require anonymous access to the exact commit’s plist, installer, checksum and release tar. Keep repository, commit, expected version and plist SHA fixed for each installation. The installer presents changes for older menus.
 - AgentReminder 0.5.46 and SmartReminder from 0.6.3 verify the signed updates.teneva.ai feed. Verify the raw payload before parsing the plist, installer hash, ordered chunk hashes and archive digest. The original 0.6.1 archive lacks chunk support. Keep its six firmware files available for AgentReminder repair.

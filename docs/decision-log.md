@@ -1,5 +1,17 @@
 # Decision Log
 
+## Unpair from this Mac
+
+A menu-authorized local request revokes one board by ID, even when offline. Persist the registry and legacy mirror before dropping wireless sessions and USB trust. Keep the USB link for a fresh hardware confirmation. The last removal must disable anonymous legacy delivery. Retain other pairings and never resolve a shared approval on the removed board's behalf. Unpairing cannot erase offline hardware, other Macs or past notifications.
+
+## Resuming signed updates and switching sources
+
+This supersedes the single-domain restriction in the 2026-12-15 signed updates decision. Reuse verified bytes across retries of the same signed archive. Treat the Pages default hostname and the custom domain as two paths to one publisher. Neither a cached object nor a GitHub response can select a version or replace signed metadata. Permit the official release archive only when both Pages paths exhaust retries on a chunk. Verify all hashes before replacing installed files.
+
+## System proxy for updates
+
+The graphical installer uses an ephemeral URLSession for each transfer, including signed chunks and GitHub assets. A prior bell downloads only the verified installer script, so it must contain the downloader. Explicit HTTPS or all-protocol proxy environment variables select curl. Headless installs keep curl without requiring Swift. Never switch to direct access after a proxy failure. Keep redirect controls, size limits, signatures, digests and domain-only error reporting.
+
 ## 2026-12-17 · Release names and keyboard actions
 
 **Accepted.** Publish a SmartReminder service tar and two SmartReminder firmware ZIPs. Clients through 0.6.2 validate an exact AgentReminder tar name in `release-package.sha256`. Keep that catalog record and a byte-identical GitHub alias. Verify both digests. Keep the bundle ID, installed path, hook commands, update protocol and repair filenames stable.

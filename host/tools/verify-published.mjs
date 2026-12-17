@@ -21,7 +21,12 @@ function download(url) {
   }
 }
 const release = file => download('https://github.com/Teneva-ai/smartreminder/releases/download/' + tag + '/' + file);
-const feed = file => download('https://updates.teneva.ai/v1/' + file);
+function feed(file) {
+  const data = download('https://updates.teneva.ai/v1/' + file);
+  const mirror = download('https://smartreminder-updates.pages.dev/v1/' + file);
+  assert.equal(sha(mirror), sha(data), 'Pages mirror mismatch: ' + file);
+  return data;
+}
 
 const [digest, archive] = blob('release-package.sha256').toString().trim().split('  ');
 assert.equal(archive, 'AgentReminder-' + tag.slice(1) + '-' + digest.slice(0, 12) + '.tar');
@@ -76,4 +81,4 @@ for (const ref of [revision, '1c9e3037aa976c64ae7c19b8a8ca27e327fed0c1']) {
     if (manifest.firmwareObjects && ref === revision) assert.equal(sha(feed('objects/' + hash + '.bin')), hash, file);
   }
 }
-console.log(tag, revision, 'GitHub assets, signed feed, installer, chunks and both repair sets verified');
+console.log(tag, revision, 'GitHub assets, both signed feed endpoints, installer, chunks and both repair sets verified');

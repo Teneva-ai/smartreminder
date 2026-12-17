@@ -230,3 +230,34 @@ test('USB pairing confirmation reaches only the selected link and locks future c
   assert.equal((await approval.promise).reason, 'device-disconnected');
   other.link.close();
 });
+
+test('unpair cuts radio and USB access without deciding a shared approval', async () => {
+  const first = { id: 'old', key: 'ab'.repeat(32) }, second = { id: 'other' };
+  const hub = new Hub({ pairedDevices: [first, second] });
+  const usb = device(hub), other = device(hub, 'other');
+  usb.link.info.id = first.id;
+  usb.link.verifiedKey = first.key;
+  other.link.info.id = second.id;
+  const wireless = ['ble', 'wifi'].map(kind => {
+    const link = new Link(kind, kind, () => {}, () => {}, hub);
+    link.pairedDeviceId = first.id;
+    hub.add(link);
+    hub.onMessage(link, { t: 'hello', app: 'agentreminder', id: first.id });
+    return link;
+  });
+  const pending = hub.requestApproval({ title: 'only the remaining board can decide' }, 2000);
+  hub.revokeDevice(first.id, { pairedDevices: [second] }, new WeakSet());
+  assert(wireless.every(link => link.closed));
+  assert.equal(usb.link.verifiedKey, undefined);
+  assert(usb.messages.some(m => m.t === 'cancel' && m.id === pending.id));
+  assert.deepEqual(hub.readyLinks(), [other.link]);
+  for (const link of [usb.link, ...wireless]) {
+    hub.onMessage(link, { t: 'decision', id: pending.id, decision: 'allow' });
+    assert(hub.pending.has(pending.id));
+  }
+  hub.onMessage(other.link, { t: 'decision', id: pending.id, decision: 'deny' });
+  assert.equal((await pending.promise).decision, 'deny');
+  hub.revokeDevice(second.id, { pairedDevices: [], usb: { autoPair: true } }, new WeakSet());
+  assert.deepEqual(hub.readyLinks(), []);
+  assert.equal(hub.notify({ title: 'private' }), 0);
+});

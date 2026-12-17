@@ -1,10 +1,12 @@
 # SmartReminder product requirements
 
-SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.5 release notes](release-0.6.5.md) describe the candidate and how to upgrade.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.6 release notes](release-0.6.6.md) describe the candidate and how to upgrade.
 
-## What to verify in 0.6.5
+## What to verify in 0.6.6
 
-The update preview offers the install action on Return and defers on Escape. The setup guide activates its available primary action. Pairing still requires the board and choosing a firmware package still opens a separate flash confirmation. The connected Codex window, bell and boards share one decision. [Release notes](release-0.6.5.md) describe compatibility with older updaters.
+Unpair either board online or offline. Confirm re-enrollment over USB. Interrupt a download and verify that a retry reuses verified chunks. Check the primary, Pages mirror and pinned archive fallback.
+
+The update preview offers the install action on Return and defers on Escape. The setup guide activates its available primary action. Pairing still requires the board and choosing a firmware package still opens a separate flash confirmation. The connected Codex window, bell and boards share one decision. [Release notes](release-0.6.6.md) describe compatibility with older updaters.
 
 New installations use English. The bell’s Settings → Language changes menu and help language. AI Passport 0.3.53 and Waveshare 0.3.38 offer the same independent setting. Existing paired Chinese-only firmware migrates to Chinese. Switching languages preserves original messages and existing controls.
 
@@ -13,6 +15,7 @@ New installations use English. The bell’s Settings → Language changes menu a
 | Find instructions | Bell → Help searches bundled topics offline even if the daemon is unavailable. The guide’s question mark opens pairing. The CLI reads the same language files. | With no paired board, Settings → Check device firmware offers the setup guide. |
 | Receive notifications locally | The bell groups updates by origin, project and conversation. Local use requires no Teneva account. | Keep the Mac service running. Use a test notification to check delivery. |
 | Pair a board | Connect one board by USB, check the Mac name on the board and confirm. The menu shows the active transport. | Bluetooth LE takes priority. Saved Wi-Fi and paired USB are fallback paths. Follow the guide if an old Passport needs Bluetooth verification. |
+| Unpair a board | Choose Unpair from the device row and verify the ID. This works while offline. | Only this Mac revokes access. Pair over USB again to reconnect. Device history and Wi-Fi remain on the board. |
 | Respond to an approval | The first valid decision resolves the pending request. Returning it to the computer keeps the originating client in control. | Reading a notification cannot grant approval. The device keeps approvals available when details are off. |
 | Review device history | A new notification opens a card. Home opens the newest unread item among the last ten messages. Opening details or viewing for two seconds marks it read. | Quickly skipping a card leaves it unread. Separate messages from one conversation stay separate on Passport. |
 | Adjust device controls | Home opens settings with the middle button. Adjust volume, body text size, orientation, details and timeout. | Hiding details disables replies on that device. Turning details back on still respects Mac consent. |

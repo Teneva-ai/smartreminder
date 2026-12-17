@@ -128,6 +128,11 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     private var boardNames: [String: String] = [:]
     var deviceName: ((String) -> String?)?
     private var selectedDeviceID: String?
+
+    func closeIfSelected(_ id: String) {
+        if selectedDeviceID == id { window?.close() }
+    }
+
     private var requestedDeviceID: String?
     private var pairingDeviceID: String?
     private var keychain = PairingKeychain()
