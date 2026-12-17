@@ -459,7 +459,11 @@ test('headless install remembers an explicit language and recovers from invalid 
   assert.equal(language(), 'en');
 });
 
-test('macOS installs and launches the menu bar app by default', { skip: process.platform !== 'darwin', timeout: process.env.GITHUB_ACTIONS ? 150000 : 45000 }, async t => {
+// The initial install and rollback each run a cold, optimized Swift build.
+// Budget each build like the downloaded installer, including on slower runners.
+const menuInstallTimeout = process.env.GITHUB_ACTIONS ? 180000 : 60000;
+test('macOS installs and launches the menu bar app by default',
+  { skip: process.platform !== 'darwin', timeout: 2 * menuInstallTimeout }, async t => {
   const { home, state, env } = fixture(t);
   delete env.AGENTREMINDER_HOME;
   const applications = path.join(home, 'Applications');
@@ -718,7 +722,7 @@ test('package checkout rejects unsupported Tailnet setup and a stale release dig
 });
 
 test('downloaded macOS installer uses two anonymous downloads for one SHA and launches setup',
-  { skip: process.platform !== 'darwin', timeout: process.env.GITHUB_ACTIONS ? 180000 : 60000 }, async t => {
+  { skip: process.platform !== 'darwin', timeout: menuInstallTimeout }, async t => {
   const { home, state, codex, env, downloaded, revision, opened, requests, endpoints } = await packageFixture(t);
   delete env.GH_TOKEN;
   delete env.GITHUB_TOKEN;
