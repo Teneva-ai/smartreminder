@@ -2,7 +2,7 @@
 
 ## SmartReminder 0.6.9 · release validation
 
-The release candidate includes AI Passport 0.3.54 and Waveshare 0.3.40. Both expose independent radio switches, Wi-Fi sync over paired Bluetooth or USB, Status and Retry. On a sync request the Mac looks for an exact 2.4 GHz match, checks security and offers one Keychain prompt for missing personal credentials in the visible form. An unchanged connected profile keeps its connection. The public firmware omits experimental board enrollment. See [the release notes](release-0.6.9.md).
+The release candidate includes AI Passport 0.3.54 and Waveshare 0.3.40. Both expose independent radio switches, Wi-Fi sync over paired Bluetooth or USB, Status and Retry. On a sync request the Mac looks for an exact 2.4 GHz match, checks security and offers one Keychain prompt for missing personal credentials in the visible form. An unchanged connected profile keeps its connection. The public firmware omits experimental board enrollment. A test bell with a different signing identity exposed a blocking Keychain read during Hub startup. The new menu loads that account in the background and keeps local functions available, with manual retry after failure. See [the release notes](release-0.6.9.md).
 
 ## Development history · independent radios and paired MicroLink
 

@@ -104,6 +104,8 @@ Local use requires no sign-in. To sync Macs, register through Teneva Hub and sav
 
 The bell and service automatically use a shorter local address when the data folder path is long. Keep your data folder and account in place. If the local session still fails, check your Mac user’s permissions on the data and temporary folders and restart SmartReminder.
 
+A Keychain prompt for an existing Hub account can remain open while you use local notifications, approvals and device settings. If access fails, choose **Teneva Hub → Retry account access**. The existing account is preserved.
+
 The Mac installer includes tsnet in smart-mesh. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open Teneva Hub for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to hub.teneva.ai. If the component is missing or damaged, reinstall SmartReminder from a complete package.
 
 Check both Macs in Account devices. Remote approvals are off by default. Grant access to a specific Mac from the originating computer. Remote messages are readable. Voice replies are local only. Offline computers can miss events.

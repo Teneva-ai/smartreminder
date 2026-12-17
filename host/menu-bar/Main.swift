@@ -667,6 +667,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var approvalMenuItem: NSMenuItem?
     private var activeApproval: (id: String, alert: NSAlert)?
     private var hubFile: URL { installation.stateDirectory.appendingPathComponent("teneva/account.json") }
+    private enum HubRestore { case idle, loading, unavailable }
+    private var hubRestore = HubRestore.idle
     private var hubAccount: HubAccount? {
         didSet {
             if oldValue?.deviceToken != hubAccount?.deviceToken { requireApproval = nil; hubAccess = nil; hubPollFailure = nil; nextHubPoll = .distantPast }
@@ -781,8 +783,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             registerAtLogin()
         }
         startService(force: true)
-        do { hubAccount = try HubAccount.load(from: hubFile) }
-        catch { showAlert("Teneva Hub", hubFailure(error), activate: false) }
+        if FileManager.default.fileExists(atPath: hubFile.path) { restoreHub() }
         refresh()
         timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -869,7 +870,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if serviceNeedsStartup || inbox?.canManageIntegrations == nil || inbox?.canInitializeTailnet == nil {
                     startService()
                 }
-                if initTailnetOnLaunch && inbox?.canInitializeTailnet == true {
+                if initTailnetOnLaunch && hubRestore == .idle && inbox?.canInitializeTailnet == true {
                     initTailnetOnLaunch = false
                     Task {
                         if hubAccount != nil { showHubKey() }
@@ -1978,7 +1979,36 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // The Keychain can wait for the user after a signature change or while
+    // locked. Keep local delivery, approvals and device management usable.
+    private func restoreHub(read: @escaping @Sendable (URL) throws -> HubAccount? = { try HubAccount.load(from: $0) }) {
+        guard hubAccount == nil, !hubBusy, hubRestore != .loading else { return }
+        let file = hubFile
+        hubRestore = .loading
+        redraw()
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { Result { try read(file) } }.value
+            switch result {
+            case .success(let account):
+                hubRestore = .idle
+                hubAccount = account
+            case .failure:
+                // Keep the existing marker and credentials. Retry only on request.
+                hubRestore = .unavailable
+                initTailnetOnLaunch = false
+            }
+            redraw()
+        }
+    }
+
+    @objc private func retryHubRestore() { restoreHub() }
+
     private func addHubActions(to options: NSMenu) {
+        if hubRestore == .loading { return }
+        if hubRestore == .unavailable {
+            options.addItem(action(label("重新读取账户…", "Retry account access…"), #selector(retryHubRestore)))
+            return
+        }
         if hubAccount == nil {
             options.addItem(action(label("注册账户…", "Register…"), #selector(registerHub), enabled: !hubBusy))
             options.addItem(action(label("用账户密钥登录…", "Sign in with key…"), #selector(loginHub), enabled: !hubBusy))
@@ -2040,7 +2070,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func enrollHub(key: String, operation: String, approval: Bool? = nil) {
-        guard !hubBusy, hubAccount == nil, !FileManager.default.fileExists(atPath: hubFile.path) else { return }
+        guard !hubBusy, hubRestore == .idle, hubAccount == nil, !FileManager.default.fileExists(atPath: hubFile.path) else { return }
         let account = HubAccount(key: key, deviceToken: HubAccount.secret(), pending: operation, registrationApproval: approval)
         do {
             try account.save(to: hubFile)
@@ -2414,7 +2444,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let entry = tailnetMenuItem else { return }
         let status: String
         var detail: String?
-        if hubAccount == nil {
+        if hubRestore == .loading {
+            status = label("正在读取账户…", "Loading account…")
+            detail = label("请检查钥匙串提示。本地功能仍可使用。", "Check for a Keychain prompt. Local features remain available.")
+        } else if hubRestore == .unavailable {
+            status = label("无法读取账户", "Account unavailable")
+            detail = label("请解锁钥匙串后重试。原账户已保留。", "Check Keychain access and retry. Your account is preserved.")
+        } else if hubAccount == nil {
             status = label("单机模式", "Local mode")
             detail = label("注册或登录后可联机", "Register or sign in to connect")
         } else if hubAccount?.pending != nil {

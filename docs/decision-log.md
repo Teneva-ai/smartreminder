@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-18 · Restore the Hub account separately from local startup
+
+A Keychain lookup in the app launch callback blocked the entire bell when a different signing identity needed consent. Restore on a background task and keep account changes disabled until the read finishes. Offer an explicit retry on failure, keep the existing account marker and never automate a system permission decision.
+
 ## 2026-12-18 · Keep the public firmware local
 
 Ship independent radios, paired Wi-Fi sync and retry on both boards. The public Waveshare build omits MicroLink enrollment and the experimental transport. The experimental build remains a separate PlatformIO environment. Publishing a full device session on a board is unsafe until the Hub can limit that session and revoke it on unpair. The release checks reject experimental firmware in a public package.

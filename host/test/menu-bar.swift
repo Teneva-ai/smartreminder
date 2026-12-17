@@ -292,7 +292,38 @@ extension MenuBar {
         let hubTitle = "Teneva Hub · " + label("单机模式", "Local mode")
         let hubMenu = menu.item(withTitle: hubTitle)?.submenu
         precondition(hubMenu?.item(withTitle: label("注册账户…", "Register…")) != nil)
+        // Hold an account lookup while exercising the real local menu. A
+        // denied read is recoverable and never starts a second prompt on poll.
+        let keychainGate = DispatchSemaphore(value: 0)
+        restoreHub { _ in
+            precondition(!Thread.isMainThread)
+            precondition(keychainGate.wait(timeout: .now() + 5) == .success)
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecUserCanceled))
+        }
+        restoreHub { _ in fatalError("overlapping Keychain request") }
+        precondition(hubRestore == .loading && !hubBusy)
+        let loading = NSMenu()
+        addHubActions(to: loading)
+        precondition(loading.items.isEmpty)
+        precondition(menu.item(withTitle: label("帮助…", "Help…"))?.isEnabled == true)
+        func waitForAccount() {
+            let end = Date().addingTimeInterval(5)
+            while hubRestore == .loading && Date() < end {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            }
+            precondition(hubRestore != .loading)
+        }
+        keychainGate.signal()
+        waitForAccount()
+        let denied = NSMenu()
+        addHubActions(to: denied)
+        precondition(hubAccount == nil && hubRestore == .unavailable && denied.numberOfItems == 1)
+        precondition(denied.items[0].title == label("重新读取账户…", "Retry account access…"))
         let account = HubAccount(key: HubAccount.secret(), deviceToken: HubAccount.secret(), pending: nil)
+        restoreHub { _ in account }
+        waitForAccount()
+        precondition(hubRestore == .idle && hubAccount?.deviceToken == account.deviceToken)
+        hubAccount = nil
         let registration = try account.request("register")
         precondition(registration.url?.absoluteString == "https://hub.teneva.ai/v1/register")
         let login = try account.request("login")

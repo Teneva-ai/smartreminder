@@ -261,7 +261,7 @@ The Mac installer includes tsnet in `smart-mesh`. No Go toolchain, Tailscale app
 4. If enabled, a banner and a bell badge announce new requests. On a signed-in Mac, open **Teneva Hub → Review join request** and compare the eight-character code on both computers before choosing **Allow**. **Later** leaves the request pending. Requests expire after ten minutes. Use the Teneva Hub menu to withdraw. An offline enrolled Mac still requires confirmation. After all Macs sign out, the account key alone restores access.
 5. Open the bell to check connected peers. Use **View account key** to copy the key again. Save it before signing out on your last Mac.
 
-The menu stores both credentials in the macOS Keychain and restores the network session after a daemon restart. Retry sign-out if the control service is unavailable.
+The menu stores both credentials in the macOS Keychain and restores the network session after a daemon restart. If a Keychain prompt remains open, the bell still handles local notifications and approvals. If the read fails, select **Teneva Hub → Retry account access**. Retry sign-out if the control service is unavailable.
 
 Older network settings stay on disk. Sign in with Teneva after upgrading to enable sync. The installer flag `--init-tailnet` opens registration or displays the saved account key. Enrollment uses the menu. The daemon then maintains the connection independently. Hub coordinates registration and discovery. Cards travel over the embedded encrypted network, with DERP relaying when direct connections fail.
 
@@ -273,7 +273,7 @@ Remote approvals are off by default. On the originating Mac, choose **Account de
 
 Run `node --test host/test/*.test.js`. On a logged-in Mac, run `bash host/test/menu-bar.sh` to check both menu languages. Build Waveshare firmware with `pio run -d firmware` and regenerate Passport binaries and checksums with `bash firmware/build-passport.sh`. [Protocol and remote integration](docs/protocol.md)
 
-Enterprise setup reuses the current Mac’s authenticated PEAP/MSCHAPv2 session and network-specific Keychain account, with a local secure-input fallback. The board validates the CA chain and pins the accepted server certificate. A server certificate rotation requires USB resync. EAP-TLS, TTLS and MFA are not implemented. See the [protocol](docs/protocol.md).
+Enterprise setup reuses the current Mac’s authenticated PEAP/MSCHAPv2 session and network-specific Keychain account, with a local secure-input fallback. The board validates the CA chain and pins the accepted server certificate. After a server certificate rotation, verify the new certificate and sync again over paired USB or supported encrypted Bluetooth. EAP-TLS, TTLS and MFA are not implemented. See the [protocol](docs/protocol.md).
 
 When you see **Backup Wi-Fi saved**, choose **Done** or press Return. Notifications continue after you close the window. To switch networks, open **Bell menu → Device → Backup Wi-Fi settings…**, choose **Change backup network…** and use paired Bluetooth with compatible firmware or connect that board with a USB data cable. Press Esc to cancel while waiting for USB.
 
