@@ -30,6 +30,8 @@ A blue outline marks a press. Release middle promptly on the same card to approv
 
 If even a test is missing, check the service, connection and pairing. If the bell receives it but the board does not, reconnect USB and send a targeted test from the setup guide. Press once to wake a dark screen.
 
+After installation or an update, a brief banner flags Codex hooks that need review. The bell keeps a reminder while review is pending. You can still check for updates. Closing the reminder leaves trust unchanged.
+
 If tests work but real tasks are silent, check Local agent integrations. Review AgentReminder’s PermissionRequest and Stop in Codex Settings → Hooks or CLI /hooks. Reopen ChatGPT after configuring desktop approvals. Reopen Claude Code or WorkBuddy after setup. WorkBuddy command approvals stay on the Mac. dsh also needs the hooks bridge.
 
 Previously granted operations may proceed directly. Read each request before deciding. When unsure, continue on the computer. The first valid decision wins. Reading a card never grants permission.
@@ -74,7 +76,7 @@ Press Return to install the Mac update or advance the pairing guide. Press Esc t
 
 With the installer on disk, run bash install.sh --check-env to check prerequisites without installing. If a download fails, check the exact domain shown in the alert or terminal, including any GitHub download host, then retry. A checksum failure requires a fresh verified download. Old GitHub updaters and the signed updates.teneva.ai feed use different hosts.
 
-1. Check for updates from the bell and review changes. On older clients the installer shows the summary. Choose Later to defer. After restart, open Settings → About to review the version and changes. Service upgrades preserve pairing and leave board firmware untouched.
+1. Check for updates from the bell and review changes. On older clients the installer shows the summary. Choose Later to defer. The bell remains usable while the upgrade summary is open. Revisit it under Settings → About. A paired board may take a moment to reconnect before its firmware version appears. Service upgrades preserve pairing and leave board firmware untouched.
 2. Settings → Check device firmware compares boards against local packages offline. Keep any newer firmware. Install the Mac update first for new firmware packages. On legacy Passport, keep Bluetooth connected and follow Upgrade legacy firmware.
 3. Finish approvals. Connect only the target and check the model, ID suffix, version and changes. Leave USB connected throughout writing and restart. Once the version is verified, send a test notification. If unconfirmed, reconnect and check the version before considering another flash.
 4. Retry failed online checks later. For missing or damaged firmware packages, follow Add device to download and verify them or reinstall the same service version. Keep your existing configuration and pairings.
@@ -87,7 +89,7 @@ The bell checks updates.teneva.ai first and tries smartreminder-updates.pages.de
 
 ## 09 · Multiple Macs and account safety
 
-Local use requires no sign-in. To sync Macs, register through Teneva Hub and save your account key. Sign in on other Macs using that key. If join approval is enabled, approve a new Mac from a signed-in computer. Keep keys out of chat and logs.
+Local use requires no sign-in. To sync Macs, register through Teneva Hub and save your account key. Sign in on other Macs using that key. If join approval is enabled, open Teneva Hub → Review join request on a signed-in Mac. Compare the codes before allowing access. Later keeps the request pending for the rest of its ten-minute lifetime. Keep keys out of chat and logs.
 
 The Mac installer includes tsnet in smart-mesh. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open Teneva Hub for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to hub.teneva.ai. If the component is missing or damaged, reinstall SmartReminder from a complete package.
 

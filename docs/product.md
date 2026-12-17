@@ -1,6 +1,6 @@
 # SmartReminder product requirements
 
-SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.6 release notes](release-0.6.6.md) describe the candidate and how to upgrade.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.6 release notes](release-0.6.6.md) describe the published version and how to upgrade.
 
 ## What to verify in 0.6.6
 
@@ -13,6 +13,7 @@ New installations use English. The bell’s Settings → Language changes menu a
 | User task | Expected result | Limits and recovery |
 | --- | --- | --- |
 | Find instructions | Bell → Help searches bundled topics offline even if the daemon is unavailable. The guide’s question mark opens pairing. The CLI reads the same language files. | With no paired board, Settings → Check device firmware offers the setup guide. |
+| Review service notices | A brief banner and a bell entry flag Codex hook trust or a new Mac requesting access. Informational windows leave the menu usable. | Review trust in Codex. Open Teneva Hub to compare codes and decide on each request. Dismissing a notice never grants trust or access. |
 | Receive notifications locally | The bell groups updates by origin, project and conversation. Local use requires no Teneva account. | Keep the Mac service running. Use a test notification to check delivery. |
 | Pair a board | Connect one board by USB, check the Mac name on the board and confirm. The menu shows the active transport. | Bluetooth LE takes priority. Saved Wi-Fi and paired USB are fallback paths. Follow the guide if an old Passport needs Bluetooth verification. |
 | Unpair a board | Choose Unpair from the device row and verify the ID. This works while offline. | Only this Mac revokes access. Pair over USB again to reconnect. Device history and Wi-Fi remain on the board. |

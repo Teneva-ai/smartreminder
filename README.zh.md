@@ -118,7 +118,7 @@ Codex 桌面端移到其他文件夹后，铃铛会从正在运行的应用和 m
 
 | Agent | 安装后要做什么 |
 | --- | --- |
-| Codex Hooks | 在桌面端「设置 → Hooks」或 CLI `/hooks` 审核并信任 AgentReminder 的 `PermissionRequest` 和 `Stop`。在 **本地 Agent 接入 → Codex Hooks** 可分别查看两个 hook 的信任状态，也可立即重新检查。 |
+| Codex Hooks | 安装或更新后，Codex Hooks 待审核时会短暂显示横幅。审核完成前，铃铛菜单保留提醒，可继续检查更新。关闭提醒不会授予信任。在桌面端「设置 → Hooks」或 CLI `/hooks` 审核并信任 AgentReminder 的 `PermissionRequest` 和 `Stop`。在 **本地 Agent 接入 → Codex Hooks** 可分别查看两个 hook 的信任状态，也可立即重新检查。 |
 | Codex 桌面端 | 从铃铛选择 **本地 Agent 接入 → Codex 双端审批（桌面端）→ 启用**，再选择「现在重启」或「稍后重开」。 |
 | Claude Code CLI | 开启新的 `claude` 会话。支持 `AskUserQuestion`，2.1.76 及更新版本还支持 `Elicitation`。 |
 | dsh | 在 profile 中安装 Claude Code hooks 桥接，合并 Cordis 示例，并将 `configPath` 指向 `~/.agentreminder/dsh-hooks.json` 的绝对路径。 [Cordis 配置示例](integrations/dsh/cordis.patch.yml) |
@@ -227,7 +227,7 @@ Mac 更新中断后，重新点「设置 → 检查更新」，确认安装同�
 
 
 - **从 AgentReminder 迁移**。打开铃铛的「检查更新」并确认安装。正式安装包发布后，0.5.44 和 0.5.45 可直接升级到 SmartReminder。0.5.43 及更早版本需先安装原仓库的过渡版，再次检查更新。升级到 0.6.3 后，铃铛使用签名更新服务。保留原有的 `AgentReminder.app`、Hooks 和 `~/.agentreminder`，无需刷机。
-- **更新 Mac 应用和 hooks**。可以从铃铛选择「设置 → 检查更新…」或直接点击第一层的新版提示，也可以重新运行安装脚本。升级会保留配对、联机配置和手动保存的休眠选项。手动运行脚本时可加 `--skip-hooks --no-pair` 仅更新应用及主机组件。升级保留未变更 Codex hook 的原条目及信任记录。定义变化时，按提示在「设置 → Hooks」或 `/hooks` 重新审核。其他 Agent 的 hooks 更新后，重开对应的 Agent。用 `--no-autostart` 安装时可跳过注册登录启动。
+- **更新 Mac 应用和 hooks**。可以从铃铛选择「设置 → 检查更新…」或直接点击第一层的新版提示，也可以重新运行安装脚本。升级会保留配对、联机配置和手动保存的休眠选项。升级说明打开时仍能操作铃铛。后台正在检查时，点「检查更新」会直接显示这次检查的结果，不会重复下载。手动运行脚本时可加 `--skip-hooks --no-pair` 仅更新应用及主机组件。升级保留未变更 Codex hook 的原条目及信任记录。定义变化时，按提示在「设置 → Hooks」或 `/hooks` 重新审核。其他 Agent 的 hooks 更新后，重开对应的 Agent。用 `--no-autostart` 安装时可跳过注册登录启动。
 - **更新设备固件**。只用 USB 连接目标设备。如果本机已有新版固件，可从检查结果或设备菜单进入刷写确认。更新服务暂时不可用时仍可核对本机固件。
 - **卸载**。执行 `bash ~/.agentreminder/app/uninstall.sh`，移除应用、主机程序和安装器管理的 hooks，保留配对记录、日志及其他 hooks。
 
@@ -248,7 +248,7 @@ Mac 安装包的 `smart-mesh` 已内置 tsnet，无需 Go、Tailscale 应用、�
 1. 在第一台 Mac 的铃铛菜单中选择 **Teneva Hub → 注册账户**，保存生成的账户密钥。
 2. 在其他 Mac 选择 **Teneva Hub → 用账户密钥登录**，粘贴同一把密钥。每个账户最多连接 8 台设备。
 3. 注册时可勾选「新电脑加入需确认」，之后可在 **Teneva Hub → 新电脑加入需确认** 更改。新账户默认关闭，旧账户保持开启。关闭时，新电脑凭密钥直接登录，未处理的申请会取消。
-4. 若已开启，在已登录的 Mac 上核对两台电脑显示的 8 位核对码，一致后选择「允许」。申请 10 分钟有效，等待期间可从 Teneva Hub 菜单撤回。已有电脑离线时仍需确认。所有电脑均已退出登录后，可用密钥重新登录。
+4. 若已开启，新申请会在横幅和铃铛上提醒。在已登录的 Mac 上打开 **Teneva Hub → 审核加入申请**，核对两台电脑显示的 8 位核对码，一致后选择「允许」。「稍后」会保留待处理的申请。申请 10 分钟有效，等待期间可从 Teneva Hub 菜单撤回。已有电脑离线时仍需确认。所有电脑均已退出登录后，可用密钥重新登录。
 5. 打开铃铛查看在线节点数。选择 **查看账户密钥** 可再次复制。退出最后一台 Mac 前请保存密钥。
 
 账户密钥和设备令牌保存在 macOS 钥匙串。后台服务重启后需要菜单栏应用解锁联机凭据。退出时如服务暂时不可用，请恢复连接后重试退出。

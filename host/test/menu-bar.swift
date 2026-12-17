@@ -144,6 +144,51 @@ extension MenuBar {
         precondition(about.informativeText == notice.informativeText && about.informativeText.contains("AI Passport"))
         precondition(about.buttons.last?.title == label("检查设备固件…", "Check device firmware…"))
         precondition(menu.items.contains { $0.title.contains(label("本机服务已就绪", "Local service ready")) })
+        // A trust result can arrive before the daemon, or while a menu is open.
+        showCodexHookReviewOnInstall = true
+        codexHookStatus = CodexHookStatus(source: "desktop", stop: .trusted, permissionRequest: .modified)
+        notifyHookReviewIfNeeded()
+        precondition(showCodexHookReviewOnInstall && banner.panel == nil)
+        network["agentIntegrations"] = ["codex": "enabled"]
+        try render([])
+        trackingMenu = true
+        notifyHookReviewIfNeeded()
+        precondition(banner.panel == nil)
+        trackingMenu = false
+        notifyHookReviewIfNeeded()
+        guard let hint = banner.panel else { fatalError("Missing trust banner") }
+        precondition(hint.ignoresMouseEvents && !hint.isKeyWindow && hint.frame.height > 36)
+        precondition(banner.topic == .hooks && !showCodexHookReviewOnInstall)
+        notifyHookReviewIfNeeded()
+        precondition(banner.panel === hint && NSApp.modalWindow == nil)
+        precondition(menu.items.contains { $0.action == #selector(showHookInstructions) && $0.isEnabled })
+        showHookInstructions()
+        showHookInstructions()
+        precondition(banner.panel == nil && InformationWindow.open.count == 1)
+        precondition(InformationWindow.open[0].alert.informativeText.contains("/hooks"))
+        showVersionSummary(afterUpgrade: true)
+        precondition(InformationWindow.open.count == 2 && NSApp.modalWindow == nil)
+        redraw()
+        precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: check)?.isEnabled == true)
+        let info = InformationWindow.open.last!.alert
+        precondition(info.buttons.count == 2 && info.window.isVisible)
+        info.buttons[0].performClick(nil)
+        precondition(InformationWindow.open.count == 1 && !info.window.isVisible)
+        InformationWindow.open[0].alert.buttons[0].performClick(nil)
+        precondition(InformationWindow.open.isEmpty && NSApp.modalWindow == nil)
+        codexHookStatus = CodexHookStatus(source: "cli", stop: .untrusted, permissionRequest: .trusted)
+        notifyHookReviewIfNeeded()
+        precondition(banner.panel == nil && hooksNeedReview)
+        network["agentIntegrations"] = ["codex": "disabled"]
+        try render([])
+        precondition(!hooksNeedReview && !menu.items.contains { $0.action == #selector(showHookInstructions) })
+        network["agentIntegrations"] = ["codex": "enabled"]
+        codexHookStatus = CodexHookStatus(source: "cli", stop: .trusted, permissionRequest: .trusted)
+        try render([])
+        precondition(!hooksNeedReview)
+        codexHookStatus = nil
+        network.removeValue(forKey: "agentIntegrations")
+        try render([])
         let voiceLabel = label("Codex 语音回复（试用）", "Codex voice replies (preview)")
         network["codexVoicePeers"] = true  // Older preview daemon
         for enabled in [false, true] {
@@ -190,6 +235,30 @@ extension MenuBar {
             precondition(toggle?.state == (setting ? .on : .off))
         }
         let localID = UUID(), remoteID = UUID()
+        // Pending joins should be visible without initiating a decision or blocking updates.
+        let request = HubAccess.Join(id: joinID, name: "New Mac")
+        let pendingAccess = HubAccess(devices: [], deviceId: localID, requests: [request], requireApproval: true)
+        applyHubAccess(pendingAccess)
+        let joinHint = banner.panel
+        precondition(joinHint != nil && banner.topic == .join && NSApp.modalWindow == nil && !hubBusy)
+        let reviewRow = tailnetMenuItem!.submenu!.items.first { $0.action == #selector(reviewHubJoin(_:)) }!
+        precondition(reviewRow.title.contains(joinID.uuidString.prefix(8)))
+        applyHubAccess(pendingAccess)
+        precondition(banner.panel === joinHint)
+        // Return Later from the actual modal loop. No Hub decision should start.
+        let later = Timer(timeInterval: 0.02, repeats: false) { _ in
+            MainActor.assumeIsolated { NSApp.stopModal(withCode: .alertThirdButtonReturn) }
+        }
+        RunLoop.main.add(later, forMode: .modalPanel)
+        reviewHubJoin(reviewRow)
+        later.invalidate()
+        precondition(!hubBusy && NSApp.modalWindow == nil && banner.panel == nil)
+        precondition(hubAccess?.requests == [request])
+        applyHubAccess(HubAccess(devices: [], deviceId: localID, requests: [], requireApproval: true))
+        precondition(banner.panel == nil)
+        reviewHubJoin(reviewRow)
+        precondition(NSApp.modalWindow == nil && !hubBusy)
+        precondition(!tailnetMenuItem!.submenu!.items.contains { $0.action == #selector(reviewHubJoin(_:)) })
         for manager in [true, false] {
             let local = HubAccess.Device(id: localID, name: "Desk", online: true, manager: manager, revoking: false, canApprove: false)
             let peer = HubAccess.Device(id: remoteID, name: "Mac", online: false, manager: !manager, revoking: false, canApprove: true)
@@ -507,6 +576,58 @@ extension MenuBar {
         try render([wave, passport])
         let (latest, noUpdates) = updateSummary(same)
         precondition(noUpdates.isEmpty && latest.messageText == label("未发现可用更新", "No updates found"))
+        // Reproduce the upgrade sequence with both informational windows left
+        // open, then click while an automatic check is already in flight.
+        showVersionSummary(afterUpgrade: true)
+        showAlert(hookReviewTitle, hookReviewDetail)
+        var fetches = 0
+        checkUpdates(manual: false) { _ in fetches += 1; return same }
+        precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: check)?.isEnabled == true)
+        checkForUpdates()
+        checkUpdates(manual: true) { _ in fatalError("Duplicate update request") }
+        let deadline = Date().addingTimeInterval(3)
+        while checkingUpdates && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        precondition(fetches == 1 && !checkingUpdates && NSApp.modalWindow == nil)
+        precondition(InformationWindow.open.count == 3)
+        precondition(InformationWindow.open.last?.alert.messageText == latest.messageText)
+        for notice in InformationWindow.open { notice.alert.buttons[0].performClick(nil) }
+        precondition(InformationWindow.open.isEmpty)
+        // A joined request must surface a failure too, including the failing host.
+        checkUpdates(manual: false) { _ in throw UpdateFetchFailure.http(503) }
+        checkForUpdates()
+        let errorDeadline = Date().addingTimeInterval(3)
+        while checkingUpdates && Date() < errorDeadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        precondition(!checkingUpdates && NSApp.modalWindow == nil && InformationWindow.open.count == 1)
+        let errorAlert = InformationWindow.open[0].alert
+        precondition(errorAlert.informativeText.contains("updates.teneva.ai") && errorAlert.informativeText.contains("HTTP 503"))
+        errorAlert.buttons[0].performClick(nil)
+        updates.record(same)
+
+        // The secondary action should dismiss the summary and open the firmware result.
+        let (localResult, availableActions) = updateSummary(nil, localCheck: true)
+        precondition(availableActions.isEmpty)
+        showAbout()
+        InformationWindow.open[0].alert.buttons[1].performClick(nil)
+        let firmwareDeadline = Date().addingTimeInterval(3)
+        while InformationWindow.open.isEmpty && Date() < firmwareDeadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        precondition(NSApp.modalWindow == nil && InformationWindow.open.count == 1)
+        precondition(InformationWindow.open[0].alert.messageText == localResult.messageText)
+        InformationWindow.open[0].alert.buttons[0].performClick(nil)
+        var disconnected = passport
+        disconnected["transport"] = "offline"
+        try render([disconnected])
+        let reconnectHint = versionSummary(afterUpgrade: true).informativeText
+        precondition(reconnectHint.contains(label("连接后可检查固件", "Check firmware once connected")))
+        disconnected["needsPairing"] = true
+        try render([disconnected])
+        precondition(versionSummary(afterUpgrade: true).informativeText.contains(label("通过 USB 配对", "Pair over USB")))
+        try render([wave, passport])
         updates.record(.init(revision: sha, version: "1.0.1", firmware: bundled, repository: .smart, metadataHash: "", installer: nil))
         updates.record(nil)
         try render([passport])
