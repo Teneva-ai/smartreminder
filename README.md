@@ -2,7 +2,19 @@
 
 [简体中文](README.zh.md)
 
-View agent notifications and pending approvals from the Mac menu bar. Pair a Waveshare ESP32-S3-Touch-AMOLED-2.16 or FoloToy AI Passport to receive cards, respond to approvals, and answer two-option questions on the device.
+**SmartReminder lets you know when a coding agent finishes a task, asks a question or needs approval.** Read updates and handle requests from the bell in your Mac menu bar, or add an ESP32 display to your desk. Local use requires no Teneva account.
+
+[Quick start](#macos-quick-start) · [Connect an agent](#3-connect-your-agent) · [Board controls](#board-controls) · [Sync Macs](#multiple-computers-and-devices)
+
+## What you can do
+
+While Codex fixes a failing test, you switch projects to review a pull request. A command needs approval, so you check it on your desk display and press a button to approve it. When the task finishes, you open the notification and ask by voice, “Which tests did you run?” The recording goes back to the original Codex conversation.
+
+- **Follow several agents from one bell.** See updates from Codex, Claude Code, dsh and WorkBuddy grouped by Mac, project and conversation. Answer supported two-choice questions. WorkBuddy handles its own command approvals.
+- **Handle approvals across devices.** Codex runs automatic review first when enabled. With desktop approvals connected, handle supported requests in Codex, from the bell or on an authorized device. One decision clears the other prompts.
+- **Catch up on the last 10 messages.** The bell guides you through USB pairing and firmware updates for FoloToy AI Passport and Waveshare ESP32-S3-Touch-AMOLED-2.16. Both use Bluetooth with Wi-Fi as a backup. Browse from the newest unread message using buttons on either board or the Waveshare touchscreen.
+- **Reply by voice (preview).** Hold to record for up to 30 seconds and release to send. Voice is off by default and works only with eligible Codex conversations on the paired Mac. The model must support audio input.
+- **Sync across Macs.** Register with Teneva Hub to receive notifications from other online Macs. Remote approvals require a separate grant from the originating Mac. Built-in encrypted networking works without a Tailscale app or account.
 
 ## Language and updates
 
@@ -25,8 +37,6 @@ Each board remembers its own language. On Home press **Settings** (middle), then
 Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched.
 
 For manual installation, choose `SmartReminder-0.6.6-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
-
-Local notifications, approvals and voice replies work without a Teneva account. Multi-Mac sync is optional. Voice replies are limited to the paired Mac.
 
 ## Help and troubleshooting
 
