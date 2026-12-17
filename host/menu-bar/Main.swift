@@ -445,7 +445,7 @@ private final class InformationWindow: NSObject, NSWindowDelegate {
 // The corresponding bell entry remains available after the banner disappears.
 @MainActor
 private final class BellBanner {
-    enum Topic { case hooks, join }
+    enum Topic { case hooks, checkingHooks, join }
     private(set) var topic: Topic?
     private(set) var panel: NSPanel?
     private var expiry: Task<Void, Never>?
@@ -632,6 +632,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var codexHookMenuItem: NSMenuItem?
     private var codexHookStatus: CodexHookStatus?
     private var codexHookCheck: Task<Void, Never>?
+    private var showHookCheckResult = false
+    private weak var hookReport: NSWindow?
     private var lastCodexHookCheck = Date.distantPast
     private let banner = BellBanner()
     private var showCodexHookReviewOnInstall = ProcessInfo.processInfo.arguments.contains("--replace-existing")
@@ -2460,8 +2462,22 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let name = integrationTitle(agent)
             let row = action(name)
             let options = submenu(row, in: agents)
+            if agent == .codex {
+                options.addItem(action(label("查看状态与操作步骤…", "View status and next steps…"), #selector(showHookInstructions)))
+                options.addItem(action(label("重新检查信任状态", "Recheck hook trust"), #selector(checkCodexHooks)))
+                options.addItem(.separator())
+                for tag in 1...3 {
+                    let status = action("", enabled: false)
+                    status.tag = tag
+                    options.addItem(status)
+                }
+                options.addItem(.separator())
+            }
             for enabled in [true, false] {
-                let option = action(enabled ? label("启用", "Enable") : label("停用", "Disable"), #selector(toggleAgent(_:)))
+                let title = agent == .codex
+                    ? (enabled ? label("启用本机接入", "Enable local integration") : label("停用本机接入", "Disable local integration"))
+                    : (enabled ? label("启用", "Enable") : label("停用", "Disable"))
+                let option = action(title, #selector(toggleAgent(_:)))
                 option.representedObject = AgentIntegration.Action(agent: agent, enabled: enabled)
                 options.addItem(option)
             }
@@ -2471,17 +2487,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             let hint: String?
             switch agent {
-            case .codex:
-                hint = nil
-                options.addItem(.separator())
-                for tag in 1...3 {
-                    let status = action("", enabled: false)
-                    status.tag = tag
-                    options.addItem(status)
-                }
-                options.addItem(action(label("重新检查信任状态", "Check hook trust"), #selector(checkCodexHooks)))
-                options.addItem(action(label("在 Codex 设置 → Hooks 或 CLI /hooks 审核", "Review in Codex Settings → Hooks or CLI /hooks"),
-                                       enabled: false))
+            case .codex: hint = nil
             case .codexDesktop:
                 hint = installation.codexApp == nil
                     ? nil
@@ -2512,7 +2518,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             state = inbox?.agentIntegrations?[agent.rawValue].flatMap(IntegrationStatus.init(rawValue:)) ?? .unavailable
             ready = inbox?.canManageIntegrations == true && !updatingHookAgents.contains(agent)
         }
-        var status = agent == .codex && state == .enabled ? codexHookSummary() : integrationStatusLabel(state)
+        var status = agent == .codex ? codexHookSummary() : integrationStatusLabel(state)
         if agent == .codexDesktop, let dock = codexDockStatus {
             if dock.bridgeRunning == true {
                 status = dock.dockOverrideActive ? label("已连接", "Connected") : label("重启后停用", "Disable on restart")
@@ -2523,13 +2529,14 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         row.title = "\(integrationTitle(agent)) · \(status)"
         if agent == .codex, let options = row.submenu {
-            options.item(withTag: 1)?.title = "Stop · " + hookTrustLabel(codexHookStatus?.stop)
-            options.item(withTag: 2)?.title = "PermissionRequest · " + hookTrustLabel(codexHookStatus?.permissionRequest)
-            let source = codexHookStatus?.source == "desktop"
-                ? label("检查来源 · Codex 桌面端", "Checked by Codex Desktop")
-                : label("检查来源 · Codex CLI", "Checked by Codex CLI")
-            options.item(withTag: 3)?.title = source
-            options.item(withTag: 3)?.isHidden = codexHookStatus?.source == nil
+            options.item(withTag: 1)?.title = hookCompletionStatus
+            options.item(withTag: 2)?.title = hookApprovalStatus
+            options.item(withTag: 3)?.title = hookSource ?? ""
+            options.item(withTag: 3)?.isHidden = hookSource == nil
+            if let check = options.items.first(where: { $0.action == #selector(checkCodexHooks) }) {
+                check.title = showHookCheckResult ? checkingHooksTitle : label("重新检查信任状态", "Recheck hook trust")
+                check.isEnabled = !showHookCheckResult
+            }
         }
         for option in row.submenu?.items ?? [] {
             if option.action == #selector(chooseCodexApp) {
@@ -2566,8 +2573,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let detail: String
                     switch agent {
                     case .codex:
-                        detail = label("在 Codex 桌面端「设置 → Hooks」或 CLI /hooks 审核并信任 AgentReminder 的 PermissionRequest 和 Stop。",
-                                       "Review and trust the AgentReminder PermissionRequest and Stop hooks in desktop Settings → Hooks or CLI /hooks.")
+                        detail = hookReviewDetail
                         refreshCodexHooks(force: true)
                     case .claude:
                         detail = label("Hooks 已写入。请开启新的 Claude Code 会话。", "Hooks are installed. Start a new Claude Code session.")
@@ -2600,59 +2606,144 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .modified: label("已变更，需重新信任", "Changed, needs review")
         case .untrusted: label("待信任", "Needs review")
         case .disabled: label("已在 Codex 停用", "Disabled in Codex")
-        case .missing: label("正在连接", "Connecting")
+        case .missing: label("未配置", "Not configured")
         case .unavailable, nil: label("信任状态不可用", "Trust status unavailable")
         }
     }
 
+    private var hookIntegration: IntegrationStatus {
+        inbox?.agentIntegrations?["codex"].flatMap(IntegrationStatus.init(rawValue:)) ?? .unavailable
+    }
+
+    private var hookCompletionStatus: String {
+        label("任务完成通知", "Task notifications") + " (Stop) · " + hookTrustLabel(codexHookStatus?.stop)
+    }
+
+    private var hookApprovalStatus: String {
+        label("审批请求", "Approval requests") + " (PermissionRequest) · " + hookTrustLabel(codexHookStatus?.permissionRequest)
+    }
+
+    private var hookSource: String? {
+        switch codexHookStatus?.source {
+        case "desktop": label("检查来源 · Codex 桌面端", "Checked by Codex Desktop")
+        case "cli": label("检查来源 · Codex CLI", "Checked by Codex CLI")
+        default: nil
+        }
+    }
+
+    private var checkingHooksTitle: String { label("正在检查 Codex 信任状态…", "Checking Codex hook trust…") }
+
     private func codexHookSummary() -> String {
+        switch hookIntegration {
+        case .disabled: return label("本机接入已停用", "Local integration off")
+        case .unconfigured: return label("请启用本机接入", "Enable local integration")
+        case .enabled: break
+        default: return label("本机接入状态未知", "Local integration unknown")
+        }
         guard let status = codexHookStatus else {
-            return codexHookCheck == nil ? hookTrustLabel(nil) : label("正在检查信任状态", "Checking hook trust")
+            return codexHookCheck == nil ? hookTrustLabel(nil) : checkingHooksTitle
         }
         let states = [status.stop, status.permissionRequest]
-        if states.contains(where: \.needsReview) { return label("需审核信任", "Requires trust review") }
-        if states.allSatisfy({ $0 == .trusted }) { return hookTrustLabel(.trusted) }
+        if hooksNeedReview { return label("请在 Codex 中审核", "Review in Codex") }
+        if states.contains(.missing) { return hookTrustLabel(.missing) }
         if states.contains(.disabled) { return hookTrustLabel(.disabled) }
+        if states.allSatisfy({ $0 == .trusted }) { return label("两项均已信任", "Both hooks trusted") }
         return hookTrustLabel(nil)
     }
 
-    @objc private func checkCodexHooks() { refreshCodexHooks(force: true) }
+    @objc private func checkCodexHooks() {
+        guard !showHookCheckResult else { return }
+        showHookCheckResult = true
+        if hookReport?.isVisible == true { hookReport?.close() }
+        banner.show(.checkingHooks, title: checkingHooksTitle,
+                    detail: label("正在读取任务完成通知和审批请求的授权状态。", "Reading trust for task notifications and approval requests."))
+        if let row = codexHookMenuItem { updateAgentMenuItem(row, agent: .codex) }
+        refreshCodexHooks(force: true)
+    }
 
-    private func refreshCodexHooks(force: Bool = false) {
+    private func readHookStatus() async -> CodexHookStatus? {
+        guard let result = try? await runCodexCommand("codex-hook-status", app: installation.codexApp, script: installation.host),
+              result.exitCode == 0 else { return nil }
+        return try? JSONDecoder().decode(CodexHookStatus.self, from: result.output)
+    }
+
+    private func refreshCodexHooks(force: Bool = false, read: (@MainActor () async -> CodexHookStatus?)? = nil) {
+        // A user click joins the in-flight menu refresh and still gets a visible result.
         guard codexHookCheck == nil, force || Date().timeIntervalSince(lastCodexHookCheck) >= 3 else { return }
         lastCodexHookCheck = Date()
-        let app = installation.codexApp
         codexHookCheck = Task {
-            if let result = try? await runCodexCommand("codex-hook-status", app: app, script: installation.host),
-               result.exitCode == 0 {
-                codexHookStatus = try? JSONDecoder().decode(CodexHookStatus.self, from: result.output)
-            } else { codexHookStatus = nil }
+            codexHookStatus = await (read ?? readHookStatus)()
             codexHookCheck = nil
-            notifyHookReviewIfNeeded()
+            if showHookCheckResult {
+                showHookCheckResult = false
+                banner.hide(.checkingHooks)
+                showHookInstructions()
+            } else {
+                notifyHookReviewIfNeeded()
+            }
             if let row = codexHookMenuItem { updateAgentMenuItem(row, agent: .codex) }
             redraw()
         }
-        if let row = codexHookMenuItem { updateAgentMenuItem(row, agent: .codex) }
     }
 
     private var hooksNeedReview: Bool {
-        guard inbox?.agentIntegrations?["codex"] == "enabled", let status = codexHookStatus else { return false }
+        guard hookIntegration == .enabled, let status = codexHookStatus else { return false }
         return status.stop.needsReview || status.permissionRequest.needsReview
     }
 
     private var hookReviewTitle: String {
-        label("Codex Hooks 需要审核信任", "Codex hooks require trust review")
+        label("请在 Codex 中审核 Hooks", "Review hooks in Codex")
     }
 
     private var hookReviewDetail: String {
-        label("在 Codex 的「设置 → Hooks」或 CLI /hooks 中审核 AgentReminder 的 Stop 和 PermissionRequest。可从铃铛查看信任状态。",
-              "Review AgentReminder’s Stop and PermissionRequest in Codex Settings → Hooks or CLI /hooks. Check their status in the bell menu.")
+        label("打开 Codex「设置 → Hooks」或在 CLI 输入 /hooks。找到命令中含 agentreminder.js 的待审核项，核对后只信任你认可的命令。",
+              "Open Codex Settings → Hooks or enter /hooks in the CLI. Look for pending commands containing agentreminder.js. Review each command and trust only those you recognize.")
+    }
+
+    private var hookNextSteps: String {
+        if hookIntegration == .disabled {
+            return label("本机接入已停用。要恢复接收，请选择「启用本机接入」。",
+                         "Local integration is off. Choose Enable local integration to resume receiving events.")
+        }
+        var steps: [String] = []
+        let states = [codexHookStatus?.stop, codexHookStatus?.permissionRequest]
+        if hookIntegration == .unconfigured || states.contains(.missing) {
+            steps.append(label("选择「启用本机接入」补齐配置，再到 Codex 审核。", "Choose Enable local integration to configure missing hooks, then review them in Codex."))
+        }
+        if states.contains(.disabled) {
+            steps.append(label("在 Codex「设置 → Hooks」或 CLI /hooks 中启用已停用的项目。", "Enable disabled entries in Codex Settings → Hooks or CLI /hooks."))
+        }
+        if states.contains(where: { $0?.needsReview == true }) { steps.append(hookReviewDetail) }
+        if codexHookStatus == nil || states.contains(.unavailable) {
+            steps.append(label("无法读取完整状态。请确认 Codex 可用，也可在「设置 → Hooks」或 CLI /hooks 中查看。", "Could not read all trust settings. Check that Codex is available, or inspect Settings → Hooks or CLI /hooks."))
+        }
+        if hookIntegration == .unavailable || hookIntegration == .notInstalled {
+            steps.append(label("请检查铃铛中的本机服务状态。", "Check local service status in the bell."))
+        }
+        if steps.isEmpty { return label("两项均已信任，无需操作。", "Both hooks are trusted. No action is needed.") }
+        steps.append(label("处理后点「重新检查」。检查只读取状态，不会自动授权。", "Choose Recheck when done. Checking only reads the status and never grants trust."))
+        return steps.joined(separator: "\n")
     }
 
     @objc private func showHookInstructions() {
-        guard hooksNeedReview else { return }
+        if codexHookStatus == nil && codexHookCheck != nil {
+            checkCodexHooks()
+            return
+        }
         banner.hide(.hooks)
-        showAlert(hookReviewTitle, hookReviewDetail)
+        if hooksNeedReview { showCodexHookReviewOnInstall = false }
+        let alert = NSAlert()
+        alert.messageText = "Codex Hooks · " + codexHookSummary()
+        let status = [hookCompletionStatus, hookApprovalStatus, hookSource].compactMap { $0 }.joined(separator: "\n")
+        let localState = hookIntegration == .unconfigured ? hookTrustLabel(.missing) : integrationStatusLabel(hookIntegration)
+        let context = label("本机接入", "Local integration") + " · " + localState
+        alert.informativeText = [context + "\n" + status, hookNextSteps,
+            label("桌面双端审批的连接状态与 Hooks 信任状态相互独立。", "Desktop approval connectivity and hook trust are checked separately.")].joined(separator: "\n\n")
+        alert.addButton(withTitle: label("好", "OK"))
+        alert.addButton(withTitle: label("重新检查", "Recheck"))
+        hookReport?.close()
+        InformationWindow.show(alert) { [weak self] in self?.checkCodexHooks() }
+        hookReport = alert.window
     }
 
     // The hook check and the first daemon response may arrive in either order.

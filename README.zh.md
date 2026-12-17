@@ -118,7 +118,7 @@ Codex 桌面端移到其他文件夹后，铃铛会从正在运行的应用和 m
 
 | Agent | 安装后要做什么 |
 | --- | --- |
-| Codex Hooks | 安装或更新后，Codex Hooks 待审核时会短暂显示横幅。审核完成前，铃铛菜单保留提醒，可继续检查更新。关闭提醒不会授予信任。在桌面端「设置 → Hooks」或 CLI `/hooks` 审核并信任 AgentReminder 的 `PermissionRequest` 和 `Stop`。在 **本地 Agent 接入 → Codex Hooks** 可分别查看两个 hook 的信任状态，也可立即重新检查。 |
+| Codex Hooks | 安装或更新后，若铃铛提示待审核，请打开 **本地 Agent 接入 → Codex Hooks → 查看状态与操作步骤**。启用本机接入、连接桌面双端审批都不会授予 Hooks 信任。到 Codex **设置 → Hooks** 或 CLI `/hooks`，核对命令中含 `agentreminder.js` 的任务完成通知（`Stop`）和审批请求（`PermissionRequest`），只信任你认可的命令。回到结果窗口点 **重新检查**。状态未变或读取失败也会显示结果，检查不会阻塞铃铛或自动授权。 |
 | Codex 桌面端 | 从铃铛选择 **本地 Agent 接入 → Codex 双端审批（桌面端）→ 启用**，再选择「现在重启」或「稍后重开」。 |
 | Claude Code CLI | 开启新的 `claude` 会话。支持 `AskUserQuestion`，2.1.76 及更新版本还支持 `Elicitation`。 |
 | dsh | 在 profile 中安装 Claude Code hooks 桥接，合并 Cordis 示例，并将 `configPath` 指向 `~/.agentreminder/dsh-hooks.json` 的绝对路径。 [Cordis 配置示例](integrations/dsh/cordis.patch.yml) |

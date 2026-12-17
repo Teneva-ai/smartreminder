@@ -30,9 +30,13 @@ A blue outline marks a press. Release middle promptly on the same card to approv
 
 If even a test is missing, check the service, connection and pairing. If the bell receives it but the board does not, reconnect USB and send a targeted test from the setup guide. Press once to wake a dark screen.
 
-After installation or an update, a brief banner flags Codex hooks that need review. The bell keeps a reminder while review is pending. You can still check for updates. Closing the reminder leaves trust unchanged.
+After installation or an update, a brief banner and a bell entry flag pending Codex hook reviews. The menu remains usable. A local integration can be enabled and desktop approvals connected while Codex still requires trust.
 
-If tests work but real tasks are silent, check Local agent integrations. Review AgentReminder’s PermissionRequest and Stop in Codex Settings → Hooks or CLI /hooks. Reopen ChatGPT after configuring desktop approvals. Reopen Claude Code or WorkBuddy after setup. WorkBuddy command approvals stay on the Mac. dsh also needs the hooks bridge.
+1. Open Local agent integrations → Codex Hooks → View status and next steps. Stop sends task notifications. PermissionRequest handles approval requests.
+2. Open Codex Settings → Hooks or enter /hooks in the CLI. Check the pending commands containing agentreminder.js. Trust only commands you recognize.
+3. Choose Recheck in the window or Recheck hook trust in the menu. A result appears even when unchanged. This check never grants trust. If a hook is missing, choose Enable local integration. If Codex disabled it, enable it in Codex. If the check fails, confirm Codex is available and retry.
+
+If tests work but real tasks are silent, check Local agent integrations. Reopen ChatGPT after configuring desktop approvals. Reopen Claude Code or WorkBuddy after setup. WorkBuddy command approvals stay on the Mac. dsh also needs the hooks bridge.
 
 Previously granted operations may proceed directly. Read each request before deciding. When unsure, continue on the computer. The first valid decision wins. Reading a card never grants permission.
 

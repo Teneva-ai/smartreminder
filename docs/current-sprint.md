@@ -4,6 +4,8 @@
 
 Codex hook trust and incoming Hub requests now use a brief in-app banner and a persistent menu entry. Opening an informational window leaves the bell usable. A manual update check during an automatic fetch displays the shared result. A paired board waiting for reconnection no longer gets a new pairing prompt in the upgrade summary.
 
+The Codex Hooks submenu separates the local switch from trust for task notifications and approval requests. Manual checks show progress and a modeless report even when joining a background check or receiving the same result. English and Chinese AppKit tests covered both pending hooks, a retry from the report, successful review, missing or disabled hooks and a failed read.
+
 English and Chinese AppKit tests exercised the upgrade sequence with the hook instructions and summary left open. They verified one fetch, visible update feedback and no modal window. The new behavior has not yet been tested through a live upgrade on a locked Mac.
 
 ## SmartReminder 0.6.6 build 53 · Released

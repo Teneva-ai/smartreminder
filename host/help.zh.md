@@ -30,9 +30,13 @@ Wi-Fi 可以跳过。用 USB 接好设备，在对应设备的「备用 Wi-Fi �
 
 测试通知都没有时，先检查本机服务，再核对设备连接、配对和屏幕。铃铛收到而设备没收到时，接回 USB，在向导里向这台设备发送测试通知。屏幕熄灭时先按一次唤醒。
 
-安装或更新后，Codex Hooks 待审核时会短暂显示横幅。审核完成前，铃铛菜单保留提醒，可继续检查更新。关闭提醒不会授予信任。
+安装或更新后，若 Codex Hooks 需要审核，会短暂显示横幅，铃铛菜单保留提醒，仍可正常操作。本机接入已启用、桌面双端审批已连接时，Codex 仍可能要求单独审核 Hooks。
 
-测试正常但真实任务没提醒时，查看「本地 Agent 接入」。Codex 在「设置 → Hooks」或 CLI 的 /hooks 中审核 AgentReminder 的 PermissionRequest 和 Stop。桌面双端审批配置后要重开 ChatGPT。Claude Code 和 WorkBuddy 也要重新打开，WorkBuddy 命令审批仍在电脑确认。dsh 还需配置 hooks 桥接。
+1. 打开「本地 Agent 接入 → Codex Hooks → 查看状态与操作步骤」。Stop 用于任务完成通知，PermissionRequest 用于审批请求。
+2. 打开 Codex「设置 → Hooks」或在 CLI 输入 /hooks。找到命令中含 agentreminder.js 的待审核项，核对后只信任你认可的命令。
+3. 在窗口中点「重新检查」，也可以从菜单点「重新检查信任状态」。状态未变也会显示结果，检查不会自动授权。缺少配置时选「启用本机接入」。若已在 Codex 停用，请到 Codex 启用。读取失败时，确认 Codex 可用后重试。
+
+测试正常但真实任务没提醒时，查看「本地 Agent 接入」。桌面双端审批配置后要重开 ChatGPT。Claude Code 和 WorkBuddy 也要重新打开，WorkBuddy 命令审批仍在电脑确认。dsh 还需配置 hooks 桥接。
 
 已授权的操作可能直接执行。遇到审批先核对请求内容，不确定时选「回电脑」。多台设备只接受第一个有效决定。通知已读不会批准操作。
 

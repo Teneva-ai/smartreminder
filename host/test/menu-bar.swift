@@ -176,6 +176,56 @@ extension MenuBar {
         precondition(InformationWindow.open.count == 1 && !info.window.isVisible)
         InformationWindow.open[0].alert.buttons[0].performClick(nil)
         precondition(InformationWindow.open.isEmpty && NSApp.modalWindow == nil)
+        // The local switch can be on while both Codex permissions are pending.
+        let pendingTrust = CodexHookStatus(source: "desktop", stop: .untrusted, permissionRequest: .untrusted)
+        codexHookStatus = pendingTrust
+        try render([])
+        let hooks = codexHookMenuItem!.submenu!
+        precondition(hooks.items.first?.action == #selector(showHookInstructions))
+        precondition(hooks.item(withTitle: label("启用本机接入", "Enable local integration"))?.state == .on)
+        precondition(hooks.item(withTag: 1)!.title.contains(label("任务完成通知", "Task notifications")))
+        precondition(hooks.item(withTag: 2)!.title.contains(label("审批请求", "Approval requests")))
+        precondition(hooks.item(withTag: 3)!.title.contains(label("桌面端", "Desktop")))
+        let recheck = hooks.items.first { $0.action == #selector(checkCodexHooks) }!
+        func awaitHookResult() -> NSAlert {
+            let deadline = Date().addingTimeInterval(3)
+            while codexHookCheck != nil && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            }
+            precondition(codexHookCheck == nil && !showHookCheckResult && banner.topic != .checkingHooks)
+            precondition(NSApp.modalWindow == nil && InformationWindow.open.count == 1)
+            precondition(InformationWindow.open[0].alert.window.isVisible)
+            return InformationWindow.open[0].alert
+        }
+        var reads = 0
+        refreshCodexHooks(force: true) { reads += 1; return pendingTrust }
+        precondition(NSApp.sendAction(recheck.action!, to: recheck.target, from: recheck))
+        precondition(banner.topic == .checkingHooks && !recheck.isEnabled)
+        checkCodexHooks()
+        let unchanged = awaitHookResult()
+        precondition(reads == 1 && hooksNeedReview)
+        precondition(unchanged.messageText.contains(label("请在 Codex 中审核", "Review in Codex")))
+        for term in ["Stop", "PermissionRequest", "agentreminder.js", "/hooks", label("不会自动授权", "never grants trust")] {
+            precondition(unchanged.informativeText.contains(term))
+        }
+        // The report's own button can recheck without revisiting the nested menu.
+        refreshCodexHooks(force: true) { CodexHookStatus(source: "cli", stop: .trusted, permissionRequest: .trusted) }
+        unchanged.buttons[1].performClick(nil)
+        let success = awaitHookResult()
+        precondition(!hooksNeedReview && success.messageText.contains(label("两项均已信任", "Both hooks trusted")))
+        precondition(success.informativeText.contains("CLI") && success.informativeText.contains(label("无需操作", "No action")))
+        precondition(!menu.items.contains { $0.action == #selector(showHookInstructions) })
+        success.buttons[0].performClick(nil)
+        // A failed read clears stale trusted state. The fixture has no Node executable.
+        checkCodexHooks()
+        let failure = awaitHookResult()
+        precondition(failure.informativeText.contains(label("无法读取完整状态", "Could not read all trust settings")))
+        precondition(codexHookStatus == nil && hookSource == nil)
+        failure.buttons[0].performClick(nil)
+        codexHookStatus = CodexHookStatus(source: "cli", stop: .missing, permissionRequest: .disabled)
+        precondition(codexHookSummary() == label("未配置", "Not configured"))
+        precondition(hookNextSteps.contains(label("启用本机接入", "Enable local integration")))
+        precondition(hookNextSteps.contains(label("已停用的项目", "disabled entries")))
         codexHookStatus = CodexHookStatus(source: "cli", stop: .untrusted, permissionRequest: .trusted)
         notifyHookReviewIfNeeded()
         precondition(banner.panel == nil && hooksNeedReview)
