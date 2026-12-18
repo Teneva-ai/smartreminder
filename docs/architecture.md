@@ -83,6 +83,14 @@ A local firmware check compares each board with the bundled image without downlo
 
 Both builds use the same screen actions and labels. On Waveshare 0.3.36 the PWR short press is middle, BOOT/− is left and + is right. The raw touch controls use the same geometry as the rotated LVGL labels. Swiping the text scrolls the body. Sliding away from a held recording control or losing the touch report cancels the attempt. The Waveshare ES7210 and Passport ES8311 supply the same audio stream format.
 
+## Saved Wi-Fi networks
+
+On a verified USB attachment, compare the current Mac SSID with the last sync for that board. Offer a changed network in the bell only when the board needs a Wi-Fi service link. The daemon associates the offer with the original USB connection. The bell queues offers behind approvals and updates and presents one board at a time. A stale offer cannot start a Keychain request or save through another transport.
+
+After USB pairing, the Mac can supply credentials over paired USB or encrypted Bluetooth. The board tests a candidate in RAM before writing one of four local NVS slots. The radio switch controls when testing and automatic selection may run. The board accepts its old single profile after an upgrade. Wi-Fi credentials in board flash remain unencrypted. Unpairing on the Mac preserves these records.
+
+An assigned address and an authenticated SmartReminder connection are independent states. The board listens on the LAN and the paired Mac dials it, following fresh address hints from paired links. Neither a public connectivity test nor Hub access is required. BLE stays first for delivery. See [Wi-Fi verification and roaming](protocol.md#wi-fi-verification-and-roaming).
+
 ## Device notification history
 
 The Mac menu keeps the latest message per conversation. A separate in-memory window keeps the ten most recent notification UUIDs for Passport 0.3.48+ and Waveshare 0.3.36+. A message in both views shares one read flag. Reading an older turn cannot mark a newer turn read. The board keeps its own ten cards in RAM, newest first by receipt time and sequence. The [device protocol](protocol.md) describes silent replay, read synchronization and dismissal.

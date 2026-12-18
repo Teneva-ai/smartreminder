@@ -3,6 +3,10 @@
 extension WifiSettingsController {
     func verifyCompletion() {
         let id = "00112233ABCD"
+        precondition(wifiSummary([:]) == nil)
+        precondition(wifiSummary(["profiles": 2, "connected": true, "service": true]) == text("Wi-Fi 服务在线 · 已保存 2/4", "Wi-Fi linked to Mac · 2/4 saved"))
+        precondition(wifiSummary(["profiles": 1, "connected": true, "service": false]) == text("已连接 Wi-Fi，等待服务 · 已保存 1/4", "Wi-Fi joined, waiting for Mac · 1/4 saved"))
+        precondition(wifiSummary(["profiles": 4, "enabled": false, "checking": true])?.contains(text("重启", "restarting")) == true)
         selectDevice(id, optionalBackup: true, manualPairing: false, deviceSync: true)
         func request(_ current: String, edited: Set<String> = [], enterprise: Bool = false,
                      background: Bool = false) -> Bool {

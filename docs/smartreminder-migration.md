@@ -2,7 +2,7 @@
 
 [简体中文](smartreminder-migration.zh.md) · [Merge and release checklist](release-checklist.md)
 
-The 0.6.9 candidate (build 56) bundles AI Passport 0.3.54 and Waveshare 0.3.40. A Mac update preserves the installation, settings and pairing state. Firmware always needs a separate confirmation.
+The 0.6.10 candidate (build 57) bundles AI Passport 0.3.55 and Waveshare 0.3.41. A Mac update preserves the installation, settings and pairing state. Firmware always needs a separate confirmation.
 
 ## GitHub Actions
 
@@ -28,7 +28,7 @@ Update the host version, build, board versions, bilingual summaries, guides and 
 3. On a trusted release Mac, check out the reviewed commit. Run `python3 host/tools/release-package.py` and compare the resulting archive with the draft. Ship `SmartReminder-X.Y.Z-<digest-prefix>.tar` and the two SmartReminder firmware ZIPs. Keep the byte-identical `AgentReminder-X.Y.Z-<digest-prefix>.tar` alias and its original entry in `release-package.sha256` for older GitHub clients. Verify both tar names in SHA256SUMS. Restore the complete previous dist/update-site from a trusted archive before rebuilding. Keep previous chunks and repair files for in-flight installs. Check that no credentials or private builds are present.
 4. Run `node host/tools/update-site.mjs <full-commit-sha>`. It checks tar members against Git and reads the publisher’s local Ed25519 key at `~/.config/teneva/smartreminder-update.pem`. Keep the key and Cloudflare credentials outside GitHub. Back up the key offline. Rotate through a client release trusted by the existing key first.
 5. With release authorization, deploy the whole directory using `wrangler pages deploy dist/update-site --project-name smartreminder-updates --branch main`. Verify the live signed feed and installation paths, then publish the checked GitHub draft at the same commit. Roll back Pages if validation fails. Installed clients reject downgrades.
-6. **Verify public release** checks a published stable release anonymously. Rerun manually from main or run `node host/tools/verify-published.mjs v0.6.9` for the active tag. It verifies the public checksums, tar, both ZIP downloads, signed metadata, exact commit, installer, ordered chunks and current and legacy repair files. Recheck the real menu after rollout.
+6. **Verify public release** checks a published stable release anonymously. Rerun manually from main or run `node host/tools/verify-published.mjs v0.6.10` for the active tag. It verifies the public checksums, tar, both ZIP downloads, signed metadata, exact commit, installer, ordered chunks and current and legacy repair files. Recheck the real menu after rollout.
 
 ## Compatibility contract
 

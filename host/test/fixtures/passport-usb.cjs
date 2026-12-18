@@ -67,6 +67,8 @@ wifi.createSetupProfiles = () => ({
   clear() { record('clear'); }, remember() {},
   prepare(_id, _options, stored) {
     record(stored.ssid || 'fresh');
+    if (fs.existsSync(root + '/changed')) return { phase: 'ready', currentSSID: 'New24',
+      config: { ssid: 'New24', pass: 'test-password' } };
     if (fs.existsSync(root + '/missing')) return { phase: 'credentials-required' };
     return { phase: 'ready', config: { ssid: 'Test24', pass: 'test-password' } };
   },

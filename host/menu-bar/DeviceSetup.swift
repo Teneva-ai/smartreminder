@@ -30,6 +30,31 @@ struct WirelessBoardStatus: Decodable {
     let bluetoothState: String
     let wifiSaved: Bool
     var wifiSupported: Bool? = nil
+    var wifiProfiles: Int? = nil
+    var wifiConnected: Bool? = nil
+    var wifiService: Bool? = nil
+    var wifiChecking: Bool? = nil
+    var wifiEnabled: Bool? = nil
+
+    func wifiSummary(english: Bool) -> String? {
+        guard let count = wifiProfiles, (0...4).contains(count), needsPairing != true else { return nil }
+        let state: String
+        if wifiEnabled == false {
+            if wifiChecking == true {
+                return english ? "Turn on Wi-Fi to verify the pending network before restarting." : "网络已暂存，请在重启前打开 Wi-Fi 验证。"
+            }
+            state = english ? "Wi-Fi off" : "Wi-Fi 已关闭"
+        } else if wifiChecking == true {
+            state = english ? "Testing Wi-Fi" : "正在验证 Wi-Fi"
+        } else if wifiService == true {
+            state = english ? "Wi-Fi linked to Mac" : "Wi-Fi 已连到本机服务"
+        } else if wifiConnected == true {
+            state = english ? "Wi-Fi joined, waiting for Mac" : "已连接 Wi-Fi，等待本机服务"
+        } else {
+            state = english ? "Wi-Fi disconnected" : "Wi-Fi 未连接"
+        }
+        return state + (english ? " · \(count)/4 saved" : " · 已保存 \(count)/4")
+    }
     var usbUpdateSupported: Bool? = nil
     var legacyUpgrade: String? = nil
     var offersLegacyUpgrade: Bool {
@@ -91,7 +116,7 @@ enum FirmwareBoard: String, CaseIterable {
     var version: String {
         let versions = Bundle.main.object(forInfoDictionaryKey: "AgentReminderFirmwareVersions") as? [String: String]
         // Standalone Swift tools and tests run without the menu's Info.plist.
-        return versions?[rawValue] ?? (self == .waveshare ? "0.3.40" : "0.3.54")
+        return versions?[rawValue] ?? (self == .waveshare ? "0.3.41" : "0.3.55")
     }
     var folder: String { self == .waveshare ? rawValue : "folotoy-ai-passport" }
     var files: [String] {
@@ -165,6 +190,7 @@ struct FirmwarePackage {
 }
 
 struct SetupDevice: Decodable {
+    var wifiOffer: String? = nil
     let id: String
     let board: String
     let fw: String?
@@ -506,6 +532,8 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
                 message = pairedBoard?.bluetooth == true
                     ? text("可发送测试通知。蓝牙连上后再拔线。", "Send a test notification. Unplug once Bluetooth connects.")
                     : text("请保持 USB 连接，可发送测试通知。", "Keep USB connected to send a test notification.")
+            } else if let summary = pairedBoard?.wifiSummary(english: english), !offerBackup || pairedBoard?.wifiChecking == true {
+                message = summary + "\n" + message
             } else if offerBackup {
                 message = text("蓝牙连上后就可以拔线。备用 Wi-Fi 尚未配置，可现在设置，也可稍后在铃铛菜单设置。",
                                "Unplug once Bluetooth connects. You can set up backup Wi-Fi now or later in the bell menu.")

@@ -463,6 +463,20 @@ test('setup shows USB confirmation, retry and pairing without exporting private 
   link.verifiedKey = key;
   assert.equal(status(link)[0].phase, 'syncing');
   assert.equal(status()[0].phase, 'paired');
+  link.wifiOffer = 'test-offer';
+  assert.equal(status()[0].wifiOffer, 'test-offer');
+  link.info.wifiStatus = { enabled: false };
+  assert.equal(status()[0].wifiOffer, undefined);
+  link.info.wifiStatus = { enabled: true };
+  assert.equal(status()[0].wifiOffer, undefined);
+  link.wifiOffer = 'second-offer';
+  link.info.wifiStatus = { service: true };
+  assert.equal(status()[0].wifiOffer, undefined);
+  link.info.wifiStatus = {};
+  assert.equal(status()[0].wifiOffer, undefined);
+  link.wifiOffer = 'third-offer';
+  link.verifiedKey = 'invalid';
+  assert.equal(status()[0].wifiOffer, undefined);
   link.close();
   assert.deepEqual(status(), []);
 });
@@ -690,4 +704,69 @@ test('independent Wi-Fi remains available with BLE and stops only on explicit Of
   ble.link.close();
   manager.tick();
   assert.equal(sockets[1].destroyed, false);
+});
+
+test('network verification is negotiated per link and only a matching success marks it saved', async t => {
+  const hub = new Hub({ pairedDevices: [{ id, key }] });
+  const usb = board(hub), ble = board(hub, 'ble', id, id);
+  t.after(() => { usb.link.close(); ble.link.close(); });
+  ble.link.verifiedKey = key;
+  for (const { link, sent } of [usb, ble]) {
+    Object.assign(link.info, { wifiSync: 1, wifiVerify: 1, ble: 1, wifiStatus: { configured: false } });
+    // A lost reply leaves the outcome unknown. Never retransmit credentials
+    // automatically or let a late success complete a subsequent manual retry.
+    const count = sent.length;
+    const timeout = await provision(link, { ssid: 'missing', pass: 'test-only' }, 5);
+    assert.deepEqual(timeout, { ok: false, error: 'wifi-sync-timeout' });
+    assert.equal(sent.length, count + 1);
+    const previous = sent.at(-1).id;
+    assert.equal(link.wifiResult, undefined);
+    for (const error of ['wifi-verify-failed', 'wifi-deferred', 'wifi-sync-in-progress', 'private detail', null]) {
+      const pending = provision(link, { ssid: 'fixture', pass: 'test-only' });
+      const command = sent.at(-1);
+      assert.equal(command.verify, 1);
+      assert.notEqual(command.id, previous);
+      hub.onMessage(link, { t: 'wifi-result', id: previous, ok: true });
+      assert.equal(link.info.wifiStatus.configured, false);
+      hub.onMessage(link, { t: 'wifi-result', id: command.id, ok: !error, error });
+      assert.deepEqual(await pending, error
+        ? { ok: false, error: error === 'private detail' ? 'wifi-save-failed' : error }
+        : { ok: true });
+      assert.equal(link.info.wifiStatus.configured, !error);
+    }
+  }
+});
+
+test('roaming follows a paired BLE IP and only counts a live authenticated service even when BLE wins', t => {
+  const device = { id, key, wifiHost: 'agentreminder-aabbccddeeff.local', wifiAddress: '192.0.2.1' };
+  const hub = new Hub({ pairedDevices: [device] });
+  const ble = board(hub, 'ble', id, id);
+  Object.assign(ble.link.info, { wifiSync: 1, wifiVerify: 1 });
+  const pong = ip => hub.onMessage(ble.link, { t: 'pong', wifiStatus: { connected: true, enabled: true,
+    configured: true, profiles: 3, checking: false, service: true, ip, ssid: 'redact', pass: 'redact' } });
+  pong('192.0.2.2');
+  const dialed = [];
+  const manager = startPairedWifi(hub, Link, () => {}, ({ host }) => { dialed.push(host); return new net.Socket(); });
+  t.after(() => { manager.stop(); ble.link.close(); });
+  assert.deepEqual(dialed, ['192.0.2.1']);
+  ble.link.verifiedKey = key;
+  manager.tick();
+  pong('192.0.2.3');
+  manager.tick();
+  assert.deepEqual(dialed, ['192.0.2.1', '192.0.2.2', '192.0.2.3']);
+  assert.equal(device.wifiAddress, '192.0.2.1');
+  assert(!JSON.stringify(ble.link.info.wifiStatus).includes('redact'));
+  const status = () => hub.passportStatus()[0];
+  assert.equal(status().wifiProfiles, 3);
+  assert.equal(status().wifiConnected, true);
+  assert.equal(status().wifiService, false);
+  const lan = board(hub, 'wifi', id, id);
+  assert.equal(status().transport, 'ble');
+  assert.equal(status().wifiService, true);
+  lan.link.lastSeen -= 45000;
+  assert.equal(status().wifiService, false);
+  lan.link.close();
+  assert.equal(status().wifiService, false);
+  hub.onMessage(ble.link, { t: 'pong', wifiStatus: { profiles: 99, service: true } });
+  assert.equal(status().wifiProfiles, undefined);
 });

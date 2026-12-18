@@ -30,7 +30,7 @@ const voice = require('./codex-voice');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.6.9';
+const VERSION = '0.6.10';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const PASSPORT_BOARD = 'folotoy-passport';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
@@ -268,6 +268,7 @@ class Hub {
         link.verifiedKey = undefined;
         link.pairNonce = undefined;
         link.info.usbPairVerified = false;
+        delete link.wifiOffer;
       } else link.close('unpaired');
     }
     this.cancelUnreachableApprovals('device-disconnected');
@@ -287,6 +288,19 @@ class Hub {
   usbPaired(link, device = this.pairings().get(link.info?.id)) {
     return link.kind === 'usb' && link.ready && !link.closed && !!device?.key &&
       link.info.id === device.id && link.verifiedKey === device.key;
+  }
+  activeWifiOffer(link, device) {
+    if (!link?.wifiOffer) return;
+    const radio = link.info.wifiStatus;
+    const links = this.connectedLinks();
+    if (!this.usbPaired(link, device) || radio?.enabled === false || radio?.service ||
+        links.some(other => other.kind === 'wifi' && other.pairedDeviceId === device.id &&
+          other.info.id === device.id && Date.now() - other.lastSeen < 40000)) {
+      delete link.wifiOffer;
+      return;
+    }
+    if (radio?.checking || links.filter(other => other.kind === 'usb' && other.info.id === device.id).length !== 1) return;
+    return link.wifiOffer;
   }
   readyLinks() {
     const paired = this.pairings();
@@ -344,6 +358,9 @@ class Hub {
       else if (models.size || !device.wifiHost) board = 'unknown';
       const configured = [usb, active].map(link => link?.info.wifiStatus?.configured)
         .find(value => typeof value === 'boolean');
+      const radio = (usb && this.usbPaired(usb, device) ? usb : active)?.info.wifiStatus;
+      const wifiService = connected.some(link => link.kind === 'wifi' && link.pairedDeviceId === device.id &&
+        link.info.id === device.id && Date.now() - link.lastSeen < 40000);
       const battery = {};
       if (active) updateBattery(battery, active.info);
       const legacyUpgrade = board === PASSPORT_BOARD && usb && this.legacyPassportUpgrade(usb);
@@ -359,6 +376,10 @@ class Hub {
         bluetooth: !!device.key && device.bluetooth !== false,
         bluetoothState: active?.info.bluetooth_enabled === false ? 'board-off' :
           bluetoothStates.find(state => state.id === device.id)?.state || 'unavailable',
+        ...(Number.isInteger(radio?.profiles) && radio.profiles >= 0 && radio.profiles <= 4 ? {
+          wifiProfiles: radio.profiles, wifiService: radio.connected === true && wifiService,
+          wifiConnected: radio.connected === true, wifiEnabled: radio.enabled === true,
+          wifiChecking: radio.checking === true } : {}),
         wifiSaved: configured ?? !!device.wifiSetup };
     });
   }
@@ -367,8 +388,10 @@ class Hub {
     return this.connectedLinks().filter(l => l.kind === 'usb' && validDeviceId(l.info.id)).map(link => {
       const { id, board, fw } = link.info;
       const paired = devices.has(id) && (!(link.info.wifi === 1 || devices.get(id).wifiHost) || this.usbPaired(link, devices.get(id)));
+      const wifiOffer = this.activeWifiOffer(link, devices.get(id));
       return { id, board: [WAVE_BOARD, PASSPORT_BOARD].includes(board) ? board : 'unknown',
         ...(validFirmwareVersion(fw) ? { fw } : {}),
+        ...(wifiOffer ? { wifiOffer } : {}),
         phase: paired ? (busy === link ? 'syncing' : 'paired') :
           busy === link ? 'confirm' : prompted.has(link) ? 'retry' : 'waiting' };
     });
@@ -464,6 +487,7 @@ class Hub {
             link.info.notificationHistory = msg.notificationHistory;
             link.info.notificationHistoryById = msg.notificationHistoryById === true;
             link.info.wifiSync = msg.wifiSync;
+            link.info.wifiVerify = msg.wifiVerify;
             link.info.bluetooth_enabled = msg.bluetooth_enabled;
             link.info.voiceSessions = msg.voiceSessions;
             link.info.voiceStream = msg.voiceStream;
@@ -535,6 +559,8 @@ class Hub {
         if (msg.wifiStatus) {
           const state = msg.wifiStatus;
           link.info.wifiStatus = { connected: state.connected === true,
+            ...(link.info.wifiVerify === 1 && Number.isInteger(state.profiles) && state.profiles >= 0 && state.profiles <= 4
+              ? { profiles: state.profiles, checking: state.checking === true, service: state.connected === true && state.service === true } : {}),
             ...(typeof state.enabled === 'boolean' ? { enabled: state.enabled } : {}),
             ...(typeof state.configured === 'boolean' ? { configured: state.configured, standby: state.standby === true } : {}), auth: state.auth === 'wpa2-enterprise' ? state.auth : 'personal', reason: state.connected === true ? 0 : Number.isInteger(state.reason) ? state.reason : 0,
             ...(state.auth === 'wpa2-enterprise' ? { pinMatched: state.pinMatched === true, pinRejected: state.pinRejected === true,
@@ -984,7 +1010,14 @@ function runDaemon() {
   const wifiProfiles = wifi.createSetupProfiles();
   const pairedUsb = (link, device) => hub.usbPaired(link, device) &&
     hub.connectedLinks().includes(link) && hub.pairings().get(device.id)?.key === device.key;
+  async function provisionNetwork(link, credentials) {
+    const result = await wifi.provision(link, credentials);
+    if (result.ok) delete link.wifiOffer;
+    if (result.error === 'wifi-verify-failed') wifiProfiles.clear(link.info.id);
+    return result;
+  }
   const usbWifiSetup = wifi.createUsbSetup({
+    send: provisionNetwork,
     prepare: async (...args) => {
       const result = await wifiProfiles.prepare(...args);
       log('Wi-Fi detection', args[0], result.phase);
@@ -992,8 +1025,9 @@ function runDaemon() {
       return result;
     },
     current: (link, device) => canProvision(link, device),
-    connected: id => hub.readyLinks().some(link => link.pairedDeviceId === id &&
-      (link.kind === 'wifi' || (link.kind === 'ble' && link.info.wifiStatus?.configured === true)) &&
+    connected: id => hub.connectedLinks().some(link => link.pairedDeviceId === id && link.info.id === id &&
+      (link.kind === 'wifi' || (link.kind === 'ble' && (link.info.wifiVerify === 1
+        ? link.info.wifiStatus?.service === true : link.info.wifiSync !== 1 && link.info.wifiStatus?.configured === true))) &&
       Date.now() - link.lastSeen < 20000),
     saved: (id, credentials) => {
       const device = hub.pairings().get(id);
@@ -1017,6 +1051,8 @@ function runDaemon() {
   }
   const canProvision = (link, device) => pairedUsb(link, device) ||
     (wifi.pairedBle(link, device) && hub.pairings().get(device.id)?.key === device.key && hub.connectedLinks().includes(link));
+  const offerCurrent = (body, link, device) => body.wifiOffer === undefined ||
+    (typeof body.wifiOffer === 'string' && body.wifiOffer === hub.activeWifiOffer(link, device));
 
   hub.onWifiSync = async (link, id) => {
     const device = hub.pairings().get(link.info.id);
@@ -1031,6 +1067,8 @@ function runDaemon() {
     const result = await usbWifiSetup.sync(link, device, 'board');
     if (!canProvision(link, device)) return;
     if (result.unchanged) return reply('busy');
+    if (result.error === 'wifi-deferred') return reply('deferred');
+    if (result.error === 'wifi-sync-in-progress') return reply('busy');
     if (!result.ok) wifiSetupNotice = { id: crypto.randomUUID(), deviceId: device.id, reason: result.error,
       requested: true, expires: Date.now() + 45000 };
     reply(result.ok ? 'saved' : 'check-mac');
@@ -1363,6 +1401,7 @@ function runDaemon() {
         if (!device) return reply(409, { error: 'pair-first' });
         const attached = provisioningLink(device);
         if (attached && !canProvision(attached, device)) return reply(409, { error: 'pair-first' });
+        if (!offerCurrent(body, attached, device)) return reply(409, { error: 'wifi-offer-expired' });
         if (wifiSetupNotice?.deviceId === device.id) wifiSetupNotice = undefined;
         const allowKeychain = body.allowKeychain === true;
         if (allowKeychain && (!body.ssid || attached?.info.wifi !== 1)) {
@@ -1371,6 +1410,7 @@ function runDaemon() {
         const prepared = await wifiProfiles.prepare(device.id, { ssid: body.ssid, refresh: body.refresh === true,
           allowKeychain, currentOnly: body.currentOnly === true }, device.wifiSetup || {});
         if (attached && !canProvision(attached, device)) return reply(409, { error: 'pair-first' });
+        if (!offerCurrent(body, attached, device)) return reply(409, { error: 'wifi-offer-expired' });
         return reply(200, prepared);
       }
       if (req.url === '/wifi/configure') {
@@ -1381,15 +1421,19 @@ function runDaemon() {
         const target = provisioningLink(device);
         if (!device?.key || !target) return reply(409, { ok: false, error: 'paired-usb-required' });
         if (!canProvision(target, device)) return reply(409, { ok: false, error: 'pair-first' });
+        // A suggested USB sync is valid only for the original attachment.
+        // Never fall back to Bluetooth after the cable was removed.
+        if (!offerCurrent(body, target, device)) return reply(409, { ok: false, error: 'wifi-offer-expired' });
         if (body.config.pass === '' && !await wifiProfiles.confirmedOpen(body.config.ssid)) {
           return reply(409, { ok: false, error: 'wifi-password-required' });
         }
         if (!canProvision(target, device)) return reply(409, { ok: false, error: 'pair-first' });
-        const result = await wifi.provision(target, body.config);
+        if (!offerCurrent(body, target, device)) return reply(409, { ok: false, error: 'wifi-offer-expired' });
+        const result = await provisionNetwork(target, body.config);
         if (!result.ok) return reply(409, result);
         if (!canProvision(target, device)) return reply(409, { ok: false, error: 'pair-first' });
         wifiProfiles.remember(device.id, body.config);
-        const saved = savePairingConfig({}, { ...passportPairing(device, target.info), wifiSetup: wifi.setupMetadata(body.config) });
+        const saved = savePairingConfig({}, { ...passportPairing(hub.pairings().get(device.id), target.info), wifiSetup: wifi.setupMetadata(body.config) });
         cfg.pairedDevices = saved.pairedDevices;
         ble.tick(); pairedWifi.tick();
         return reply(200, { ok: true });
@@ -1407,11 +1451,11 @@ function runDaemon() {
           if (device?.wifiHost && target.info.wifi !== 1) return reply(409, { error: 'pair-first' });
           if (target.info.wifi === 1) {
             if (!device?.key || !pairedUsb(target, device)) return reply(409, { error: 'pair-first' });
-            const result = await wifi.provision(target, body);
+            const result = await provisionNetwork(target, body);
             if (!result.ok) return reply(409, result);
             if (!pairedUsb(target, device)) return reply(409, { error: 'pair-first' });
             wifiProfiles.remember(device.id, body);
-            const saved = savePairingConfig({}, { ...passportPairing(device, target.info), wifiSetup: wifi.setupMetadata(body) });
+            const saved = savePairingConfig({}, { ...passportPairing(hub.pairings().get(device.id), target.info), wifiSetup: wifi.setupMetadata(body) });
             cfg.pairedDevices = saved.pairedDevices;
             ble.tick(); pairedWifi.tick();
             return reply(200, { delivered: 1 });
@@ -2108,7 +2152,7 @@ async function main() {
       const [ssid, pass] = rest;
       if (!ssid) return console.log(localize("Connect USB and run agentreminder wifi <SSID> <password>", '用法: agentreminder wifi <SSID> <密码>   （设备需先用 USB 连着）'));
       await ensureDaemon();
-      const r = await call('POST', '/raw', { t: 'wifi', ssid, pass: pass || '' }, 15000);
+      const r = await call('POST', '/raw', { t: 'wifi', ssid, pass: pass || '' }, 30000);
       console.log(r.delivered ? localize("Wi-Fi sent. The device will reconnect.", '已发送 Wi-Fi 配置，设备会自动重连。') : `${localize("Wi-Fi setup failed. ", "Wi-Fi 配置失败：")}${r.error || localize("Connect USB and pair first.", '请先连接 USB 并配对。')}`);
       return;
     }

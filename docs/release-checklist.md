@@ -14,7 +14,7 @@ Record the source and target versions, actual hardware, results and issues in th
 | --- | --- |
 | 01 · First use | No account or board, skip and resume setup, missing bell, service offline |
 | 02 · Pairing | New and existing boards, multiple boards, cable changes, correct confirmation key, changing Macs |
-| 03 · Connectivity | Bluetooth permission recovery, optional Wi-Fi, fallback and reconnection |
+| 03 · Connectivity | Bluetooth permission recovery, optional Wi-Fi, USB sync prompt and Skip after a network change, verification failure, saved-network switching, authenticated service status and fallback |
 | 04 · Integrations | Test and actual tasks, hook trust, both approval surfaces, handoff and read state |
 | 05 · Both boards | Portrait and landscape, hints, history, unread count, details, font, volume, sleep, language and persistence |
 | 06 · Voice | Eligibility, opt-in, press and release, limits, silence, original conversation and duplicate prevention |

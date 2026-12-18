@@ -80,6 +80,9 @@ def pack(source, output):
             offset, advance, width, height, x, y = metrics[index]
             assert 0 <= width <= 35 and 0 <= height <= 255
             assert -128 <= x <= 127 and -128 <= y <= 127 and 0 <= advance <= 65535
+            if source.name == 'agentreminder_passport_24.c':
+                if advance >= 512 or width >= 32 or height >= 64 or not (-32 <= x < 32 and -32 <= y < 32):
+                    raise ValueError(f"U+{code:04X} exceeds the 8-byte Passport metrics")
             glyphs.append((code, len(raw), advance, width, height, x, y))
             if body:
                 end = metrics[index + 1][0] if index + 1 < len(metrics) else len(data)

@@ -193,6 +193,32 @@ test(model + ' ' + language + ' A → B → A: confirm replacement once, verify 
     assert.equal(notice.requested, true);
     assert.equal(notice.reason, 'credentials-required');
   }
+  // A legitimate reconnect can still be a new Mac network. Confirm once
+  // on this attachment, even when the password is already available.
+  write('changed', '1');
+  await attach('A', 'deny', 'Test24');
+  const offer = (await menu()).setupDevices[0].wifiOffer;
+  assert.match(offer, /^[0-9a-f-]{36}$/);
+  assert(!JSON.stringify(await status()).includes(offer));
+  assert(!JSON.stringify(await menu()).includes('New24'));
+  assert.deepEqual(events(), ['Test24']);
+  const offerData = { deviceId: id, config: { ssid: 'New24', pass: 'test-password' }, wifiOffer: offer };
+  await attach('A', 'deny', 'Test24');
+  const second = (await menu()).setupDevices[0].wifiOffer;
+  assert.notEqual(second, offer);
+  for (const route of ['/wifi/prepare', '/wifi/configure']) {
+    const stale = await post(route, offerData);
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json()).error, 'wifi-offer-expired');
+  }
+  assert.deepEqual(events(), ['Test24']);
+  assert.equal(cfg('A').pairedDevices[0].wifiSetup.ssid, 'Test24');
+  const approved = { ...offerData, wifiOffer: second };
+  assert.equal((await post('/wifi/configure', approved)).status, 200);
+  assert.equal((await menu()).setupDevices[0].wifiOffer, undefined);
+  assert.equal((await post('/wifi/configure', approved)).status, 409);
+  assert.deepEqual(events(), ['Test24', 'wifi']);
+  assert.equal(cfg('A').pairedDevices[0].wifiSetup.ssid, 'New24');
   assert(!read('A/config.json').includes('test-password'));
 });
 }
