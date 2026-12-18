@@ -1,0 +1,150 @@
+# The bell menu, updates and multiple Macs
+
+[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.10 release notes](release-0.6.10.md) · [Offline help](../host/help.en.md)
+
+[Bell menu](#use-the-bell-menu) · [Agents](#agent-setup) · [Updates](#update-or-uninstall) · [Teneva Hub](#multiple-computers-and-devices) · [Command line](#linux-ssh-and-command-line)
+
+New installs start in English. Close the setup guide and choose **Settings → Language → English / 简体中文** in the bell menu. CLI help follows the Mac setting. Pass `--lang zh` or `--lang en` for a specific language.
+
+## Use the bell menu
+
+Only the bell appears when idle. It shows unread groups as a number and flags pending approvals and updates separately. Hover over the bell for the online count. Open a device row to rename it, configure Wi-Fi or update firmware. **Add device…** opens the guide and changes to **Continue pairing…** when pairing is pending.
+
+| Item | What it does |
+| --- | --- |
+| **Notifications** | Keeps the latest notice per host, project, and conversation with its receipt time. Opening a notice marks it read, and the bell counts unread groups. The boards keep cards after marking them read. Use the submenu to mark all as read or clear notifications. On older boards with a Clear action, clearing a card also removes it from the bell and other devices. Bulk actions apply to cards listed when you opened the menu. Clearing a current group also removes older turns from local device history. Later arrivals stay unread. |
+| **Pending approvals** | Shows approvals and questions even when the board is offline. Open a card to approve, deny, answer a two-choice question, or hand it back to its agent. With Codex Desktop approvals enabled, settling a request in Codex, the menu, or on a board clears the other copies. **Hand back all approvals and clear notifications…** asks for confirmation before returning approvals to the originating clients and clearing notifications locally and on connected boards. |
+| **Device status** | Shows each paired device, ID suffix, active connection, USB attachment and available battery percentage. A bolt and Charging indicate charge on Waveshare. Passport reports USB host presence only. Sleeping boards keep their last reading. Offline rows hide battery data. |
+| **Add device…** | Detects USB boards, guides firmware download, verification and installation when needed, and shows pairing progress. |
+| **Device → Unpair…** | Choose **Unpair…** on a device row in the bell, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose **Continue pairing… → Retry pairing**. |
+| **Device → Rename…** | Set a local name of up to 24 characters. Clear it to restore the default. The ID suffix helps distinguish devices with identical names. |
+| **Device → Pair device and sync Wi-Fi…** | Appears when this device is detected over USB. Pair again or sync its backup network. |
+| **Device → Backup Wi-Fi settings…** | Review the selected network, the saved count and the service link. The item can also read **Wi-Fi settings…**. [Sync over paired Bluetooth or USB](hardware-and-buttons.md#wi-fi-and-bluetooth). |
+| **Device → Update firmware…** | Connecting USB automatically shows the firmware version reported over USB, even when notifications use Bluetooth. The device row shows “installed → available” for updates. Reconnect USB if the version is unknown. On a paired pre-Wi-Fi AI Passport (0.3.0–0.3.21) without USB verification, select **Upgrade legacy firmware…**. Enable Bluetooth, leave just this board connected by USB and confirm the upgrade in the guide. Only the application partition is written. Confirm pairing after restart if prompted. Other unverified devices cannot update directly. Connect only that device over USB and confirm before flashing. You can reinstall the same version. Downgrades are disabled. Keep USB connected during the update. |
+| **Local agent integrations** | Manages integrations on this Mac only. Shows Codex hook trust and provides independent controls for Codex Hooks, Codex Desktop approvals, Claude Code CLI, dsh, and WorkBuddy. Codex Desktop changes apply after reopening ChatGPT. |
+| **Teneva Hub** | Register or sign in for multi-Mac sync, view online nodes, copy the account key or sign out. |
+| **Settings → Language** | Switch between English and Simplified Chinese for the bell and offline Help. Board settings stay independent. |
+| **Settings → Send test notification** | Checks delivery to the menu and local devices. |
+| **Settings → Launch at login** | Appears as SmartReminder in macOS Login Items & Extensions. It starts the bell and local service, and restores the Codex Dock configuration when enabled. |
+| **Settings → Prevent idle sleep** | Defaults to on when the macOS service starts and keeps the system awake while the Mac is locked or the display is off. Turning it off is remembered across restarts. |
+| **Settings → Automatically check for updates** | Enabled by default. Checks the Mac service and both firmware packages at first launch and 24 hours after success. Failures retry after one hour. Connecting a supported USB board also refreshes the catalog if the last check was at least an hour ago. Turning this off still allows local comparisons against bundled and cached versions. An ↑ beside the bell indicates an update. No device information is uploaded. |
+| **Help…** | Search offline instructions for setup, both boards, connectivity, voice replies, upgrades and troubleshooting. |
+| **Settings → Check device firmware…** | Compare devices with the firmware on this Mac without an online catalog request. More than one board can be checked. Flash only one at a time. |
+| **Settings → Codex voice replies (preview)** | Allow local replies on AI Passport and Waveshare. Off by default. Requires the Codex runtime bundled with ChatGPT and a model that accepts audio. |
+| **Settings → Check for updates…** | Shows the Mac service and each device together. Reconnect offline boards to check them. New firmware packages on the update service are detected even at the same Mac version. **Install firmware package** installs the Mac service with the new images and reopens the bell, preserving pairings and Tailnet settings. It never flashes a board automatically. |
+| **Settings → About** | The last item in Settings shows the installed version, release notes and firmware requirements. |
+
+### Approvals and recent cards
+
+The board shows one approval at a time with a five-minute default deadline. For a question with two preset answers, use the indicated buttons. Return to the original conversation for extra choices, text input, or authentication. Press right (bottom in portrait) on either current build to hand a question back.
+
+Synced dismissal requires host 0.5.11, Waveshare firmware 0.3.17, and Passport firmware 0.3.21 or later. It also works across hosts with the Tailnet service enabled.
+
+Starting with host 0.5.13, Bluetooth reconnection restores pending approvals and up to 20 unread notifications. With the matching Mac service, Passport 0.3.45 through 0.3.47 silently restore ten recent conversation groups. Passport 0.3.48+ and Waveshare 0.3.36+ restore the latest ten individual messages, including read cards. Replays preserve receipt times and skip cleared notifications.
+
+### Lock the Mac and keep the service running
+
+Turning off **Prevent idle sleep** or stopping the host service releases the sleep assertion. macOS still manages lid closure, manual sleep, and low battery. To turn it off on a headless Mac, set `"preventIdleSleep": false` in `~/.agentreminder/config.json` and restart the service.
+
+Press **Control–Command–Q** to lock the screen while keeping the menu and agents in your signed-in session. **Shift–Command–Q** signs you out and closes the menu bar app. **Prevent idle sleep** only controls idle sleep. At the next login, **Launch at login** reopens the bell if macOS has granted permission. If the receiving host was offline when an approval was sent, check the originating agent for it. [Apple keyboard shortcuts](https://support.apple.com/102650)
+
+## Agent setup
+
+The installer detects Codex CLI, Claude Code CLI, dsh, and WorkBuddy and merges the required hooks. For a CLI installed in a custom location, run the installer from a terminal that can run the command. If you use an alias, add the executable's directory to `PATH`, or use `--agent codex`, `--agent claude`, or `--agent dsh` to write the hooks explicitly. The installer remembers the Claude executable it finds so the menu bar service can check its version after login.
+
+Codex CLI defaults to `~/.codex/hooks.json` and Claude Code to `~/.claude/settings.json`. For custom paths, set only the variables you need. When [installing directly from GitHub](../README.md#install-from-a-checkout-or-release), replace the final line of the download command with the following command.
+
+```bash
+CODEX_HOME="$HOME/custom settings/codex" \
+CLAUDE_CONFIG_DIR="$HOME/custom settings/claude" \
+bash smartreminder-install.sh --ref "$revision"
+```
+
+When installing from a checkout, keep the same environment variables and use `bash install.sh` as the final line. Use **Local agent integrations** to enable agents installed later.
+
+For a relocated Codex Desktop app, the bell looks through running apps and apps registered with macOS. If there are multiple copies or none is detected, use **Local agent integrations → Codex Desktop approvals → Choose Desktop App…** and select the `.app` you use. After relocating WorkBuddy, open it once and enable its integration from the bell. Configure the dsh profile you actually use as shown below.
+
+| Agent | After installation |
+| --- | --- |
+| Codex Hooks | If the bell flags pending review after installation or an update, choose **Local agent integrations → Codex Hooks → Review in Codex**. The same shortcut appears under **View status and next steps**. In Codex Settings, search for **Hooks**, open **Hooks → User config** and expand each event’s hook entries. In Simplified Chinese, search for **钩子** and open **钩子 → 用户配置**. The local switch and a connected desktop approval channel do not grant trust. In Codex **Settings → Hooks** or CLI `/hooks`, inspect pending `agentreminder.js` commands for task notifications (`Stop`) and approval requests (`PermissionRequest`). Trust only commands you recognize. Choose **Recheck** in the result window. The check reports unchanged results and errors without blocking the bell or granting trust. |
+| Codex Desktop | Choose **Local agent integrations → Codex Desktop approvals → Enable** from the bell, then choose **Restart Now** or **Reopen Later**. |
+| Claude Code CLI | Start a new `claude` session. SmartReminder supports `AskUserQuestion` and, on version 2.1.76 or later, `Elicitation`. |
+| dsh | Install the Claude Code hooks bridge in your profile, merge the Cordis example, and set `configPath` to the absolute path of `~/.agentreminder/dsh-hooks.json`. [Cordis configuration](../integrations/dsh/cordis.patch.yml) |
+| WorkBuddy (macOS) | Reopen WorkBuddy. Task completions are forwarded automatically. When a command triggers WorkBuddy's local security approval, the device prompts you to return to WorkBuddy to confirm. Approval reminders appear under **Notifications**. |
+
+With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. **To Mac** leaves the choice with Codex. If the bell shows Configured, disconnected, save your work, choose Enable again and select Restart Now. Until the bridge connects, handle desktop requests in Codex.
+
+### Test a real request
+
+1. Choose **Settings → Send test notification** from the bell. To send a sample approval to the bell and any connected boards, run `node ~/.agentreminder/app/host/agentreminder.js test`.
+2. Start a new session in your project. To test with Codex CLI, run `codex --sandbox read-only --ask-for-approval on-request` and complete the trust review in `/hooks`. For Claude Code, run `claude --permission-mode default`. Ask the agent to perform a harmless operation that requires permission, such as creating a temporary test file. Operations already allowed by the active policy run directly.
+3. Approve or deny from the bell or a board. If you hand the request back to the agent or the wait expires, handle it in the original terminal. With manual review, the CLI waits for the approval hook before showing its own prompt. Simultaneous prompts are available through Codex Desktop approvals.
+4. After the task finishes, look for its completion in the bell's **Notifications**. If Codex cannot start or has no `/hooks` command, check `codex --version` and install a version that supports hooks.
+
+[Codex hooks documentation](https://learn.chatgpt.com/docs/hooks) · [Claude Code hooks documentation](https://code.claude.com/docs/en/hooks)
+
+## Update or uninstall
+
+| Component | What you get | What to do |
+| --- | --- | --- |
+| Mac service 0.6.10 | Shows saved network count and whether the paired service is reachable over Wi-Fi | Check the selected network when prompted. Manual entry remains available. |
+| AI Passport 0.3.55 | Verifies each network before saving and switches automatically | Use the middle button to adjust and the right button to advance. |
+| Waveshare 0.3.41 | The same verification and switching via touch or buttons | Tap Sync to request a network. Status offers Retry only while disconnected. |
+
+Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched.
+
+1. **Review the Mac changes.** Choose **Settings → Check for updates…** or open the new version in the main menu. Review the service and firmware summaries. Choose **Later** to defer. If a check is already running, the bell shows its result without starting another download.
+2. **Verify the restart.** Once the new service responds and approvals are clear, the bell shows the changes once. You can keep that window open while using the menu. **Settings → About** reopens the summary. Review any hook trust prompts.
+3. **Check the actual board.** Open **Settings → Check device firmware**. Match the ID suffix and version on each row. If the version is unknown, reconnect with a data cable. A newer device is left alone. For an upgrade, connect just the target, review the features, and confirm. Keep USB connected through restart.
+4. **Check the result.** For an existing paired board the bell waits for the same ID, model and target version over USB. If verification times out, reconnect the board, finish pairing if prompted and check again before considering another flash. Choose **Settings → Send test notification** to check delivery. Test notifications are read-only. Test voice with a real local Codex completion.
+
+**Older clients.** SmartReminder 0.6.1 and 0.6.2 discover updates through GitHub. AgentReminder 0.5.46 and SmartReminder from 0.6.3 use the signed update feed. On older clients the installer presents the change summary before replacement.
+
+### Resuming a download
+
+If a Mac update stops, choose Settings → Check for updates again and confirm the same version. The installer rechecks saved chunks and resumes interrupted ones where supported. If the server ignores the requested range, only that chunk restarts. The installer clears the download cache after verification.
+
+The bell checks updates.teneva.ai first and tries smartreminder-updates.pages.dev on network errors. Only if neither host supplies a verified chunk can the installer download the complete matching archive from the official GitHub Release. A trusted signed manifest and installer are required. The updater verifies every chunk and the archive before installation.
+
+### Migration, manual installation and removal
+
+- **Moving from AgentReminder.** Versions 0.5.44 and 0.5.45 can upgrade directly via **Check for updates**. Versions through 0.5.43 first need the original transition release, then another update check. Keep `AgentReminder.app`, the hooks and `~/.agentreminder` in place. No board flash is required.
+- **Updating manually.** Rerun the installer. Upgrades preserve pairings, network settings, saved sleep preferences and trust for unchanged Codex hooks. Review changed hook definitions in **Settings → Hooks** or `/hooks`. Reopen other agents after their hooks change. Add `--skip-hooks --no-pair` to update only the app and host components, or `--no-autostart` to skip login registration.
+- **Firmware offline.** When the image is already on the Mac, use the check results or device menu to open the flash confirmation. Leave only the target connected by USB.
+- **Uninstalling.** Finish active work, then run `bash ~/.agentreminder/app/uninstall.sh --lang en`. This removes the app, host software and installer-managed hooks. Pairings, logs and unrelated hooks stay in place.
+
+Local builds use ad hoc signing by default, so macOS may ask for Location access again after updates. To opt into stable signing, set `AGENTREMINDER_SIGN_IDENTITY` to the full 40-digit SHA-1 fingerprint of a code signing certificate when installing. The installer verifies and reuses that identity for subsequent updates and stops if signing fails. Changing identities may require fresh consent.
+
+## Multiple computers and devices
+
+Local use requires no account. To sync Macs, register with Teneva.
+
+The Mac installer includes tsnet in `smart-mesh`. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open **Teneva Hub** for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to `hub.teneva.ai`. If the component is missing or damaged, reinstall SmartReminder from a complete package.
+
+1. On the first Mac, choose **Teneva Hub → Register** and save your account key.
+2. On each additional Mac, choose **Teneva Hub → Sign in with key**. Each account supports up to eight Macs.
+3. Choose **Require approval for new Macs** at registration or change it in **Teneva Hub**. New accounts default to off. Existing accounts keep approval enabled. Turning it off cancels outstanding requests and allows new sign-ins with the account key alone.
+4. If enabled, a banner and a bell badge announce new requests. On a signed-in Mac, open **Teneva Hub → Review join request** and compare the eight-character code on both computers before choosing **Allow**. **Later** leaves the request pending. Requests expire after ten minutes. Use the Teneva Hub menu to withdraw. An offline enrolled Mac still requires confirmation. After all Macs sign out, the account key alone restores access.
+5. Open the bell to check connected peers. Use **View account key** to copy the key again. Save it before signing out on your last Mac.
+
+The menu stores the account key and device token in the macOS Keychain and restores the network session after a daemon restart. If a Keychain prompt remains open, the bell still handles local notifications and approvals. If the read fails, select **Teneva Hub → Retry account access**. Retry sign-out if the control service is unavailable.
+
+Older network settings stay on disk. Sign in with Teneva after upgrading to enable sync. The installer flag `--init-tailnet` opens registration or displays the saved account key. Enrollment uses the menu. The daemon then maintains the connection independently. Hub coordinates registration and discovery. Cards travel over the embedded encrypted network, with DERP relaying when direct connections fail.
+
+Open **Teneva Hub → Account devices** to see names, identifiers and presence. The earliest remaining Mac manages the account and can remove other Macs. A removed computer could sign back in with the key. If the key may have leaked, choose **Rotate account key** and save the new key. Other Macs sign out, and all remote permissions and pending requests are cleared.
+
+Remote approvals are off by default. On the originating Mac, choose **Account devices → target Mac → Allow approvals for this Mac**. Grants apply in one direction. Update all originating Macs. The service verifies the grant before sending a request and before accepting a reply. Local decisions remain available when verification fails. Ordinary notifications still sync to online members. Each Mac's bell and its paired boards can receive them, and the originating computer can have no device. The first valid response to reach the origin wins and clears the other copies. **Continue on computer** hands the request back to the original conversation. Bluetooth reconnect can replay cards already received by the local host. Events missed while a Tailnet host is offline are skipped. Each computer can pair with multiple boards.
+
+## Linux, SSH, and command line
+
+On Linux, run the same installer and connect by USB. Use `--no-menu-bar` for a headless macOS installation. For a remote host that only forwards hooks, use `--no-menu-bar --no-pair`. [SSH setup](protocol.md#ssh-远程-agent)
+
+- Use `node ~/.agentreminder/app/host/agentreminder.js pair` to pair manually over USB.
+- Use `node ~/.agentreminder/app/host/agentreminder.js status` to check connections. To change the approval wait, set `approvalTimeoutSec` in `~/.agentreminder/config.json`, rerun the installer for your agent, and reopen it.
+- From a checkout, run `bash flash.sh` for Waveshare or `bash flash.sh --board folotoy-passport` for Passport. Use `--check` to verify the images or `--port DEVICE` to select a specific serial port.
+
+## Development
+
+Run `node --test host/test/*.test.js`. On a logged-in Mac, run `bash host/test/menu-bar.sh` to check both menu languages. Build Waveshare firmware with `pio run -d firmware` and regenerate Passport binaries and checksums with `bash firmware/build-passport.sh`. [Protocol and remote integration](protocol.md)
+
+[Release checklist](release-checklist.md) · [GitHub Actions and publishing](smartreminder-migration.md)

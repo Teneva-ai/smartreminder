@@ -1,10 +1,12 @@
 # Voice replies on AI Passport and Waveshare
 
-[简体中文](passport-voice.zh.md) · [Device controls](../host/help.en.md)
+[简体中文](passport-voice.zh.md) · [Device controls](hardware-and-buttons.md#board-controls) · [Offline help](../host/help.en.md)
+
+[SmartReminder 0.6.10](release-0.6.10.md) includes AI Passport 0.3.55 and Waveshare 0.3.41. Update the Mac first. Under **Settings → Check device firmware**, verify one board at a time and keep it connected until the bell confirms the version.
 
 ## Send a reply
 
-On the paired Mac, enable **Settings → Codex voice replies (preview)** and choose a model with audio input. Enable Details on the board. A local Codex completion card can show **Reply in details**. Choose Details → Reply and check the computer and conversation before recording. Opening the reply screen leaves the microphone off.
+On the paired Mac, enable **Settings → Codex voice replies (preview)**. Voice is off by default. Use the Codex runtime bundled with ChatGPT and a model with audio input. Enable Details on the board. A local Codex completion card can show **Reply in details**. Choose Details → Reply and check the computer and conversation before recording. Opening the reply screen leaves the microphone off.
 
 Hold right in landscape or bottom in portrait and speak after **Recording** appears. Release to send. On Waveshare you can also hold the touch control and slide off it to cancel. Cancel before recording if the destination is wrong. Device and Mac language choices are independent.
 

@@ -1,5 +1,9 @@
 # Current Sprint
 
+## SmartReminder 0.6.10 · Published build and documentation
+
+[Version 0.6.10](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.10) is available on GitHub and the signed update feed. [PR #10](https://github.com/Teneva-ai/smartreminder/pull/10) records the public 0.6.9 upgrade, hardware checks and distribution verification. The [English](../README.md) and [Chinese](../README.zh.md) quick starts now link to matching guides for [board controls and Wi-Fi](hardware-and-buttons.md), [the menu and updates](menu-and-updates.md) and [troubleshooting](troubleshooting.md). These guides describe the shipped build. The service, bundled help and firmware remain unchanged.
+
 ## SmartReminder 0.6.10 · Wi-Fi verification and roaming release validation
 
 The [candidate](release-0.6.10.md) pairs Mac build 57 with AI Passport 0.3.55 and Waveshare 0.3.41. Both firmware builds and native checks cover profile order, legacy reads, write failures, timeouts, automatic switching and a sleeping Mac. The C3 font uses smaller glyph records with the same bitmaps to stay within the existing application partition.

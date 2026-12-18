@@ -1,0 +1,59 @@
+# Troubleshooting and offline help
+
+[SmartReminder home](../README.md) · [简体中文](troubleshooting.zh.md) · [0.6.10 release notes](release-0.6.10.md) · [Offline help](../host/help.en.md)
+
+Open **Bell → Help** for offline instructions. Search by topic or message, then clear the search to restore all ten topics. The **?** button in Device setup opens the pairing instructions. Help works even when the local service is disconnected.
+
+## Setup and pairing
+
+| Symptom | First step |
+| --- | --- |
+| No board or account | Choose Set up later and try Settings → Send test notification. Local use needs no sign-in. |
+| Bell missing after installation | Open `~/Applications/AgentReminder.app` in Finder. Finish active device operations before quitting an older bell and retrying. |
+| New board only lights up, or a known board shows First firmware installation | Connect one board directly using a data cable. Wait about nine seconds. Reconnect known boards first. A first flash overwrites the existing program. Back it up and verify the model. |
+| Two boards attached | Compare versions together. Use the last four characters of the device ID and leave only the target attached for pairing or flashing. With no pairings, Check device firmware links to setup. |
+| Firmware version unconfirmed | Keep the board powered, reconnect the original device, complete pairing and check its version before considering another flash. |
+
+Connect only one board when flashing. When the Waveshare USB port is missing, hold **BOOT/−** while plugging in USB, then release it. Back up your Passport before its first flash. The flasher checks the existing partition layout and installs esptool when needed. [Waveshare flashing guide](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16/Instructions-For-Use) · [Passport backup and recovery](../firmware/release/folotoy-ai-passport/README.md#安装与恢复)
+
+If the bell cannot reach the local service, choose **Add device…** to see the problem and retry. If the board missed a local test, wake it and reconnect paired USB. In setup, send a test to just that board. A Mac update and a firmware write are separate steps. For this version check **SmartReminder 0.6.10**, **AI Passport 0.3.55** and **Waveshare 0.3.41**.
+
+## Wi-Fi and Bluetooth
+
+| What you see | What to check |
+| --- | --- |
+| **Bluetooth offline** | Confirm the board’s Bluetooth switch, power and **System Settings → Privacy & Security → Bluetooth** on the Mac. Reconnect USB after an upgrade. |
+| No sync prompt after changing networks | Use a data cable and a paired board with Wi-Fi on. The prompt appears once per attachment when the Mac detects a change and the board lacks a Wi-Fi link to the service. Finish setup, an approval or an update first. You can always request **Settings → Wi-Fi sync → Sync** over paired USB or Bluetooth. |
+| **Check Mac** or an empty password | Grant Location access to read network names. Check for a compatible 2.4 GHz network with the exact same name. Review the selected network and fill any missing details in the Mac window. You may skip Wi-Fi and continue over Bluetooth. |
+| **Turn on** or **Not saved** | For **Turn on**, enable Wi-Fi before restarting or sync again later. For **Not saved**, check the password, signal and router, then retry. A failed test preserves saved networks. |
+| **Wi-Fi only** | The board joined the LAN. Wake the paired Mac, open the bell and check for guest isolation or a login portal. **Linked** confirms the service connection. Bluetooth can still carry notifications. |
+| No **Retry** | Retry appears with Wi-Fi on, a saved network and a disconnected radio. **Sync first** means there is no saved network. **Update Mac** means the service needs an upgrade. |
+
+[Pair, unpair or switch networks](hardware-and-buttons.md#wi-fi-and-bluetooth)
+
+## Missing notifications or approvals
+
+- If a test arrives but tasks do not, check **Local agent integrations**, review hook trust in Codex and reopen the agent. [Review hooks and reconnect the desktop app](menu-and-updates.md#agent-setup).
+- Codex may handle an action automatically. Desktop approvals require a connected bridge for simultaneous prompts. In the CLI, hand the request back to see the native prompt. WorkBuddy confirms its own commands.
+- For a second Mac, check **Teneva Hub → Account devices** on both Macs and the grant on the originating Mac. After a Keychain failure choose **Retry account access**. Keep your account and data folder in place. [Hub setup and connection checks](menu-and-updates.md#multiple-computers-and-devices)
+
+## Voice replies
+
+Press middle on a gray **Reply** for the reason. Use a new completion from the paired Mac’s Codex. Enable Details on the board and voice replies in the bell. For **No voice heard**, wait for **Recording**, speak a full sentence near the microphone and watch the level meter. If the conversation is busy, let the task finish. If delivery is uncertain, check the original conversation before trying again. [Recording and cancellation](hardware-and-buttons.md#codex-voice-replies)
+
+## Downloads
+
+Check the exact hostname shown in the error. If an update stops, choose **Settings → Check for updates…** and confirm the same version to reuse verified chunks. If verification fails, obtain a fresh verified copy. For missing or damaged firmware, use **Add device…** to download and verify the files or reinstall the same service version. [Download sources and integrity checks](menu-and-updates.md#resuming-a-download)
+
+The graphical Mac installer and bell updates use macOS network settings, including the system proxy and automatic proxy configuration. If you set `HTTPS_PROXY` or `ALL_PROXY` in the installer environment, package downloads use curl with those settings. The initial [GitHub installation commands](../README.md#install-from-a-checkout-or-release) and headless installs use curl. If your network requires a proxy, set it in the terminal first or use a browser to download the Release archive.
+
+From a checkout or an extracted release, run `bash install.sh --check-env`. Add `--flash` to include the firmware prerequisites or `--ref main` to check download tools. Keep `--check-env` for a check without installation. Older 0.6.4 installers require Python, lack this check and need `--skip-hooks` when no agent is installed.
+
+## CLI help
+
+The default installation uses the path below. The CLI follows the menu language unless you specify `--lang en` or `--lang zh`. Use 02 for pairing, 03 for connectivity, 06 for voice and 08 for updates. Adjust the path for a custom install.
+
+```bash
+node ~/.agentreminder/app/host/agentreminder.js help --lang en
+node ~/.agentreminder/app/host/agentreminder.js help 06 --lang en
+```

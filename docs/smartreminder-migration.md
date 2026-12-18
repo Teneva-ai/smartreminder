@@ -2,7 +2,7 @@
 
 [简体中文](smartreminder-migration.zh.md) · [Merge and release checklist](release-checklist.md)
 
-The 0.6.10 candidate (build 57) bundles AI Passport 0.3.55 and Waveshare 0.3.41. A Mac update preserves the installation, settings and pairing state. Firmware always needs a separate confirmation.
+[SmartReminder 0.6.10](release-0.6.10.md) (build 57) bundles AI Passport 0.3.55 and Waveshare 0.3.41. A Mac update preserves the installation, settings and pairing state. Firmware always needs a separate confirmation.
 
 ## GitHub Actions
 
