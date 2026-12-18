@@ -88,6 +88,8 @@ test(model + ' keeps two Macs, distinct keys, both networks and a portable Hub k
     const httpPort = server.address().port;
     await new Promise(resolve => server.close(resolve));
     fs.mkdirSync(home, { recursive: true });
+    const tokenPath = path.join(home, 'menu-setup.token');
+    const previousToken = fs.existsSync(tokenPath) ? fs.readFileSync(tokenPath, 'utf8').trim() : null;
     const pairedDevices = fs.existsSync(path.join(home, 'config.json')) ? cfg(site).pairedDevices :
       site === 'Home' ? [{ id, key, wifiHost: 'agentreminder-aabbccddeeff.local' }] : [];
     // The second Mac can enroll and sync Wi-Fi with Bluetooth disabled.
@@ -97,9 +99,13 @@ test(model + ' keeps two Macs, distinct keys, both networks and a portable Hub k
     child = spawn(process.execPath, ['--require', path.resolve(__dirname, 'fixtures/multi-mac.cjs'), daemon, 'daemon'],
       { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, HOME: home, AGENTREMINDER_HOME: home,
         TEST_SITE: site, AGENTREMINDER_TEST_MODEL: model, AGENTREMINDER_TEST_BOARD: root, AGENTREMINDER_LANG: 'en' } });
-    await until(() => fs.existsSync(path.join(home, 'daemon.pid')) && +read(site + '/daemon.pid') === child.pid &&
-      fs.existsSync(path.join(home, 'menu-setup.token')));
-    token = read(site + '/menu-setup.token').trim();
+    // On a return visit the new PID can be visible before the daemon rotates the setup token.
+    token = await until(() => {
+      if (!fs.existsSync(path.join(home, 'daemon.pid')) || +read(site + '/daemon.pid') !== child.pid ||
+          !fs.existsSync(tokenPath)) return false;
+      const current = fs.readFileSync(tokenPath, 'utf8').trim();
+      return current !== previousToken && /^[0-9a-f]{64}$/.test(current) && current;
+    });
     await until(device);
   }
   const ready = async () => {
