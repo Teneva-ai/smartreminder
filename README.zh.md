@@ -81,7 +81,7 @@ CLI 会先运行审批 hook，再显示终端提示。[核对 Hooks 信任、自
 | --- | --- |
 | 配对、解绑、切换网络或查看按键 | [设备与按键](docs/hardware-and-buttons.zh.md) |
 | 配置编程助手、升级、迁移或卸载 | [铃铛菜单与更新](docs/menu-and-updates.zh.md) |
-| 收到其他 Mac 的通知 | [Teneva Hub](docs/menu-and-updates.zh.md#多台电脑与多个设备) · 联机需注册，网络组件已内置，远程审批需单独授权。无需安装 Tailscale 或注册其账户。 |
+| 收到其他 Mac 的通知 | [Teneva Hub](docs/menu-and-updates.zh.md#多台电脑与多个设备) · 本分支新注册联机账户需验证邮箱，已有账户用密钥登录。网络组件已内置，远程审批需单独授权。无需安装 Tailscale 或注册其账户。 |
 | 排查安装、连接或下载问题 | [常见问题](docs/troubleshooting.zh.md) · 铃铛里的「帮助…」也可离线查看。 |
 | 阅读随包安装的说明 | [English](host/help.en.md) · [简体中文](host/help.zh.md) |
 | 开发或验证版本 | [协议与 SSH](docs/protocol.md) · [发布检查清单](docs/release-checklist.zh.md) · [构建与发布](docs/smartreminder-migration.zh.md) |

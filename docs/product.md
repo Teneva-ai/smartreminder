@@ -2,6 +2,10 @@
 
 SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.10 release notes](release-0.6.10.md) describe the update and how to review pending requests.
 
+## In development · Account registration
+
+Only new Teneva Hub accounts need email verification. In the browser, request a code after the security check. Enter it in the initiating bell, save the account key and use that key on additional Macs. Ensure cancellation, invalid codes, timeouts and retries preserve local notifications, existing sessions and all device pairings. The optional eight-character approval for joining Macs remains independent of the six-digit email code.
+
 ## What to verify in 0.6.10
 
 On both boards, enable Wi-Fi and Bluetooth independently. A paired device can request sync over BLE or verified USB. On a dual-band network, prefer a compatible 2.4 GHz access point with the same name. Test an unavailable network, manual entry, Keychain consent and cancellation. A pending network must not turn Wi-Fi on. With Wi-Fi off, keep it only in memory until the user enables Wi-Fi. Verify association and a stable local address before saving. Preserve existing networks on failure. Check four distinct names across restarts, updating a password and replacing the oldest entry with a fifth verified network. Distinguish a local IP address from a live authenticated Mac. Recover automatically after moving between networks or waking the Mac. An unchanged connected profile must not interrupt current delivery. Verify the service picks only one path and Retry disappears when connected.

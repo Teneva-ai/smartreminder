@@ -37,6 +37,13 @@ If the bell cannot reach the local service, choose **Add device…** to see the 
 - Codex may handle an action automatically. Desktop approvals require a connected bridge for simultaneous prompts. In the CLI, hand the request back to see the native prompt. WorkBuddy confirms its own commands.
 - For a second Mac, check **Teneva Hub → Account devices** on both Macs and the grant on the originating Mac. After a Keychain failure choose **Retry account access**. Keep your account and data folder in place. [Hub setup and connection checks](menu-and-updates.md#multiple-computers-and-devices)
 
+## Registration email
+
+- To create an account, update SmartReminder first. Existing users can still choose **Sign in with key**. Offline use requires no registration.
+- Open the verification page from the bell. A refreshed or bookmarked page lacks the link to the Mac. Choose **Teneva Hub → Enter email code → Reopen email page**. Allow JavaScript and access to `hub.teneva.ai` and `challenges.cloudflare.com`. Closing the Mac window before verification cancels this attempt.
+- Check spam for `noreply@notify.teneva.ai` and check the address you entered. Choose **Resend or change email**. Wait one minute between requests. An hourly or daily limit can require a longer wait. A message about `api.resend.com` means the Hub could not confirm sending. Try again later.
+- Enter the latest six digits on the same Mac within ten minutes. A replacement code, five mistakes or a Hub restart invalidates the old code. A new Mac's eight-character join code is separate. Never send either code to support. Preserve the account key for future sign-ins.
+
 ## Voice replies
 
 Press middle on a gray **Reply** for the reason. Use a new completion from the paired Mac’s Codex. Enable Details on the board and voice replies in the bell. For **No voice heard**, wait for **Recording**, speak a full sentence near the microphone and watch the level meter. If the conversation is busy, let the task finish. If delivery is uncertain, check the original conversation before trying again. [Recording and cancellation](hardware-and-buttons.md#codex-voice-replies)

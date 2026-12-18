@@ -81,7 +81,7 @@ Connect one board with a USB data cable. Choose **Add device…**, verify the mo
 | --- | --- |
 | Pair, unpair, change networks or use the buttons | [Hardware and controls](docs/hardware-and-buttons.md) |
 | Configure agents, update, migrate or uninstall | [Menu and updates](docs/menu-and-updates.md) |
-| Receive notifications from another Mac | [Teneva Hub](docs/menu-and-updates.md#multiple-computers-and-devices) · Optional account, built-in networking, separate approval grants. No Tailscale installation or account required. |
+| Receive notifications from another Mac | [Teneva Hub](docs/menu-and-updates.md#multiple-computers-and-devices) · Verify an email when creating a new account in this build. Existing users sign in with their key. Networking is built in. Remote approvals require a separate grant. No Tailscale installation or account required. |
 | Fix setup, connection or download problems | [Troubleshooting](docs/troubleshooting.md) · **Help…** in the bell also works offline. |
 | Read the bundled instructions | [English](host/help.en.md) · [简体中文](host/help.zh.md) |
 | Develop or verify a build | [Protocol and SSH](docs/protocol.md) · [Release checklist](docs/release-checklist.md) · [Build and publishing](docs/smartreminder-migration.md) |

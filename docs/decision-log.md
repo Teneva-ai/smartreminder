@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-18 · Verify new Hub accounts on the registering Mac
+
+Keep local use independent of account registration. Open the system browser for Cloudflare Turnstile and email delivery through Resend. Link the page to a commitment derived from the login credential, device token and approval choice. The browser receives none of these credentials. Enter a six-digit code in SmartReminder. Only after successful verification does the bell stage the new keys in Keychain and use the existing idempotent enrollment path. Preserve existing sign-ins, the separate new-Mac approval flow and all hardware pairing. Email does not grant sign-in or recovery.
+
 ## 2026-12-18 · Confirm a new Wi-Fi network on USB reconnect
 
 Connecting USB for power or maintenance should leave the current radio and saved networks alone. On a changed Mac network, show a single optional sync window for the verified board if it needs a Wi-Fi service link. Require Sync before transferring a new profile or requesting interactive Keychain access. Skip keeps the old profile. The next physical attachment can offer the network again. Preserve the existing explicit pairing and board-initiated sync paths.

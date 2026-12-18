@@ -1,5 +1,11 @@
 # Current Sprint
 
+## In development · Verify new Teneva Hub registrations
+
+The bell opens a browser page for email and Cloudflare Turnstile, accepts a six-digit code on the originating Mac and preserves the account-key workflow. HTTP 202 on an existing user's sign-in now enters the pending approval flow. The browser, native AppKit client and a loopback Hub completed an isolated registration with simulated provider responses. Incorrect codes and cancellation left no account. The Mac reloaded its test key from Keychain and checked the enrolled manager and approval preference. No firmware or radio behavior changed.
+
+The published 0.6.10 client cannot initiate this new verification flow. Coordinate the Hub change with a compatible client. Real provider delivery and verification, the release upgrade and the release checklist remain separate checks.
+
 ## SmartReminder 0.6.10 · Published build and documentation
 
 [Version 0.6.10](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.10) is available on GitHub and the signed update feed. [PR #10](https://github.com/Teneva-ai/smartreminder/pull/10) records the public 0.6.9 upgrade, hardware checks and distribution verification. The [English](../README.md) and [Chinese](../README.zh.md) quick starts now link to matching guides for [board controls and Wi-Fi](hardware-and-buttons.md), [the menu and updates](menu-and-updates.md) and [troubleshooting](troubleshooting.md). These guides describe the shipped build. The service, bundled help and firmware remain unchanged.
