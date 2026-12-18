@@ -35,6 +35,8 @@ From Home press middle for **Settings**. Press **Next** five times for **Languag
 
 The first press wakes the display. Opening details or viewing a card for two seconds marks it read. Alerts opens the newest unread of ten. In Settings adjust volume, font, layout, details, screen timeout (15, 30 or 60 seconds) and language. Disabling details hides voice replies. Hold right or bottom to scroll long requests.
 
+After Language, **Next** cycles through Wi-Fi, Wi-Fi sync, Status, Bluetooth, Mac and Forget Mac. From Volume, press **Next** ten times for **Mac**. **Switch** appears with two or more paired Macs. Under **Forget Mac**, **Review** shows the selected Mac before you confirm removal.
+
 Enable local Codex voice replies on the Mac. On eligible cards choose Details → Reply. Check the destination, hold the recording control, speak after Recording appears and release to send to the original conversation. The limit is 30 seconds. No new conversation is created. If the result is uncertain, check the Mac before retrying.
 
 Use a short press on PWR for Allow. Firmware through 0.3.35 used the right button. Tap the labels after rotation. Slide off Hold to cancel. Text defaults to 35 px with 40 px available. A green bolt beside the battery means charging. Orange indicates 15% or less without charging.
@@ -80,6 +82,8 @@ Choose **Unpair…** on a device row in the bell, check the ID and confirm. This
 首页中键设置，右键通知。通知页左键返回，中键详情，右键下一条。设备保留最近 10 条，停留两秒或打开详情即已读。详情左键返回，中键回复，右键下一页。见[双板操作说明](../../../host/help.zh.md)。
 
 设置页左键返回，中键调整，右键下一条。音量、35／40 像素正文（默认 35）、方向、显示详情和熄屏时间均可保存。关闭详情会隐藏回复。点屏幕按键与短按实体键作用相同，滑动正文可滚动。
+
+从「语言」继续按「下一条」依次选中 Wi-Fi、同步网络、网络状态、蓝牙、电脑和移除电脑。从「音量」按十次「下一条」到「电脑」，配对至少两台 Mac 后会显示「切换」。「移除电脑」的「查看」会先显示选中的电脑，确认后才移除。
 
 启用本机 Codex 语音后，看到「进入详情可回复」时进入详情，选择回复。按住右键或对应屏幕录音键，出现「录音中」后说话，松开发送，最长 30 秒。触屏录音时滑出按键会取消。
 

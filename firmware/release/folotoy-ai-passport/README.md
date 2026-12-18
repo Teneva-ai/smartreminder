@@ -35,6 +35,8 @@ From Home press middle for **Settings**. Press **Next** five times for **Languag
 
 The first press wakes the display. Opening details or viewing a card for two seconds marks it read. Alerts opens the newest unread of ten. In Settings adjust volume, font, layout, details, screen timeout (15, 30 or 60 seconds) and language. Disabling details hides voice replies. Hold right or bottom to scroll long requests.
 
+After Language, **Next** cycles through Wi-Fi, Wi-Fi sync, Status, Bluetooth, Mac and Forget Mac. From Volume, press **Next** ten times for **Mac**. **Switch** appears with two or more paired Macs. Under **Forget Mac**, **Review** shows the selected Mac before you confirm removal.
+
 Enable local Codex voice replies on the Mac. On eligible cards choose Details → Reply. Check the destination, hold the recording control, speak after Recording appears and release to send to the original conversation. The limit is 30 seconds. No new conversation is created. If the result is uncertain, check the Mac before retrying.
 
 The ESP32-C3 has 8 MB flash and a 240 × 320 display. Body text defaults to 24 px with 21 px available. Back up the original flash before installing a community image. Prefer the setup guide. The app-only image starts at `0x10000` on the supported partition layout. Never use the full image for routine upgrades. The public build does not program a battery profile. Use `bash firmware/build-passport.sh` to build without a cell profile.
@@ -101,7 +103,7 @@ The USB symbol indicates host presence. The public build preserves the CW2017 ce
 | 二选一 | 第一项 | 第二项 | 回电脑 |
 | 仅电脑可回答的问题 | 向上 | 向下 | 回电脑 |
 
-**设置**　仅从首页按中键进入。右键「下一条」依次选中音量、字体、方向、显示详情、自动熄屏、语言。中键「调整」切换高亮项的值，左键「返回」。六项设置在重启后保留。
+**设置**　从首页按中键进入。右键「下一条」依次选中音量、字体、方向、显示详情、自动熄屏、语言、Wi-Fi、同步网络、网络状态、蓝牙、电脑和移除电脑。中键按屏幕提示操作，左键「返回」。从「音量」按十次「下一条」到「电脑」，配对至少两台 Mac 后会显示「切换」。「移除电脑」的「查看」会先显示选中的电脑，确认后才移除。
 
 **显示详情**　默认开启。关闭后只显示通知卡片，隐藏语音标记和「只读」提示，同时停用设备回复。中键留空。审批、配对和问题不受影响。重新开启详情后，仍需电脑授权才能回复。通知不会创建 Codex 对话。确认发送的语音只追加到原对话，无法恢复原对话时停止发送。
 

@@ -10,7 +10,11 @@ Additional local simulations used the production firmware protocol and Mac servi
 
 A local Teneva Hub, the menu’s transfer and sign-in code, isolated Keychain entries and a simulated USB board exercised a wrong passphrase, denied join, approved retry, direct login and erasure. On each model, three independent sessions exchanged nine local notification deliveries and synchronized dismissal. These checks used loopback networking and simulated device input.
 
-Physical acceptance remains open. Follow the [release checklist](release-checklist.md) for a normal Mac upgrade and one bell-driven upgrade per board. Check both displays, USB consent, two real Macs competing for Bluetooth, actual home and office access points and delivery after a power cycle. No release has been published.
+On a real Mac, a separate AppKit driver built from the 0.6.10 sources exercised the menu’s normal update flow with a locally signed test feed for `47ddc3c` and four verified cached chunks. The preview showed the service and both firmware changes. Choosing Later left the installed version and daemon PID unchanged. Installing 0.6.11 opened the new bell, changed the daemon PID and displayed the upgrade notice. The app signature, settings digest, language, pairing keys, Hub marker and Codex configuration matched the originals. All seven conversation groups survived. One received a newer notification just before handoff and its previous card remained in history. Both bundled help files matched Git and the installed CLI returned the new topics in English and Chinese.
+
+Both original firmware versions authenticated over USB, reconnected over BLE and showed two saved Wi-Fi profiles each with the new service. After a network change, the Hub reported two nodes online. Waveshare reconnected to the service over Wi-Fi. Wi-Fi was switched off on Passport, which continued using Bluetooth. These observations do not identify which saved network was used. Both bilingual board manuals and the hardware guides were checked against all twelve Settings rows, including the two after Bluetooth.
+
+Physical device acceptance remains open. Follow the [release checklist](release-checklist.md) for one bell-driven upgrade per board. Check both displays, USB consent, two real Macs competing for Bluetooth, actual home and office access points and delivery after a power cycle. No release has been published.
 
 ## SmartReminder 0.6.10 · Published build and documentation
 
