@@ -1,4 +1,5 @@
 #include "../src/paired_macs.h"
+#include "../src/notification_sound.h"
 #include "../src/passport_history.h"
 #include "../src/wifi_roaming.h"
 #include <cassert>
@@ -30,6 +31,7 @@ int main() {
   assert(saved.load(prefs) && saved.count == 0 && !saved.accepts(0, true));
   prefs.blobs["ble-key"].assign(32, 1);
   prefs.blobs["wifi-0"].assign(12, 0xaa);
+  prefs.blobs["sound"] = {2}; // Existing low volume shares the pairing namespace.
   const auto legacy = prefs.blobs;
   assert(saved.load(prefs) && saved.active == 0 && saved.count == 1);
   auto next = saved;
@@ -48,6 +50,7 @@ int main() {
   assert(saved.commit(prefs, next));
   PairedMacs reboot;
   assert(reboot.load(prefs) && reboot.active == 1 && reboot.count == 2);
+  assert(savedSoundLevel(prefs.blobs.at("sound").at(0)) == SoundLevel::soft);
   assert(!memcmp(reboot.entries[0].key, legacy.at("ble-key").data(), 32));
   assert(!memcmp(reboot.entries[1].key, second, 32));
   // One board can leave the office, join home Wi-Fi and authenticate the
@@ -85,6 +88,7 @@ int main() {
   assert(saved.commit(prefs, reboot));
   assert(reboot.load(prefs) && !reboot.count); // no resurrection from legacy
   assert(prefs.blobs["wifi-0"] == legacy.at("wifi-0"));
+  assert(prefs.blobs.at("sound") == legacy.at("sound"));
   prefs.blobs["macs-v1"][0] = 8;
   assert(!reboot.load(prefs) && !reboot.count);
   prefs.blobs["macs-v1"].resize(9);
