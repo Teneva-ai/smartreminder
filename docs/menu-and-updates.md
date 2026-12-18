@@ -1,6 +1,6 @@
 # The bell menu, updates and multiple Macs
 
-[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.14 release notes](release-0.6.14.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.15 release notes](release-0.6.15.md) · [Offline help](../host/help.en.md)
 
 [Bell menu](#use-the-bell-menu) · [Agents](#agent-setup) · [Updates](#update-or-uninstall) · [Teneva Hub](#multiple-computers-and-devices) · [Command line](#linux-ssh-and-command-line)
 
@@ -94,7 +94,7 @@ With automatic review, Codex decides first. Only a supported request that still 
 
 | Component | What you get | What to do |
 | --- | --- | --- |
-| Mac service 0.6.14 | Multiple Mac pairings and encrypted Hub keys on boards | Compare the six-digit code. After pairing, sign in from setup if needed. |
+| Mac service 0.6.15 | Multiple Mac pairings and encrypted Hub keys on boards | Compare the six-digit code. After pairing, sign in from setup if needed. |
 | AI Passport 0.3.57 | Holds four Macs and four networks | In Settings → Mac, press middle to switch and right to advance. |
 | Waveshare 0.3.43 | The same Mac switching, encrypted key and Wi-Fi roaming | Press middle briefly or tap the matching control. |
 
@@ -128,11 +128,13 @@ Local use requires no account. To sync Macs, register with Teneva.
 
 The Mac installer includes tsnet in `smart-mesh`. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open **Teneva Hub** for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to `hub.teneva.ai`. If the component is missing or damaged, reinstall SmartReminder from a complete package.
 
-1. On the first Mac, choose **Teneva Hub → Register** and save your account key.
+1. On the first Mac, choose **Teneva Hub → Register → Open verification page**. Enter your email at `hub.teneva.ai`, complete Cloudflare Turnstile, then select **Send code**. In SmartReminder on that Mac, enter the latest six digits within ten minutes and click **Register**. Reopen the input from **Teneva Hub → Enter email code**. Save the generated account key. Email verification cannot replace the key.
 2. On each additional Mac, choose **Teneva Hub → Sign in with key** or use a paired USB board as described below. Each account supports up to eight Macs.
-3. Choose **Require approval for new Macs** at registration or change it in **Teneva Hub**. New accounts default to off. Existing accounts keep approval enabled. Turning it off cancels outstanding requests and allows new sign-ins with the account key alone.
+3. Choose **Require approval for new Macs** at registration or change it in **Teneva Hub**. New accounts default to off. Existing accounts keep their previous choice. Turning it off cancels outstanding requests and allows new sign-ins with the account key alone.
 4. If enabled, a banner and a bell badge announce new requests. On a signed-in Mac, open **Teneva Hub → Review join request** and compare the eight-character code on both computers before choosing **Allow**. **Later** leaves the request pending. Requests expire after ten minutes. Use the Teneva Hub menu to withdraw. An offline enrolled Mac still requires confirmation. After all Macs sign out, the account key alone restores access.
 5. Open the bell to check connected peers. Use **View account key** to copy the key again. Save it before signing out on your last Mac.
+
+Only new registrations use email. Resend processes the recipient address and sends the code from `noreply@notify.teneva.ai`. The Hub stores a masked address, the verification time and short-lived rate-limit records. The browser receives no account key or device token. If you exit before verification, start again from the bell. See [email troubleshooting](troubleshooting.md#registration-email). To use an existing key, close the email code window first. Then paste the key or import it from a paired USB device.
 
 The menu stores the account key and device token in the macOS Keychain and restores the network session after a daemon restart. If a Keychain prompt remains open, the bell still handles local notifications and approvals. If the read fails, select **Teneva Hub → Retry account access**. Retry sign-out if the control service is unavailable.
 

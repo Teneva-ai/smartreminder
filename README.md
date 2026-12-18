@@ -1,6 +1,6 @@
 # SmartReminder
 
-**English** · [简体中文](README.zh.md) · [0.6.14 release notes](docs/release-0.6.14.md) · [License](LICENSE)
+**English** · [简体中文](README.zh.md) · [0.6.15 release notes](docs/release-0.6.15.md) · [License](LICENSE)
 
 **Follow your coding agents from the Mac menu bar.** The bell groups notifications by Mac, project and conversation. You can review a command, answer a two-choice question or read a completed task without leaving your current project. You can use the bell by itself without signing in.
 
@@ -16,9 +16,9 @@ You need **macOS 13 or later**, **Node.js 18 or later** and **Xcode Command Line
 
 ### Install from a checkout or release
 
-SmartReminder **0.6.14** lets you switch between paired Macs, keep your saved Wi-Fi networks and review Codex requests on the device. Open the bell menu for **Check device firmware**, **Check for updates** and **About**.
+SmartReminder **0.6.15** lets you switch between paired Macs, keep your saved Wi-Fi networks and review Codex requests on the device. Open the bell menu for **Check device firmware**, **Check for updates** and **About**. Only new Hub accounts need email verification.
 
-Open Terminal in the repository or extract `SmartReminder-0.6.14-<hash>.tar` from [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.14) and open its folder. The `AgentReminder` archive is identical and exists for older updaters. Use one copy. Check prerequisites first, then install.
+Open Terminal in the repository or extract `SmartReminder-0.6.15-<hash>.tar` from [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.15) and open its folder. The `AgentReminder` archive is identical and exists for older updaters. Use one copy. Check prerequisites first, then install.
 
 ```bash
 bash install.sh --check-env
@@ -68,7 +68,7 @@ For CLI approvals, the hook runs before the terminal prompt. [Check hook trust, 
 
 Connect one board with a USB data cable. Choose **Add device…**, verify the model, Mac name and six-digit code, then confirm on the board. Back up the original firmware before a first flash. For an existing device, update the Mac first, then use **Bell → Check device firmware**. Installing the Mac service leaves the board firmware untouched.
 
-| Device | Firmware for 0.6.14 | Controls |
+| Device | Firmware for 0.6.15 | Controls |
 | --- | --- | --- |
 | [FoloToy AI Passport](firmware/release/folotoy-ai-passport/README.md) | 0.3.57 | Three buttons, 24 px text by default |
 | [Waveshare ESP32-S3-Touch-AMOLED-2.16](firmware/release/waveshare-amoled-2.16/README.md) | 0.3.43 | Three buttons and touch, 35 px text by default |
@@ -85,7 +85,7 @@ Connect one board with a USB data cable. Choose **Add device…**, verify the mo
 | --- | --- |
 | Pair, unpair, change networks or use the buttons | [Hardware and controls](docs/hardware-and-buttons.md) |
 | Configure agents, update, migrate or uninstall | [Menu and updates](docs/menu-and-updates.md) |
-| Receive notifications from another Mac | [Teneva Hub](docs/menu-and-updates.md#multiple-computers-and-devices) · Optional account, built-in networking, separate approval grants. No Tailscale installation or account required. |
+| Receive notifications from another Mac | [Teneva Hub](docs/menu-and-updates.md#multiple-computers-and-devices) · Verify your email when creating an account. Existing users sign in with their key. Networking is built in. Remote approvals require a separate grant. No Tailscale installation or account required. |
 | Fix setup, connection or download problems | [Troubleshooting](docs/troubleshooting.md) · **Help…** in the bell also works offline. |
 | Read the bundled instructions | [English](host/help.en.md) · [简体中文](host/help.zh.md) |
 | Develop or verify a build | [Protocol and SSH](docs/protocol.md) · [Release checklist](docs/release-checklist.md) · [Build and publishing](docs/smartreminder-migration.md) |

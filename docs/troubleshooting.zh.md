@@ -1,6 +1,6 @@
 # 常见问题与离线帮助
 
-[SmartReminder 首页](../README.zh.md) · [English](troubleshooting.md) · [0.6.14 版本说明](release-0.6.14.md) · [离线帮助](../host/help.zh.md)
+[SmartReminder 首页](../README.zh.md) · [English](troubleshooting.md) · [0.6.15 版本说明](release-0.6.15.md) · [离线帮助](../host/help.zh.md)
 
 从**铃铛 → 帮助**打开离线指南。可搜索主题或屏幕上的提示，例如「未听到声音」。清空搜索框可恢复全部 10 个主题。设备向导右上角的「？」直接打开配对说明。本机服务暂时断开时也能查看。
 
@@ -16,7 +16,7 @@
 
 刷机时只接一块板。微雪串口若未出现，按住 **BOOT/−** 接入 USB，再松开。Passport 首刷前先备份原固件，刷机脚本会检查原有分区表。首次刷机时脚本会按需安装 esptool。 [微雪刷机说明](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16/Instructions-For-Use) · [Passport 备份和恢复](../firmware/release/folotoy-ai-passport/README.md#安装与恢复)
 
-若铃铛连不上本机服务，点「添加设备…」查看原因并重试。如果设备没收到本机测试，先唤醒设备，重新接上已配对的 USB，再从向导单独向它发送测试。升级 Mac 和刷写固件分两步进行。本版请核对 **SmartReminder 0.6.14**、**AI Passport 0.3.57** 和**微雪 0.3.43**。
+若铃铛连不上本机服务，点「添加设备…」查看原因并重试。如果设备没收到本机测试，先唤醒设备，重新接上已配对的 USB，再从向导单独向它发送测试。升级 Mac 和刷写固件分两步进行。本版请核对 **SmartReminder 0.6.15**、**AI Passport 0.3.57** 和**微雪 0.3.43**。
 
 ### 换电脑和从设备登录
 
@@ -43,6 +43,13 @@
 - 测试正常但实际任务没有通知时，检查「本地 Agent 接入」，在 Codex 核对 Hooks 信任并重开客户端。[审核 Hooks 与重连桌面应用](menu-and-updates.zh.md#配置编程助手)
 - Codex 可能已经自动处理了请求。桌面双端审批要连接成功才能同时显示。使用 CLI 时，把请求交回原终端可查看原生确认。WorkBuddy 的命令需在 WorkBuddy 中确认。
 - 涉及另一台电脑时，检查两台 Mac 的「Teneva Hub → 账户设备」和发起端的授权。钥匙串读取失败时，点「重新读取账户」。请保留原账户和数据目录。[联机设置与连接检查](menu-and-updates.zh.md#多台电脑与多个设备)
+
+## 注册邮件
+
+- 创建账户前请先更新 SmartReminder。已有用户仍可选择「用账户密钥登录」。单机使用无需注册。
+- 请从铃铛进入验证页。刷新或从收藏夹打开后，页面与本次注册的关联已清除。选择「Teneva Hub → 输入邮箱验证码 → 重新打开验证页」。允许 JavaScript，并检查能否访问 `hub.teneva.ai` 和 `challenges.cloudflare.com`。验证前关闭 Mac 上的输入窗口会取消本次注册。
+- 核对输入的邮箱，检查垃圾邮件中是否有 `noreply@notify.teneva.ai` 的来信。点「重新发送或更换邮箱」，两次申请至少间隔一分钟。达到每小时或每日上限后需要等待更长时间。出现 `api.resend.com` 提示时，Hub 未能确认发信，请稍后再试。
+- 请在 10 分钟内回到发起注册的 Mac 输入最新的六位数字。新验证码发出、连续输错 5 次或 Hub 重启后，旧验证码失效。新电脑加入时使用另一组八位核对码。请勿向客服透露任何验证码，妥善保管账户密钥供日后登录。
 
 ## 语音回复
 

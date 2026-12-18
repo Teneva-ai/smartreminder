@@ -8,6 +8,16 @@ The main bell menu always groups the offline firmware comparison with the online
 
 A starting board can receive several copies of the same discovery hello before the first authenticated reply. For up to six seconds from the initial probe, repeat the outstanding challenge for an identical nonce on the unverified USB connection. Consume it on every proof attempt. Keep the bounded Mac retry for previously installed firmware.
 
+## 2026-12-18 · Verify new Hub accounts on the registering Mac
+
+Keep local use independent of account registration. Open the system browser for Cloudflare Turnstile and email delivery through Resend. Link the page to a commitment derived from the login credential, device token and approval choice. The browser receives none of these credentials. Enter a six-digit code in SmartReminder. Only after successful verification does the bell stage the new keys in Keychain and use the existing idempotent enrollment path. Preserve existing sign-ins, the separate new-Mac approval flow and all hardware pairing. Email does not grant sign-in or recovery.
+
+Derive the Keychain account name from the existing state directory and the marker filename. On macOS, standardizing the full path can produce a different name once the marker exists under `/private/tmp`. Keep the name used by existing installations so that staging, recovery and sign-out address one item.
+
+钥匙串账户名由已存在的状态目录和标记文件名组成。在 macOS 的 `/private/tmp` 下，直接标准化完整路径可能因标记文件是否存在而得到两个名称。沿用现有安装的名称，确保暂存、恢复和退出操作同一条记录。
+
+A Mac with an open verification window keeps the same candidate identity until cancellation or completion. Disable key sign-in from both the Hub menu and the setup guide for that interval. After verification, manual and USB sign-in use the same join approval flow.
+
 ## 2026-12-18 · Keep release summaries independent of local hardware
 
 Use the release’s signed service summary in the update preview and the same installed text in What’s new and About. Check firmware separately from the bell or the shortcut in the information window. Only the firmware check may combine per-model changes with real device information or open a flash confirmation. A failed online check still offers the local firmware check.

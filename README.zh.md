@@ -1,6 +1,6 @@
 # SmartReminder
 
-[English](README.md) · **简体中文** · [0.6.14 版本说明](docs/release-0.6.14.md) · [许可证](LICENSE)
+[English](README.md) · **简体中文** · [0.6.15 版本说明](docs/release-0.6.15.md) · [许可证](LICENSE)
 
 **在 Mac 菜单栏跟进编程助手的工作。** 铃铛按电脑、项目和会话整理通知。你可以直接查看已完成的任务、审批命令或回答二选一问题。单机使用无需硬件，也无需注册 Teneva 账户。
 
@@ -16,9 +16,9 @@
 
 ### 从仓库或发布包安装
 
-SmartReminder **0.6.14** 可在多台已配对的 Mac 间切换，保留常用 Wi-Fi，还能在设备上确认 Codex 权限。点开铃铛即可选择「检查设备固件」「检查更新」和「关于」。
+SmartReminder **0.6.15** 可在多台已配对的 Mac 间切换，保留常用 Wi-Fi，还能在设备上确认 Codex 权限。点开铃铛即可选择「检查设备固件」「检查更新」和「关于」。仅新注册联机账户需验证邮箱。
 
-在项目根目录打开终端，或从 [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.14) 下载 `SmartReminder-0.6.14-<摘要>.tar`，解压后进入该目录。同一版本的 `AgentReminder` 包内容相同，供旧版更新器使用。只需安装一份。先检查环境，再运行安装命令。
+在项目根目录打开终端，或从 [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.15) 下载 `SmartReminder-0.6.15-<摘要>.tar`，解压后进入该目录。同一版本的 `AgentReminder` 包内容相同，供旧版更新器使用。只需安装一份。先检查环境，再运行安装命令。
 
 ```bash
 bash install.sh --check-env --lang zh
@@ -68,7 +68,7 @@ CLI 会先运行审批 hook，再显示终端提示。[核对 Hooks 信任、自
 
 用 USB 数据线接入一台设备，点「添加设备…」，核对型号、电脑名称和六位配对码后在设备上确认。首次刷写前请备份原固件。已有设备请先升级 Mac 服务，再点「铃铛 → 检查设备固件」。升级 Mac 服务不会自动刷写设备。
 
-| 设备 | 0.6.14 配套固件 | 操作方式 |
+| 设备 | 0.6.15 配套固件 | 操作方式 |
 | --- | --- | --- |
 | [FoloToy AI Passport](firmware/release/folotoy-ai-passport/README.md) | 0.3.57 | 三个实体键，正文默认 24 像素 |
 | [微雪 ESP32-S3-Touch-AMOLED-2.16](firmware/release/waveshare-amoled-2.16/README.md) | 0.3.43 | 三个实体键和触屏，正文默认 35 像素 |
@@ -85,7 +85,7 @@ CLI 会先运行审批 hook，再显示终端提示。[核对 Hooks 信任、自
 | --- | --- |
 | 配对、解绑、切换网络或查看按键 | [设备与按键](docs/hardware-and-buttons.zh.md) |
 | 配置编程助手、升级、迁移或卸载 | [铃铛菜单与更新](docs/menu-and-updates.zh.md) |
-| 收到其他 Mac 的通知 | [Teneva Hub](docs/menu-and-updates.zh.md#多台电脑与多个设备) · 联机需注册，网络组件已内置，远程审批需单独授权。无需安装 Tailscale 或注册其账户。 |
+| 收到其他 Mac 的通知 | [Teneva Hub](docs/menu-and-updates.zh.md#多台电脑与多个设备) · 新注册联机账户需验证邮箱，已有账户用密钥登录。网络组件已内置，远程审批需单独授权。无需安装 Tailscale 或注册其账户。 |
 | 排查安装、连接或下载问题 | [常见问题](docs/troubleshooting.zh.md) · 铃铛里的「帮助…」也可离线查看。 |
 | 阅读随包安装的说明 | [English](host/help.en.md) · [简体中文](host/help.zh.md) |
 | 开发或验证版本 | [协议与 SSH](docs/protocol.md) · [发布检查清单](docs/release-checklist.zh.md) · [构建与发布](docs/smartreminder-migration.zh.md) |

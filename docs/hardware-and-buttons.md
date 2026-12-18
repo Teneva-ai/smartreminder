@@ -1,10 +1,10 @@
 # Pair a board, use the buttons and reply by voice
 
-[SmartReminder home](../README.md) · [简体中文](hardware-and-buttons.zh.md) · [0.6.14 release notes](release-0.6.14.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](hardware-and-buttons.zh.md) · [0.6.15 release notes](release-0.6.15.md) · [Offline help](../host/help.en.md)
 
 [Pairing](#pairing) · [Buttons](#board-controls) · [Wireless connections](#wi-fi-and-bluetooth) · [Voice replies](#codex-voice-replies)
 
-Use SmartReminder **0.6.14** with [AI Passport **0.3.57**](../firmware/release/folotoy-ai-passport/README.md) or [Waveshare ESP32-S3-Touch-AMOLED-2.16 **0.3.43**](../firmware/release/waveshare-amoled-2.16/README.md). For paired devices, [update the Mac first](menu-and-updates.md#update-or-uninstall), then check each board through the bell.
+Use SmartReminder **0.6.15** with [AI Passport **0.3.57**](../firmware/release/folotoy-ai-passport/README.md) or [Waveshare ESP32-S3-Touch-AMOLED-2.16 **0.3.43**](../firmware/release/waveshare-amoled-2.16/README.md). For paired devices, [update the Mac first](menu-and-updates.md#update-or-uninstall), then check each board through the bell.
 
 ## Pairing
 
@@ -16,11 +16,11 @@ Use SmartReminder **0.6.14** with [AI Passport **0.3.57**](../firmware/release/f
 
 **Pairing includes optional backup Wi-Fi.** When you confirm a pairing or start one manually, the service tries to sync the current 2.4 GHz network. If you need to choose a network or fill in missing details, one window opens. Choose Skip to use Bluetooth alone.
 
-**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.43, Passport 0.3.57 and host 0.6.14. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
+**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.43, Passport 0.3.57 and host 0.6.15. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
 Both boards display battery status to the right of the computer name. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. When a reading is unavailable, Passport shows “--%” and retains its USB indicator. Waveshare hides the battery.
 
-**Add another Mac.** Use SmartReminder 0.6.14 with AI Passport 0.3.57 or Waveshare 0.3.43. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
+**Add another Mac.** Use SmartReminder 0.6.15 with AI Passport 0.3.57 or Waveshare 0.3.43. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
 
 **Switch computers.** On the board, use Settings → Mac → Switch. The header shows the Mac name. The number identifies its slot even for duplicate names. Each press selects the next Mac, then returns to Auto after one pass. Manual selection survives restart. In Auto, a verified USB connection can select a Mac. With no active link, the first authenticated Bluetooth or Wi-Fi connection selects one. Finish approvals, replies and network tests before switching. Both radios serve the same Mac. Bluetooth connects to one Mac at a time and can be off during USB pairing. A Mac can still use multiple boards.
 

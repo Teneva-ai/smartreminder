@@ -1,8 +1,36 @@
 # Current Sprint
 
-## SmartReminder 0.6.14 · Bell menu and USB reconnection
+## SmartReminder 0.6.15 · Bell menu and USB reconnection
 
-[Build 61](release-0.6.14.md) brings Check device firmware, Check for updates and About to the top level. Separate groups keep active requests, devices, integrations, updates, application controls and Quit in stable positions. Settings keeps the automatic update preference. AI Passport 0.3.57 and Waveshare 0.3.43 handle duplicate USB discovery packets before a proof arrives. The [release checklist](release-checklist.md) covers acceptance and publishing.
+[Build 62](release-0.6.15.md) brings Check device firmware, Check for updates and About to the top level. Separate groups keep active requests, devices, integrations, updates, application controls and Quit in stable positions. Settings keeps the automatic update preference. AI Passport 0.3.57 and Waveshare 0.3.43 handle duplicate USB discovery packets before a proof arrives. The [release checklist](release-checklist.md) covers acceptance and publishing.
+
+The unreleased [0.6.14 build 61](release-0.6.14.md) was installed on the test Mac before integration with email verification. Build 62 uses a new service version so the normal updater can replace that build. Existing account keys and approvals remain valid. Both firmware packages are unchanged from the menu candidate.
+
+0.6.15 整合邮箱验证和铃铛主菜单改动。已安装未公开的 0.6.14 开发版也能正常升级。已有账户密钥和加入审批方式不变。两款固件与菜单候选版一致。
+
+## SmartReminder 0.6.13 · Email verification for new Hub accounts
+
+The integrated candidate passed a real Mac upgrade from the released 0.6.10 (57) to 0.6.13 (60) in a separate installation. The 0.6.10 updater read an isolated signed feed and four verified cached chunks. Later preserved the two running processes. Install started a new bell and service and recorded the one-time upgrade notice. The signature, language, settings, two test pairings, one unread test notification and existing user profile were preserved. Both installed help files matched the CLI and app resources. Signed previews, the upgrade notice and About matched in both languages across two starting versions and four board combinations. The migration test now compares the full English installer text with the release metadata.
+
+The integrated AppKit client and a loopback Hub used simulated Turnstile and mail responses. They passed cancellation, wrong-code recovery, duplicate submission, Keychain reload, rejected replay, portable key decryption, join approval and sign-out. The production registration below used the registration branch before integration. The six firmware binaries and both manifests match the service-driven hardware upgrades recorded below. Both boards reconnected by Bluetooth. The integrated upgrade used isolated test pairings and did not reflash either board.
+
+整合版在独立安装目录完成了真实 Mac 升级，从正式版 0.6.10（57）升至 0.6.13（60）。验收使用本地签名清单和四个已校验的缓存分块。「稍后」保留原进程，安装后铃铛和服务重启接管，已记录一次性升级提示。签名、语言、设置、两条测试配对、一条未读测试通知和原用户配置均保留。应用和命令行帮助一致。两个起始版本、四种设备组合下的双语预览、升级说明和「关于」均已核对。
+
+整合版使用本机 Hub 和模拟邮件、Turnstile 响应，验证了取消、错误验证码重试、重复提交、钥匙串重读、拒绝复用验证码、解密设备密钥、加入确认和退出。下文记录的正式注册在整合前的注册分支完成。两款板的六个固件文件和两份清单与此前通过铃铛升级的版本一致，两块板均已通过蓝牙重连。隔离升级使用测试配对，未重复刷机。
+
+The bell opens a browser page for email and Cloudflare Turnstile, accepts a six-digit code on the originating Mac and preserves the account-key workflow. HTTP 202 on an existing user's sign-in now enters the pending approval flow. The browser, native AppKit client and a loopback Hub completed an isolated registration with simulated provider responses. Incorrect codes and cancellation left no account. The Mac reloaded its test key from Keychain and checked the enrolled manager and approval preference. No firmware or radio behavior changed.
+
+In a second isolated run, Resend accepted one registration message. Outlook delivered it to Junk about nine seconds after the request. The code from that message completed registration on the initiating Mac. The Hub rejected replay and kept one account and one device after an enrollment retry. Existing login, approval for a second Mac and withdrawal worked. The test used a local Turnstile fixture. The Mac now uses a stable Keychain identifier when the account marker first appears under a temporary path.
+
+The Tokyo Hub now requires email verification for new accounts. A separate local installation of the registration branch completed the public Turnstile check and received one registration message in the Outlook inbox. The originating Mac completed enrollment, joined its own network and saw only itself. Sign-out removed its test device and network node. The verified account remains in the registration count. The original accounts and device records matched the backup, and the previously online devices reconnected.
+
+The 0.6.10 client can still sign in with an existing key. New users need the email code window in 0.6.13. During verification the bell blocks both manual and USB key sign-in, including sign-in from the setup guide.
+
+隔离验收覆盖了错误验证码、取消、重试、已用验证码失效、旧账户登录和新电脑加入确认。第一次真实邮件投递进入了 Outlook 垃圾邮件。Mac 在临时目录首次创建账户标记前后使用同一个钥匙串标识。
+
+东京 Hub 已对新注册启用邮箱验证。注册分支的独立 Mac 实例通过正式域名的 Turnstile 验证，Outlook 收件箱收到一封注册邮件。原 Mac 完成注册并独立入网，只看到自身。退出后测试设备和网络节点均已撤销，已验证账户保留在注册统计中。原有账户和设备记录与备份一致，原在线设备已重连。
+
+0.6.10 仍可用原密钥登录。新注册需要 0.6.13 的邮箱验证码窗口。验证期间，铃铛和设置向导暂停手动密钥登录和 USB 密钥登录。
 
 ## SmartReminder 0.6.13 · Public update summaries
 

@@ -2,7 +2,7 @@
 
 [English](passport-voice.md) · [设备按键](hardware-and-buttons.zh.md#设备按键) · [离线帮助](../host/help.zh.md)
 
-[SmartReminder 0.6.14](release-0.6.14.md) 配套 AI Passport 0.3.57 和微雪 0.3.43。先升级 Mac 服务，再在铃铛主菜单点「检查设备固件」，逐台核对版本。需要刷写时只连接目标设备，保持接线直到铃铛确认版本。
+[SmartReminder 0.6.15](release-0.6.15.md) 配套 AI Passport 0.3.57 和微雪 0.3.43。先升级 Mac 服务，再在铃铛主菜单点「检查设备固件」，逐台核对版本。需要刷写时只连接目标设备，保持接线直到铃铛确认版本。
 
 在配对的 Mac 上开启「设置 → Codex 语音回复（试用）」，此功能默认关闭。请使用 ChatGPT 自带的 Codex 运行环境和支持音频输入的模型，并开启设备的「显示详情」。Mac 与设备可分别设置语言。英文界面的 Reply in details 表示进入详情可回复，Hold 表示按住录音，Release 表示松开发送。
 

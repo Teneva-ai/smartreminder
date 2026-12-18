@@ -105,6 +105,14 @@ private struct HubAccess: Decodable {
     let requireApproval: Bool
 }
 
+// Never resend an enrollment body or bearer credential to a redirect target.
+private final class HubTransport: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 private struct HubAccount: Codable {
     let key: String
     let deviceToken: String
@@ -135,9 +143,13 @@ private struct HubAccount: Codable {
     }
 
     private static func query(_ file: URL) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "ai.teneva.smartreminder.hub",
-         kSecAttrAccount as String: file.standardizedFileURL.path]
+        // Foundation can drop /private only once a path exists. The directory
+        // already exists on first save, while the account marker does not.
+        let account = file.deletingLastPathComponent().standardizedFileURL
+            .appendingPathComponent(file.lastPathComponent, isDirectory: false).path
+        return [kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "ai.teneva.smartreminder.hub",
+                kSecAttrAccount as String: account]
     }
 
     static func load(from file: URL) throws -> HubAccount? {
@@ -241,15 +253,41 @@ private struct HubAccount: Codable {
         _ = data.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, MSG_DONTWAIT) }
     }
 
-    func request(_ operation: String) throws -> URLRequest {
+    private var loginCredential: String {
+        SHA256.hash(data: Data(("teneva-login-v1:" + key).utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    // Only a commitment to both credentials leaves the app for the browser.
+    // The Hub recomputes it from the native request, including the approval choice.
+    func verificationPage(english: Bool) -> URL {
+        let tuple = "teneva-email-v1:" + loginCredential + ":" + deviceToken + (registrationApproval == true ? ":1" : ":0")
+        let binding = SHA256.hash(data: Data(tuple.utf8)).map { String(format: "%02x", $0) }.joined()
+        return URL(string: "https://hub.teneva.ai/register#" + (english ? "en." : "zh.") + binding)!
+    }
+
+    static func isEnrollmentResponse(_ status: Int, operation: String) -> Bool {
+        (200...201).contains(status) || (operation == "login" && status == 202)
+    }
+
+    func request(_ operation: String, code: String? = nil) throws -> URLRequest {
         let enrolling = operation == "register" || operation == "login"
+        let verifying = operation == "register/verify"
+        guard verifying ? code.map(RegistrationWindow.valid) == true : code == nil else { throw URLError(.badURL) }
         var request = URLRequest(url: URL(string: "https://hub.teneva.ai/v1/")!.appendingPathComponent(operation))
         request.timeoutInterval = 12
         request.httpMethod = operation == "session" ? "DELETE" : operation == "access" ? "GET" : "POST"
         // Derive a separate login credential. The key used for peer proofs stays on the Macs.
-        let login = SHA256.hash(data: Data(("teneva-login-v1:" + key).utf8))
-            .map { String(format: "%02x", $0) }.joined()
-        request.setValue("Bearer " + (enrolling ? login : deviceToken), forHTTPHeaderField: "Authorization")
+        let login = loginCredential
+        request.setValue("Bearer " + (enrolling || verifying ? login : deviceToken), forHTTPHeaderField: "Authorization")
+        if verifying, let code {
+            struct Verification: Encodable {
+                let deviceToken, code: String
+                let requireApproval: Bool
+            }
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(Verification(
+                deviceToken: deviceToken, code: code, requireApproval: registrationApproval ?? false))
+        }
         if operation == "rotate", let nextKey {
             let nextLogin = SHA256.hash(data: Data(("teneva-login-v1:" + nextKey).utf8))
                 .map { String(format: "%02x", $0) }.joined()
@@ -398,6 +436,144 @@ private final class AccountKeyField: NSSecureTextField {
             return true
         }
         return super.performKeyEquivalent(with: event)
+    }
+}
+
+// Modeless so the user can switch to a browser and mail without blocking
+// notifications. Closing the window discards the attempt before any key is saved.
+@MainActor
+private final class RegistrationWindow: NSObject, NSWindowDelegate {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 294),
+                          styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+    let input = AccountKeyField()
+    let status = NSTextField(wrappingLabelWithString: "")
+    let submit = NSButton()
+    let reopen = NSButton()
+    private let english: Bool
+    private let openPage: () -> Bool
+    private let verify: (String) async -> String?
+    private let finish: (Bool) -> Void
+    private var task: Task<Void, Never>?
+    private var verified = false
+    private func t(_ en: String, _ zh: String) -> String { english ? en : zh }
+
+    nonisolated static func valid(_ code: String) -> Bool {
+        code.utf8.count == 6 && code.utf8.allSatisfy { $0 >= 48 && $0 <= 57 }
+    }
+
+    init(english: Bool, openPage: @escaping () -> Bool, verify: @escaping (String) async -> String?,
+         finish: @escaping (Bool) -> Void) {
+        self.english = english
+        self.openPage = openPage
+        self.verify = verify
+        self.finish = finish
+        super.init()
+        window.title = "SmartReminder · Teneva Hub"
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        let title = NSTextField(labelWithString: t("Enter your email code", "输入邮箱验证码"))
+        title.font = .systemFont(ofSize: 20, weight: .semibold)
+        let note = NSTextField(wrappingLabelWithString: t(
+            "Request a code in your browser. Enter the latest six digits here within 10 minutes. Never share the code.",
+            "请在浏览器中填写邮箱并发送验证码，10 分钟内在此输入最新的六位数字。请勿将验证码告知他人。"))
+        note.textColor = .secondaryLabelColor
+        input.placeholderString = t("Six-digit code", "六位验证码")
+        input.setAccessibilityLabel(input.placeholderString)
+        input.font = .monospacedDigitSystemFont(ofSize: 18, weight: .medium)
+        input.alignment = .center
+        input.bezelStyle = .roundedBezel
+        status.font = .systemFont(ofSize: 12)
+        status.textColor = .systemRed
+        let cancel = NSButton(title: t("Cancel", "取消"), target: self, action: #selector(cancelRegistration))
+        cancel.keyEquivalent = "\u{1b}"
+        submit.title = t("Register", "注册")
+        submit.keyEquivalent = "\r"
+        submit.target = self
+        submit.action = #selector(sendCode)
+        submit.bezelStyle = .rounded
+        reopen.title = t("Reopen email page", "重新打开验证页")
+        reopen.target = self
+        reopen.action = #selector(open)
+        reopen.bezelStyle = .rounded
+        let buttons = NSStackView(views: [reopen, NSView(), cancel, submit])
+        buttons.orientation = .horizontal
+        buttons.spacing = 8
+        let stack = NSStackView(views: [title, note, input, status, buttons])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 13
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let content = window.contentView!
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
+            stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            note.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            status.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            status.heightAnchor.constraint(greaterThanOrEqualToConstant: 36),
+            input.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            input.heightAnchor.constraint(equalToConstant: 34),
+            buttons.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        ])
+        window.initialFirstResponder = input
+        window.center()
+    }
+
+    func show() {
+        DialogDock.registration = window
+        DialogDock.update(presenting: true)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(input)
+    }
+
+    @objc func open() {
+        if !openPage() {
+            status.stringValue = t("Could not open hub.teneva.ai. Check your default browser and retry.",
+                                   "无法打开 hub.teneva.ai，请检查默认浏览器后重试。")
+        } else { status.stringValue = "" }
+    }
+
+    @objc private func cancelRegistration() { window.close() }
+
+    @objc func sendCode() {
+        guard task == nil else { return }
+        let code = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.valid(code) else {
+            status.stringValue = t("Enter the six digits from the email.", "请输入邮件中的六位数字。")
+            input.selectText(nil)
+            return
+        }
+        input.isEnabled = false
+        submit.isEnabled = false
+        reopen.isEnabled = false
+        status.textColor = .secondaryLabelColor
+        status.stringValue = t("Verifying…", "正在验证…")
+        task = Task { [weak self, verify] in
+            let error = await verify(code)
+            guard !Task.isCancelled, let self else { return }
+            task = nil
+            if let error {
+                status.textColor = .systemRed
+                status.stringValue = error
+                input.isEnabled = true
+                submit.isEnabled = true
+                reopen.isEnabled = true
+                input.selectText(nil)
+            } else {
+                verified = true
+                window.close()
+            }
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        task?.cancel()
+        input.stringValue = ""
+        DialogDock.registration = nil
+        DispatchQueue.main.async { DialogDock.update() }
+        finish(verified)
     }
 }
 
@@ -553,6 +729,7 @@ private enum DialogDock {
     private static var modalDepth = 0
     private static weak var settings: NSWindow?
     static weak var help: NSWindow?
+    static weak var registration: NSWindow?
 
     private static let bellIcon: NSImage = {
         let image = NSImage(size: NSSize(width: 512, height: 512))
@@ -570,7 +747,7 @@ private enum DialogDock {
     static func update(presenting: Bool = false) {
         // A headless AppKit test must not promote its command-line process to a Dock app.
         guard NSApp.activationPolicy() != .prohibited else { return }
-        let visible = presenting || !InformationWindow.open.isEmpty || help?.isVisible == true || help?.isMiniaturized == true || WifiSetupPresentation.showDock(modal: modalDepth > 0,
+        let visible = presenting || !InformationWindow.open.isEmpty || registration != nil || help?.isVisible == true || help?.isMiniaturized == true || WifiSetupPresentation.showDock(modal: modalDepth > 0,
             visible: settings?.isVisible == true, minimized: settings?.isMiniaturized == true)
         let policy: NSApplication.ActivationPolicy = visible ? .regular : .accessory
         if NSApp.activationPolicy() != policy {
@@ -708,7 +885,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var nextHubPoll = Date.distantPast
     private var hubBusy = false
     private var transferringKey = false
-    private let hubSession = URLSession(configuration: .ephemeral)
+    private var registrationWindow: RegistrationWindow?
+    private let hubSession = URLSession(configuration: .ephemeral, delegate: HubTransport(), delegateQueue: nil)
     private var tailnetMenuItem: NSMenuItem?
     private var updatingHookAgents: Set<AgentIntegration> = []
     private enum UpdateRequest { case automatic, manual }
@@ -2012,8 +2190,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if hubAccount == nil {
-            options.addItem(action(label("注册账户…", "Register…"), #selector(registerHub), enabled: !hubBusy))
-            options.addItem(action(label("用账户密钥登录…", "Sign in with key…"), #selector(loginHub), enabled: !hubBusy))
+            let title = registrationWindow == nil ? label("注册账户…", "Register…") : label("输入邮箱验证码…", "Enter email code…")
+            options.addItem(action(title, #selector(registerHub), enabled: !hubBusy))
+            options.addItem(action(label("用账户密钥登录…", "Sign in with key…"), #selector(loginHub), enabled: !hubBusy && registrationWindow == nil))
         } else {
             if hubAccount?.pending != nil && hubAccount?.pending != "approval" {
                 options.addItem(action(label("重试连接", "Retry"), #selector(retryHub), enabled: !hubBusy))
@@ -2053,6 +2232,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private var canTransferHubKey: Bool {
+        registrationWindow == nil && !hubBusy && !deviceBusy && !installingUpdate && inbox?.approvals.isEmpty == true
+    }
+
     private func addPortableKeys(to options: NSMenu) {
         if transferringKey {
             options.addItem(action(label("请在设备上确认密钥操作", "Confirm the key action on the board"), enabled: false))
@@ -2063,8 +2246,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   let board = inbox?.boards?.first(where: { $0.id == device.id }) else { continue }
             let name = board.displayName(english: installation.language == "en", alias: deviceNames.name(for: device.id))
             func add(_ title: String, _ op: String) {
-                let row = action(title, #selector(transferHubKey(_:)), enabled: !hubBusy && !deviceBusy &&
-                                 !installingUpdate && inbox?.approvals.isEmpty == true)
+                let row = action(title, #selector(transferHubKey(_:)), enabled: canTransferHubKey)
                 row.representedObject = KeyAction(id: device.id, attachment: token, op: op)
                 options.addItem(row)
             }
@@ -2127,7 +2309,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func performHubKeyTransfer(_ action: KeyAction) {
-        guard !deviceBusy, !hubBusy, !installingUpdate, inbox?.approvals.isEmpty == true,
+        guard canTransferHubKey,
               let device = keyTargets.first(where: { $0.id == action.id && $0.keyAttachment == action.attachment }),
               (action.op == "save") == (device.hubKeySaved == false),
               action.op == "erase" || (action.op == "read") == (hubAccount == nil) else {
@@ -2136,7 +2318,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let account = hubAccount
         guard let passphrase = transferPrompt(action) else { return }
-        guard !hubBusy, !deviceBusy, !installingUpdate, inbox?.approvals.isEmpty == true,
+        guard canTransferHubKey,
               hubAccount?.deviceToken == account?.deviceToken,
               keyTargets.contains(where: { $0.id == action.id && $0.keyAttachment == action.attachment }) else {
             showAlert("Teneva Hub", label("设备或账户已变化，请重试。", "The device or account changed. Please retry."))
@@ -2150,7 +2332,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defer {
                 hubBusy = false
                 transferringKey = false
-                if let loginKey { enrollHub(key: loginKey, operation: "login") }
+                if let loginKey { signInHub(key: loginKey) }
                 redraw()
                 refresh()
             }
@@ -2200,20 +2382,69 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func registerHub() {
+        if let registrationWindow { registrationWindow.show(); return }
+        guard !hubBusy, hubRestore == .idle, hubAccount == nil else { return }
         let alert = NSAlert()
         alert.messageText = label("注册 Teneva Hub 账户", "Register a Teneva Hub account")
-        alert.informativeText = label("其他 Mac 可用账户密钥登录并共享通知。勾选后，还需要已登录的 Mac 确认。可随时在 Teneva Hub 菜单中更改。",
-                                      "Other Macs can use the account key to share notifications. Select this option to require a signed-in Mac’s approval too. You can change it in Teneva Hub.")
+        alert.informativeText = label("将在浏览器中打开 hub.teneva.ai 验证邮箱，再回到此处输入验证码。其他 Mac 使用账户密钥登录。勾选后还需已登录的 Mac 同意，可随时更改。",
+                                      "Verify your email at hub.teneva.ai in your browser, then enter the code here. Other Macs sign in with the account key. You can also require approval from a signed-in Mac and change this later.")
         let approval = NSButton(checkboxWithTitle: label("新电脑加入需确认", "Require approval for new Macs"), target: nil, action: nil)
         approval.state = .off
         approval.sizeToFit()
         alert.accessoryView = approval
-        alert.addButton(withTitle: label("取消", "Cancel"))
-        alert.addButton(withTitle: label("注册", "Register"))
-        if DialogDock.run(alert) == .alertSecondButtonReturn { enrollHub(key: HubAccount.secret(), operation: "register", approval: approval.state == .on) }
+        alert.addButton(withTitle: label("打开验证页", "Open verification page"))
+        alert.addButton(withTitle: label("取消", "Cancel")).keyEquivalent = "\u{1b}"
+        guard DialogDock.run(alert) == .alertFirstButtonReturn else { return }
+        startRegistration(approval: approval.state == .on)
+    }
+
+    private func startRegistration(approval: Bool, open: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
+        guard !hubBusy, hubRestore == .idle, hubAccount == nil, registrationWindow == nil else { return }
+        let candidate = HubAccount(key: HubAccount.secret(), deviceToken: HubAccount.secret(),
+                                   pending: "register", registrationApproval: approval)
+        let page = candidate.verificationPage(english: installation.language == "en")
+        let controller = RegistrationWindow(english: installation.language == "en", openPage: { open(page) },
+            verify: { [weak self] code in
+                guard let self else { return "" }
+                do {
+                    let request = try candidate.request("register/verify", code: code)
+                    let (data, response) = try await hubSession.data(for: request)
+                    return verificationError((response as? HTTPURLResponse)?.statusCode, data)
+                } catch { return hubFailure(error) }
+            }, finish: { [weak self] verified in
+                guard let self else { return }
+                registrationWindow = nil
+                if verified { enrollHub(candidate) }
+                redraw()
+            })
+        registrationWindow = controller
+        redraw()
+        controller.show()
+        controller.open()
+    }
+
+    private func verificationError(_ status: Int?, _ data: Data) -> String? {
+        struct Result: Decodable { var verified: Bool?; var error: String? }
+        let result = try? JSONDecoder().decode(Result.self, from: data)
+        if status == 200 && result?.verified == true { return nil }
+        switch result?.error {
+        case "email-code-invalid":
+            return label("验证码不正确，请使用最新邮件中的六位数字。", "Incorrect code. Use the six digits from the latest email.")
+        case "email-code-locked":
+            return label("错误次数已达上限，请重新打开验证页并申请新验证码。", "Too many incorrect codes. Reopen the page and request a new one.")
+        case "email-code-expired":
+            return label("验证码已失效或尚未发送，请重新打开验证页申请。", "Code expired or not sent yet. Reopen the page to request one.")
+        case "mail-sending":
+            return label("邮件正在发送，请稍后输入新验证码。", "Email is being sent. Wait for the latest code.")
+        default:
+            if status == 429 { return label("请求过多，请一分钟后再试。", "Too many attempts. Try again in a minute.") }
+            return label("hub.teneva.ai 暂时无法验证，请稍后再试。", "Verification at hub.teneva.ai is unavailable. Try again later.")
+        }
     }
 
     @objc private func loginHub() {
+        guard registrationWindow == nil else { registrationWindow?.show(); return }
+        guard !hubBusy, hubRestore == .idle, hubAccount == nil else { return }
         let alert = NSAlert()
         alert.messageText = label("登录 Teneva Hub", "Sign in to Teneva Hub")
         alert.informativeText = label("粘贴账户密钥。若账户已开启加入确认，请在已登录的 Mac 上核对本机名称和核对码。", "Paste your key. If approval is enabled, check this Mac’s name and code on a signed-in Mac.")
@@ -2228,12 +2459,16 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showAlert("Teneva Hub", label("请检查账户密钥。", "Check your account key."))
             return
         }
-        enrollHub(key: key, operation: "login")
+        signInHub(key: key)
     }
 
-    private func enrollHub(key: String, operation: String, approval: Bool? = nil) {
-        guard !hubBusy, hubRestore == .idle, hubAccount == nil, !FileManager.default.fileExists(atPath: hubFile.path) else { return }
-        let account = HubAccount(key: key, deviceToken: HubAccount.secret(), pending: operation, registrationApproval: approval)
+    private func signInHub(key: String) {
+        enrollHub(HubAccount(key: key, deviceToken: HubAccount.secret(), pending: "login"))
+    }
+
+    private func enrollHub(_ account: HubAccount) {
+        guard registrationWindow == nil, !hubBusy, hubRestore == .idle, hubAccount == nil, let operation = account.pending,
+              !FileManager.default.fileExists(atPath: hubFile.path) else { return }
         do {
             try account.save(to: hubFile)
             hubAccount = account
@@ -2537,12 +2772,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     hubAccount = nil
                     return
                 }
-                guard (200...201).contains(status) || (operation == "login" && status == 202) else {
+                guard HubAccount.isEnrollmentResponse(status, operation: operation) else {
                     if [400, 401, 409, 429].contains(status), account.pending != nil, operation != "session" {
                         try HubAccount.remove(from: hubFile)
                         hubAccount = nil
                     }
-                    let message = status == 401 ? label("账户密钥无效。", "Invalid account key.")
+                    let verificationExpired = operation == "register" &&
+                        (try? JSONDecoder().decode([String: String].self, from: data))?["error"] == "email-verification-required"
+                    let message = verificationExpired ? label("邮箱验证已过期，请重新注册。", "Email verification expired. Start registration again.")
+                        : status == 401 ? label("账户密钥无效。", "Invalid account key.")
                         : status == 409 ? label("账户或设备已存在，或已达设备上限。", "Account conflict or device limit reached.")
                         : label("请求失败，请稍后重试。", "Request failed. Try again later.")
                     showAlert("Teneva Hub", message + " (hub.teneva.ai HTTP \(status))")
@@ -3272,8 +3510,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                      offerBackup: board?.wifiSupported != false && board?.bluetooth == true && board?.wifiSaved == false,
                      progress: firmwareUpdate?.latestLines.last, attachmentID: attachments.count == 1 ? attachments.first : nil,
                      serviceIssue: guideServiceIssue, board: board,
-                     canSignIn: hubAccount == nil && !hubBusy && !deviceBusy && !installingUpdate &&
-                        inbox?.approvals.isEmpty == true && keyTargets.contains { $0.id == board?.id })
+                     canSignIn: hubAccount == nil && canTransferHubKey && keyTargets.contains { $0.id == board?.id })
     }
 
     private func package(_ board: FirmwareBoard) throws -> FirmwarePackage {
