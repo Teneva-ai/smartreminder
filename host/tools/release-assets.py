@@ -26,6 +26,10 @@ def main():
     version = info["CFBundleShortVersionString"]
     notes = (root / f"docs/release-{version}.md").read_text()
     check(notes.startswith(f"# SmartReminder {version} ") and "## 简体中文" in notes, "Missing bilingual release notes")
+    english, chinese = notes.split("## 简体中文", 1)
+    for lang, section in [("en", english), ("zh", chinese)]:
+        summary = info["SmartReminderChanges"]["service"][lang]
+        check(summary in section.splitlines(), f"Published {lang} notes must include the public update summary for {version}")
     for file, link in [("README.md", "README.zh.md"), ("README.zh.md", "README.md")]:
         text = (root / file).read_text()
         check(f"]({link})" in text and f"release-{version}.md" in text, f"Check links in {file}")

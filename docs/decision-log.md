@@ -1,5 +1,33 @@
 # Decision Log
 
+## 2026-12-18 · Verify new Hub accounts on the registering Mac
+
+Keep local use independent of account registration. Open the system browser for Cloudflare Turnstile and email delivery through Resend. Link the page to a commitment derived from the login credential, device token and approval choice. The browser receives none of these credentials. Enter a six-digit code in SmartReminder. Only after successful verification does the bell stage the new keys in Keychain and use the existing idempotent enrollment path. Preserve existing sign-ins, the separate new-Mac approval flow and all hardware pairing. Email does not grant sign-in or recovery.
+
+Derive the Keychain account name from the existing state directory and the marker filename. On macOS, standardizing the full path can produce a different name once the marker exists under `/private/tmp`. Keep the name used by existing installations so that staging, recovery and sign-out address one item.
+
+钥匙串账户名由已存在的状态目录和标记文件名组成。在 macOS 的 `/private/tmp` 下，直接标准化完整路径可能因标记文件是否存在而得到两个名称。沿用现有安装的名称，确保暂存、恢复和退出操作同一条记录。
+
+A Mac with an open verification window keeps the same candidate identity until cancellation or completion. Disable key sign-in from both the Hub menu and the setup guide for that interval. After verification, manual and USB sign-in use the same join approval flow.
+
+## 2026-12-18 · Keep release summaries independent of local hardware
+
+Use the release’s signed service summary in the update preview and the same installed text in What’s new and About. Check firmware separately from the bell or the shortcut in the information window. Only the firmware check may combine per-model changes with real device information or open a flash confirmation. A failed online check still offers the local firmware check.
+
+## 2026-12-18 · Retry one fresh USB challenge during startup
+
+A board starting after an upgrade can receive the same discovery packet twice. The second packet rotates its challenge before the first host proof arrives. Retry once on the same USB connection with a distinct challenge and a fresh host nonce. Discard older replies, keep delivery and key transfer disabled until the correct board proves the shared key and close the link on a changed identity, repeated challenge or second retry.
+
+## 2026-12-18 · Share explicit Codex permission decisions
+
+Use the existing approval card on both boards for one-time tool consent and turn-scoped network or file requests. Preserve the desktop prompt and its automatic reviewer. Only the first explicit human decision can answer. Hand back authentication, ambiguous scopes, unsupported forms and permission lists that cannot fit in the bell. Keep the Hub join flow, macOS permission dialogs and hook trust in their original clients. Give the Wi-Fi window a second entry to the same bell menu so a crowded menu bar cannot hide firmware checks or approval controls.
+
+## 2026-12-18 · Keep board pairings, networks and Hub access separate
+
+Allocate four independent local Mac slots on both boards. Preserve the former pairing as slot one and keep verified Wi-Fi profiles at board scope. A fifth Mac requires explicit removal of a slot. A verified wired attachment can select a Mac in Auto. Only an idle board can change Macs over a radio. Support one active Mac so the board can always identify the recipient of approvals, read receipts and voice replies. Keep the v1 radio protocol and try eligible pairing keys only on the first frame. Use the same selection for USB, BLE and Wi-Fi and retire old sessions on switch.
+
+The six digits on the board and Mac help compare the physical pairing request. They have too little entropy to protect a portable Hub key. Require a separate passphrase and encrypt in the Mac menu because the boards use ordinary flash for pairing records. Require a verified USB attachment, a signed operation and physical approval for every save, replacement, read or erase. Keep the account key out of the device transport in plaintext. A second Mac uses normal Hub login, its own device token and the account’s existing join policy. Local unpair, board removal, erasing the encrypted copy and revoking Hub access remain independent actions.
+
 ## 2026-12-18 · Confirm a new Wi-Fi network on USB reconnect
 
 Connecting USB for power or maintenance should leave the current radio and saved networks alone. On a changed Mac network, show a single optional sync window for the verified board if it needs a Wi-Fi service link. Require Sync before transferring a new profile or requesting interactive Keychain access. Skip keeps the old profile. The next physical attachment can offer the network again. Preserve the existing explicit pairing and board-initiated sync paths.

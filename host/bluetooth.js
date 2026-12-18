@@ -78,11 +78,14 @@ class Session {
   }
 }
 
-function retryDelay(state, wasReady) {
+function retryDelay(state, wasReady, receivedChallenge = false) {
   if (['bluetooth-permission', 'bluetooth-unavailable'].includes(state)) return 15000;
   // A previously authenticated link can retry on the next hub tick. If that
   // launch fails before authentication, restore the normal failure backoff.
   if (wasReady) return 0;
+  // A board pinned to another Mac still advertises the same service. Give
+  // its selected central time to connect after we failed authentication.
+  if (receivedChallenge) return 12000;
   return state === 'helper-failed' ? 15000 : 1000;
 }
 
@@ -133,7 +136,7 @@ function bluetoothDevice(id, key, hub, Link, log) {
       }
       stop();
       active = null;
-      retryAt = Date.now() + retryDelay(state, link?.ready);
+      retryAt = Date.now() + retryDelay(state, link?.ready, !!link);
     });
   };
   return { key, tick, stop: () => active?.stop(), status: () => state };

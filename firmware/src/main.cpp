@@ -9,6 +9,8 @@
 #include "ui.h"
 #include "usb_presence.h"
 #include "ble_transport.h"
+#include "mac_pairing.h"
+#include "portable_key.h"
 #include "wifi_transport.h"
 #include "notification_sound.h"
 
@@ -25,13 +27,13 @@ extern "C" esp_err_t __wrap_nvs_flash_init(void) {
 #include "passport_history.h"
 #ifdef AGENTREMINDER_PASSPORT
 static constexpr size_t usbRxBuffer = 4096;
-static constexpr char fwVersion[] = "0.3.55";
+static constexpr char fwVersion[] = "0.3.56";
 #else
 static constexpr size_t usbRxBuffer = 16384;
 #ifdef SR_MICROLINK
 static constexpr char fwVersion[] = "0.3.39";
 #else
-static constexpr char fwVersion[] = "0.3.41";
+static constexpr char fwVersion[] = "0.3.42";
 #endif
 #endif
 
@@ -40,9 +42,10 @@ static char voiceAttempt[33];
 static bool streamingAudio;
 
 static String usbBuf;
-static String pairingId, pairingKey;
+static String pairingId, pairingKey, pairingName, macChallenge, legacyRequest;
 static uint32_t pairingAt, lastUsbPacket;
-static bool usbActive;
+static bool usbActive, usbTrusted, usbModern, legacyPrompted;
+static void disconnected(uint8_t channel);
 static uint8_t wifiSyncLinks, syncChannel, verifyChannel;
 static String verifyId;
 static uint32_t syncId, syncStarted;
@@ -102,10 +105,10 @@ void wifi_verified(WifiResult result) {
 void requestWifiSync() {
   if (wifi_verifying() && wifi_policy() == WifiPolicy::on) return;
   if (syncState == SyncState::pending && millis() - syncStarted < 60000) return;
-  if (!ble_paired()) { syncState = SyncState::pair; return; }
-  if (!ble_active() && !usbActive) { syncState = SyncState::offline; return; }
+  if (!Macs::paired()) { syncState = SyncState::pair; return; }
+  if (!ble_active() && !usbTrusted) { syncState = SyncState::offline; return; }
   if (ble_active() && (wifiSyncLinks & CH_BLE)) syncChannel = CH_BLE;
-  else if (usbActive && (wifiSyncLinks & CH_USB)) syncChannel = CH_USB;
+  else if (usbTrusted && (wifiSyncLinks & CH_USB)) syncChannel = CH_USB;
   else { syncState = SyncState::upgrade; return; }
   syncState = SyncState::pending;
   syncStarted = millis();
@@ -147,7 +150,74 @@ void sendVoice(uint8_t ch, const String &id, unsigned seq, const uint8_t *bytes,
   sendOn(ch, doc);
 }
 
-static void clearPairing() { pairingId = ""; pairingKey = ""; }
+static void clearPairing() { pairingId = pairingKey = pairingName = ""; }
+
+static void releaseUsb() {
+  PortableKey::cancel();
+  legacyRequest = "";
+  legacyPrompted = false;
+  usbTrusted = false;
+  disconnected(CH_USB);
+}
+
+static bool macBusy() {
+  return ui_busy() || pairingId.length() || PortableKey::pending() ||
+         (syncState == SyncState::pending && millis() - syncStarted < 60000) ||
+         (wifi_verifying() && wifi_policy() == WifiPolicy::on);
+}
+
+static void changeMac(uint8_t previous, uint8_t origin, bool forget = false) {
+#ifdef SR_MICROLINK
+  BoardTailnet::unpair();
+#endif
+  releaseUsb();
+  if (origin != CH_BLE) {
+    ble_pairing_changed();
+    disconnected(CH_BLE);
+  }
+  if (origin != CH_WIFI) wifi_pairing_changed();
+  pendingDismissals.clear();
+  verifyChannel = 0;
+  verifyId = "";
+  syncState = SyncState::idle;
+  ui_change_mac(previous, forget);
+}
+
+static void refreshUsb() {
+  if (usbActive && usbModern) Serial.println("{\"t\":\"mac-changed\"}");
+}
+
+bool cycleMac() {
+  const uint8_t previous = Macs::list().active;
+  if (macBusy() || !Macs::cycle()) return false;
+  if (previous != Macs::list().active) changeMac(previous, CH_LOCAL);
+  refreshUsb();
+  return true;
+}
+
+void requestForgetMac() {
+  if (!Macs::paired() || macBusy()) return;
+  Item it;
+  it.setup = SetupAction::forget;
+  it.channels = CH_LOCAL;
+  it.id = Macs::challenge();
+  it.at = millis();
+  it.timeoutMs = 60000;
+  it.title = uiText("Forget this Mac?", "移除此电脑？");
+  const auto &macs = Macs::list();
+  it.conversation = String(macs.active + 1) + "/" + String(unsigned(macs.count)) + " " + macs.entries[macs.active].name;
+  ui_add_approval(it, false);
+}
+
+bool selectWirelessMac(uint8_t slot, uint8_t channel) {
+  const uint8_t previous = Macs::list().active;
+  if (slot == previous) return true;
+  const bool idle = !usbTrusted && !ble_active() && !wifi_active() && !macBusy();
+  if (!Macs::list().accepts(slot, idle)) return false;
+  Macs::use(slot);
+  changeMac(previous, channel);
+  return true;
+}
 
 static void sendDismissals(uint8_t channels) {
   if (!channels || pendingDismissals.empty()) return;
@@ -177,36 +247,122 @@ void sendNotificationDismissal(const String &id) {
 }
 
 void sendDecision(const Item &it, const char *decision) {
+  const bool allow = !strcmp(decision, "allow");
+  if (it.setup == SetupAction::legacyUsb) {
+    if (usbActive && !usbModern && allow && it.id == legacyRequest && millis() - it.at < it.timeoutMs) {
+      usbTrusted = true;
+      ui_set_connected_host(CH_USB, it.conversation);
+    }
+    legacyRequest = "";
+    return;
+  }
+  if (it.setup == SetupAction::hubKey) {
+    PortableKey::decide(it, allow && usbTrusted && usbModern);
+    return;
+  }
+  if (it.setup == SetupAction::forget) {
+    if (allow && !macBusy()) {
+      const uint8_t previous = Macs::list().active;
+      if (Macs::forget()) { changeMac(previous, CH_LOCAL, true); refreshUsb(); }
+    }
+    return;
+  }
   JsonDocument d;
   d["t"] = "decision"; d["id"] = it.id; d["decision"] = decision;
-  if (pairingId.length() && it.id == pairingId && (it.channels & CH_USB)) {
-    if (!strcmp(decision, "allow")) {
-      const bool saved = ble_save_key(pairingKey.c_str());
+  if (it.setup == SetupAction::pair) {
+    if (!pairingId.length() || it.id != pairingId || it.channels != CH_USB) return;
+    if (allow) {
+      const uint8_t previous = Macs::list().active;
+      const bool saved = usbActive && millis() - pairingAt < 60000 && !ui_busy() &&
+                         Macs::add(pairingKey.c_str(), pairingName.c_str());
       d["ble_paired"] = saved;
       if (saved) {
-#ifdef SR_MICROLINK
-        BoardTailnet::unpair();
-#endif
-        verifyChannel = 0;
-        verifyId = "";
-        syncState = SyncState::idle;
-        wifi_pairing_changed();
+        changeMac(previous, CH_USB);
+        usbTrusted = true;
+        ui_set_connected_host(CH_USB, pairingName);
         String challenge = pairingId;
         challenge.replace("-", "");
-        d["pairProof"] = ble_usb_proof(challenge.c_str());
-      }
-      if (!saved) d["decision"] = "skip";
+        d["pairProof"] = Macs::proof(challenge.c_str(), Macs::list().active);
+      } else d["decision"] = "skip";
     }
     clearPairing();
   }
   sendOn(it.channels, d);
 }
 
+// The first hello discovers the board. The next proves that the attached
+// service knows one stored key. A name alone never selects an enrollment.
+static void usbHello(JsonDocument &m, JsonDocument &reply) {
+  const char *nonce = m["pairNonce"] | "";
+  const bool modern = m["multiMac"] == 1;
+  if (usbModern != modern) { clearPairing(); releaseUsb(); }
+  reply["usbPairVersion"] = 1;
+  reply["multiMac"] = 1;
+  reply["macCount"] = Macs::list().count;
+  if (Macs::validHex(nonce, 32)) reply["pairNonce"] = nonce;
+  bool trusted = false;
+  if (modern) {
+    const bool answering = macChallenge.length() == 32 && m["macChallenge"] == macChallenge;
+    const int found = answering ? Macs::identify(macChallenge, nonce, m["macAuth"] | "") : -1;
+    macChallenge = Macs::challenge();
+    reply["macChallenge"] = macChallenge;
+    if (found < 0) {
+      reply["macState"] = answering ? "unknown" : "probe";
+    } else {
+      const uint8_t previous = Macs::list().active;
+      trusted = Macs::list().accepts(found, !macBusy());
+      if (trusted) {
+        Macs::use(found, m["host"] | "");
+        if (previous != found) changeMac(previous, CH_USB);
+      }
+      reply["macState"] = trusted ? "active" : "standby";
+      reply["pairProof"] = Macs::proof(nonce, found);
+    }
+  } else {
+    // Older services cannot prove which Mac is attached. Preserve one-Mac
+    // behavior. Once several are enrolled, require local consent to use the
+    // currently selected slot over a legacy cable. No portable-key access.
+    macChallenge = "";
+    trusted = Macs::paired() && (usbTrusted || Macs::list().count == 1);
+    if (Macs::paired()) reply["pairProof"] = Macs::proof(nonce, Macs::list().active);
+    if (Macs::list().count > 1 && !trusted && !legacyPrompted && !macBusy()) {
+      Item item;
+      item.setup = SetupAction::legacyUsb;
+      item.channels = CH_USB;
+      item.at = millis();
+      item.timeoutMs = 60000;
+      legacyPrompted = true;
+      legacyRequest = item.id = Macs::challenge();
+      item.title = uiText("Allow old USB app?", "允许旧版 USB 服务？");
+      item.conversation = Macs::list().entries[Macs::list().active].name;
+      ui_add_approval(item, false);
+    }
+  }
+  if (usbTrusted && !trusted) releaseUsb();
+  usbModern = modern;
+  usbTrusted = trusted;
+  if (modern && trusted) PortableKey::hello(reply);
+  if (trusted && ui_voice_offline(CH_USB)) reply["voiceRefresh"] = true;
+#ifdef SR_MICROLINK
+  if (trusted) BoardTailnet::hello(reply);
+#endif
+}
+
 static void handle(const String &line, uint8_t ch) {
   JsonDocument m;
   if (deserializeJson(m, line)) return;
   const char *t = m["t"] | "";
-  if (ch == CH_USB) { lastUsbPacket = millis(); usbActive = true; }
+  if (ch == CH_USB) {
+    lastUsbPacket = millis();
+    usbActive = true;
+    if (!strcmp(t, "hub-key")) {
+      if (usbTrusted && usbModern) PortableKey::request(m, deviceId(), macBusy());
+      return;
+    }
+    if (!strcmp(t, "hub-key-cancel")) { PortableKey::cancel(m["id"] | ""); return; }
+    if (!usbTrusted && strcmp(t, "hello") && strcmp(t, "ping") && strcmp(t, "ble-pair") &&
+        !((!strcmp(t, "cancel") || !strcmp(t, "resolved")) && pairingId.length() && m["id"] == pairingId)) return;
+  }
 
 #ifdef SR_MICROLINK
   if ((ch == CH_USB || (ch == CH_BLE && ble_active()) || ch == CH_WIFI) && !strcmp(t, "tailnet-config")) {
@@ -224,16 +380,20 @@ static void handle(const String &line, uint8_t ch) {
     return;
   }
   if (!strcmp(t, "hello")) {
-    if (ch == CH_WIFI) wifi_service_hello();
-    wifiSyncLinks &= ~ch;
-    if (ch != CH_WIFI && (m["wifiSync"] | 0) == 1) wifiSyncLinks |= ch;
-    ui_set_connected_host(ch, m["host"] | "");
-    if (m["notificationDismissals"] | false) dismissalLinks |= ch;
-    else dismissalLinks &= ~ch;
     JsonDocument r;
+    if (ch == CH_USB) usbHello(m, r);
+    const bool trusted = ch != CH_USB || usbTrusted;
+    if (trusted) {
+      if (ch == CH_WIFI) wifi_service_hello();
+      wifiSyncLinks &= ~ch;
+      if (ch != CH_WIFI && (m["wifiSync"] | 0) == 1) wifiSyncLinks |= ch;
+      ui_set_connected_host(ch, m["host"] | "");
+      if (m["notificationDismissals"] | false) dismissalLinks |= ch;
+      else dismissalLinks &= ~ch;
+    }
     r["t"] = "hello"; r["app"] = "agentreminder"; r["fw"] = fwVersion; r["id"] = deviceId();
     r["link"] = ch == CH_USB ? "usb" : ch == CH_BLE ? "ble" : "wifi";
-    r["ble"] = 1; r["ble_paired"] = ble_paired();
+    r["ble"] = 1; r["ble_paired"] = Macs::paired();
     r["interaction"] = true;
     r["notificationDismissals"] = true;
     r["font_ok"] = ui_font_ok();
@@ -248,22 +408,10 @@ static void handle(const String &line, uint8_t ch) {
     r["notificationHistoryById"] = true;
     r["voiceSessions"] = 1;
     r["voiceStream"] = 1;
-    if ((m["voiceSessions"] | 0U) == 1) sessionLinks |= ch;
+    if (trusted && (m["voiceSessions"] | 0U) == 1) sessionLinks |= ch;
     else sessionLinks &= ~ch;
-    if ((m["notificationHistory"] | 0U) == passportHistoryLimit) historyLinks |= ch;
+    if (trusted && (m["notificationHistory"] | 0U) == passportHistoryLimit) historyLinks |= ch;
     else historyLinks &= ~ch;
-    if (ch == CH_USB) {
-      r["usbPairVersion"] = 1;
-#ifdef SR_MICROLINK
-      BoardTailnet::hello(r);
-#endif
-      if (ui_voice_offline(ch)) r["voiceRefresh"] = true;
-      const char *nonce = m["pairNonce"] | "";
-      if (strlen(nonce) == 32 && strspn(nonce, "0123456789abcdef") == 32) {
-        r["pairNonce"] = nonce;
-        if (ble_paired()) r["pairProof"] = ble_usb_proof(nonce);
-      }
-    }
     r["soundLevel"] = soundLevelName(notification_sound_level());
     r["bleModemSleep"] = ble_modem_sleep();
     r["wifi"] = 1; r["wifiEnterprise"] = true; r["bluetooth_enabled"] = ble_enabled();
@@ -279,7 +427,7 @@ static void handle(const String &line, uint8_t ch) {
   } else if (!strcmp(t, "ping")) {
     JsonDocument r; r["t"] = "pong"; r["ts"] = m["ts"];
     r["bluetooth_enabled"] = ble_enabled();
-    wifi_set_time((m["ts"] | uint64_t(0)) / 1000ULL);
+    if (ch != CH_USB || usbTrusted) wifi_set_time((m["ts"] | uint64_t(0)) / 1000ULL);
     if (ui_battery_percent() >= 0) r["batteryPercent"] = ui_battery_percent();
     if (const char *power = ui_battery_power()) r["batteryPower"] = power;
     wifi_status(r["wifiStatus"].to<JsonObject>());
@@ -323,10 +471,29 @@ static void handle(const String &line, uint8_t ch) {
     it.timeoutMs = constrain(m["timeout"] | static_cast<int>(DEFAULT_APPROVAL_SECONDS), 1, 3600) * 1000UL;
     if (pairing) {
       const char *candidate = m["key"] | "";
-      if (it.id.isEmpty() || strlen(candidate) != 64 || strspn(candidate, "0123456789abcdef") != 64) return;
-      if (pairingId.length()) ui_remove(pairingId);
+      String nonce = it.id;
+      nonce.replace("-", "");
+      if (it.id.length() != 36 || !Macs::validHex(nonce.c_str(), 32) || !Macs::validHex(candidate, 64)) return;
+      if (legacyRequest.length()) {
+        ui_remove(legacyRequest, SetupAction::legacyUsb);
+        legacyRequest = "";
+      }
+      if (macBusy() || Macs::list().count == PairedMacs::limit) {
+        JsonDocument denied;
+        denied["t"] = "decision"; denied["id"] = it.id; denied["decision"] = "skip";
+        denied["error"] = macBusy() ? "device-busy" : "mac-limit";
+        sendOn(ch, denied);
+        return;
+      }
+      it.setup = SetupAction::pair;
+      it.interaction = false;
+      it.reason = "";
+      it.title = Macs::paired() ? uiText("Add this Mac?", "添加电脑？") : uiText("Pair this Mac?", "配对这台电脑");
+      if (usbModern && m["multiMac"] == 1) it.title += "\n" + Macs::pairCode(candidate, it.id);
+      PairedMacs display;
+      display.label(0, it.conversation.c_str());
+      pairingName = it.conversation = display.entries[0].name;
       pairingId = it.id; pairingKey = candidate; pairingAt = millis();
-      it.title = ble_paired() ? uiText("Pair this Mac again?", "重新配对这台电脑") : uiText("Pair this Mac?", "配对这台电脑");
       it.timeoutMs = 60000;
     } else if (it.agent != "setup") {
       it.host = m["host"] | "";
@@ -350,7 +517,9 @@ static void handle(const String &line, uint8_t ch) {
     const char *id = m["id"] | "";
     if (pairingId == id) {
       if (ch != CH_USB) return;
+      ui_remove(id, SetupAction::pair);
       clearPairing();
+      return;
     }
     ui_remove(id);
   } else if (!strcmp(t, "wifi-sync-result") && syncState == SyncState::pending &&
@@ -394,6 +563,7 @@ void setup() {
   Serial.setRxBufferSize(usbRxBuffer);
   Serial.begin(115200);
   ui_init();
+  Macs::init(deviceId());
   ble_init(deviceId(), [](const String &line) { handle(line, CH_BLE); }, [] {
     disconnected(CH_BLE);
   });
@@ -414,9 +584,11 @@ void loop() {
     usbActive = false;
     usbBuf = "";
     clearPairing();
-    disconnected(CH_USB);
+    macChallenge = "";
+    releaseUsb();
   }
   if (pairingId.length() && millis() - pairingAt >= 60000UL) clearPairing();
+  PortableKey::poll();
   ble_poll();
   wifi_poll();
 #ifdef SR_MICROLINK

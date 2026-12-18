@@ -15,6 +15,7 @@ void wifi_init(const String &id, WifiMessage receive, void (*disconnected)());
 void wifi_poll();
 void wifi_pairing_changed();
 void wifi_service_hello();
+bool wifi_active();
 void wifi_send(const String &line);
 WifiResult wifi_configure(JsonObjectConst config);
 void wifi_verified(WifiResult result);

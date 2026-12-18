@@ -56,7 +56,8 @@ const installedFiles = [
   'language', 'device-guide-shown', 'host/help.zh.md', 'host/help.en.md',
   ...['help.zh.md', 'help.en.md', 'waveshare-amoled-2.16.sha256', 'folotoy-ai-passport.sha256', 'en.lproj/InfoPlist.strings', 'zh-Hans.lproj/InfoPlist.strings']
     .map(file => 'AgentReminder.app/Contents/Resources/' + file),
-  'host/agentreminder.js', 'host/tailnet.js', 'host/smart-mesh', 'host/workbuddy.js', 'host/bluetooth.js', 'host/wifi.js', 'host/bluetooth/agentreminder-bluetooth',
+  'host/agentreminder.js', 'host/device-pairing.js', 'host/tailnet.js', 'host/smart-mesh', 'host/workbuddy.js',
+  'host/bluetooth.js', 'host/wifi.js', 'host/bluetooth/agentreminder-bluetooth',
   'host/codex-hooks.js', 'host/codex-voice.js', 'host/voice-history.js', 'host/codex-approval-proxy.js', 'host/codex-approval-cli', 'host/open-codex.sh', 'host/configure-codex-dock.js',
   'host/tools/hardware-check.js', 'integrations/dsh/cordis.patch.yml', 'flash.sh',
   ...['bootloader.bin', 'partitions.bin', 'boot_app0.bin', 'firmware.bin', 'SHA256SUMS', 'THIRD-PARTY-NOTICES.txt']

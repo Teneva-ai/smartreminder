@@ -1,5 +1,19 @@
 
 // Appended to Main.swift by menu-bar.sh to exercise its private AppKit menu.
+extension HubAccount {
+    static func verifyMarkerIdentity(in directory: URL) throws {
+        let marker = directory.resolvingSymlinksInPath().appendingPathComponent("keychain-probe")
+        func account() -> String? { query(marker)[kSecAttrAccount as String] as? String }
+        precondition(!FileManager.default.fileExists(atPath: marker.path))
+        let firstSave = account()
+        try Data("pending".utf8).write(to: marker, options: .withoutOverwriting)
+        // An existing installation must still find the item created by earlier builds.
+        precondition(firstSave == marker.standardizedFileURL.path && account() == firstSave)
+        try FileManager.default.removeItem(at: marker)
+        precondition(account() == firstSave)
+    }
+}
+
 extension MenuBar {
     private func verifyWifiPolling(settings: String, check: String) {
         let gate = DispatchSemaphore(value: 0)
@@ -39,7 +53,11 @@ extension MenuBar {
         let isolated = UserDefaults(suiteName: suite)!
         defer { isolated.removePersistentDomain(forName: suite) }
         let data = try Data(contentsOf: URL(fileURLWithPath: "host/menu-bar/Info.plist"))
-        let notes = UpgradeNotes(try PropertyListSerialization.propertyList(from: data, format: nil) as! [String: Any])
+        var catalog = try PropertyListSerialization.propertyList(from: data, format: nil) as! [String: Any]
+        var changes = catalog["SmartReminderChanges"] as! [String: [String: String]]
+        changes["service"]?["version"] = "1.0.0"
+        catalog["SmartReminderChanges"] = changes
+        let notes = UpgradeNotes(catalog)
         updates = UpdateCheck(installed: "1.0.0", statePath: "test", defaults: isolated, notes: notes)
         deviceNames = DeviceNames(statePath: "test", defaults: isolated)
         let setup = label("添加设备…", "Add device…")
@@ -68,7 +86,7 @@ extension MenuBar {
         passport["fw"] = FirmwareBoard.passport.version
         var network: [String: Any] = ["tailnetConfigured": false, "canInitializeTailnet": true]
         func render(_ boards: [[String: Any]], notices: [[String: Any]] = [], pending: Bool = false,
-                    usb: [[String: String]] = []) throws {
+                    usb: [[String: Any]] = []) throws {
             var data: [String: Any] = ["passports": boards, "devices": boards.count, "setupDevices": usb,
                 "notifications": notices, "unread": notices.count, "approvals": pending ? [approval] : [],
                 "canClear": true, "canSendTest": true, "canUpdateFirmware": true]
@@ -129,7 +147,7 @@ extension MenuBar {
         precondition(topics.numberOfItems == 10 && page.string.hasPrefix("02 · ") && page.string.contains("USB"))
         try render([])
         precondition(menu.item(withTitle: help)?.isEnabled == true)
-        let firstSetup = updateSummary(nil, localCheck: true)
+        let firstSetup = firmwareSummary()
         guard case .guide = firstSetup.1.first else { fatalError("Missing first-device guide") }
         precondition(firstSetup.0.informativeText.contains("USB"))
         let settingsMenu = menu.item(withTitle: settings)?.submenu
@@ -141,7 +159,8 @@ extension MenuBar {
         let notice = versionSummary(afterUpgrade: true)
         precondition(about.messageText == label("关于 SmartReminder 1.0.0", "About SmartReminder 1.0.0"))
         precondition(notice.messageText == label("SmartReminder 1.0.0 新功能", "What’s new in SmartReminder 1.0.0"))
-        precondition(about.informativeText == notice.informativeText && about.informativeText.contains("AI Passport"))
+        precondition(about.informativeText == notice.informativeText)
+        precondition(notice.informativeText == notes.text(version: "1.0.0", english: installation.language == "en"))
         precondition(about.buttons.last?.title == label("检查设备固件…", "Check device firmware…"))
         precondition(menu.items.contains { $0.title.contains(label("本机服务已就绪", "Local service ready")) })
         // A trust result can arrive before the daemon, or while a menu is open.
@@ -333,6 +352,64 @@ extension MenuBar {
         let access = try account.request("access")
         precondition(access.httpMethod == "GET" && access.value(forHTTPHeaderField: "Authorization") == "Bearer " + account.deviceToken)
         let joinID = UUID()
+        let joinData = try JSONSerialization.data(withJSONObject: ["requestId": joinID.uuidString])
+        var joining = HubAccount(key: account.key, deviceToken: HubAccount.secret(), pending: "login")
+        precondition(joining.deviceToken != account.deviceToken)
+        precondition((try? joining.awaitApproval(Data())) == nil && joining.pending == "login")
+        precondition((try? joining.awaitApproval(joinData)) == joinID && joining.pending == "approval")
+        precondition((try? joining.stillWaiting(joinData)) == true)
+        let unrelated = try JSONSerialization.data(withJSONObject: ["requestId": UUID().uuidString])
+        precondition((try? joining.stillWaiting(unrelated)) == false && joining.requestId == joinID)
+        precondition((try? joining.awaitApproval(unrelated)) == nil && joining.requestId == joinID)
+        precondition((try? account.stillWaiting(joinData)) == false)
+        for var connected in [wave, passport] {
+            let id = connected["id"] as! String
+            let token = UUID().uuidString
+            var info: [String: Any] = ["id": id, "board": connected["board"]!, "phase": "paired",
+                "keyAttachment": token, "hubKeySaved": true, "macCount": 2]
+            func ops() -> [String] {
+                let entries = tailnetMenuItem!.submenu!.items.compactMap { $0.representedObject as? KeyAction }
+                precondition(entries.allSatisfy { $0.id == id && $0.attachment == token })
+                return entries.map(\.op)
+            }
+            try render([connected], usb: [info])
+            precondition(ops().isEmpty)
+            connected["usb"] = true
+            try render([connected], usb: [info])
+            precondition(ops() == ["read", "erase"])
+            precondition(canTransferHubKey)
+            startRegistration(approval: false, open: { _ in true })
+            try render([connected], usb: [info])
+            precondition(!canTransferHubKey && ops() == ["read", "erase"])
+            let blocked = tailnetMenuItem!.submenu!.items.filter { $0.representedObject is KeyAction }
+            precondition(blocked.allSatisfy { !$0.isEnabled })
+            signInHub(key: account.key)
+            precondition(hubAccount == nil && !FileManager.default.fileExists(atPath: hubFile.path))
+            registrationWindow!.window.close()
+            try render([connected], usb: [info])
+            precondition(canTransferHubKey && ops() == ["read", "erase"])
+            hubAccount = joining
+            try render([connected], usb: [info])
+            precondition(ops().isEmpty)
+            hubAccount = account
+            try render([connected], usb: [info])
+            precondition(ops() == ["replace", "erase"])
+            info["hubKeySaved"] = false
+            try render([connected], usb: [info])
+            precondition(ops() == ["save"])
+            try render([connected], usb: [info, info])
+            precondition(ops().isEmpty)
+            info["phase"] = "waiting"
+            info["standby"] = true
+            try render([connected], usb: [info])
+            precondition(ops().isEmpty)
+            info["phase"] = "confirm"
+            info["pairCode"] = "007002"
+            try render([connected], usb: [info])
+            precondition(ops().isEmpty && menu.items.contains { $0.title.contains("007002") })
+            hubAccount = nil
+        }
+        try render([wave, passport])
         let decision = try account.request("access/\(joinID.uuidString.lowercased())/allow")
         precondition(decision.httpMethod == "POST" && decision.url?.path == "/v1/access/\(joinID.uuidString.lowercased())/allow")
         let defaults = try JSONSerialization.jsonObject(with: registration.httpBody!) as! [String: Any]
@@ -341,6 +418,69 @@ extension MenuBar {
         protected.registrationApproval = true
         let chosen = try JSONSerialization.jsonObject(with: protected.request("register").httpBody!) as! [String: Any]
         precondition(chosen["requireApproval"] as? Bool == true)
+        let vector = HubAccount(key: String(repeating: "a", count: 64), deviceToken: String(repeating: "b", count: 64),
+                                pending: "register", registrationApproval: true)
+        let binding = "f9ffae86e8177f9b7c07e65ae65e1ae44e596c8b8ee492dafaf0b88b8ad960f9"
+        precondition(vector.verificationPage(english: true).absoluteString == "https://hub.teneva.ai/register#en." + binding)
+        precondition(vector.verificationPage(english: false).fragment == "zh." + binding)
+        precondition(account.verificationPage(english: true) != protected.verificationPage(english: true))
+        let verifyRequest = try vector.request("register/verify", code: "012340")
+        precondition(verifyRequest.url?.absoluteString == "https://hub.teneva.ai/v1/register/verify")
+        let vectorRegistration = try vector.request("register")
+        precondition(verifyRequest.value(forHTTPHeaderField: "Authorization") == vectorRegistration.value(forHTTPHeaderField: "Authorization"))
+        let verification = try JSONSerialization.jsonObject(with: verifyRequest.httpBody!) as! [String: Any]
+        precondition(verification["code"] as? String == "012340" && verification["requireApproval"] as? Bool == true)
+        precondition(verification["deviceToken"] as? String == vector.deviceToken && verification.count == 3)
+        precondition(!String(decoding: vectorRegistration.httpBody!, as: UTF8.self).contains("012340"))
+        let persisted = try JSONEncoder().encode(vector)
+        precondition(!String(decoding: persisted, as: UTF8.self).contains("012340"))
+        for bad in ["", "12345", "1234567", "１２３４５６", "12 456", "12345a"] {
+            precondition((try? vector.request("register/verify", code: bad)) == nil)
+        }
+        precondition((try? vector.request("login", code: "012340")) == nil)
+        precondition(HubAccount.isEnrollmentResponse(202, operation: "login"))
+        precondition(!HubAccount.isEnrollmentResponse(202, operation: "register"))
+        precondition(!HubAccount.isEnrollmentResponse(403, operation: "login"))
+        precondition(verificationError(200, Data(#"{"verified":true}"#.utf8)) == nil)
+        precondition(verificationError(200, Data(#"{"ok":true}"#.utf8)) != nil)
+        precondition(verificationError(403, Data(#"{"verified":true}"#.utf8)) != nil)
+        precondition(verificationError(400, Data(#"{"error":"email-code-expired"}"#.utf8))?.contains(label("失效", "expired")) == true)
+        var pages: [URL] = []
+        startRegistration(approval: true, open: { pages.append($0); return true })
+        let pin = registrationWindow!
+        precondition(pin.window.isVisible && NSApp.modalWindow == nil)
+        precondition(pin.submit.keyEquivalent == "\r" && pin.submit.title == label("注册", "Register"))
+        precondition(pages.count == 1 && pages[0].fragment?.hasPrefix(installation.language + ".") == true)
+        pin.open()
+        precondition(pages.count == 2 && pages[0] == pages[1])
+        pin.input.stringValue = "12a"
+        pin.sendCode()
+        precondition(!pin.status.stringValue.isEmpty && pin.submit.isEnabled)
+        let inProgress = NSMenu()
+        addHubActions(to: inProgress)
+        precondition(inProgress.item(withTitle: label("输入邮箱验证码…", "Enter email code…")) != nil)
+        pin.window.close()
+        precondition(registrationWindow == nil && hubAccount == nil && !FileManager.default.fileExists(atPath: hubFile.path))
+        var attempts = 0, accepted = false
+        let prompt = RegistrationWindow(english: installation.language == "en", openPage: { false }, verify: { code in
+            precondition(code == "012345")
+            attempts += 1
+            return attempts == 1 ? "test error" : nil
+        }, finish: { accepted = $0 })
+        prompt.show()
+        prompt.open()
+        precondition(prompt.status.stringValue.contains("hub.teneva.ai"))
+        prompt.input.stringValue = "012345"
+        prompt.sendCode()
+        prompt.sendCode()
+        let verificationDeadline = Date().addingTimeInterval(3)
+        while !prompt.submit.isEnabled && Date() < verificationDeadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        precondition(attempts == 1 && !accepted && prompt.status.stringValue == "test error")
+        prompt.sendCode()
+        while !accepted && Date() < verificationDeadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+        precondition(attempts == 2 && accepted && prompt.input.stringValue.isEmpty)
         hubAccount = account
         for setting in [true, false] {
             requireApproval = setting
@@ -595,20 +735,20 @@ extension MenuBar {
         let bundled = Dictionary(uniqueKeysWithValues: FirmwareBoard.allCases.map { ($0.rawValue, $0.version) })
         let same = UpdateCheck.Release(revision: sha, version: "1.0.0", firmware: bundled, repository: .smart, metadataHash: "", installer: nil)
         updates.record(same)
-        let (wireless, noUSB) = updateSummary(same)
-        precondition(wireless.messageText == label("有可用更新", "Updates available"))
+        let (wireless, noUSB) = firmwareSummary()
+        precondition(wireless.messageText == label("有可用固件", "Firmware available"))
         precondition(wireless.informativeText.contains("0.0.1 → " + FirmwareBoard.waveshare.version))
         precondition(wireless.informativeText.contains("USB") && noUSB.isEmpty)
         usb = waveUSB("0.0.1")
         try render([wave, passport], usb: usb)
-        let (direct, actions) = updateSummary(same)
+        let (direct, actions) = firmwareSummary()
         guard actions.count == 1, case .flash(let selected) = actions[0] else { fatalError("Missing flash action") }
         precondition(selected.id == waveID && direct.buttons.first!.title.contains("办公桌"))
         precondition(canFlash(selected, model: .waveshare))
         try render([wave], pending: true, usb: usb)
-        precondition(updateSummary(same).1.isEmpty)
+        precondition(firmwareSummary().1.isEmpty)
         try render([wave], usb: usb + [["id": passportID, "board": FirmwareBoard.passport.rawValue, "phase":"paired"]])
-        precondition(!canFlash(selected, model: .waveshare) && updateSummary(same).1.isEmpty)
+        precondition(!canFlash(selected, model: .waveshare) && firmwareSummary().1.isEmpty)
         // A new USB handshake overrides stale wireless firmware, even in an open menu.
         wave["transport"] = "ble"
         try render([wave], usb: usb)
@@ -621,7 +761,7 @@ extension MenuBar {
             try render([wave], usb: waveUSB(invalid))
             precondition(boardRows[waveID]!.title.contains(label("未读到固件版本", "Firmware version unknown")))
             precondition(!boardRows[waveID]!.submenu!.items.last!.isEnabled && !canFlash(selected, model: .waveshare))
-            precondition(updateSummary(same).1.isEmpty)
+            precondition(firmwareSummary().1.isEmpty)
         }
         var swapped = waveUSB("0.2.0")
         swapped[0]["board"] = FirmwareBoard.passport.rawValue
@@ -652,13 +792,13 @@ extension MenuBar {
         let legacyMenu = boardRows[passportID]!.submenu!
         precondition(!legacyMenu.items.last!.isEnabled && !boardRows[passportID]!.title.contains("→"))
         precondition(legacyMenu.items.allSatisfy { $0.isHidden || !$0.title.contains("Wi-Fi") })
-        let (legacySummary, legacyActions) = updateSummary(same)
-        precondition(legacyActions.isEmpty && legacySummary.messageText == label("更新检查结果", "Update check results"))
+        let (legacySummary, legacyActions) = firmwareSummary()
+        precondition(legacyActions.isEmpty && legacySummary.messageText == label("设备固件检查", "Device firmware check"))
         precondition(legacySummary.informativeText.contains(label("不支持 USB 验证", "USB verification unavailable")))
         legacy["legacyUpgrade"] = "ready"
         try render([legacy], usb: [["id": passportID, "board": FirmwareBoard.passport.rawValue,
                                    "fw": "0.3.21", "phase": "paired"]])
-        let (migration, options) = updateSummary(same)
+        let (migration, options) = firmwareSummary()
         guard options.count == 1, case .guide = options.first else { fatalError("Expected upgrade guide") }
         precondition(migration.informativeText.contains(FirmwareBoard.passport.version))
         precondition(boardRows[passportID]!.submenu!.items.last!.isEnabled)
@@ -667,13 +807,13 @@ extension MenuBar {
         wiredPassport["usb"] = true
         try render([wiredPassport], usb: [newPassport[0].merging(["phase": "paired"]) { _, next in next }])
         precondition(boardRows[passportID]!.title.contains("0.3.20 → " + FirmwareBoard.passport.version))
-        precondition(updateSummary(same).1.count == 1)
-        let local = updateSummary(nil, localCheck: true)
+        precondition(firmwareSummary().1.count == 1)
+        let local = firmwareSummary()
         precondition(local.0.informativeText.contains(label("蓝色边框", "blue outline")))
         precondition(local.1.count == 1)
         let passportUSB = ["id": passportID, "board": FirmwareBoard.passport.rawValue, "phase": "paired", "fw": "0.3.50"]
         try render([wiredPassport, wave], usb: waveUSB("0.3.35") + [passportUSB])
-        let dual = updateSummary(nil, localCheck: true)
+        let dual = firmwareSummary()
         precondition(dual.0.informativeText.contains(label("多台 USB", "Multiple USB")))
         precondition(dual.0.informativeText.contains(FirmwareBoard.waveshare.version))
         precondition(dual.0.informativeText.contains(FirmwareBoard.passport.version))
@@ -681,15 +821,15 @@ extension MenuBar {
         precondition(dual.1.isEmpty)
         precondition(inbox!.boards!.allSatisfy { !canFlash($0, model: $0.model!) })
         try render([wiredPassport, wave], usb: [passportUSB.merging(["fw": "0.3.33"]) { _, next in next }] + waveUSB("0.3.35"))
-        precondition(updateSummary(nil, localCheck: true).1.isEmpty)
+        precondition(firmwareSummary().1.isEmpty)
         wave["usb"] = true
         wave["fw"] = "9.0.0"
         usb = waveUSB("9.0.0")
         try render([wave], usb: usb)
-        precondition(!canFlash(selected, model: .waveshare) && updateSummary(same).1.isEmpty)
+        precondition(!canFlash(selected, model: .waveshare) && firmwareSummary().1.isEmpty)
         wave["transport"] = "offline"
         try render([wave])
-        precondition(updateSummary(same).0.informativeText.contains(label("离线", "Offline")))
+        precondition(firmwareSummary().0.informativeText.contains(label("离线", "Offline")))
         var newer = bundled
         newer[FirmwareBoard.waveshare.rawValue] = "0.4.0"
         let firmwareOnly = UpdateCheck.Release(revision: sha, version: same.version, firmware: newer, repository: .smart, metadataHash: "", installer: nil)
@@ -700,7 +840,7 @@ extension MenuBar {
         try render([wave, passport], usb: usb)
         let (package, packageActions) = updateSummary(firmwareOnly)
         guard case .install(let ref) = packageActions.first else { fatalError("Missing package upgrade") }
-        precondition(ref.revision == sha && package.informativeText.contains("0.4.0"))
+        precondition(ref.revision == sha && !package.informativeText.contains("0.4.0"))
         precondition(package.buttons[0].title == label("安装固件包", "Install firmware package"))
         precondition(item.button!.title.contains("↑") && boardRows[waveID]!.title.contains("0.4.0"))
         precondition(menu.item(withTitle: label("有新固件包…", "Firmware update available…")) != nil)
@@ -715,21 +855,33 @@ extension MenuBar {
         precondition(preview.buttons.first?.keyEquivalent == "\r")
         precondition(preview.buttons.last?.keyEquivalent == "\u{1b}")
         precondition(preview.buttons.count == choices.count + 1)
-        let combinedText = preview.informativeText
-        precondition(combinedText.contains("1.0.1") && combinedText.contains("0.4.0"))
-        precondition(combinedText.contains(label("新版服务说明", "New service features")))
-        precondition(combinedText.contains(label("新版设备说明", "New device features")))
+        precondition(preview.messageText == "SmartReminder 1.0.0 → 1.0.1")
+        precondition(preview.informativeText == label("新版服务说明", "New service features"))
+        precondition(choices.count == 2)
+        // Public notices cannot depend on locally connected boards or their aliases.
+        for boards in [[], [wave], [passport], [wave, passport], [legacy]] {
+            try render(boards, usb: boards.isEmpty ? [] : usb)
+            let (summary, options) = updateSummary(combined)
+            precondition(summary.messageText == preview.messageText && summary.informativeText == preview.informativeText)
+            precondition(summary.buttons.map(\.title) == preview.buttons.map(\.title) && options.count == 2)
+            precondition(versionSummary(afterUpgrade: true).informativeText == notice.informativeText)
+            precondition(versionSummary(afterUpgrade: false).informativeText == notice.informativeText)
+        }
+        var noNotes = combined
+        noNotes.notes = notes
+        precondition(updateSummary(noNotes).0.informativeText == label("有新版 SmartReminder 可供安装。", "A new version of SmartReminder is available."))
         wave["fw"] = "0.0.1"
         try render([wave], usb: waveUSB("0.0.1"))
         let (failed, localActions) = updateSummary(nil)
         precondition((failed.informativeText.contains("无法读取在线版本") || failed.informativeText.contains("Update service unavailable")) && !failed.informativeText.contains("0.4.0"))
-        guard localActions.count == 1, case .flash = localActions[0] else { fatalError("Offline install offered") }
+        precondition(localActions.isEmpty && failed.buttons.last?.title == label("检查设备固件…", "Check device firmware…"))
+        guard case .flash = firmwareSummary().1.first else { fatalError("Offline firmware update missing") }
         let timeout = updateSummary(nil, failure: .network(URLError.timedOut.rawValue))
         precondition(timeout.0.informativeText.contains("updates.teneva.ai") &&
-                     timeout.0.informativeText.contains("-1001") && timeout.1.count == 1)
+                     timeout.0.informativeText.contains("-1001") && timeout.1.isEmpty)
         let http = updateSummary(nil, failure: .http(503)).0.informativeText
         precondition(http.contains("updates.teneva.ai") && http.contains("HTTP 503") && !http.contains("https://"))
-        precondition(!updateSummary(nil, localCheck: true).0.informativeText.contains("updates.teneva.ai"))
+        precondition(!firmwareSummary().0.informativeText.contains("updates.teneva.ai"))
 
         updates.record(same)
         wave["fw"] = FirmwareBoard.waveshare.version
@@ -768,7 +920,7 @@ extension MenuBar {
         updates.record(same)
 
         // The secondary action should dismiss the summary and open the firmware result.
-        let (localResult, availableActions) = updateSummary(nil, localCheck: true)
+        let (localResult, availableActions) = firmwareSummary()
         precondition(availableActions.isEmpty)
         showAbout()
         InformationWindow.open[0].alert.buttons[1].performClick(nil)
@@ -783,10 +935,12 @@ extension MenuBar {
         disconnected["transport"] = "offline"
         try render([disconnected])
         let reconnectHint = versionSummary(afterUpgrade: true).informativeText
-        precondition(reconnectHint.contains(label("连接后可检查固件", "Check firmware once connected")))
+        precondition(reconnectHint == notice.informativeText)
+        precondition(firmwareSummary().0.informativeText.contains(label("离线", "Offline")))
         disconnected["needsPairing"] = true
         try render([disconnected])
-        precondition(versionSummary(afterUpgrade: true).informativeText.contains(label("通过 USB 配对", "Pair over USB")))
+        precondition(versionSummary(afterUpgrade: true).informativeText == notice.informativeText)
+        precondition(firmwareSummary().0.informativeText.contains(label("需重新配对", "Pair again")))
         try render([wave, passport])
         updates.record(.init(revision: sha, version: "1.0.1", firmware: bundled, repository: .smart, metadataHash: "", installer: nil))
         updates.record(nil)
@@ -837,6 +991,7 @@ extension MenuBar {
             return
         }
         NSApplication.shared.setActivationPolicy(.prohibited)
+        try HubAccount.verifyMarkerIdentity(in: URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true))
         for language in ["zh", "en"] {
             let installation = Installation(node: CommandLine.arguments[1] + "/missing-node", python: nil, revision: nil,
                                             statePath: CommandLine.arguments[1], language: language)

@@ -1,6 +1,6 @@
 # Troubleshooting and offline help
 
-[SmartReminder home](../README.md) · [简体中文](troubleshooting.zh.md) · [0.6.10 release notes](release-0.6.10.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](troubleshooting.zh.md) · [0.6.13 release notes](release-0.6.13.md) · [Offline help](../host/help.en.md)
 
 Open **Bell → Help** for offline instructions. Search by topic or message, then clear the search to restore all ten topics. The **?** button in Device setup opens the pairing instructions. Help works even when the local service is disconnected.
 
@@ -9,14 +9,21 @@ Open **Bell → Help** for offline instructions. Search by topic or message, the
 | Symptom | First step |
 | --- | --- |
 | No board or account | Choose Set up later and try Settings → Send test notification. Local use needs no sign-in. |
-| Bell missing after installation | Open `~/Applications/AgentReminder.app` in Finder. Finish active device operations before quitting an older bell and retrying. |
+| Bell missing after installation | Open `~/Applications/AgentReminder.app` in Finder. Click the bell in the upper right of Wi-Fi settings. Finish active device operations before quitting an older bell and retrying. |
 | New board only lights up, or a known board shows First firmware installation | Connect one board directly using a data cable. Wait about nine seconds. Reconnect known boards first. A first flash overwrites the existing program. Back it up and verify the model. |
 | Two boards attached | Compare versions together. Use the last four characters of the device ID and leave only the target attached for pairing or flashing. With no pairings, Check device firmware links to setup. |
 | Firmware version unconfirmed | Keep the board powered, reconnect the original device, complete pairing and check its version before considering another flash. |
 
 Connect only one board when flashing. When the Waveshare USB port is missing, hold **BOOT/−** while plugging in USB, then release it. Back up your Passport before its first flash. The flasher checks the existing partition layout and installs esptool when needed. [Waveshare flashing guide](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16/Instructions-For-Use) · [Passport backup and recovery](../firmware/release/folotoy-ai-passport/README.md#安装与恢复)
 
-If the bell cannot reach the local service, choose **Add device…** to see the problem and retry. If the board missed a local test, wake it and reconnect paired USB. In setup, send a test to just that board. A Mac update and a firmware write are separate steps. For this version check **SmartReminder 0.6.10**, **AI Passport 0.3.55** and **Waveshare 0.3.41**.
+If the bell cannot reach the local service, choose **Add device…** to see the problem and retry. If the board missed a local test, wake it and reconnect paired USB. In setup, send a test to just that board. A Mac update and a firmware write are separate steps. For this version check **SmartReminder 0.6.13**, **AI Passport 0.3.56** and **Waveshare 0.3.42**.
+
+### Switching Macs and signing in from a board
+
+- **Paired, waiting to switch.** Finish approvals, voice replies and network tests. On the board select this Mac or Auto under Settings → Mac. A manual choice survives restart. Only one Mac can use the board over Bluetooth at a time.
+- **Four Macs already paired.** Select an unused Mac on the board, use Forget Mac → Review, verify the slot and confirm. Retry on the new Mac. Unpair in the bell only removes the local record.
+- **Sign-in action missing.** Check both versions, use a data cable and finish pairing and Wi-Fi setup. Save the encrypted copy on a signed-in Mac first. The new Mac must be signed out. Resolve any pending Keychain or join request. Bluetooth cannot transfer a Hub key.
+- **Wrong passphrase or outdated copy.** Existing accounts are preserved. Use a backup key to sign in manually or replace the copy from a signed-in Mac. The six-digit pairing code, passphrase and eight-character join code serve different purposes. Sign in again after a denied or expired request.
 
 ## Wi-Fi and Bluetooth
 
@@ -36,6 +43,13 @@ If the bell cannot reach the local service, choose **Add device…** to see the 
 - If a test arrives but tasks do not, check **Local agent integrations**, review hook trust in Codex and reopen the agent. [Review hooks and reconnect the desktop app](menu-and-updates.md#agent-setup).
 - Codex may handle an action automatically. Desktop approvals require a connected bridge for simultaneous prompts. In the CLI, hand the request back to see the native prompt. WorkBuddy confirms its own commands.
 - For a second Mac, check **Teneva Hub → Account devices** on both Macs and the grant on the originating Mac. After a Keychain failure choose **Retry account access**. Keep your account and data folder in place. [Hub setup and connection checks](menu-and-updates.md#multiple-computers-and-devices)
+
+## Registration email
+
+- To create an account, update SmartReminder first. Existing users can still choose **Sign in with key**. Offline use requires no registration.
+- Open the verification page from the bell. A refreshed or bookmarked page lacks the link to the Mac. Choose **Teneva Hub → Enter email code → Reopen email page**. Allow JavaScript and access to `hub.teneva.ai` and `challenges.cloudflare.com`. Closing the Mac window before verification cancels this attempt.
+- Check spam for `noreply@notify.teneva.ai` and check the address you entered. Choose **Resend or change email**. Wait one minute between requests. An hourly or daily limit can require a longer wait. A message about `api.resend.com` means the Hub could not confirm sending. Try again later.
+- Enter the latest six digits on the same Mac within ten minutes. A replacement code, five mistakes or a Hub restart invalidates the old code. A new Mac's eight-character join code is separate. Never send either code to support. Preserve the account key for future sign-ins.
 
 ## Voice replies
 

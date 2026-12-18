@@ -1,20 +1,26 @@
-# SmartReminder 0.6.10 · AI Passport 0.3.55 · Waveshare 0.3.41
+# SmartReminder 0.6.13 · AI Passport 0.3.56 · Waveshare 0.3.42
 
 ## 01 · First install and local use
 
 1. Install from a signed-in Mac desktop. You need macOS 13 or later, Node.js 18 or later and Xcode Command Line Tools. The bell compiles locally during installation and updates. Writing firmware requires Python 3 with venv. The first write may download esptool 4.9.0 using pip. Open the bell in the menu bar.
 2. Local use requires no Teneva account. You can read notifications and handle approvals without a board. Choose Set up later and return through Add device.
 3. Choose Settings → Send test notification. Then enable your client under Local agent integrations, reopen its session and finish a real task. The default is English. Close the setup guide before switching languages. Choose Settings → Language → English or 简体中文 on the Mac. CLI help follows this setting. Use --lang zh or --lang en to override it.
-4. If the bell is missing, open ~/Applications/AgentReminder.app in Finder. Upgrades keep this filename. If the local service is unavailable, choose Retry connection. For a port conflict, finish any device operation and quit the previous bell before reopening the app.
+4. If the bell is missing, open ~/Applications/AgentReminder.app in Finder. Upgrades keep this filename. For the same menu, click the bell in the upper right of Wi-Fi settings. If the local service is unavailable, choose Retry connection. For a port conflict, finish any device operation and quit the previous bell before reopening the app.
 
 ## 02 · New devices, USB pairing and switching Macs
 
 1. Choose Add device or Continue pairing. Connect one board using a USB data cable. If only the screen lights up, try another cable or a direct Mac port. For an unresponsive Waveshare, hold BOOT/− while connecting, then release.
 2. Wait about nine seconds. Existing firmware should proceed to pairing. If the board worked before, reconnect and check again. A first flash replaces the existing application. Back it up and check the physical model first. Both boards share a USB identifier. Cancel if the model looks wrong.
-3. Check the Mac name on the board. Press middle on AI Passport and Waveshare 0.3.36 or later. On Waveshare 0.3.34 or 0.3.35 press right. Follow the screen labels. Pairing with another Mac replaces the old pairing. Reconnecting to the paired Mac normally needs no confirmation.
+3. Check the Mac name and any six-digit pairing code. Press middle on AI Passport and Waveshare 0.3.36 or later. On Waveshare 0.3.34 or 0.3.35 press right. Follow the screen labels. Reconnecting to the paired Mac normally needs no confirmation.
 4. Leave USB connected and send a test notification from the guide. You can use both boards together after setup. Identify them by the last four ID characters. Pair or flash one at a time.
 
 Choose Unpair… on a device row in the bell, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose Continue pairing… → Retry pairing.
+
+**Add another Mac.** Use SmartReminder 0.6.13 with AI Passport 0.3.56 or Waveshare 0.3.42. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
+
+**Switch computers.** On the board, use Settings → Mac → Switch. The header shows the Mac name. The number identifies its slot even for duplicate names. Each press selects the next Mac, then returns to Auto after one pass. Manual selection survives restart. In Auto, a verified USB connection can select a Mac. With no active link, the first authenticated Bluetooth or Wi-Fi connection selects one. Finish approvals, replies and network tests before switching. Both radios serve the same Mac. Bluetooth connects to one Mac at a time and can be off during USB pairing. A Mac can still use multiple boards.
+
+**Free a slot.** Select the Mac on the board, open Forget Mac → Review and confirm its name and number. This removes that pairing and its local cards, returns to Auto and keeps other Macs, saved networks and the encrypted Hub key. No computer is evicted automatically. The bell’s Unpair action removes only this Mac’s copy. To remove both copies, use both controls. If a legacy USB service requests access with several Macs saved, check the selected Mac before allowing it. Update the service for automatic verification.
 
 ## 03 · Bluetooth, backup Wi-Fi and offline boards
 
@@ -40,6 +46,8 @@ If both wireless links fail, reconnect paired USB. A live firmware check require
 
 A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
 
+**Codex permission requests.** After updating SmartReminder, reopen ChatGPT with Codex Desktop approvals enabled. Review the request on the active Mac’s board. Press middle to allow, left to deny or right to return to Codex. Waveshare also accepts a tap on the matching button. Tool consent applies once. Network and listed file permissions last only for the current turn. Use the computer for sign-in, typed input, unclear requests or permissions that do not fit on the card. Automatic review still runs first when enabled.
+
 If even a test is missing, check the service, connection and pairing. If the bell receives it but the board does not, reconnect USB and send a targeted test from the setup guide. Press once to wake a dark screen.
 
 After installation or an update, a brief banner and a bell entry flag pending Codex hook reviews. The menu remains usable. A local integration can be enabled and desktop approvals connected while Codex still requires trust.
@@ -56,7 +64,7 @@ With automatic review, Codex decides first. Only a supported request that still 
 
 ## 05 · Controls and notification history on both boards
 
-On AI Passport 0.3.55 and Waveshare 0.3.41, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
+On AI Passport 0.3.56 and Waveshare 0.3.42, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
 
 Battery status appears to the right of the computer name. A green bolt on Waveshare means charging. Passport shows a USB icon when connected to a USB host and “--%” when the battery reading is unavailable.
 
@@ -88,11 +96,11 @@ Before upgrading, note the change from 0.3.34 and 0.3.35. The middle button now 
 
 ## 08 · Service updates and device firmware
 
-Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.10-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
+Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.13-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
 
 With the installer on disk, run bash install.sh --check-env to check prerequisites without installing. If a download fails, check the exact domain shown in the alert or terminal, including any GitHub download host, then retry. A checksum failure requires a fresh verified download. Old GitHub updaters and the signed updates.teneva.ai feed use different hosts.
 
-1. Check for updates from the bell and review changes. On older clients the installer shows the summary. Choose Later to defer. The bell remains usable while the upgrade summary is open. Revisit it under Settings → About. A paired board may take a moment to reconnect before its firmware version appears. Service upgrades preserve pairing and leave board firmware untouched.
+1. Check for updates from the bell and review the version and feature summary. On older clients the installer shows the summary. Choose Later to defer. The bell remains usable while the upgrade summary is open. Revisit it under Settings → About. Use Check device firmware to see device details after reconnection. Service upgrades preserve pairing and leave board firmware untouched.
 2. Settings → Check device firmware compares boards against local packages offline. Keep any newer firmware. Install the Mac update first for new firmware packages. On legacy Passport, keep Bluetooth connected and follow Upgrade legacy firmware.
 3. Finish approvals. Connect only the target and check the model, ID suffix, version and changes. Leave USB connected throughout writing and restart. Once the version is verified, send a test notification. If unconfirmed, reconnect and check the version before considering another flash.
 4. Retry failed online checks later. For missing or damaged firmware packages, follow Add device to download and verify them or reinstall the same service version. Keep your existing configuration and pairings.
@@ -105,7 +113,11 @@ The bell checks updates.teneva.ai first and tries smartreminder-updates.pages.de
 
 ## 09 · Multiple Macs and account safety
 
-Local use requires no sign-in. To sync Macs, register through Teneva Hub and save your account key. Sign in on other Macs using that key. If join approval is enabled, open Teneva Hub → Review join request on a signed-in Mac. Compare the codes before allowing access. Later keeps the request pending for the rest of its ten-minute lifetime. Keep keys out of chat and logs.
+Local use requires no sign-in. For a new account, choose **Teneva Hub → Register → Open verification page**. Enter your email at hub.teneva.ai, complete the Cloudflare check and select **Send code**. In the bell, choose **Teneva Hub → Enter email code**, enter the latest six digits within 10 minutes and click **Register**. Save your account key. Email cannot recover a lost key.
+
+If no message arrives, check spam for noreply@notify.teneva.ai. Use **Reopen email page** and request another code after a minute. Five mistakes invalidate a code. Closing the code window before verification cancels this attempt. Keep keys and codes out of chat and logs. To use an existing key, close the email code window first. Then paste the key or import it from a paired USB device.
+
+Existing accounts and other Macs use **Sign in with key**. If join approval is enabled, open Teneva Hub → Review join request on a signed-in Mac. Compare the eight-character codes on both Macs before allowing access. Later keeps the request pending for the rest of its ten-minute lifetime.
 
 The bell and service automatically use a shorter local address when the data folder path is long. Keep your data folder and account in place. If the local session still fails, check your Mac user’s permissions on the data and temporary folders and restart SmartReminder.
 
@@ -116,6 +128,12 @@ The Mac installer includes tsnet in smart-mesh. No Go toolchain, Tailscale app, 
 Check both Macs in Account devices. Remote approvals are off by default. Grant access to a specific Mac from the originating computer. Remote messages are readable. Voice replies are local only. Offline computers can miss events.
 
 Save the account key before signing out of the last Mac. If exposed, have the manager rotate it. Other Macs must sign in again and renew approval grants.
+
+**Carry your Hub key on a board**
+
+1. On a signed-in Mac, connect a paired board by USB. Open the bell → Teneva Hub → Save encrypted key on the target board. Check the ID, set a separate passphrase of at least 12 characters twice and confirm on the board. Keep a separate backup of the account key.
+2. On the new Mac, install SmartReminder and pair over USB first. After pairing and Wi-Fi setup, choose Sign in to Teneva Hub from this board in the guide or Sign in from the board in the Teneva Hub menu. Enter the passphrase and confirm on the board within 60 seconds. The Mac creates its own session. If join approval is enabled, compare the separate eight-character Hub code on a signed-in Mac and approve within ten minutes. Signing in leaves remote approval permissions unchanged.
+3. Each board holds one encrypted copy. Save, replace, sign in and erase require verified USB and board confirmation. Bluetooth and Wi-Fi cannot retrieve it. A signed-in Mac can replace the copy after key rotation or a forgotten passphrase. Erase the copy before handing over the board. Erasing it leaves existing sessions, pairings and networks intact. If you lose a board, remove local pairings and rotate the account key if it may have been exposed. The passphrase protects only the Hub copy. The board’s Wi-Fi and local pairing records remain in ordinary flash.
 
 ## 10 · Command line and uninstall
 

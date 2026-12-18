@@ -16,6 +16,16 @@ const request = (id = 7) => JSON.stringify({
 const response = (id, decision) => JSON.stringify({ id, result: { decision } });
 const resolved = id => JSON.stringify({ method: 'serverRequest/resolved', params: { requestId: id } });
 const nextTick = () => new Promise(resolve => setImmediate(resolve));
+const permission = (permissions, params = {}) => JSON.stringify({
+  id: 'permission-1', method: 'item/permissions/requestApproval',
+  params: { threadId: 'thread', turnId: 'turn', itemId: 'item', startedAtMs: 1,
+    cwd: '/tmp/fixture', permissions, reason: 'Verify the test outputs', ...params },
+});
+const consent = (params = {}) => JSON.stringify({
+  id: 'tool-1', method: 'mcpServer/elicitation/request',
+  params: { threadId: 'thread', serverName: 'local-tool', mode: 'form', message: 'Allow access to the test folder?',
+    requestedSchema: { type: 'object', properties: {}, required: [] }, ...params },
+});
 
 function fixture() {
   const desktop = [], server = [], device = [];
@@ -143,6 +153,190 @@ test('a prompt that offers cancel instead of decline can be rejected on the devi
   device[0].resolve({ decision: 'deny' });
   await nextTick();
   assert.deepEqual(server, [response(7, 'cancel')]);
+});
+
+test('permission cards show every grant and return only the requested profile for this turn', async () => {
+  for (const permissions of [
+    { network: { enabled: true }, fileSystem: null },
+    { network: null, fileSystem: { read: ['/tmp/input'], write: ['/tmp/项目一'] } },
+    { network: { enabled: true }, fileSystem: { read: null, write: null, globScanMaxDepth: null, entries: [
+      { access: 'read', path: { type: 'path', path: '/tmp/input' } },
+      { access: 'write', path: { type: 'path', path: '/tmp/项目一' } },
+    ] } },
+  ]) for (const decision of ['allow', 'deny']) {
+    const { bridge, server, desktop, device } = fixture();
+    const prompt = permission(permissions, { environmentId: 'local' });
+    bridge.fromServer(prompt);
+    assert.deepEqual(desktop, [prompt]);
+    const { card } = device[0];
+    assert(!card.interaction);
+    assert.equal(card.project, 'fixture');
+    assert.match(card.reason, /this turn only|仅本轮/);
+    assert.match(card.reason, /local/);
+    assert.match(card.reason, /Verify the test outputs/);
+    if (permissions.network) assert.match(card.reason, /Network access|允许联网/);
+    if (permissions.fileSystem) {
+      assert.match(card.reason, /(?:Read|读取)  \/tmp\/input/);
+      assert.match(card.reason, /(?:Write|写入)  \/tmp\/项目一/);
+    }
+    device[0].resolve({ decision });
+    await nextTick();
+    bridge.fromDesktop(JSON.stringify({ id: 'permission-1', result: { permissions, scope: 'session' } }));
+    assert.deepEqual(server.map(JSON.parse), [
+      { id: 'permission-1', result: { permissions: decision === 'allow' ? permissions : {}, scope: 'turn' } },
+    ]);
+  }
+});
+
+test('unknown, ambiguous or clipped permissions stay in the original window', async () => {
+  for (const profile of [null, {}, { network: { enabled: false } }, { network: { enabled: true, extra: true } },
+    { network: { enabled: true }, futurePermission: true },
+    ...[ { read: 'not-a-list' }, { write: ['../relative'] }, { read: ['/'] }, { read: ['/tmp/a/../b'] },
+      { write: ['/tmp/a\nRead /tmp/b'] }, { read: ['/tmp/\u202eabc'] }, { read: ['/tmp/' + 'a'.repeat(500)] },
+      { entries: [{ access: 'write', path: { type: 'special', value: { kind: 'root' } } }] },
+      { entries: [{ access: 'deny', path: { type: 'path', path: '/tmp/private' } }] },
+      { entries: [{ access: 'read', path: { type: 'glob_pattern', pattern: '/tmp/*' } }] },
+    ].map(fileSystem => ({ network: { enabled: true }, fileSystem }))]) {
+    const { bridge, device, server } = fixture();
+    bridge.fromServer(permission(profile));
+    assert(device[0].card.interaction && !device[0].card.choices);
+    device[0].resolve({ decision: 'allow' });
+    await nextTick();
+    assert.deepEqual(server, []);
+  }
+});
+
+test('empty tool consent forms accept and decline without inventing form values', async () => {
+  for (const mode of ['form', 'openai/form', 'openaiForm']) for (const decision of ['allow', 'deny']) {
+    const { bridge, server, device } = fixture();
+    bridge.fromServer(consent({ mode }));
+    assert(!device[0].card.interaction);
+    assert.match(device[0].card.reason, /this request only|仅本次/);
+    assert(device[0].card.reason.endsWith('local-tool\nAllow access to the test folder?'));
+    device[0].resolve({ decision });
+    await nextTick();
+    assert.deepEqual(server.map(JSON.parse), [{ id: 'tool-1', result: decision === 'allow'
+      ? { action: 'accept', content: {} } : { action: 'decline', content: null } }]);
+  }
+});
+
+test('login, hidden choices, missing text and unsupported form fields stay on the computer', async () => {
+  for (const extra of [{ mode: 'url' }, { message: '' }, { message: 'x'.repeat(501) }, { serverName: 'x\nx' },
+    { message: 'Allow\rhidden?' }, { environmentId: 'a\nb' }, { _meta: { codex_approval_kind: 'browser_auth' } },
+    { _meta: { codex_approval_kind: 'tool_suggestion' } }, { _meta: { codex_approval_kind: 'mcp_tool_call' } },
+    { _meta: { codex_requires_user_input: true } }, { _meta: { codex_request_type: 'unknown' } },
+    { _meta: { codex_requires_user_input: true }, requestedSchema: { type: 'object', properties: { ok: { type: 'boolean' } } } },
+    { requestedSchema: { type: 'object', properties: {}, required: ['secret'] } },
+    { requestedSchema: { type: 'object', properties: { token: { type: 'string' } } } },
+    { mode: 'openai/form', requestedSchema: { type: 'object', properties: {}, actions: ['once', 'always'] } }]) {
+    const { bridge, device, server } = fixture();
+    bridge.fromServer(consent(extra));
+    assert(device[0].card.interaction && !device[0].card.choices);
+    device[0].resolve({ decision: 'allow' });
+    await nextTick();
+    assert.deepEqual(server, []);
+  }
+});
+
+test('a Codex tool permission names the tool and grants once without leaking arguments or persisting consent', async () => {
+  const events = [], cards = [], replies = [];
+  const bridge = new ApprovalBridge({
+    toDesktop() {}, toServer: line => replies.push(JSON.parse(line)),
+    askDevice: async card => { cards.push(card); return { decision: 'allow' }; },
+    trace: (...args) => events.push(args),
+  });
+  bridge.fromServer(consent({ serverName: 'codex_apps', environmentId: 'local', _meta: {
+    codex_approval_kind: 'mcp_tool_call', connector_name: 'Files', tool_name: 'list_directory',
+    tool_params: { private: 'private-argument' }, persist: ['session', 'always'], codex_conversation_grant: true,
+  } }));
+  await nextTick();
+  assert(cards[0].reason.endsWith('codex_apps\nlocal\nFiles\nlist_directory\nAllow access to the test folder?'));
+  assert.deepEqual(replies, [{ id: 'tool-1', result: { action: 'accept', content: {} } }]);
+  assert.deepEqual(events[0], ['permission-route', { method: 'mcpServer/elicitation/request', route: 'approval' }]);
+  assert.doesNotMatch(JSON.stringify([events, cards, replies]), /private-argument|persist|always/);
+});
+
+test('app access shows the target and rejects ambiguous or credential-bearing origins', async () => {
+  for (const [params, expected] of [
+    [{ app_name: 'Example', bundle_id: 'app.example', token: 'hidden-value' }, 'Example\napp.example'],
+    [{ origin: 'https://example.com' }, 'https://example.com'],
+    [{ origin: 'https://user:password@example.com' }, null],
+    [{ origin: 'https://example.com/?key=hidden-value' }, null],
+    [{ appName: 'Example\nAnother' }, null],
+  ]) {
+    const { bridge, server, device } = fixture();
+    bridge.fromServer(consent({ serverName: 'local', message: 'Allow access?', _meta: {
+      codex_request_type: 'approval_request', codex_approval_kind: 'mcp_tool_call',
+      tool_name: 'request_access', tool_title: 'Access request', tool_params: params,
+    } }));
+    const { card } = device[0];
+    assert.doesNotMatch(JSON.stringify(card), /hidden-value|password/);
+    if (expected) assert(!card.interaction && card.reason.includes(expected));
+    else assert(card.interaction && !card.choices);
+    device[0].resolve({ decision: 'allow' });
+    await nextTick();
+    assert.equal(server.length, expected ? 1 : 0);
+  }
+});
+
+test('permission and consent handoff, cancellation and desktop wins never submit a late grant', async () => {
+  for (const prompt of [consent(), permission({ network: { enabled: true } })]) {
+    const { id } = JSON.parse(prompt);
+    for (const winner of ['desktop', 'cancel', 'handoff']) {
+      const { bridge, server, device } = fixture();
+      const native = JSON.stringify({ id, result: id === 'tool-1'
+        ? { action: 'decline', content: null } : { permissions: {}, scope: 'turn' } });
+      bridge.fromServer(prompt);
+      if (winner === 'desktop') bridge.fromDesktop(native);
+      if (winner === 'cancel') bridge.fromServer(resolved(id));
+      device[0].resolve({ decision: winner === 'handoff' ? null : 'allow' });
+      await nextTick();
+      if (winner === 'handoff') bridge.fromDesktop(native);
+      assert.deepEqual(server, winner === 'cancel' ? [] : [native]);
+    }
+  }
+});
+
+test('both board models can answer a tool or permission card and settle its other copies', async () => {
+  const { Hub, Link } = require('../agentreminder');
+  const profile = { network: { enabled: true }, fileSystem: { read: ['/tmp/fixture'] } };
+  for (const prompt of [consent(), permission(profile)]) for (const winner of [0, 1]) {
+    const hub = new Hub({}, undefined, () => true);
+    const boards = ['folotoy-passport', 'waveshare-amoled-2.16'].map(board => {
+      const frames = [];
+      const link = new Link('usb', board, line => frames.push(JSON.parse(line)), () => {}, hub);
+      hub.add(link);
+      hub.onMessage(link, { t: 'hello', app: 'agentreminder', id: board, board, interaction: true });
+      return { link, frames };
+    });
+    const responses = [];
+    const bridge = new ApprovalBridge({
+      toDesktop() {}, toServer: line => responses.push(JSON.parse(line)),
+      askDevice: card => hub.requestApproval(card, 2000).promise,
+    });
+    bridge.fromServer(prompt);
+    const [id] = hub.pending.keys();
+    assert(id);
+    for (const { frames } of boards) {
+      const card = frames.find(frame => frame.t === 'approval');
+      assert.equal(card.id, id);
+      assert(!card.interaction);
+      assert.match(card.reason, /test folder|\/tmp\/fixture/);
+    }
+    hub.onMessage(boards[winner].link, { t: 'decision', id, decision: 'allow' });
+    hub.onMessage(boards[1 - winner].link, { t: 'decision', id, decision: 'deny' });
+    await nextTick();
+    assert.equal(hub.pending.size, 0);
+    assert.equal(hub.resolveFromMenu(id, 'deny'), false);
+    const requestID = JSON.parse(prompt).id;
+    assert.deepEqual(responses, [{ id: requestID, result: requestID === 'tool-1'
+      ? { action: 'accept', content: {} } : { permissions: profile, scope: 'turn' } }]);
+    for (const { link, frames } of boards) {
+      assert.equal(frames.filter(frame => frame.t === 'resolved' && frame.id === id).length, 1);
+      link.close();
+    }
+    bridge.close();
+  }
 });
 
 test('native file approval uses the chat working directory when the request has none', t => {

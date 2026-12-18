@@ -2,11 +2,11 @@
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
-#include <mbedtls/gcm.h>
-#include <mbedtls/md.h>
+#include "radio_session.h"
+#include "ui.h"
 #include <atomic>
 #include <vector>
-#include "ble_transport.h"
+#include "mac_pairing.h"
 #include "enterprise_wifi.h"
 #include "wifi_profile.h"
 #include "wifi_records.h"
@@ -34,17 +34,15 @@ volatile uint16_t disconnectReason;
 std::atomic<bool> gotAddress{false};
 uint64_t savedClock;
 uint32_t lastPacket;
-uint64_t sent, received;
-uint8_t txKey[32], rxKey[32];
+RadioSession session;
 std::vector<uint8_t> input, output;
 size_t outputOffset;
 
 void closeLink() {
   client.stop();
   encrypted = authenticated = serviceHello = false;
-  sent = received = 0;
+  session = RadioSession{};
   input.clear(); output.clear(); outputOffset = 0;
-  memset(txKey, 0, sizeof(txKey)); memset(rxKey, 0, sizeof(rxKey));
   if (linkClosed) linkClosed();
 }
 
@@ -56,36 +54,14 @@ bool queueFrame(const uint8_t *bytes, size_t size) {
   return true;
 }
 
-void counterNonce(uint64_t counter, uint8_t (&nonce)[12]) {
-  memset(nonce, 0, sizeof(nonce));
-  for (int i = 11; i >= 4; --i) { nonce[i] = counter & 255; counter >>= 8; }
-}
-
-bool derive(const char *direction, const uint8_t *host, const uint8_t *device, uint8_t *out) {
-  uint8_t root[32], message[80];
-  if (!ble_copy_key(root)) return false;
-  size_t n = snprintf(reinterpret_cast<char *>(message), sizeof(message), "agentreminder-wifi-v1:%s:", direction);
-  memcpy(message + n, host, nonceSize); memcpy(message + n + nonceSize, device, nonceSize);
-  const bool ok = mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), root, sizeof(root), message, n + 2 * nonceSize, out) == 0;
-  memset(root, 0, sizeof(root));
-  return ok;
-}
-
 bool readFrame(const uint8_t *bytes, size_t size) {
   if (!encrypted) {
-    uint8_t nonce[nonceSize]; esp_fill_random(nonce, sizeof(nonce));
-    encrypted = derive("c2d", bytes, nonce, rxKey) && derive("d2c", bytes, nonce, txKey);
-    return encrypted && queueFrame(nonce, sizeof(nonce));
+    encrypted = true;
+    return queueFrame(session.begin(CH_WIFI, bytes), nonceSize);
   }
-  const size_t length = size - tagSize;
-  std::vector<uint8_t> plain(length + 1, 0);
-  uint8_t nonce[12]; counterNonce(received, nonce);
-  mbedtls_gcm_context ctx; mbedtls_gcm_init(&ctx);
-  int result = mbedtls_gcm_setkey(&ctx, MBEDTLS_CIPHER_ID_AES, rxKey, 256);
-  if (!result) result = mbedtls_gcm_auth_decrypt(&ctx, length, nonce, sizeof(nonce), nullptr, 0, bytes + length, tagSize, bytes, plain.data());
-  mbedtls_gcm_free(&ctx);
-  if (result) return false;
-  ++received; authenticated = true; lastPacket = millis();
+  std::vector<uint8_t> plain(size - tagSize + 1, 0);
+  if (!session.open(bytes, size, plain.data())) return false;
+  authenticated = true; lastPacket = millis();
   receiveMessage(String(reinterpret_cast<const char *>(plain.data())));
   return true;
 }
@@ -224,7 +200,7 @@ WifiResult wifi_configure(JsonObjectConst message) {
   if (wifi_verifying() && mode == WifiPolicy::on) return WifiResult::busy;
   const auto ssidValue = message["ssid"].as<JsonString>();
   const char *ssid = ssidValue.c_str();
-  if (!ble_paired() || !ssid || !ssidValue.size() || ssidValue.size() > 32 || strlen(ssid) != ssidValue.size()) return WifiResult::failed;
+  if (!Macs::paired() || !ssid || !ssidValue.size() || ssidValue.size() > 32 || strlen(ssid) != ssidValue.size()) return WifiResult::failed;
   JsonDocument config;
   config["ssid"] = message["ssid"];
   const char *auth = message["auth"] | "personal";
@@ -273,13 +249,18 @@ WifiResult wifi_configure(JsonObjectConst message) {
 
 String wifi_ip() { return hasAddress() ? WiFi.localIP().toString() : String(); }
 
+bool wifi_active() { return authenticated && client.connected(); }
+
 void wifi_pairing_changed() {
-  candidate.clear();
-  trialSlot = -1;
-  roam.restart(-1);
-  // Retire the previous computer's session keys, even if no new Wi-Fi
-  // credentials are available. Keep the saved access point for fallback.
-  stopWifi();
+  // Credentials belong to the device. Retire just the old service session
+  // when switching Macs on the same network.
+  closeLink();
+  if (wifi_verifying() && !Macs::paired()) {
+    candidate.clear();
+    trialSlot = -1;
+    stopWifi();
+    roam.restart(roam.preferred);
+  }
 }
 
 WifiPolicy wifi_policy() { return mode; }
@@ -301,7 +282,7 @@ bool wifi_set_policy(WifiPolicy value) {
 }
 
 bool wifi_can_retry() {
-  return !wifi_verifying() && wifiCanRetry(mode, wifi_configured(), ble_paired(), hasAddress());
+  return !wifi_verifying() && wifiCanRetry(mode, wifi_configured(), Macs::paired(), hasAddress());
 }
 
 void wifi_connect_now() {
@@ -315,7 +296,7 @@ const char *wifi_state_text() {
   if (mode == WifiPolicy::off) return uiText("Off", "关闭");
   if (wifi_verifying()) return uiText("Testing", "验证中");
   if (!wifi_configured()) return uiText("Sync first", "先同步");
-  if (!ble_paired()) return uiText("Pair first", "先配对");
+  if (!Macs::paired()) return uiText("Pair first", "先配对");
   if (hasAddress()) return serviceOnline() ? uiText("Linked", "服务在线") : uiText("Wi-Fi only", "仅连网络");
   switch (disconnectReason) {
     case WIFI_REASON_NO_AP_FOUND: return uiText("No AP", "无网络");
@@ -329,7 +310,7 @@ const char *wifi_state_text() {
 
 void wifi_poll() {
   const uint32_t now = millis();
-  if (!wifiNeeded(mode, wifi_configured() || wifi_verifying(), ble_paired())) {
+  if (!wifiNeeded(mode, wifi_configured() || wifi_verifying(), Macs::paired())) {
     stopWifi();
     return;
   }
@@ -382,12 +363,6 @@ void wifi_poll() {
 void wifi_send(const String &line) {
   if (!authenticated || !client.connected() || line.length() > maxMessage) return;
   std::vector<uint8_t> bytes(line.length() + tagSize);
-  uint8_t nonce[12]; counterNonce(sent, nonce);
-  mbedtls_gcm_context ctx; mbedtls_gcm_init(&ctx);
-  int result = mbedtls_gcm_setkey(&ctx, MBEDTLS_CIPHER_ID_AES, txKey, 256);
-  if (!result) result = mbedtls_gcm_crypt_and_tag(&ctx, MBEDTLS_GCM_ENCRYPT, line.length(), nonce, sizeof(nonce), nullptr, 0,
-      reinterpret_cast<const uint8_t *>(line.c_str()), bytes.data(), tagSize, bytes.data() + line.length());
-  mbedtls_gcm_free(&ctx);
-  if (result) { closeLink(); return; }
-  ++sent; queueFrame(bytes.data(), bytes.size());
+  if (!session.seal(line.c_str(), line.length(), bytes.data())) { closeLink(); return; }
+  queueFrame(bytes.data(), bytes.size());
 }

@@ -1,6 +1,6 @@
 # The bell menu, updates and multiple Macs
 
-[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.10 release notes](release-0.6.10.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.13 release notes](release-0.6.13.md) · [Offline help](../host/help.en.md)
 
 [Bell menu](#use-the-bell-menu) · [Agents](#agent-setup) · [Updates](#update-or-uninstall) · [Teneva Hub](#multiple-computers-and-devices) · [Command line](#linux-ssh-and-command-line)
 
@@ -9,6 +9,8 @@ New installs start in English. Close the setup guide and choose **Settings → L
 ## Use the bell menu
 
 Only the bell appears when idle. It shows unread groups as a number and flags pending approvals and updates separately. Hover over the bell for the online count. Open a device row to rename it, configure Wi-Fi or update firmware. **Add device…** opens the guide and changes to **Continue pairing…** when pairing is pending.
+
+If the menu bar is crowded, reopen `~/Applications/AgentReminder.app` in Finder. Click the bell in the upper right of Wi-Fi settings for the same menu.
 
 | Item | What it does |
 | --- | --- |
@@ -37,6 +39,8 @@ Only the bell appears when idle. It shows unread groups as a number and flags pe
 ### Approvals and recent cards
 
 The board shows one approval at a time with a five-minute default deadline. For a question with two preset answers, use the indicated buttons. Return to the original conversation for extra choices, text input, or authentication. Press right (bottom in portrait) on either current build to hand a question back.
+
+**Codex permission requests.** After updating SmartReminder, reopen ChatGPT with Codex Desktop approvals enabled. Review the request on the active Mac’s board. Press middle to allow, left to deny or right to return to Codex. Waveshare also accepts a tap on the matching button. Tool consent applies once. Network and listed file permissions last only for the current turn. Use the computer for sign-in, typed input, unclear requests or permissions that do not fit on the card. Automatic review still runs first when enabled.
 
 Synced dismissal requires host 0.5.11, Waveshare firmware 0.3.17, and Passport firmware 0.3.21 or later. It also works across hosts with the Tailnet service enabled.
 
@@ -87,13 +91,13 @@ With automatic review, Codex decides first. Only a supported request that still 
 
 | Component | What you get | What to do |
 | --- | --- | --- |
-| Mac service 0.6.10 | Shows saved network count and whether the paired service is reachable over Wi-Fi | Check the selected network when prompted. Manual entry remains available. |
-| AI Passport 0.3.55 | Verifies each network before saving and switches automatically | Use the middle button to adjust and the right button to advance. |
-| Waveshare 0.3.41 | The same verification and switching via touch or buttons | Tap Sync to request a network. Status offers Retry only while disconnected. |
+| Mac service 0.6.13 | Multiple Mac pairings and encrypted Hub keys on boards | Compare the six-digit code. After pairing, sign in from setup if needed. |
+| AI Passport 0.3.56 | Holds four Macs and four networks | In Settings → Mac, press middle to switch and right to advance. |
+| Waveshare 0.3.42 | The same Mac switching, encrypted key and Wi-Fi roaming | Press middle briefly or tap the matching control. |
 
 Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched.
 
-1. **Review the Mac changes.** Choose **Settings → Check for updates…** or open the new version in the main menu. Review the service and firmware summaries. Choose **Later** to defer. If a check is already running, the bell shows its result without starting another download.
+1. **Review the Mac changes.** Choose **Settings → Check for updates…** or open the new version in the main menu. Check the version and short feature summary. Use **Check device firmware** separately for device details. Choose **Later** to defer. If a check is already running, the bell shows its result without starting another download.
 2. **Verify the restart.** Once the new service responds and approvals are clear, the bell shows the changes once. You can keep that window open while using the menu. **Settings → About** reopens the summary. Review any hook trust prompts.
 3. **Check the actual board.** Open **Settings → Check device firmware**. Match the ID suffix and version on each row. If the version is unknown, reconnect with a data cable. A newer device is left alone. For an upgrade, connect just the target, review the features, and confirm. Keep USB connected through restart.
 4. **Check the result.** For an existing paired board the bell waits for the same ID, model and target version over USB. If verification times out, reconnect the board, finish pairing if prompted and check again before considering another flash. Choose **Settings → Send test notification** to check delivery. Test notifications are read-only. Test voice with a real local Codex completion.
@@ -121,11 +125,13 @@ Local use requires no account. To sync Macs, register with Teneva.
 
 The Mac installer includes tsnet in `smart-mesh`. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open **Teneva Hub** for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to `hub.teneva.ai`. If the component is missing or damaged, reinstall SmartReminder from a complete package.
 
-1. On the first Mac, choose **Teneva Hub → Register** and save your account key.
-2. On each additional Mac, choose **Teneva Hub → Sign in with key**. Each account supports up to eight Macs.
-3. Choose **Require approval for new Macs** at registration or change it in **Teneva Hub**. New accounts default to off. Existing accounts keep approval enabled. Turning it off cancels outstanding requests and allows new sign-ins with the account key alone.
+1. On the first Mac, choose **Teneva Hub → Register → Open verification page**. Enter your email at `hub.teneva.ai`, complete Cloudflare Turnstile, then select **Send code**. In SmartReminder on that Mac, enter the latest six digits within ten minutes and click **Register**. Reopen the input from **Teneva Hub → Enter email code**. Save the generated account key. Email verification cannot replace the key.
+2. On each additional Mac, choose **Teneva Hub → Sign in with key** or use a paired USB board as described below. Each account supports up to eight Macs.
+3. Choose **Require approval for new Macs** at registration or change it in **Teneva Hub**. New accounts default to off. Existing accounts keep their previous choice. Turning it off cancels outstanding requests and allows new sign-ins with the account key alone.
 4. If enabled, a banner and a bell badge announce new requests. On a signed-in Mac, open **Teneva Hub → Review join request** and compare the eight-character code on both computers before choosing **Allow**. **Later** leaves the request pending. Requests expire after ten minutes. Use the Teneva Hub menu to withdraw. An offline enrolled Mac still requires confirmation. After all Macs sign out, the account key alone restores access.
 5. Open the bell to check connected peers. Use **View account key** to copy the key again. Save it before signing out on your last Mac.
+
+Only new registrations use email. Resend processes the recipient address and sends the code from `noreply@notify.teneva.ai`. The Hub stores a masked address, the verification time and short-lived rate-limit records. The browser receives no account key or device token. If you exit before verification, start again from the bell. See [email troubleshooting](troubleshooting.md#registration-email). To use an existing key, close the email code window first. Then paste the key or import it from a paired USB device.
 
 The menu stores the account key and device token in the macOS Keychain and restores the network session after a daemon restart. If a Keychain prompt remains open, the bell still handles local notifications and approvals. If the read fails, select **Teneva Hub → Retry account access**. Retry sign-out if the control service is unavailable.
 
@@ -134,6 +140,12 @@ Older network settings stay on disk. Sign in with Teneva after upgrading to enab
 Open **Teneva Hub → Account devices** to see names, identifiers and presence. The earliest remaining Mac manages the account and can remove other Macs. A removed computer could sign back in with the key. If the key may have leaked, choose **Rotate account key** and save the new key. Other Macs sign out, and all remote permissions and pending requests are cleared.
 
 Remote approvals are off by default. On the originating Mac, choose **Account devices → target Mac → Allow approvals for this Mac**. Grants apply in one direction. Update all originating Macs. The service verifies the grant before sending a request and before accepting a reply. Local decisions remain available when verification fails. Ordinary notifications still sync to online members. Each Mac's bell and its paired boards can receive them, and the originating computer can have no device. The first valid response to reach the origin wins and clears the other copies. **Continue on computer** hands the request back to the original conversation. Bluetooth reconnect can replay cards already received by the local host. Events missed while a Tailnet host is offline are skipped. Each computer can pair with multiple boards.
+
+**Carry your Hub key on a board**
+
+1. On a signed-in Mac, connect a paired board by USB. Open the bell → Teneva Hub → Save encrypted key on the target board. Check the ID, set a separate passphrase of at least 12 characters twice and confirm on the board. Keep a separate backup of the account key.
+2. On the new Mac, install SmartReminder and pair over USB first. After pairing and Wi-Fi setup, choose Sign in to Teneva Hub from this board in the guide or Sign in from the board in the Teneva Hub menu. Enter the passphrase and confirm on the board within 60 seconds. The Mac creates its own session. If join approval is enabled, compare the separate eight-character Hub code on a signed-in Mac and approve within ten minutes. Signing in leaves remote approval permissions unchanged.
+3. Each board holds one encrypted copy. Save, replace, sign in and erase require verified USB and board confirmation. Bluetooth and Wi-Fi cannot retrieve it. A signed-in Mac can replace the copy after key rotation or a forgotten passphrase. Erase the copy before handing over the board. Erasing it leaves existing sessions, pairings and networks intact. If you lose a board, remove local pairings and rotate the account key if it may have been exposed. The passphrase protects only the Hub copy. The board’s Wi-Fi and local pairing records remain in ordinary flash.
 
 ## Linux, SSH, and command line
 

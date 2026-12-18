@@ -1,6 +1,6 @@
 # SmartReminder
 
-[English](README.md) · **简体中文** · [0.6.10 版本说明](docs/release-0.6.10.md) · [许可证](LICENSE)
+[English](README.md) · **简体中文** · [0.6.13 版本说明](docs/release-0.6.13.md) · [许可证](LICENSE)
 
 **在 Mac 菜单栏跟进编程助手的工作。** 铃铛按电脑、项目和会话整理通知。你可以直接查看已完成的任务、审批命令或回答二选一问题。单机使用无需硬件，也无需注册 Teneva 账户。
 
@@ -16,7 +16,9 @@
 
 ### 从仓库或发布包安装
 
-在项目根目录打开终端，或从 [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.10) 下载 `SmartReminder-0.6.10-<摘要>.tar`，解压后进入该目录。同一版本的 `AgentReminder` 包内容相同，供旧版更新器使用。只需安装一份。先检查环境，再运行安装命令。
+**SmartReminder 0.6.13** 支持新注册联机账户时验证邮箱。已有登录和配对会保留。要为设备添加另一台 Mac，请先升级设备固件。
+
+在项目根目录打开终端，或从 [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.13) 下载 `SmartReminder-0.6.13-<摘要>.tar`，解压后进入该目录。同一版本的 `AgentReminder` 包内容相同，供旧版更新器使用。只需安装一份。先检查环境，再运行安装命令。
 
 ```bash
 bash install.sh --check-env --lang zh
@@ -55,7 +57,7 @@ repo=Teneva-ai/smartreminder
 | 编程助手 | 安装后要做什么 |
 | --- | --- |
 | Codex CLI 和桌面端 | 在「设置 → 钩子 → 用户配置」或 `/hooks` 中核对 `Stop` 和 `PermissionRequest`，只信任你认可的命令。 |
-| Codex 桌面双端审批 | 从「本地 Agent 接入 → Codex 双端审批（桌面端）」启用并重启所选应用。开启自动审核时，先由 Codex 判断。需要人工审批时，在窗口、铃铛或获授权的设备上处理一次，其余提示随即消失。 |
+| Codex 桌面双端审批 | 从「本地 Agent 接入 → Codex 双端审批（桌面端）」启用并重启所选应用。开启自动审核时，先由 Codex 判断。更新后重开 ChatGPT，可在设备同意单次工具调用或本轮联网、文件访问。在窗口、铃铛或获授权的设备上处理一次，其余提示随即消失。 |
 | Claude Code CLI | 开启新的 `claude` 会话。支持 `AskUserQuestion`，从 2.1.76 开始还支持 `Elicitation`。 |
 | dsh | 参照 [Cordis 示例](integrations/dsh/cordis.patch.yml) 配置 Claude Code hooks 桥接，指向 `~/.agentreminder/dsh-hooks.json` 的绝对路径。 |
 | WorkBuddy（macOS） | 重开 WorkBuddy。铃铛显示完成通知和审批提醒，命令仍需回到 WorkBuddy 确认。 |
@@ -64,14 +66,16 @@ CLI 会先运行审批 hook，再显示终端提示。[核对 Hooks 信任、自
 
 ## 可选的桌面设备
 
-用 USB 数据线接入一台设备，点「添加设备…」，核对型号和电脑名称后在设备上确认。首次刷写前请备份原固件。已有设备请先升级 Mac 服务，再点「设置 → 检查设备固件」。升级 Mac 服务不会自动刷写设备。
+用 USB 数据线接入一台设备，点「添加设备…」，核对型号、电脑名称和六位配对码后在设备上确认。首次刷写前请备份原固件。已有设备请先升级 Mac 服务，再点「设置 → 检查设备固件」。升级 Mac 服务不会自动刷写设备。
 
-| 设备 | 0.6.10 配套固件 | 操作方式 |
+| 设备 | 0.6.13 配套固件 | 操作方式 |
 | --- | --- | --- |
-| [FoloToy AI Passport](firmware/release/folotoy-ai-passport/README.md) | 0.3.55 | 三个实体键，正文默认 24 像素 |
-| [微雪 ESP32-S3-Touch-AMOLED-2.16](firmware/release/waveshare-amoled-2.16/README.md) | 0.3.41 | 三个实体键和触屏，正文默认 35 像素 |
+| [FoloToy AI Passport](firmware/release/folotoy-ai-passport/README.md) | 0.3.56 | 三个实体键，正文默认 24 像素 |
+| [微雪 ESP32-S3-Touch-AMOLED-2.16](firmware/release/waveshare-amoled-2.16/README.md) | 0.3.42 | 三个实体键和触屏，正文默认 35 像素 |
 
 - **通知与审批**　打开「通知」可查看最近 10 条消息，优先显示最新未读。审批时核对请求，在当前固件上短按中键同意。[按键对照表](docs/hardware-and-buttons.zh.md#设备按键)
+- **切换电脑**　在每台 Mac 上用 USB 配对一次，设备可记住 4 台，蓝牙一次连接一台。在设备「设置 → 电脑」切换或选「自动」。家里和办公室的 Wi-Fi 各同步一次即可。[添加和移除电脑](docs/hardware-and-buttons.zh.md#配对设备)
+- **携带联机密钥**　在已登录 Mac 的「Teneva Hub」中，用独立口令加密后保存到设备。用 USB 接到新 Mac、核对配对码并完成配对，再从向导登录。加入审批仍然有效。[保存、登录和删除](docs/menu-and-updates.zh.md#多台电脑与多个设备)
 - **Wi-Fi 和蓝牙**　优先使用蓝牙，两种无线连接独立开关。设备验证后最多保存 4 个 2.4 GHz 网络，可自动切换。换网后接回 USB，若弹出提示，可选「同步」或「跳过」。[同步网络与检查连接](docs/hardware-and-buttons.zh.md#wi-fi-和蓝牙)
 - **语音回复（试用）**　在「设置」开启「Codex 语音回复（试用）」，进入「详情 → 回复」，按住右键录音，最长 30 秒，松手发回原会话。此功能默认关闭，需要支持音频输入的模型。[语音说明](docs/passport-voice.zh.md)
 
@@ -81,7 +85,7 @@ CLI 会先运行审批 hook，再显示终端提示。[核对 Hooks 信任、自
 | --- | --- |
 | 配对、解绑、切换网络或查看按键 | [设备与按键](docs/hardware-and-buttons.zh.md) |
 | 配置编程助手、升级、迁移或卸载 | [铃铛菜单与更新](docs/menu-and-updates.zh.md) |
-| 收到其他 Mac 的通知 | [Teneva Hub](docs/menu-and-updates.zh.md#多台电脑与多个设备) · 联机需注册，网络组件已内置，远程审批需单独授权。无需安装 Tailscale 或注册其账户。 |
+| 收到其他 Mac 的通知 | [Teneva Hub](docs/menu-and-updates.zh.md#多台电脑与多个设备) · 新注册联机账户需验证邮箱，已有账户用密钥登录。网络组件已内置，远程审批需单独授权。无需安装 Tailscale 或注册其账户。 |
 | 排查安装、连接或下载问题 | [常见问题](docs/troubleshooting.zh.md) · 铃铛里的「帮助…」也可离线查看。 |
 | 阅读随包安装的说明 | [English](host/help.en.md) · [简体中文](host/help.zh.md) |
 | 开发或验证版本 | [协议与 SSH](docs/protocol.md) · [发布检查清单](docs/release-checklist.zh.md) · [构建与发布](docs/smartreminder-migration.zh.md) |

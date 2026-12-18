@@ -4,7 +4,7 @@ extern "C" {
 }
 #include <Arduino.h>
 #include "board_tailnet.h"
-#include "ble_transport.h"
+#include "mac_pairing.h"
 #include "wifi_transport.h"
 #include <WiFi.h>
 #include <Preferences.h>
@@ -83,7 +83,9 @@ static bool sign(const uint8_t *key, const String &data, uint8_t *tag) {
 // when a power loss interrupts removal of the previous NVS entry.
 static bool openProfile(const Profile &profile, Identity &out) {
   uint8_t secret[32], clear[64];
-  if (!ble_copy_key(out.key) || !sign(out.key, "sr-enroll-v1:" + device, secret)) return false;
+  if (!Macs::paired()) return false;
+  memcpy(out.key, Macs::key(), sizeof(out.key));
+  if (!sign(out.key, "sr-enroll-v1:" + device, secret)) return false;
   mbedtls_gcm_context ctx;
   mbedtls_gcm_init(&ctx);
   const bool ok = mbedtls_gcm_setkey(&ctx, MBEDTLS_CIPHER_ID_AES, secret, 256) == 0 &&
@@ -127,7 +129,7 @@ void init(const String &id) {
 }
 
 void hello(JsonDocument &reply) {
-  if (ble_paired()) {
+  if (Macs::paired()) {
     reply["tailnetChallenge"] = hexString(challenge, sizeof(challenge));
     reply["tailnetEnabled"] = configured;
     if (configured) reply["tailnetProfile"] = hexString(activeIv, sizeof(activeIv));
@@ -334,7 +336,7 @@ void poll(void (*receive)(const String &)) {
                   heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT), previous);
   }
   const bool wanted = configured && wifi_policy() != WifiPolicy::off &&
-                      WiFi.status() == WL_CONNECTED && ble_paired();
+                      WiFi.status() == WL_CONNECTED && Macs::paired();
   if (!wanted) requested = false;
   Delivery *item = nullptr;
   if (messages && xQueueReceive(messages, &item, 0) == pdTRUE) {

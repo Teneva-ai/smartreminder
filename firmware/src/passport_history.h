@@ -52,3 +52,32 @@ public:
     return uint32_t(now - since) >= 2000;
   }
 };
+
+// Keep inactive cards out of the active Mac's voice, read and dismissal
+// paths. Share the existing ten-card RAM budget on the non-PSRAM board.
+template<class Notes, unsigned Slots>
+struct MacHistory {
+  Notes inactive[Slots];
+  void change(Notes &current, unsigned from, unsigned to, bool forget) {
+    if (forget) {
+      for (unsigned i = from; i + 1 < Slots; ++i) inactive[i].swap(inactive[i + 1]);
+      Notes{}.swap(inactive[Slots - 1]);
+      Notes{}.swap(current);
+    } else current.swap(inactive[from]);
+    current.swap(inactive[to]);
+  }
+
+  void trim(size_t used) {
+    size_t total = used;
+    for (const auto &list : inactive) total += list.size();
+    while (total > passportHistoryLimit) {
+      Notes *oldest = nullptr;
+      for (auto &list : inactive)
+        if (!list.empty() && (!oldest || list.back().receivedAt < oldest->back().receivedAt)) oldest = &list;
+      if (!oldest) break;
+      oldest->pop_back();
+      if (oldest->empty()) Notes{}.swap(*oldest);
+      --total;
+    }
+  }
+};

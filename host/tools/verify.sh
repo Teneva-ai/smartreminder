@@ -10,6 +10,8 @@ mkdir "$AGENTREMINDER_HOME"
 case "${1:-}" in
   mac)
     node --test --test-concurrency=2 host/test/*.test.js
+    xcrun swiftc -parse-as-library host/menu-bar/PortableKey.swift host/test/portable-key.swift -o "$work/portable-key"
+    "$work/portable-key"
     bash host/test/menu-bar.sh
     xcrun swiftc -parse-as-library host/menu-bar/WiFiSettings.swift host/test/wifi-setup-presentation.swift -o "$work/wifi-setup"
     "$work/wifi-setup" --appkit
@@ -18,7 +20,7 @@ case "${1:-}" in
     python3 host/test/wifi-sync-form.py "$work/wifi-sync-form"
     for test in device-setup update-check; do
       xcrun swiftc -parse-as-library host/menu-bar/{DeviceSetup,UpdateCheck}.swift "host/test/$test.swift" -o "$work/$test"
-      "$work/$test"
+      "$work/$test" --appkit
     done
     bash host/test/migration.sh
     ;;

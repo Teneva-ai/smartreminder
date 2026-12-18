@@ -171,6 +171,35 @@ struct DeviceSetupTest {
                 $0.stringValue.contains(english ? "Firmware updated" : "固件已升级")
             })
             var online = status
+            for model in FirmwareBoard.allCases {
+                func check(_ device: SetupDevice, _ text: String, action: DeviceGuideController.Action? = nil) {
+                    guide.update(devices: [device], count: 1, writing: false)
+                    precondition(guide.action == action)
+                    precondition(content.subviews.compactMap { $0 as? NSTextField }.contains {
+                        $0.stringValue.contains(text)
+                    })
+                }
+                check(SetupDevice(macCount: 1, pairCode: "007002", id: status.id, board: model.rawValue,
+                                  fw: model.version, phase: "confirm"), "007002")
+                check(SetupDevice(macCount: 2, standby: true, id: status.id, board: model.rawValue,
+                                  fw: model.version, phase: "waiting"), english ? "waiting to switch" : "等待切换")
+                check(SetupDevice(macCount: 4, id: status.id, board: model.rawValue,
+                                  fw: model.version, phase: "retry"), english ? "Four Macs" : "4 台电脑")
+                let token = UUID().uuidString
+                let portable = SetupDevice(macCount: 2, keyAttachment: token, hubKeySaved: true,
+                                           id: status.id, board: model.rawValue, fw: model.version, phase: "paired")
+                var clicked = false
+                guide.onHubLogin = { id, attachment in clicked = id == status.id && attachment == token }
+                let login = content.subviews.compactMap { $0 as? NSButton }.first { $0.title.contains("Teneva Hub") }!
+                guide.update(devices: [portable], count: 1, writing: false)
+                precondition(login.isHidden)
+                guide.update(devices: [portable], count: 1, writing: false, canSignIn: true)
+                precondition(!login.isHidden && login.keyEquivalent.isEmpty && login.frame.maxY <= 132)
+                login.performClick(nil)
+                precondition(clicked && guide.action == .finish)
+                guide.update(devices: [portable], count: 2, writing: false, canSignIn: true)
+                precondition(login.isHidden)
+            }
             for (version, button) in [("0.3.35", english ? "right button" : "右键"),
                                       ("0.3.36", english ? "middle button" : "中键")] {
                 online.fw = version

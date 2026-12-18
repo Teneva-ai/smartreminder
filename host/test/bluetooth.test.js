@@ -18,6 +18,8 @@ test('BLE retries a lost session on the next tick but backs off failed launches 
     assert.equal(retryDelay(state, true), 0);
   }
   assert.equal(retryDelay('helper-failed', undefined), 15000);
+  assert.equal(retryDelay('disconnected', false, true), 12000);
+  assert.equal(retryDelay('disconnected', true, true), 0);
   assert.equal(retryDelay('helper-failed', false), 15000);
   for (const state of ['authentication-failed', 'authentication-timeout', 'gatt-timeout', 'disconnected']) {
     assert.equal(retryDelay(state, false), 1000);

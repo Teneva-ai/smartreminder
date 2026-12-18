@@ -1,5 +1,71 @@
 # Current Sprint
 
+## SmartReminder 0.6.13 · Email verification for new Hub accounts
+
+The integrated candidate passed a real Mac upgrade from the released 0.6.10 (57) to 0.6.13 (60) in a separate installation. The 0.6.10 updater read an isolated signed feed and four verified cached chunks. Later preserved the two running processes. Install started a new bell and service and recorded the one-time upgrade notice. The signature, language, settings, two test pairings, one unread test notification and existing user profile were preserved. Both installed help files matched the CLI and app resources. Signed previews, the upgrade notice and About matched in both languages across two starting versions and four board combinations. The migration test now compares the full English installer text with the release metadata.
+
+The integrated AppKit client and a loopback Hub used simulated Turnstile and mail responses. They passed cancellation, wrong-code recovery, duplicate submission, Keychain reload, rejected replay, portable key decryption, join approval and sign-out. The production registration below used the registration branch before integration. The six firmware binaries and both manifests match the service-driven hardware upgrades recorded below. Both boards reconnected by Bluetooth. The integrated upgrade used isolated test pairings and did not reflash either board.
+
+整合版在独立安装目录完成了真实 Mac 升级，从正式版 0.6.10（57）升至 0.6.13（60）。验收使用本地签名清单和四个已校验的缓存分块。「稍后」保留原进程，安装后铃铛和服务重启接管，已记录一次性升级提示。签名、语言、设置、两条测试配对、一条未读测试通知和原用户配置均保留。应用和命令行帮助一致。两个起始版本、四种设备组合下的双语预览、升级说明和「关于」均已核对。
+
+整合版使用本机 Hub 和模拟邮件、Turnstile 响应，验证了取消、错误验证码重试、重复提交、钥匙串重读、拒绝复用验证码、解密设备密钥、加入确认和退出。下文记录的正式注册在整合前的注册分支完成。两款板的六个固件文件和两份清单与此前通过铃铛升级的版本一致，两块板均已通过蓝牙重连。隔离升级使用测试配对，未重复刷机。
+
+The bell opens a browser page for email and Cloudflare Turnstile, accepts a six-digit code on the originating Mac and preserves the account-key workflow. HTTP 202 on an existing user's sign-in now enters the pending approval flow. The browser, native AppKit client and a loopback Hub completed an isolated registration with simulated provider responses. Incorrect codes and cancellation left no account. The Mac reloaded its test key from Keychain and checked the enrolled manager and approval preference. No firmware or radio behavior changed.
+
+In a second isolated run, Resend accepted one registration message. Outlook delivered it to Junk about nine seconds after the request. The code from that message completed registration on the initiating Mac. The Hub rejected replay and kept one account and one device after an enrollment retry. Existing login, approval for a second Mac and withdrawal worked. The test used a local Turnstile fixture. The Mac now uses a stable Keychain identifier when the account marker first appears under a temporary path.
+
+The Tokyo Hub now requires email verification for new accounts. A separate local installation of the registration branch completed the public Turnstile check and received one registration message in the Outlook inbox. The originating Mac completed enrollment, joined its own network and saw only itself. Sign-out removed its test device and network node. The verified account remains in the registration count. The original accounts and device records matched the backup, and the previously online devices reconnected.
+
+The 0.6.10 client can still sign in with an existing key. New users need the email code window in 0.6.13. During verification the bell blocks both manual and USB key sign-in, including sign-in from the setup guide.
+
+隔离验收覆盖了错误验证码、取消、重试、已用验证码失效、旧账户登录和新电脑加入确认。第一次真实邮件投递进入了 Outlook 垃圾邮件。Mac 在临时目录首次创建账户标记前后使用同一个钥匙串标识。
+
+东京 Hub 已对新注册启用邮箱验证。注册分支的独立 Mac 实例通过正式域名的 Turnstile 验证，Outlook 收件箱收到一封注册邮件。原 Mac 完成注册并独立入网，只看到自身。退出后测试设备和网络节点均已撤销，已验证账户保留在注册统计中。原有账户和设备记录与备份一致，原在线设备已重连。
+
+0.6.10 仍可用原密钥登录。新注册需要 0.6.13 的邮箱验证码窗口。验证期间，铃铛和设置向导暂停手动密钥登录和 USB 密钥登录。
+
+## SmartReminder 0.6.13 · Public update summaries
+
+[Build 60](release-0.6.13.md) uses one bilingual public summary for the signed preview, installed notice and About window. The firmware check retains device-specific information and flashing controls. On startup, a duplicate USB discovery can rotate the challenge before the first host proof arrives. The service retries a fresh challenge once for the same device, without allowing notifications or key transfers before authentication.
+
+The original 0.6.12 updater on a real Mac used a local signed feed and four verified chunks from `1f3b321`. Choosing Later kept the running version. Installation started a new daemon and showed the 0.6.13 notice. The signature, both pairings, all seven notification groups, unread state, settings, language, Hub identity and Codex configuration were preserved. The installed notice offered a separate firmware check. A client running the older code still controls its own pre-install layout.
+
+With the new code, the signed preview matched the installed summary for two starting versions and four device sets in both languages. About and What’s new used that same text. A separate firmware check still showed both test versions. All 182 Node tests, AppKit and migration checks, package verification and all three installation paths passed. The two firmware images are unchanged from build 58.
+
+The installed approval bridge was tested against the App Servers in ChatGPT and the standalone Codex CLI. A local test tool requested access to a fictional application. Simulated Waveshare and Passport inputs exercised approval, denial and handoff. Both servers returned the expected one-time decisions, including the two OpenAI form spellings. This test used isolated profiles and did not access a real application. An existing ChatGPT process must be reopened to load the updated bridge.
+
+With only AI Passport connected by USB, Settings → Check device firmware confirmed the target, change summary and upgrade from 0.3.55 to 0.3.56. The original Mac authenticated over USB on the first reconnect. Bluetooth reconnected two seconds later. The board reported the original pairing as active, two saved networks, Wi-Fi still off, landscape orientation, a healthy font and an empty Hub key slot. The service dispatched one targeted Bluetooth test. The USB session and radio state were stable across 17 samples in 48 seconds. Both updated boards were then connected to the same Mac over Bluetooth. Waveshare also had a working Wi-Fi service link. Two newer notifications replaced the latest cards in their own conversations. Both earlier cards were still in history.
+
+After Wi-Fi was switched on at the Passport, it joined a saved network and authenticated with the service without another sync. The only Mac configuration change was the cached LAN address for that board. Both boards maintained Wi-Fi service and Bluetooth connections over 13 samples in 48 seconds. Bluetooth remained the preferred transport. This check did not identify or change the selected network.
+
+The volume check initially flagged a difference from an earlier snapshot. A manual change from low to mute was confirmed. Both USB and Bluetooth reported the intended mute setting. A regression test now checks that migrating, adding and removing Macs preserve low volume. A separate simulation with the firmware volume loader and a simulated settings store preserved all three volume values across 142 operations per value on each board, including four restarts.
+
+Physical checks remain open for display and button behavior, key transfers, switching between two real Macs and roaming between two reachable access points. See the [release checklist](release-checklist.md). This build is local and unpublished.
+
+## SmartReminder 0.6.12 · Device permission decisions and bell access
+
+[Development build 59](release-0.6.12.md) keeps both firmware images from build 58. The Codex desktop bridge can now show one-time tool consent and turn-scoped file or network permissions on either board. A second bell in Wi-Fi settings opens the existing menu when macOS hides its status item. The feature branch and all checks below are local. No release has been published.
+
+The original 0.6.11 AppKit updater opened a signed local preview for build 59. Later preserved the running service. Installation changed the service PID, showed the post-update notice and retained both pairings, seven notification groups, settings, language, signing identity, Hub account and Codex configuration. Both radios reconnected. A missing Chinese menu label in the original candidate was corrected and the update and migration checks passed. The final archive passed all three installation paths.
+
+On a real Mac, the second bell opened Settings → Check device firmware. With only Waveshare attached over USB, the menu confirmed the upgrade from 0.3.41 to 0.3.42. The first USB challenge expired, causing a reconnect delay of about 32 seconds. The board then reported its original Mac as active, two saved networks, an authenticated Wi-Fi link, the original sound and orientation and a healthy font. One targeted BLE test was dispatched. The authenticated USB session and radio state remained stable across 17 samples in 48 seconds. No Hub key was written.
+
+## SmartReminder 0.6.11 · Multiple Macs and a portable Hub key
+
+[Development build 58](release-0.6.11.md) targets upgrades from 0.6.10 build 57, AI Passport 0.3.55 → 0.3.56 and Waveshare 0.3.41 → 0.3.42. Each board remembers four Macs and selects one for USB, Bluetooth and LAN traffic. Pairing compares six digits. The four verified Wi-Fi profiles stay with the board. An optional, passphrase-encrypted Hub key lets a newly paired Mac sign in through the normal account approval flow.
+
+All 172 Node tests passed, along with the bilingual AppKit menu, setup guide, Wi-Fi forms, key encryption vectors, session handoff, both firmware builds, native tests, fonts and package checks. A subsequent dual-board regression brought the total to 173. All 42 tests in the affected pairing, Bluetooth and Wi-Fi suites passed, including isolation of USB consent and delivery when one board changes Macs. The CLI and simulated board agreed on the pairing code for both models. The original 0.6.10 updater accepted an isolated signed test feed. Migration, rollback and source, archive and download installation checks passed.
+
+Additional local simulations used the production firmware protocol and Mac service with synthetic credentials. Each board passed 142 USB and radio interactions, including rejection, replay, restart, slot limits and removal. In a separate run, the firmware Wi-Fi transport switched between simulated home and office access points 24 times per model, reauthenticated on the LAN and accepted Bluetooth only for the selected Mac. Each run wrote exactly two network profiles. The native simulations ran with address and undefined behavior sanitizers.
+
+A local Teneva Hub, the menu’s transfer and sign-in code, isolated Keychain entries and a simulated USB board exercised a wrong passphrase, denied join, approved retry, direct login and erasure. On each model, three independent sessions exchanged nine local notification deliveries and synchronized dismissal. These checks used loopback networking and simulated device input.
+
+On a real Mac, a separate AppKit driver built from the 0.6.10 sources exercised the menu’s normal update flow with a locally signed test feed for `47ddc3c` and four verified cached chunks. The preview showed the service and both firmware changes. Choosing Later left the installed version and daemon PID unchanged. Installing 0.6.11 opened the new bell, changed the daemon PID and displayed the upgrade notice. The app signature, settings digest, language, pairing keys, Hub marker and Codex configuration matched the originals. All seven conversation groups survived. One received a newer notification just before handoff and its previous card remained in history. Both bundled help files matched Git and the installed CLI returned the new topics in English and Chinese.
+
+Both original firmware versions authenticated over USB, reconnected over BLE and showed two saved Wi-Fi profiles each with the new service. After a network change, the Hub reported two nodes online. Waveshare reconnected to the service over Wi-Fi. Wi-Fi was switched off on Passport, which continued using Bluetooth. These observations do not identify which saved network was used. With both boards attached, the service reported one BLE dispatch per targeted test. Both connections stayed active and the inbox count was unchanged. Both bilingual board manuals and the hardware guides were checked against all twelve Settings rows, including the two after Bluetooth.
+
+At this stage both boards were still on their original firmware. The later build entries above record the separate bell-driven upgrades and remaining hardware checks.
+
 ## SmartReminder 0.6.10 · Published build and documentation
 
 [Version 0.6.10](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.10) is available on GitHub and the signed update feed. [PR #10](https://github.com/Teneva-ai/smartreminder/pull/10) records the public 0.6.9 upgrade, hardware checks and distribution verification. The [English](../README.md) and [Chinese](../README.zh.md) quick starts now link to matching guides for [board controls and Wi-Fi](hardware-and-buttons.md), [the menu and updates](menu-and-updates.md) and [troubleshooting](troubleshooting.md). These guides describe the shipped build. The service, bundled help and firmware remain unchanged.

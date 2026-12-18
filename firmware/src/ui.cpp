@@ -4,6 +4,7 @@
 #include "ui.h"
 #include "wifi_transport.h"
 #include "ble_transport.h"
+#include "mac_pairing.h"
 #include "notification_sound.h"
 #include "note_view.h"
 #include "voice_controls.h"
@@ -64,6 +65,7 @@ static String detailId, displayedDetailId;
 static bool inDetail() { return showDetails && !detailId.isEmpty(); }
 static std::vector<Item> approvals;   // oldest first
 static std::vector<Item> notes;       // newest first
+static MacHistory<std::vector<Item>, PairedMacs::limit> macHistory;
 static bool atHome() {
   return passportScreen == PassportMenu::home;
 }
@@ -447,6 +449,9 @@ static void menuCues(PassportMenu menu) {
       control.action == A::deny ? 0x873329 :
       control.action == A::allow ? 0x216343 :
       control.action == A::detail || control.action == A::notifications ? 0x365578 : 0x363636;
+    if (control.action == A::adjust &&
+        ((selectedSetting == PassportSetting::mac && Macs::list().count < 2) ||
+         (selectedSetting == PassportSetting::forget && !Macs::paired()))) continue;
     const char *caption = control.action == A::adjust
       ? settingActionText(selectedSetting, selectedSetting == PassportSetting::wifiJoin && wifi_can_retry())
       : control.caption;
@@ -484,6 +489,13 @@ static String settingValue(PassportSetting item) {
     case PassportSetting::wifiSync: return wifiSyncText();
     case PassportSetting::wifiJoin: return wifi_state_text();
     case PassportSetting::bluetooth: return ble_enabled() ? uiText("On", "开启") : uiText("Off", "关闭");
+    case PassportSetting::mac:
+    case PassportSetting::forget: {
+      const auto &macs = Macs::list();
+      if (!macs.count) return uiText("Pair first", "先配对");
+      return String(item == PassportSetting::mac && !macs.manual ? uiText("Auto ", "自动 ") : "") +
+             String(macs.active + 1) + "/" + String(unsigned(macs.count));
+    }
     case PassportSetting::count: break;
   }
   return "";
@@ -501,7 +513,8 @@ static String networkTitle() {
 
 static void buildSettings() {
   const char *const names[] = {uiText("Volume", "音量"), uiText("Font", "字体"), uiText("Layout", "方向"), uiText("Details", "显示详情"), uiText("Sleep", "自动熄屏"), uiText("Language", "语言"),
-    "Wi-Fi", uiText("Wi-Fi sync", "同步网络"), uiText("Status", "网络状态"), uiText("Bluetooth", "蓝牙")};
+    "Wi-Fi", uiText("Wi-Fi sync", "同步网络"), uiText("Status", "网络状态"), uiText("Bluetooth", "蓝牙"),
+    uiText("Mac", "电脑"), uiText("Forget Mac", "移除电脑")};
   static_assert(sizeof(names) / sizeof(names[0]) == settingCount, "Missing setting label");
   lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
   auto *pane = cardBody();
@@ -510,13 +523,20 @@ static void buildSettings() {
   lv_obj_set_flex_align(pane, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(pane, wide ? 2 : 6, 0);
   String title = settingSaved ? uiText("Settings", "设备设置") : uiText("Not saved", "未保存");
-  if (settingSaved && selectedSetting >= PassportSetting::wifiMode) {
+  if (settingSaved && selectedSetting >= PassportSetting::mac) {
+    const auto &macs = Macs::list();
+    if (macs.count) {
+      const char *name = macs.entries[macs.active].name;
+      title = *name ? String(name) : "Mac " + String(macs.active + 1);
+    }
+  } else if (settingSaved && selectedSetting >= PassportSetting::wifiMode) {
     const String summary = selectedSetting == PassportSetting::wifiJoin ? networkTitle() : wifi_ip();
     if (summary.length()) title = summary;
     else if (selectedSetting == PassportSetting::wifiMode) title = wifi_state_text();
   }
   auto *header = metaLabel(pane, title, lv_color_hex(settingSaved ? 0xA8DAFF : 0xFFD369));
   lv_obj_set_style_text_font(header, &passportHintFont, 0);
+  if (selectedSetting >= PassportSetting::mac) lv_label_set_long_mode(header, LV_LABEL_LONG_SCROLL_CIRCULAR);
   lv_obj_set_style_text_align(header, LV_TEXT_ALIGN_CENTER, 0);
 
   // Keep the original five-row footprint on the smaller panel.
@@ -534,7 +554,7 @@ static void buildSettings() {
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     auto *name = metaLabel(row, names[i], lv_color_hex(selected ? 0xFFFFFF : 0xC0CAD2));
     auto *value = metaLabel(row, settingValue(item), lv_color_hex(selected ? 0xFFFFFF : 0x79D6AE));
-    const bool networkRow = item == PassportSetting::wifiJoin || item == PassportSetting::wifiSync;
+    const bool networkRow = item == PassportSetting::wifiJoin || item == PassportSetting::wifiSync || item >= PassportSetting::mac;
     const lv_font_t *rowFont = uiEnglish() && compactScreen && !wide && networkRow ? &lv_font_montserrat_14 :
       uiEnglish() && compactScreen ? &lv_font_montserrat_16 :
       compactScreen && !wide && networkRow ? &passportHintFont :
@@ -1230,6 +1250,10 @@ static void adjustSetting(uint32_t now) {
       if (wifi_can_retry()) { wifi_connect_now(); dirty = true; }
       return;
     case PassportSetting::bluetooth: settingSaved = ble_set_enabled(!ble_enabled()); dirty = true; return;
+    case PassportSetting::mac:
+      if (Macs::list().count >= 2) { settingSaved = cycleMac(); dirty = true; }
+      return;
+    case PassportSetting::forget: requestForgetMac(); return;
     case PassportSetting::count: return;
   }
   Preferences prefs;
@@ -1447,7 +1471,10 @@ void ui_loop() {
 }
 
 void ui_add_approval(const Item &it, bool audible) {
-  for (auto &a : approvals) if (a.id == it.id) { a.channels |= it.channels; return; }
+  for (auto &a : approvals) if (a.id == it.id) {
+    if (a.setup == SetupAction::none && it.setup == SetupAction::none) a.channels |= it.channels;
+    return;
+  }
   if (passportScreen == PassportMenu::settings) openScreen(PassportMenu::home);
   approvals.push_back(it);
   wake(); dirty = true;
@@ -1493,6 +1520,7 @@ void ui_add_notify(const Item &it) {
   }
   const size_t index = insertRecent(notes, it);
   if (index == passportHistoryLimit) return;
+  macHistory.trim(notes.size());
   // Legacy hosts authorize only the latest completion. Session-aware hosts bind each ID.
   for (size_t i = 0; i < notes.size(); ++i) {
     if (i == index || !sameCompletion(notes[i], notes[index])) continue;
@@ -1533,9 +1561,13 @@ void ui_dismiss_notify(const String &id) {
   dirty = true;
 }
 
-void ui_remove(const String &id) {
+void ui_remove(const String &id, SetupAction setup) {
   for (size_t i = 0; i < approvals.size(); i++)
-    if (approvals[i].id == id) { approvals.erase(approvals.begin() + i); dirty = true; return; }
+    if (approvals[i].id == id && approvals[i].setup == setup) {
+      approvals.erase(approvals.begin() + i);
+      dirty = true;
+      return;
+    }
 }
 
 void ui_set_connected_host(uint8_t channel, const String &host) {
@@ -1606,4 +1638,20 @@ void ui_remove_channel(uint8_t channel) {
     approvals.erase(end, approvals.end());
     dirty = true;
   }
+}
+
+bool ui_busy() { return !approvals.empty() || replyMode != ReplyMode::idle; }
+
+void ui_change_mac(uint8_t previous, bool forgotten) {
+  pendingNoteId = "";
+  cardExposure.reset();
+  dismissedNotes.clear();
+  // A replay from the original service may re-enable its own voice offers.
+  for (auto &note : notes) {
+    note.channels = 0;
+    note.voiceReply = note.voiceOffline = false;
+  }
+  macHistory.change(notes, previous, Macs::list().active, forgotten);
+  if (passportScreen != PassportMenu::settings) openScreen(PassportMenu::home);
+  dirty = true;
 }
