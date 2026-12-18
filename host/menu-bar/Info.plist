@@ -10,33 +10,33 @@
   <key>CFBundleDisplayName</key><string>SmartReminder</string>
   <key>CFBundleExecutable</key><string>AgentReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>57</string>
-  <key>CFBundleShortVersionString</key><string>0.6.10</string>
+  <key>CFBundleVersion</key><string>58</string>
+  <key>CFBundleShortVersionString</key><string>0.6.11</string>
   <key>AgentReminderUpdateProtocol</key><string>1</string>
   <key>AgentReminderFirmwareVersions</key>
   <dict>
-    <key>waveshare-amoled-2.16</key><string>0.3.41</string>
-    <key>folotoy-passport</key><string>0.3.55</string>
+    <key>waveshare-amoled-2.16</key><string>0.3.42</string>
+    <key>folotoy-passport</key><string>0.3.56</string>
   </dict>
   <key>SmartReminderChanges</key>
   <dict>
     <key>service</key>
     <dict>
-      <key>version</key><string>0.6.10</string>
-      <key>zh</key><string>请在「设置 → 检查设备固件」逐台升级 Passport 至 0.3.55、微雪至 0.3.41。配对或「同步网络」时，设备会先试连，再保存最多 4 个网络。失败时保留原配置。Wi-Fi 开启后会自动切换网络。换网后接入 USB，若尚未通过 Wi-Fi 连上服务，可在弹窗中选择同步或跳过。可在铃铛查看 Wi-Fi 与服务的连接状态。蓝牙和 USB 仍可单独使用。</string>
-      <key>en</key><string>Use Settings → Check device firmware to update Passport to 0.3.55 and Waveshare to 0.3.41 separately. Pairing and Wi-Fi sync test before saving up to four networks. A failed test keeps your settings. Boards switch automatically and report Wi-Fi and Mac status. After changing networks, connect USB to review the sync prompt if Wi-Fi is offline. Bluetooth and USB still work.</string>
+      <key>version</key><string>0.6.11</string>
+      <key>zh</key><string>请在「设置 → 检查设备固件」逐台升级 Passport 至 0.3.56、微雪至 0.3.42。用 USB 核对六位码后，设备可记住 4 台电脑。蓝牙一次连接一台。在设备「设置 → 电脑」切换或选自动。「同步网络」可保留家里和办公室的 Wi-Fi。可在 Teneva Hub 保存加密密钥，在新 Mac 配对后用独立口令登录。加入审批仍有效。</string>
+      <key>en</key><string>Use Settings → Check device firmware for Passport 0.3.56 and Waveshare 0.3.42, one at a time. Compare the six-digit USB code to pair up to four Macs. Bluetooth connects to one at a time. Select a Mac or Auto on the board. Use Wi-Fi sync at home and work. Teneva Hub can save an encrypted key on the board. Sign in on a new Mac with your passphrase. Join approvals still apply.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>
-      <key>version</key><string>0.3.55</string>
-      <key>zh</key><string>配对或「同步网络」时先验证，最多保存 4 个网络。Wi-Fi 关闭时请在重启前开启以完成验证。「网络状态」显示「仅连网络」或「服务在线」，断网时可按「重试」。同意审批请短按中键，按下显示蓝色边框，松手生效。</string>
-      <key>en</key><string>Pairing and Wi-Fi sync test each network before saving it. Store up to four networks. If Wi-Fi is off, switch it on before restarting to finish verification. Status shows Wi-Fi only or Linked. Retry is available when disconnected. To approve, short press the middle key. A blue outline appears before release.</string>
+      <key>version</key><string>0.3.56</string>
+      <key>zh</key><string>USB 配对时核对六位码，可保存 4 台电脑。「设置 → 电脑」可切换电脑或选自动。蓝牙一次连接一台。可在 Teneva Hub 保存加密密钥。「同步网络」先验证，再保存最多 4 个网络。「网络状态」显示「仅连网络」或「服务在线」，断网可「重试」。短按中键同意，按下显示蓝色边框，松手生效。</string>
+      <key>en</key><string>Compare the USB code to pair up to four Macs. Choose a Mac or Auto in Settings. Bluetooth connects to one at a time. Teneva Hub can store an encrypted key. Wi-Fi sync tests up to four networks. Status shows Wi-Fi only or Linked. Retry when disconnected. Press the middle button briefly to allow. A blue outline appears before release.</string>
     </dict>
     <key>waveshare-amoled-2.16</key>
     <dict>
-      <key>version</key><string>0.3.41</string>
-      <key>zh</key><string>配对或「同步网络」时先验证，最多保存 4 个网络。Wi-Fi 关闭时请在重启前开启以完成验证。「网络状态」显示「仅连网络」或「服务在线」，断网时可按「重试」。短按中键 PWR 或轻点同意，长按或滑出不提交。</string>
-      <key>en</key><string>Pairing and Wi-Fi sync test each network before saving it. Store up to four networks. If Wi-Fi is off, switch it on before restarting to finish verification. Status shows Wi-Fi only or Linked. Retry is available when disconnected. Press PWR briefly or tap Allow. A long press or a finger that slides off cancels the action.</string>
+      <key>version</key><string>0.3.42</string>
+      <key>zh</key><string>USB 配对时核对六位码，可保存 4 台电脑。「设置 → 电脑」可切换电脑或选自动。蓝牙一次连接一台。可在 Teneva Hub 保存加密密钥。「同步网络」先验证，再保存最多 4 个网络。「网络状态」显示「仅连网络」或「服务在线」，断网可「重试」。短按中键 PWR 或轻点同意，长按或滑出不提交。</string>
+      <key>en</key><string>Compare the USB code to pair up to four Macs. Choose a Mac or Auto in Settings. Bluetooth connects to one at a time. Teneva Hub can store an encrypted key. Wi-Fi sync tests up to four networks. Status shows Wi-Fi only or Linked. Retry when disconnected. Briefly press PWR or tap Allow. A long press or a finger that slides off cancels the action.</string>
     </dict>
   </dict>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

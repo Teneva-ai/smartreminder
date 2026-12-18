@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-18 · Keep board pairings, networks and Hub access separate
+
+Allocate four independent local Mac slots on both boards. Preserve the former pairing as slot one and keep verified Wi-Fi profiles at board scope. A fifth Mac requires explicit removal of a slot. A verified wired attachment can select a Mac in Auto. Only an idle board can change Macs over a radio. Support one active Mac so the board can always identify the recipient of approvals, read receipts and voice replies. Keep the v1 radio protocol and try eligible pairing keys only on the first frame. Use the same selection for USB, BLE and Wi-Fi and retire old sessions on switch.
+
+The six digits on the board and Mac help compare the physical pairing request. They have too little entropy to protect a portable Hub key. Require a separate passphrase and encrypt in the Mac menu because the boards use ordinary flash for pairing records. Require a verified USB attachment, a signed operation and physical approval for every save, replacement, read or erase. Keep the account key out of the device transport in plaintext. A second Mac uses normal Hub login, its own device token and the account’s existing join policy. Local unpair, board removal, erasing the encrypted copy and revoking Hub access remain independent actions.
+
 ## 2026-12-18 · Confirm a new Wi-Fi network on USB reconnect
 
 Connecting USB for power or maintenance should leave the current radio and saved networks alone. On a changed Mac network, show a single optional sync window for the verified board if it needs a Wi-Fi service link. Require Sync before transferring a new profile or requesting interactive Keychain access. Skip keeps the old profile. The next physical attachment can offer the network again. Preserve the existing explicit pairing and board-initiated sync paths.

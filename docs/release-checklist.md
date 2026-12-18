@@ -13,14 +13,14 @@ Record the source and target versions, actual hardware, results and issues in th
 | Topic | Verify on the candidate |
 | --- | --- |
 | 01 · First use | No account or board, skip and resume setup, missing bell, service offline |
-| 02 · Pairing | New and existing boards, multiple boards, cable changes, correct confirmation key, changing Macs |
-| 03 · Connectivity | Bluetooth permission recovery, optional Wi-Fi, USB sync prompt and Skip after a network change, verification failure, saved-network switching, authenticated service status and fallback |
+| 02 · Pairing | New and existing boards, multiple boards, cable changes, correct confirmation key, six-digit comparison, A → B → A, four-slot limit and Forget Mac |
+| 03 · Connectivity | Bluetooth permission recovery, manual and automatic Mac switching, optional Wi-Fi, USB sync prompt and Skip after a network change, verification failure, saved-network switching, authenticated service status and fallback |
 | 04 · Integrations | Test and actual tasks, hook trust, both approval surfaces, handoff and read state |
 | 05 · Both boards | Portrait and landscape, hints, history, unread count, details, font, volume, sleep, language and persistence |
 | 06 · Voice | Eligibility, opt-in, press and release, limits, silence, original conversation and duplicate prevention |
 | 07 · Waveshare | Old right and new middle approval keys, touch after rotation, slide to cancel, 35/40 px and microphone |
 | 08 · Updates | Review, cancellation, restart notice, offline check, one-board guard, legacy guidance, timeout and downgrade refusal |
-| 09 · Networking | Sign-up, login, confirmation, keys, grants, offline behavior and sign-out |
+| 09 · Networking | Sign-up, login, confirmation, encrypted USB save and import, wrong passphrase, replace, erase, grants, offline behavior and sign-out |
 | 10 · CLI | Language overrides, topic selection, status, test and uninstall |
 
 ## Validate the package and upgrade paths

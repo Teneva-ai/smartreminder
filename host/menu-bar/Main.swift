@@ -113,6 +113,21 @@ private struct HubAccount: Codable {
     var registrationApproval: Bool?
     var nextKey: String?
 
+    private struct Waiting: Decodable { let requestId: UUID }
+
+    mutating func awaitApproval(_ data: Data) throws -> UUID {
+        guard pending == "login" else { throw URLError(.badServerResponse) }
+        let id = try JSONDecoder().decode(Waiting.self, from: data).requestId
+        pending = "approval"
+        requestId = id
+        return id
+    }
+
+    func stillWaiting(_ data: Data) throws -> Bool {
+        guard pending == "approval" else { return false }
+        return try JSONDecoder().decode(Waiting.self, from: data).requestId == requestId
+    }
+
     static func secret() -> String {
         SymmetricKey(size: .bits256).withUnsafeBytes { bytes in
             bytes.map { String(format: "%02x", $0) }.joined()
@@ -692,6 +707,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hubPollFailure: String?
     private var nextHubPoll = Date.distantPast
     private var hubBusy = false
+    private var transferringKey = false
     private let hubSession = URLSession(configuration: .ephemeral)
     private var tailnetMenuItem: NSMenuItem?
     private var updatingHookAgents: Set<AgentIntegration> = []
@@ -826,7 +842,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode) || ((path == "pair" || path == "unpair") && http.statusCode == 409)
+              (200..<300).contains(http.statusCode) || ((path == "pair" || path == "unpair" || path == "hub/key") && http.statusCode == 409)
         else { throw URLError(.badServerResponse) }
         return try JSONDecoder().decode(T.self, from: data)
     }
@@ -1100,7 +1116,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         row.toolTip = details.isEmpty ? nil : details.joined(separator: " · ")
     }
 
-    private var deviceBusy: Bool { pairing || downloadingFirmware || firmwareUpdate != nil || verifyingFirmware != nil }
+    private var deviceBusy: Bool { transferringKey || pairing || downloadingFirmware || firmwareUpdate != nil || verifyingFirmware != nil }
 
     private func addDevices(_ inbox: Inbox) {
         let boards = inbox.boards ?? []
@@ -1153,6 +1169,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let pending = inbox.setupDevices?.filter { ["confirm", "retry", "waiting"].contains($0.phase) } ?? []
         guard !pending.isEmpty else { return label("添加设备…", "Add device…") }
         var title = label("继续配对…", "Continue pairing…")
+        if let target = pending.first(where: { $0.pairCode != nil }), let code = target.pairCode {
+            return label("核对配对码 · ", "Compare pairing code · ") + code + "  ·  " + target.id.suffix(4)
+        }
+        if pending.count == 1, pending[0].standby == true {
+            return label("已配对 · 在设备上选择本机…", "Paired · Select this Mac on the board…")
+        }
         if pending.count == 1, let device = pending.first, let version = device.reportedFirmware {
             title += "  ·  \(device.id.suffix(4))" + label("  ·  固件 \(version)", "  ·  Firmware \(version)")
         }
@@ -1173,7 +1195,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 entry.title = board.wifiSupported == false ? label("配对设备…", "Pair device…")
                     : label("配对设备并同步 Wi-Fi…", "Pair device and sync Wi-Fi…")
                 entry.isHidden = !attached
-                entry.isEnabled = !deviceBusy && attached
+                entry.isEnabled = !deviceBusy && attached && board.macStandby != true
             case #selector(deviceWifi(_:)):
                 entry.isHidden = board.wifiSupported == false
                 entry.isEnabled = !deviceBusy && board.needsPairing != true
@@ -1243,6 +1265,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = label(
             "设备编号 \(board.id)\n这台 Mac 将停止向它发送通知和审批。设备上的历史消息和 Wi-Fi 设置会保留。再次使用时，请通过 USB 重新配对。",
             "Device ID \(board.id)\nThis Mac will stop sending notifications and approvals to this device. Its history and Wi-Fi settings will remain on the device. Pair again over USB to reconnect.")
+        if inbox?.setupDevices?.contains(where: { $0.id == board.id && $0.macCount != nil }) == true {
+            alert.informativeText += label("\n设备仍会记住本机。要释放名额，请在设备上选中本机，再选「移除电脑」。联机密钥需在 Teneva Hub 单独删除。",
+                                           "\nTo free a slot, select this Mac on the board and choose Forget Mac. Erase any stored key separately in Teneva Hub.")
+        }
         alert.addButton(withTitle: label("取消", "Cancel")).keyEquivalent = "\r"
         alert.addButton(withTitle: label("解绑", "Unpair")).hasDestructiveAction = true
         return alert
@@ -2047,6 +2073,166 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private struct KeyAction {
+        let id, attachment, op: String
+    }
+
+    private var keyTargets: [SetupDevice] {
+        guard hubRestore == .idle, hubAccount?.pending == nil, let inbox, let setup = inbox.setupDevices else { return [] }
+        return setup.filter { device in
+            device.phase == "paired" && device.keyAttachment != nil && device.hubKeySaved != nil &&
+            setup.filter { $0.id == device.id }.count == 1 &&
+            inbox.boards?.contains { $0.id == device.id && $0.model?.rawValue == device.board &&
+                $0.usb && $0.needsPairing != true && ($0.wifiChecking != true || $0.wifiEnabled == false) } == true
+        }
+    }
+
+    private func addPortableKeys(to options: NSMenu) {
+        if transferringKey {
+            options.addItem(action(label("请在设备上确认密钥操作", "Confirm the key action on the board"), enabled: false))
+            return
+        }
+        for device in keyTargets {
+            guard let token = device.keyAttachment, let saved = device.hubKeySaved,
+                  let board = inbox?.boards?.first(where: { $0.id == device.id }) else { continue }
+            let name = board.displayName(english: installation.language == "en", alias: deviceNames.name(for: device.id))
+            func add(_ title: String, _ op: String) {
+                let row = action(title, #selector(transferHubKey(_:)), enabled: !hubBusy && !deviceBusy &&
+                                 !installingUpdate && inbox?.approvals.isEmpty == true)
+                row.representedObject = KeyAction(id: device.id, attachment: token, op: op)
+                options.addItem(row)
+            }
+            if hubAccount != nil {
+                if saved { add(label("替换 \(name) 上的加密密钥…", "Replace encrypted key on \(name)…"), "replace") }
+                else { add(label("保存加密密钥到 \(name)…", "Save encrypted key on \(name)…"), "save") }
+            } else if saved {
+                add(label("从 \(name) 登录…", "Sign in from \(name)…"), "read")
+            }
+            if saved { add(label("删除 \(name) 上的密钥…", "Erase key on \(name)…"), "erase") }
+        }
+    }
+
+    private func transferPrompt(_ action: KeyAction) -> String? {
+        let alert = NSAlert()
+        let save = action.op == "save" || action.op == "replace"
+        let erase = action.op == "erase"
+        let first = AccountKeyField(frame: NSRect(x: 0, y: save ? 34 : 0, width: 336, height: 26))
+        let second = AccountKeyField(frame: NSRect(x: 0, y: 0, width: 336, height: 26))
+        defer { first.stringValue = ""; second.stringValue = "" }
+        if erase {
+            alert.messageText = label("删除设备上的联机密钥？", "Erase the Hub key from this board?")
+            alert.informativeText = label("请先确认已另存密钥。此操作不影响已登录的电脑、设备配对或 Wi-Fi。",
+                                          "Keep another copy first. Existing sign-ins, Mac pairings and Wi-Fi stay intact.")
+        } else {
+            alert.messageText = save
+                ? (action.op == "replace" ? label("替换设备上的密钥？", "Replace the key on this board?")
+                                            : label("保存加密的联机密钥", "Save an encrypted Hub key"))
+                : label("从设备登录 Teneva Hub", "Sign in to Teneva Hub from this board")
+            alert.informativeText = save
+                ? label("设置至少 12 个字符的独立口令。新电脑需要此口令才能解密。请另存账户密钥，忘记口令无法恢复设备上的副本。",
+                        "Use a separate passphrase of at least 12 characters. You’ll need it on the new Mac. Keep a separate copy of the account key in case you forget it.")
+                : label("输入保存密钥时设置的口令。本机将用自己的身份申请加入，账户原有的加入审批仍然有效。",
+                        "Enter the passphrase used to save the key. This Mac will join with its own identity. Existing approval requirements still apply.")
+            first.placeholderString = label("密钥保护口令", "Key passphrase")
+            second.placeholderString = label("再次输入口令", "Repeat passphrase")
+            let form = NSView(frame: NSRect(x: 0, y: 0, width: 336, height: save ? 60 : 26))
+            form.addSubview(first)
+            if save { form.addSubview(second); first.nextKeyView = second }
+            alert.accessoryView = form
+            alert.window.initialFirstResponder = first
+        }
+        alert.informativeText += label("\n\n继续后，请在设备 \(action.id) 上核对并确认。", "\n\nAfter continuing, check and confirm on board \(action.id).")
+        alert.addButton(withTitle: label("取消", "Cancel"))
+        alert.addButton(withTitle: label("继续", "Continue"))
+        guard DialogDock.run(alert) == .alertSecondButtonReturn else { return nil }
+        if erase { return "" }
+        let passphrase = first.stringValue
+        guard PortableKey.validPassphrase(passphrase), !save || (passphrase == second.stringValue &&
+              passphrase.lowercased() != hubAccount?.key) else {
+            showAlert("Teneva Hub", label("请输入至少 12 个字符的独立口令，保存时两次输入须一致。", "Use at least 12 characters and a separate passphrase. Both entries must match when saving."))
+            return nil
+        }
+        return passphrase
+    }
+
+    @objc private func transferHubKey(_ sender: NSMenuItem) {
+        guard let action = sender.representedObject as? KeyAction else { return }
+        performHubKeyTransfer(action)
+    }
+
+    private func performHubKeyTransfer(_ action: KeyAction) {
+        guard !deviceBusy, !hubBusy, !installingUpdate, inbox?.approvals.isEmpty == true,
+              let device = keyTargets.first(where: { $0.id == action.id && $0.keyAttachment == action.attachment }),
+              (action.op == "save") == (device.hubKeySaved == false),
+              action.op == "erase" || (action.op == "read") == (hubAccount == nil) else {
+            showAlert("Teneva Hub", label("请重新检查 USB 连接和登录状态。", "Check the USB connection and account status again."))
+            return
+        }
+        let account = hubAccount
+        guard let passphrase = transferPrompt(action) else { return }
+        guard !hubBusy, !deviceBusy, !installingUpdate, inbox?.approvals.isEmpty == true,
+              hubAccount?.deviceToken == account?.deviceToken,
+              keyTargets.contains(where: { $0.id == action.id && $0.keyAttachment == action.attachment }) else {
+            showAlert("Teneva Hub", label("设备或账户已变化，请重试。", "The device or account changed. Please retry."))
+            return
+        }
+        transferringKey = true
+        hubBusy = true
+        redraw()
+        Task {
+            var loginKey: String?
+            defer {
+                hubBusy = false
+                transferringKey = false
+                if let loginKey { enrollHub(key: loginKey, operation: "login") }
+                redraw()
+                refresh()
+            }
+            do {
+                var payload = ["deviceId": action.id, "attachment": action.attachment, "op": action.op]
+                if let account, action.op == "save" || action.op == "replace" {
+                    payload["sealed"] = try await Task.detached {
+                        try PortableKey.seal(account.key, deviceID: action.id, passphrase: passphrase)
+                    }.value
+                }
+                struct Result: Decodable { let ok: Bool?; let sealed: String?; let error: String? }
+                let result: Result = try await request("hub/key", method: "POST", body: JSONEncoder().encode(payload),
+                                                       timeout: 68, requireSetup: true)
+                guard result.ok == true else {
+                    let message: String
+                    switch result.error {
+                    case "denied", "timeout":
+                        message = label("设备未确认，密钥未更改。", "The board didn’t confirm. The key was left unchanged.")
+                    case "busy":
+                        message = label("请先结束审批、配对或网络同步，再重试。", "Finish approvals, pairing or Wi-Fi sync and retry.")
+                    case "storage":
+                        message = label("无法读写设备存储，请检查设备。", "Could not access the board’s storage.")
+                    default:
+                        message = label("设备或密钥状态已变化。请检查 USB 连接后重试。", "The board or key state changed. Check USB and try again.")
+                    }
+                    showAlert("Teneva Hub", message)
+                    return
+                }
+                if action.op == "read", let sealed = result.sealed {
+                    do {
+                        loginKey = try await Task.detached {
+                            try PortableKey.open(sealed, deviceID: action.id, passphrase: passphrase)
+                        }.value
+                    } catch {
+                        showAlert("Teneva Hub", label("口令错误或副本已损坏。本机未登录。", "Incorrect passphrase or damaged copy. This Mac remains signed out."))
+                    }
+                } else if action.op != "read" {
+                    showAlert("Teneva Hub", action.op == "erase"
+                              ? label("已删除设备上的密钥副本。", "The key copy was erased from the board.")
+                              : label("加密密钥已保存。用 USB 配对新 Mac 后，在铃铛 → Teneva Hub 选择从设备登录。",
+                                      "Encrypted key saved. Pair the new Mac over USB, then open the bell → Teneva Hub and sign in from this board."))
+                } else { throw URLError(.badServerResponse) }
+            } catch {
+                showAlert("Teneva Hub", label("未能确认操作结果。请重连设备并核对密钥状态。", "Could not verify the result. Reconnect the board and check its key status."))
+            }
+        }
+    }
+
     @objc private func registerHub() {
         let alert = NSAlert()
         alert.messageText = label("注册 Teneva Hub 账户", "Register a Teneva Hub account")
@@ -2199,8 +2385,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !hubBusy, hubAccess?.isManager == true, var account = hubAccount, account.pending == nil else { return }
         let alert = NSAlert()
         alert.messageText = label("更换账户密钥？", "Rotate the account key?")
-        alert.informativeText = label("旧密钥将失效。其他电脑将退出，待处理的加入申请和远程审批授权将清空。请保存新密钥。",
-                                      "The old key will stop working. Other computers will sign out. Pending joins and remote approval permissions will be cleared. Save the new key.")
+        alert.informativeText = label("旧密钥将失效。其他电脑将退出，待处理的加入申请和远程审批授权将清空。请保存新密钥，并更新设备上的加密副本。",
+                                      "The old key will stop working. Other computers will sign out. Pending joins and remote approval permissions will be cleared. Save the new key and replace encrypted copies on your boards.")
         alert.addButton(withTitle: label("取消", "Cancel"))
         alert.addButton(withTitle: label("更换密钥", "Rotate Key"))
         guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
@@ -2266,6 +2452,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     redraw()
                     showAlert("Teneva Hub", label("加入申请已被拒绝或失效。需要时请重新登录。",
                                                   "Your request was denied or expired. Sign in again to retry."), activate: false)
+                    return
+                }
+                if http.statusCode == 202, try account.stillWaiting(data) {
+                    hubPollFailure = nil
+                    updateTailnetMenu()
                     return
                 }
                 guard http.statusCode == 200 else {
@@ -2380,7 +2571,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     hubAccount = nil
                     return
                 }
-                guard (200...201).contains(status) else {
+                guard (200...201).contains(status) || (operation == "login" && status == 202) else {
                     if [400, 401, 409, 429].contains(status), account.pending != nil, operation != "session" {
                         try HubAccount.remove(from: hubFile)
                         hubAccount = nil
@@ -2392,10 +2583,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return
                 }
                 if operation == "login" && status == 202 {
-                    struct Waiting: Decodable { let requestId: UUID }
-                    let id = try JSONDecoder().decode(Waiting.self, from: data).requestId
-                    account.pending = "approval"
-                    account.requestId = id
+                    let id = try account.awaitApproval(data)
                     try account.save(to: hubFile)
                     hubAccount = account
                     let code = id.uuidString.prefix(8)
@@ -2462,7 +2650,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             detail = label("请解锁钥匙串后重试。原账户已保留。", "Check Keychain access and retry. Your account is preserved.")
         } else if hubAccount == nil {
             status = label("单机模式", "Local mode")
-            detail = label("注册或登录后可联机", "Register or sign in to connect")
+            detail = keyTargets.contains { $0.hubKeySaved == true }
+                ? label("可用已配对的 USB 设备登录", "Sign in from a paired USB board")
+                : label("注册或登录后可联机", "Register or sign in to connect")
         } else if hubAccount?.pending != nil {
             status = hubAccount?.pending == "rotate" ? label("密钥更换待重试", "Retry key rotation") : label("待确认", "Pending")
             if let code = hubAccount?.requestId?.uuidString.prefix(8) {
@@ -2508,6 +2698,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         options.addItem(action("", enabled: false))
         updateTailnetMenu()
         addHubActions(to: options)
+        addPortableKeys(to: options)
     }
 
     private func integrationTitle(_ agent: AgentIntegration) -> String {
@@ -3114,7 +3305,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guide.update(devices: inbox?.setupDevices, count: attachments.count, writing: firmwareUpdate != nil,
                      offerBackup: board?.wifiSupported != false && board?.bluetooth == true && board?.wifiSaved == false,
                      progress: firmwareUpdate?.latestLines.last, attachmentID: attachments.count == 1 ? attachments.first : nil,
-                     serviceIssue: guideServiceIssue, board: board)
+                     serviceIssue: guideServiceIssue, board: board,
+                     canSignIn: hubAccount == nil && !hubBusy && !deviceBusy && !installingUpdate &&
+                        inbox?.approvals.isEmpty == true && keyTargets.contains { $0.id == board?.id })
     }
 
     private func package(_ board: FirmwareBoard) throws -> FirmwarePackage {
@@ -3139,6 +3332,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.deviceName = { [weak self] in self?.deviceNames.name(for: $0) }
         controller.onBackup = { [weak self] id in
             self?.presentWifiSettings(deviceID: id, optionalBackup: true, manualPairing: true)
+        }
+        controller.onHubLogin = { [weak self, weak controller] id, token in
+            guard let self, self.guide === controller else { return }
+            self.performHubKeyTransfer(KeyAction(id: id, attachment: token, op: "read"))
         }
         controller.onTest = { [weak self, weak controller] id in
             guard let self, self.guide === controller, !self.deviceBusy,
@@ -3510,6 +3707,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "no-usb", "multiple-usb":
             showGuide()
             return
+        case "mac-limit":
+            message = label("已保存 4 台电脑。请在设备「设置 → 电脑」选中不用的电脑，再选「移除电脑」。",
+                            "Four Macs are saved. Select an unused Mac in Settings → Mac, then choose Forget Mac.")
+        case "mac-standby":
+            message = label("请先处理设备上的请求，再在「设置 → 电脑」选择本机或自动。",
+                            "Finish any request on the board, then select this Mac or Auto in Settings → Mac.")
         case "pairing-in-progress":
             message = label("已有配对正在进行，请在设备上确认。", "Pairing is already in progress. Confirm on the device.")
         case "approval-pending":

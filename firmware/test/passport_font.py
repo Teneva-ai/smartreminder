@@ -53,6 +53,16 @@ if board == 'esp32s3':
     fallback = (root / 'src/fonts/agentreminder_cjk_35.c').read_text()
     assert 'U+FF1A ' in fallback
     advances[ord('：')] = 35
+    assert 'U+FF1F ' in fallback
+    advances[ord('？')] = 35
+# The six digits have their own line. Check both Mac rows against the
+# narrower portrait layout, including the empty table and Auto selection.
+for label in ("配对这台电脑", "添加电脑？", "切换", "查看", "移除此电脑？", "允许旧版 USB 服务？",
+              "保存加密的联机密钥？", "替换设备上的联机密钥？", "允许此电脑登录联机账户？", "删除设备上的联机密钥？"):
+    assert all(ord(char) in advances for char in label), label
+assert 6 * max(advances[ord(digit)] for digit in '0123456789') <= 178
+for row in ("电脑自动 4/4", "移除电脑先配对", "移除电脑4/4"):
+    assert sum(advances[ord(char)] for char in row) + 4 <= 240 - 2 * (8 + 5)
 for label in ("音量：大声", "音量：小声", "音量：静音"):
     width = sum(advances[ord(char)] for char in label)
     assert width <= 178

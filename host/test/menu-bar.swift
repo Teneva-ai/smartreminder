@@ -68,7 +68,7 @@ extension MenuBar {
         passport["fw"] = FirmwareBoard.passport.version
         var network: [String: Any] = ["tailnetConfigured": false, "canInitializeTailnet": true]
         func render(_ boards: [[String: Any]], notices: [[String: Any]] = [], pending: Bool = false,
-                    usb: [[String: String]] = []) throws {
+                    usb: [[String: Any]] = []) throws {
             var data: [String: Any] = ["passports": boards, "devices": boards.count, "setupDevices": usb,
                 "notifications": notices, "unread": notices.count, "approvals": pending ? [approval] : [],
                 "canClear": true, "canSendTest": true, "canUpdateFirmware": true]
@@ -333,6 +333,53 @@ extension MenuBar {
         let access = try account.request("access")
         precondition(access.httpMethod == "GET" && access.value(forHTTPHeaderField: "Authorization") == "Bearer " + account.deviceToken)
         let joinID = UUID()
+        let joinData = try JSONSerialization.data(withJSONObject: ["requestId": joinID.uuidString])
+        var joining = HubAccount(key: account.key, deviceToken: HubAccount.secret(), pending: "login")
+        precondition(joining.deviceToken != account.deviceToken)
+        precondition((try? joining.awaitApproval(Data())) == nil && joining.pending == "login")
+        precondition((try? joining.awaitApproval(joinData)) == joinID && joining.pending == "approval")
+        precondition((try? joining.stillWaiting(joinData)) == true)
+        let unrelated = try JSONSerialization.data(withJSONObject: ["requestId": UUID().uuidString])
+        precondition((try? joining.stillWaiting(unrelated)) == false && joining.requestId == joinID)
+        precondition((try? joining.awaitApproval(unrelated)) == nil && joining.requestId == joinID)
+        precondition((try? account.stillWaiting(joinData)) == false)
+        for var connected in [wave, passport] {
+            let id = connected["id"] as! String
+            let token = UUID().uuidString
+            var info: [String: Any] = ["id": id, "board": connected["board"]!, "phase": "paired",
+                "keyAttachment": token, "hubKeySaved": true, "macCount": 2]
+            func ops() -> [String] {
+                let entries = tailnetMenuItem!.submenu!.items.compactMap { $0.representedObject as? KeyAction }
+                precondition(entries.allSatisfy { $0.id == id && $0.attachment == token })
+                return entries.map(\.op)
+            }
+            try render([connected], usb: [info])
+            precondition(ops().isEmpty)
+            connected["usb"] = true
+            try render([connected], usb: [info])
+            precondition(ops() == ["read", "erase"])
+            hubAccount = joining
+            try render([connected], usb: [info])
+            precondition(ops().isEmpty)
+            hubAccount = account
+            try render([connected], usb: [info])
+            precondition(ops() == ["replace", "erase"])
+            info["hubKeySaved"] = false
+            try render([connected], usb: [info])
+            precondition(ops() == ["save"])
+            try render([connected], usb: [info, info])
+            precondition(ops().isEmpty)
+            info["phase"] = "waiting"
+            info["standby"] = true
+            try render([connected], usb: [info])
+            precondition(ops().isEmpty)
+            info["phase"] = "confirm"
+            info["pairCode"] = "007002"
+            try render([connected], usb: [info])
+            precondition(ops().isEmpty && menu.items.contains { $0.title.contains("007002") })
+            hubAccount = nil
+        }
+        try render([wave, passport])
         let decision = try account.request("access/\(joinID.uuidString.lowercased())/allow")
         precondition(decision.httpMethod == "POST" && decision.url?.path == "/v1/access/\(joinID.uuidString.lowercased())/allow")
         let defaults = try JSONSerialization.jsonObject(with: registration.httpBody!) as! [String: Any]

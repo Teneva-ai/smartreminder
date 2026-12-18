@@ -1,6 +1,6 @@
 # The bell menu, updates and multiple Macs
 
-[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.10 release notes](release-0.6.10.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.11 release notes](release-0.6.11.md) · [Offline help](../host/help.en.md)
 
 [Bell menu](#use-the-bell-menu) · [Agents](#agent-setup) · [Updates](#update-or-uninstall) · [Teneva Hub](#multiple-computers-and-devices) · [Command line](#linux-ssh-and-command-line)
 
@@ -87,9 +87,9 @@ With automatic review, Codex decides first. Only a supported request that still 
 
 | Component | What you get | What to do |
 | --- | --- | --- |
-| Mac service 0.6.10 | Shows saved network count and whether the paired service is reachable over Wi-Fi | Check the selected network when prompted. Manual entry remains available. |
-| AI Passport 0.3.55 | Verifies each network before saving and switches automatically | Use the middle button to adjust and the right button to advance. |
-| Waveshare 0.3.41 | The same verification and switching via touch or buttons | Tap Sync to request a network. Status offers Retry only while disconnected. |
+| Mac service 0.6.11 | Multiple Mac pairings and encrypted Hub keys on boards | Compare the six-digit code. After pairing, sign in from setup if needed. |
+| AI Passport 0.3.56 | Holds four Macs and four networks | In Settings → Mac, press middle to switch and right to advance. |
+| Waveshare 0.3.42 | The same Mac switching, encrypted key and Wi-Fi roaming | Press middle briefly or tap the matching control. |
 
 Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched.
 
@@ -122,7 +122,7 @@ Local use requires no account. To sync Macs, register with Teneva.
 The Mac installer includes tsnet in `smart-mesh`. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open **Teneva Hub** for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to `hub.teneva.ai`. If the component is missing or damaged, reinstall SmartReminder from a complete package.
 
 1. On the first Mac, choose **Teneva Hub → Register** and save your account key.
-2. On each additional Mac, choose **Teneva Hub → Sign in with key**. Each account supports up to eight Macs.
+2. On each additional Mac, choose **Teneva Hub → Sign in with key** or use a paired USB board as described below. Each account supports up to eight Macs.
 3. Choose **Require approval for new Macs** at registration or change it in **Teneva Hub**. New accounts default to off. Existing accounts keep approval enabled. Turning it off cancels outstanding requests and allows new sign-ins with the account key alone.
 4. If enabled, a banner and a bell badge announce new requests. On a signed-in Mac, open **Teneva Hub → Review join request** and compare the eight-character code on both computers before choosing **Allow**. **Later** leaves the request pending. Requests expire after ten minutes. Use the Teneva Hub menu to withdraw. An offline enrolled Mac still requires confirmation. After all Macs sign out, the account key alone restores access.
 5. Open the bell to check connected peers. Use **View account key** to copy the key again. Save it before signing out on your last Mac.
@@ -134,6 +134,12 @@ Older network settings stay on disk. Sign in with Teneva after upgrading to enab
 Open **Teneva Hub → Account devices** to see names, identifiers and presence. The earliest remaining Mac manages the account and can remove other Macs. A removed computer could sign back in with the key. If the key may have leaked, choose **Rotate account key** and save the new key. Other Macs sign out, and all remote permissions and pending requests are cleared.
 
 Remote approvals are off by default. On the originating Mac, choose **Account devices → target Mac → Allow approvals for this Mac**. Grants apply in one direction. Update all originating Macs. The service verifies the grant before sending a request and before accepting a reply. Local decisions remain available when verification fails. Ordinary notifications still sync to online members. Each Mac's bell and its paired boards can receive them, and the originating computer can have no device. The first valid response to reach the origin wins and clears the other copies. **Continue on computer** hands the request back to the original conversation. Bluetooth reconnect can replay cards already received by the local host. Events missed while a Tailnet host is offline are skipped. Each computer can pair with multiple boards.
+
+**Carry your Hub key on a board**
+
+1. On a signed-in Mac, connect a paired board by USB. Open the bell → Teneva Hub → Save encrypted key on the target board. Check the ID, set a separate passphrase of at least 12 characters twice and confirm on the board. Keep a separate backup of the account key.
+2. On the new Mac, install SmartReminder and pair over USB first. After pairing and Wi-Fi setup, choose Sign in to Teneva Hub from this board in the guide or Sign in from the board in the Teneva Hub menu. Enter the passphrase and confirm on the board within 60 seconds. The Mac creates its own session. If join approval is enabled, compare the separate eight-character Hub code on a signed-in Mac and approve within ten minutes. Signing in leaves remote approval permissions unchanged.
+3. Each board holds one encrypted copy. Save, replace, sign in and erase require verified USB and board confirmation. Bluetooth and Wi-Fi cannot retrieve it. A signed-in Mac can replace the copy after key rotation or a forgotten passphrase. Erase the copy before handing over the board. Erasing it leaves existing sessions, pairings and networks intact. If you lose a board, remove local pairings and rotate the account key if it may have been exposed. The passphrase protects only the Hub copy. The board’s Wi-Fi and local pairing records remain in ordinary flash.
 
 ## Linux, SSH, and command line
 

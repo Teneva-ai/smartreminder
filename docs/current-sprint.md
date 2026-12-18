@@ -1,5 +1,17 @@
 # Current Sprint
 
+## SmartReminder 0.6.11 · Multiple Macs and a portable Hub key
+
+[Development build 58](release-0.6.11.md) targets upgrades from 0.6.10 build 57, AI Passport 0.3.55 → 0.3.56 and Waveshare 0.3.41 → 0.3.42. Each board remembers four Macs and selects one for USB, Bluetooth and LAN traffic. Pairing compares six digits. The four verified Wi-Fi profiles stay with the board. An optional, passphrase-encrypted Hub key lets a newly paired Mac sign in through the normal account approval flow.
+
+All 172 Node tests passed, along with the bilingual AppKit menu, setup guide, Wi-Fi forms, key encryption vectors, session handoff, both firmware builds, native tests, fonts and package checks. The CLI and simulated board agreed on the pairing code for both models. The original 0.6.10 updater accepted an isolated signed test feed. Migration, rollback and source, archive and download installation checks passed.
+
+Additional local simulations used the production firmware protocol and Mac service with synthetic credentials. Each board passed 142 USB and radio interactions, including rejection, replay, restart, slot limits and removal. In a separate run, the firmware Wi-Fi transport switched between simulated home and office access points 24 times per model, reauthenticated on the LAN and accepted Bluetooth only for the selected Mac. Each run wrote exactly two network profiles. The native simulations ran with address and undefined behavior sanitizers.
+
+A local Teneva Hub, the menu’s transfer and sign-in code, isolated Keychain entries and a simulated USB board exercised a wrong passphrase, denied join, approved retry, direct login and erasure. On each model, three independent sessions exchanged nine local notification deliveries and synchronized dismissal. These checks used loopback networking and simulated device input.
+
+Physical acceptance remains open. Follow the [release checklist](release-checklist.md) for a normal Mac upgrade and one bell-driven upgrade per board. Check both displays, USB consent, two real Macs competing for Bluetooth, actual home and office access points and delivery after a power cycle. No release has been published.
+
 ## SmartReminder 0.6.10 · Published build and documentation
 
 [Version 0.6.10](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.10) is available on GitHub and the signed update feed. [PR #10](https://github.com/Teneva-ai/smartreminder/pull/10) records the public 0.6.9 upgrade, hardware checks and distribution verification. The [English](../README.md) and [Chinese](../README.zh.md) quick starts now link to matching guides for [board controls and Wi-Fi](hardware-and-buttons.md), [the menu and updates](menu-and-updates.md) and [troubleshooting](troubleshooting.md). These guides describe the shipped build. The service, bundled help and firmware remain unchanged.

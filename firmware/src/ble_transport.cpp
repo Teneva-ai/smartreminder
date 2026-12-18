@@ -7,11 +7,12 @@
 #include <Preferences.h>
 #include <atomic>
 #include <vector>
-#include <mbedtls/gcm.h>
-#include <mbedtls/md.h>
+#include "mac_pairing.h"
+#include "radio_session.h"
+#include "ui.h"
 
 namespace {
-constexpr size_t nonceSize = 16, tagSize = 16, keySize = 32, maxMessage = 16384;
+constexpr size_t nonceSize = 16, tagSize = 16, maxMessage = 16384;
 #ifdef AGENTREMINDER_PASSPORT
 constexpr unsigned queueDepth = 16;
 #else
@@ -36,12 +37,10 @@ std::atomic<esp_gatt_if_t> gattInterface{ESP_GATT_IF_NONE};
 BleMessage receiveMessage;
 void (*linkClosed)();
 String deviceId;
-uint8_t key[keySize];
-bool paired, encrypted, authenticated, closing;
+RadioSession session;
+bool encrypted, authenticated, closing;
 uint16_t connection = noConnection;
 uint32_t lastPacket;
-uint64_t sent, received;
-uint8_t txKey[keySize], rxKey[keySize];
 std::vector<uint8_t> input, output;
 size_t outputOffset;
 
@@ -75,9 +74,8 @@ RxEvents rxEvents;
 
 void reset() {
   encrypted = authenticated = closing = false;
-  sent = received = 0;
+  session = RadioSession{};
   input.clear(); output.clear(); outputOffset = 0;
-  memset(txKey, 0, sizeof(txKey)); memset(rxKey, 0, sizeof(rxKey));
 }
 
 void disconnectLink() {
@@ -94,7 +92,7 @@ void startAdvertising() {
 }
 
 void advertise() {
-  if (!enabled || !server || !paired || connection != noConnection) return;
+  if (!enabled || !server || !Macs::paired() || connection != noConnection) return;
   advertisingStopped = false;
   timing.advertise(millis());
   startAdvertising();
@@ -145,20 +143,6 @@ void start() {
   advertise();
 }
 
-// A fresh nonce from each side gives new directional keys on every connection.
-bool derive(const char *direction, const uint8_t *host, const uint8_t *device, uint8_t *out) {
-  uint8_t message[64];
-  size_t n = snprintf(reinterpret_cast<char *>(message), sizeof(message), "agentreminder-ble-v1:%s:", direction);
-  memcpy(message + n, host, nonceSize);
-  memcpy(message + n + nonceSize, device, nonceSize);
-  return mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key, sizeof(key), message, n + 2 * nonceSize, out) == 0;
-}
-
-void counterNonce(uint64_t counter, uint8_t (&nonce)[12]) {
-  memset(nonce, 0, sizeof(nonce));
-  for (int i = 11; i >= 4; --i) { nonce[i] = counter & 255; counter >>= 8; }
-}
-
 void queueFrame(const uint8_t *bytes, size_t size) {
   if (output.size() + size + 2 > 2 * maxMessage) { disconnectLink(); return; }
   output.push_back(size >> 8);
@@ -169,26 +153,14 @@ void queueFrame(const uint8_t *bytes, size_t size) {
 void readFrame(const uint8_t *bytes, size_t size) {
   if (!encrypted) {
     if (size != nonceSize) { disconnectLink(); return; }
-    uint8_t challenge[nonceSize];
-    esp_fill_random(challenge, sizeof(challenge));
-    encrypted = derive("c2d", bytes, challenge, rxKey) && derive("d2c", bytes, challenge, txKey);
-    if (!encrypted) { disconnectLink(); return; }
+    encrypted = true;
     lastPacket = millis();
-    queueFrame(challenge, sizeof(challenge));
+    queueFrame(session.begin(CH_BLE, bytes), nonceSize);
     return;
   }
   if (size <= tagSize) { disconnectLink(); return; }
-  const size_t length = size - tagSize;
-  std::vector<uint8_t> plain(length + 1, 0);
-  uint8_t nonce[12];
-  counterNonce(received, nonce);
-  mbedtls_gcm_context ctx;
-  mbedtls_gcm_init(&ctx);
-  int result = mbedtls_gcm_setkey(&ctx, MBEDTLS_CIPHER_ID_AES, rxKey, 256);
-  if (!result) result = mbedtls_gcm_auth_decrypt(&ctx, length, nonce, sizeof(nonce), nullptr, 0, bytes + length, tagSize, bytes, plain.data());
-  mbedtls_gcm_free(&ctx);
-  if (result) { disconnectLink(); return; }
-  ++received;
+  std::vector<uint8_t> plain(size - tagSize + 1, 0);
+  if (!session.open(bytes, size, plain.data())) { disconnectLink(); return; }
   if (!authenticated) timing.authenticated(millis());
   authenticated = true;
   lastPacket = millis();
@@ -203,32 +175,17 @@ void ble_init(const String &id, BleMessage receive, void (*onDisconnect)()) {
   Preferences prefs;
   if (prefs.begin("ar", true)) {
     enabled = prefs.getBool("bt-enabled", true);
-    paired = prefs.getBytesLength("ble-key") == sizeof(key) && prefs.getBytes("ble-key", key, sizeof(key)) == sizeof(key);
     prefs.end();
   }
-  if (paired) start();
+  if (Macs::paired()) start();
 }
 
-bool ble_save_key(const char *hex) {
-  if (strlen(hex) != keySize * 2 || strspn(hex, "0123456789abcdef") != keySize * 2) return false;
-  uint8_t candidate[keySize];
-  for (size_t i = 0; i < keySize; ++i) {
-    const char pair[]{hex[2 * i], hex[2 * i + 1], 0};
-    candidate[i] = strtoul(pair, nullptr, 16);
-  }
-  Preferences prefs;
-  if (!prefs.begin("ar", false)) return false;
-  const bool saved = prefs.putBytes("ble-key", candidate, sizeof(candidate)) == sizeof(candidate);
-  prefs.end();
-  if (!saved) return false;
-  memcpy(key, candidate, sizeof(key));
-  paired = true;
-  disconnectLink();
-  start();
-  return true;
+void ble_pairing_changed() {
+  if (server && !Macs::paired()) BLEDevice::stopAdvertising();
+  if (connection != noConnection) disconnectLink();
+  else if (!server && Macs::paired()) start();
+  else if (server && Macs::paired() && enabled && !server->getConnectedCount()) advertise();
 }
-
-bool ble_paired() { return paired; }
 
 void ble_poll() {
   if (!server) return;
@@ -236,7 +193,7 @@ void ble_poll() {
   unsigned budget = queueDepth;
   while (budget-- && xQueueReceive(events, &event, 0) == pdTRUE) {
     if (event.type == connected) {
-      if (!enabled || connection != noConnection) { server->disconnect(event.connection); continue; }
+      if (!enabled || !Macs::paired() || connection != noConnection) { server->disconnect(event.connection); continue; }
       reset();
       connection = event.connection;
       memcpy(peerAddress, event.bytes, sizeof(peerAddress));
@@ -258,7 +215,7 @@ void ble_poll() {
     }
   }
   if (queueOverflow.exchange(false)) disconnectLink();
-  if (!enabled) return;
+  if (!enabled || !Macs::paired()) return;
   if (connection == noConnection) {
     // GAP stops asynchronously. A concurrent connection takes precedence.
     if (timing.slowDown(millis())) BLEDevice::stopAdvertising();
@@ -286,40 +243,10 @@ void ble_send(const String &line) {
   const size_t length = line.length();
   if (!authenticated || closing || length > maxMessage) return;
   std::vector<uint8_t> encryptedLine(length + tagSize);
-  uint8_t nonce[12];
-  counterNonce(sent, nonce);
-  mbedtls_gcm_context ctx;
-  mbedtls_gcm_init(&ctx);
-  int result = mbedtls_gcm_setkey(&ctx, MBEDTLS_CIPHER_ID_AES, txKey, 256);
-  if (!result) result = mbedtls_gcm_crypt_and_tag(&ctx, MBEDTLS_GCM_ENCRYPT, length, nonce, sizeof(nonce), nullptr, 0,
-      reinterpret_cast<const uint8_t *>(line.c_str()), encryptedLine.data(), tagSize, encryptedLine.data() + length);
-  mbedtls_gcm_free(&ctx);
-  if (result) { disconnectLink(); return; }
-  ++sent;
+  if (!session.seal(line.c_str(), length, encryptedLine.data())) { disconnectLink(); return; }
   queueFrame(encryptedLine.data(), encryptedLine.size());
 }
 
-String ble_usb_proof(const char *challenge) {
-  if (!paired || !challenge || strlen(challenge) != 32 ||
-      strspn(challenge, "0123456789abcdef") != 32) return "";
-  const String message = "agentreminder-usb-v1:" + deviceId + ":" + challenge;
-  uint8_t mac[32];
-  if (mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key, sizeof(key),
-                      reinterpret_cast<const uint8_t *>(message.c_str()), message.length(), mac)) return "";
-  static const char hex[] = "0123456789abcdef";
-  char result[65]{};
-  for (size_t i = 0; i < sizeof(mac); ++i) {
-    result[2 * i] = hex[mac[i] >> 4];
-    result[2 * i + 1] = hex[mac[i] & 15];
-  }
-  return String(result);
-}
-
-bool ble_copy_key(uint8_t (&out)[32]) {
-  if (!paired) return false;
-  memcpy(out, key, sizeof(key));
-  return true;
-}
 bool ble_active() { return authenticated && !closing; }
 bool ble_modem_sleep() { return modemSleep; }
 bool ble_enabled() { return enabled; }
@@ -336,7 +263,7 @@ bool ble_set_enabled(bool value) {
   if (!enabled && server) {
     BLEDevice::stopAdvertising();
     disconnectLink();
-  } else if (enabled && paired) {
+  } else if (enabled && Macs::paired()) {
     if (server) advertise();
     else start();
   }

@@ -5,7 +5,8 @@ cd "$(dirname "$0")/../.."
 future_root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir "$work"/{old,bridge,transition,bin,home,0.6.1,0.6.2,0.6.3}
+mkdir "$work"/{old,bridge,transition,bin,home,0.6.1,0.6.2,0.6.3,0.6.10}
+git archive 2e5c2d25657f5a7e29b3d9ae4ed681676a87996f | tar -xf - -C "$work/0.6.10"
 git archive 1c9e3037aa976c64ae7c19b8a8ca27e327fed0c1 | tar -xf - -C "$work/0.6.1"
 git archive 20a14e60d5eda0faa106ad9910dd34e75509f2d1 | tar -xf - -C "$work/0.6.2"
 git archive 9521fc294f9e3f3c821a8ae30e1a4282489c653a | tar -xf - -C "$work/0.6.3"
@@ -28,6 +29,7 @@ for file in firmware/release/*/*.bin; do
 done
 xcrun swiftc -parse-as-library host/menu-bar/{DeviceSetup,UpdateCheck}.swift host/test/update-site.swift -o "$work/site-query"
 xcrun swiftc -parse-as-library "$work/0.6.3/host/menu-bar/"{DeviceSetup,UpdateCheck}.swift host/test/update-site.swift -o "$work/site-063"
+xcrun swiftc -parse-as-library "$work/0.6.10/host/menu-bar/"{DeviceSetup,UpdateCheck}.swift host/test/update-site.swift -o "$work/site-0610"
 cat > "$work/Query.swift" <<'SWIFT'
 import Foundation
 @main struct Query {
@@ -43,7 +45,7 @@ import Foundation
                                         encoding: .utf8).split(whereSeparator: { $0.isWhitespace })
                 let asset = ["name": String(fields[1]), "state": "uploaded", "digest": "sha256:" + fields[0]]
                 return try JSONSerialization.data(withJSONObject: [
-                    "tag_name": "v0.6.10", "draft": false, "prerelease": false, "assets": [asset]])
+                    "tag_name": "v0.6.11", "draft": false, "prerelease": false, "assets": [asset]])
             }
             let file = path.hasPrefix("raw/") ? String(path.dropFirst(45)) : String(path.dropFirst(9).prefix { $0 != "?" })
             return try Data(contentsOf: dir.appendingPathComponent(file))
@@ -75,7 +77,7 @@ cat > "$work/bin/osascript" <<'SH'
 set -eu
 dialog=$(cat)
 [[ "$dialog" == *"default button 2 cancel button 1"* && "$dialog" == *"on error number -128"* ]] || exit 4
-[[ $2 == "SmartReminder ${PREVIOUS:-0.5.45} → 0.6.10" && $3 == *'Wi-Fi sync'* && $4 == Later && $5 == 'Install update' ]] || exit 3
+[[ $2 == "SmartReminder ${PREVIOUS:-0.5.45} → 0.6.11" && $3 == *'Wi-Fi sync'* && $4 == Later && $5 == 'Install update' ]] || exit 3
 echo "$2" >> "$HOME/changes.log"
 if [[ ${DEFER_UPDATE:-} == 1 ]]; then echo "$4"; else echo "$5"; fi
 SH
@@ -108,7 +110,7 @@ chmod +x "$work/bin/"*
 verify() {
   [[ $(node "$app/host/agentreminder.js" version) == "$1" ]]
   codesign --verify --strict "$bundle"
-  if [[ $1 == 0.6.10 ]]; then
+  if [[ $1 == 0.6.11 ]]; then
     for lang in en zh; do
       cmp "$future_root/host/help.$lang.md" "$bundle/Contents/Resources/help.$lang.md"
       cmp "$future_root/host/help.$lang.md" "$app/host/help.$lang.md"
@@ -146,7 +148,7 @@ verify 0.5.45
 resources=$bundle/Contents/Resources
 [[ $(plutil -extract repository raw "$resources/Installation.json") == "$REPO" ]]
 [[ $(plutil -extract 0.repository raw "$resources/UpdateSources.json") == Teneva-ai/smartreminder ]]
-export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.10
+export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.11
 result=$("$work/query" "$FIXTURE" 0.5.45)
 read -ra args <<< "$result"
 update() { bash install.sh "${args[@]}" "${flags[@]}" "$@"; }
@@ -181,7 +183,7 @@ SMARTREMINDER_REVIEWED_REVISION=$SHA update "${pages[@]}"
 [[ $(wc -l < "$HOME/changes.log") -eq 2 ]]
 [[ $(wc -l < "$HOME/downloads") -eq $((${#parts[@]} + 1)) ]]
 if grep -v '^https://updates.teneva.ai/v1/objects/' "$HOME/downloads"; then exit 1; fi
-verify 0.6.10
+verify 0.6.11
 [[ $(plutil -extract previousVersion raw "$resources/Installation.json") == 0.5.45 ]]
 [[ $(plutil -extract CFBundleDisplayName raw "$bundle/Contents/Info.plist") == SmartReminder ]]
 [[ $(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist") == io.github.popomars.agentreminder.menu ]]
@@ -192,14 +194,14 @@ verify 0.6.10
 [[ $(cat "$HOME/open.log") == "-n "*" --args --replace-existing" ]]
 if update 2>"$work/error"; then exit 1; fi
 grep 'Refusing stale update' "$work/error"
-verify 0.6.10
+verify 0.6.11
 echo 'Rejecting downgrade via legacy arguments'
 export REPO=popomars/agentreminder SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa FIXTURE=$root ASSET=$original VERSION=0.5.45
 if bash "$root/install.sh" --ref "$SHA" "${flags[@]}" 2>"$work/error"; then exit 1; fi
 grep 'Refusing stale update' "$work/error"
-verify 0.6.10
+verify 0.6.11
 echo 'Checking original 0.6.1 and 0.6.2 menus and installing over 0.6.2'
-export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.10
+export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.11
 for old_version in 0.6.1 0.6.2; do
   result=$("$work/query-$old_version" "$FIXTURE" "$old_version")
   [[ $result == *"--expected-version $VERSION"* ]]
@@ -209,9 +211,9 @@ mv "$app" "$work/pages-result"
 bash "$work/0.6.2/install.sh" "${flags[@]}"
 verify 0.6.2
 PREVIOUS=0.6.2 update
-verify 0.6.10
+verify 0.6.11
 [[ $(plutil -extract previousVersion raw "$resources/Installation.json") == 0.6.2 ]]
-[[ $(tail -1 "$HOME/changes.log") == 'SmartReminder 0.6.2 → 0.6.10' ]]
+[[ $(tail -1 "$HOME/changes.log") == 'SmartReminder 0.6.2 → 0.6.11' ]]
 echo 'Checking the original 0.6.3 signed updater and Chinese language migration'
 mv "$app" "$work/github-result"
 bash "$work/0.6.3/install.sh" "${flags[@]}" --lang zh
@@ -220,7 +222,19 @@ verify 0.6.3
 result=$("$work/site-063" "$work/site" "$future_root" 0.6.3)
 read -ra args <<< "$result"
 SMARTREMINDER_REVIEWED_REVISION=$SHA bash install.sh "${args[@]}" --skip-hooks --no-pair --no-autostart
-expected_language=zh verify 0.6.10
+expected_language=zh verify 0.6.11
 [[ $(plutil -extract language raw "$resources/Installation.json") == zh ]]
 [[ $(plutil -extract previousVersion raw "$resources/Installation.json") == 0.6.3 ]]
+echo 'Checking the released 0.6.10 signed updater with one existing pairing'
+mv "$app" "$work/063-result"
+bash "$work/0.6.10/install.sh" "${flags[@]}"
+verify 0.6.10
+result=$("$work/site-0610" "$work/site" "$future_root" 0.6.10)
+read -ra args <<< "$result"
+SMARTREMINDER_REVIEWED_REVISION=$SHA bash install.sh "${args[@]}" --skip-hooks --no-pair --no-autostart
+verify 0.6.11
+[[ $(plutil -extract previousVersion raw "$resources/Installation.json") == 0.6.10 ]]
+cmp "$future_root/host/device-pairing.js" "$app/host/device-pairing.js"
+node "$app/host/agentreminder.js" help 02 --lang en | grep -q 'six digits'
+node "$app/host/agentreminder.js" help 09 --lang zh | grep -q '独立口令'
 echo 'Migration passed'

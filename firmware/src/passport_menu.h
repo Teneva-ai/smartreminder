@@ -9,7 +9,7 @@ enum class MenuAction {
   deny, allow, handoff, up, down
 };
 
-enum class PassportSetting { volume, font, orientation, details, screenTimeout, language, wifiMode, wifiSync, wifiJoin, bluetooth, count };
+enum class PassportSetting { volume, font, orientation, details, screenTimeout, language, wifiMode, wifiSync, wifiJoin, bluetooth, mac, forget, count };
 constexpr unsigned settingCount = static_cast<unsigned>(PassportSetting::count);
 
 inline unsigned settingStart(PassportSetting item) {
@@ -35,6 +35,8 @@ struct MenuControl {
 };
 
 inline const char *settingActionText(PassportSetting item, bool retryAvailable) {
+  if (item == PassportSetting::mac) return uiText("Switch", "切换");
+  if (item == PassportSetting::forget) return uiText("Review", "查看");
   if (item == PassportSetting::wifiSync) return uiText("Sync", "同步");
   if (item == PassportSetting::wifiJoin) return retryAvailable ? uiText("Retry", "重试") : "";
   return uiText("Adjust", "调整");

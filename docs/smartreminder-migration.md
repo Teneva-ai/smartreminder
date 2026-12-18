@@ -4,6 +4,8 @@
 
 [SmartReminder 0.6.10](release-0.6.10.md) (build 57) bundles AI Passport 0.3.55 and Waveshare 0.3.41. A Mac update preserves the installation, settings and pairing state. Firmware always needs a separate confirmation.
 
+The [0.6.11 development build](release-0.6.11.md) (58) includes Passport 0.3.56 and Waveshare 0.3.42. Update the service and each board through the bell before adding another Mac. The original pairing becomes the first slot and existing networks remain. Older firmware sees only its legacy record and cannot use the new table or Hub copy. Verify the selected Mac after a downgrade. Real service and both board upgrade checks remain necessary before merging.
+
 ## GitHub Actions
 
 Pull requests and pushes to main run **Verify and prepare release**. Its read-only jobs check the macOS service, both languages of the AppKit menu, isolated migration, both PlatformIO targets, native tests, fonts, board manifests and the release package. A candidate artifact containing notes, the installer archive and its compatibility alias, two firmware ZIPs and SHA256SUMS is available for seven days. Keep untrusted PR artifacts out of the publishing directory.

@@ -1,6 +1,6 @@
 # SmartReminder product requirements
 
-SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.10 release notes](release-0.6.10.md) describe the update and how to review pending requests.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.11 development notes](release-0.6.11.md) describe the update and how to review pending requests.
 
 ## What to verify in 0.6.10
 
@@ -23,7 +23,9 @@ New installations use English. The bell’s Settings → Language changes menu a
 | Find instructions | Bell → Help searches bundled topics offline even if the daemon is unavailable. The guide’s question mark opens pairing. The CLI reads the same language files. | With no paired board, Settings → Check device firmware offers the setup guide. |
 | Review service notices | A brief banner and a bell entry flag Codex hook trust or a new Mac requesting access. Informational windows leave the menu usable. | Review in Codex opens the selected app’s settings. Search in the language used by Codex and open Hooks → User config (钩子 → 用户配置 in Simplified Chinese). The bell explains both hook roles and reports every manual recheck, including unchanged results and errors. The local switch and desktop connection are separate from trust. Open Teneva Hub to compare codes and decide on each request. Dismissing a notice never grants trust or access. |
 | Receive notifications locally | The bell groups updates by origin, project and conversation. Local use requires no Teneva account. | Keep the Mac service running. Use a test notification to check delivery. |
-| Pair a board | Connect one board by USB, check the Mac name on the board and confirm. The menu shows the active transport. | Bluetooth LE takes priority. Saved Wi-Fi and paired USB are fallback paths. Follow the guide if an old Passport needs Bluetooth verification. |
+| Pair a board | Connect one board by USB, compare the Mac name and any six-digit code, then confirm on the board. The menu shows the active transport. | Bluetooth LE takes priority. Saved Wi-Fi and paired USB are fallback paths. Follow the guide if an old Passport needs Bluetooth verification. |
+| Share a board between Macs | Remember four Macs independently. Use Settings → Mac to choose one or return to Auto. Keep up to four verified networks on the board across changes. | A wireless reconnect cannot displace the current Mac. Switch after requests and voice work finish. Confirm Forget Mac on the board to free a slot. |
+| Carry a Hub key | Save an encrypted copy over verified USB. Pair a new Mac first, then sign in from setup or Teneva Hub. | Require local confirmation and a separate passphrase to retrieve the key. Keep join approvals, independent sessions and separate erase and replace controls. |
 | Unpair a board | Choose Unpair from the device row and verify the ID. This works while offline. | Only this Mac revokes access. Pair over USB again to reconnect. Device history and Wi-Fi remain on the board. |
 | Respond to an approval | The first valid decision resolves the pending request. Returning it to the computer keeps the originating client in control. | Reading a notification cannot grant approval. The device keeps approvals available when details are off. |
 | Review device history | A new notification opens a card. Home opens the newest unread item among the last ten messages. Opening details or viewing for two seconds marks it read. | Quickly skipping a card leaves it unread. Separate messages from one conversation stay separate on Passport. |

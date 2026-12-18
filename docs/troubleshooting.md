@@ -1,6 +1,6 @@
 # Troubleshooting and offline help
 
-[SmartReminder home](../README.md) · [简体中文](troubleshooting.zh.md) · [0.6.10 release notes](release-0.6.10.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](troubleshooting.zh.md) · [0.6.11 release notes](release-0.6.11.md) · [Offline help](../host/help.en.md)
 
 Open **Bell → Help** for offline instructions. Search by topic or message, then clear the search to restore all ten topics. The **?** button in Device setup opens the pairing instructions. Help works even when the local service is disconnected.
 
@@ -16,7 +16,14 @@ Open **Bell → Help** for offline instructions. Search by topic or message, the
 
 Connect only one board when flashing. When the Waveshare USB port is missing, hold **BOOT/−** while plugging in USB, then release it. Back up your Passport before its first flash. The flasher checks the existing partition layout and installs esptool when needed. [Waveshare flashing guide](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16/Instructions-For-Use) · [Passport backup and recovery](../firmware/release/folotoy-ai-passport/README.md#安装与恢复)
 
-If the bell cannot reach the local service, choose **Add device…** to see the problem and retry. If the board missed a local test, wake it and reconnect paired USB. In setup, send a test to just that board. A Mac update and a firmware write are separate steps. For this version check **SmartReminder 0.6.10**, **AI Passport 0.3.55** and **Waveshare 0.3.41**.
+If the bell cannot reach the local service, choose **Add device…** to see the problem and retry. If the board missed a local test, wake it and reconnect paired USB. In setup, send a test to just that board. A Mac update and a firmware write are separate steps. For this version check **SmartReminder 0.6.11**, **AI Passport 0.3.56** and **Waveshare 0.3.42**.
+
+### Switching Macs and signing in from a board
+
+- **Paired, waiting to switch.** Finish approvals, voice replies and network tests. On the board select this Mac or Auto under Settings → Mac. A manual choice survives restart. Only one Mac can use the board over Bluetooth at a time.
+- **Four Macs already paired.** Select an unused Mac on the board, use Forget Mac → Review, verify the slot and confirm. Retry on the new Mac. Unpair in the bell only removes the local record.
+- **Sign-in action missing.** Check both versions, use a data cable and finish pairing and Wi-Fi setup. Save the encrypted copy on a signed-in Mac first. The new Mac must be signed out. Resolve any pending Keychain or join request. Bluetooth cannot transfer a Hub key.
+- **Wrong passphrase or outdated copy.** Existing accounts are preserved. Use a backup key to sign in manually or replace the copy from a signed-in Mac. The six-digit pairing code, passphrase and eight-character join code serve different purposes. Sign in again after a denied or expired request.
 
 ## Wi-Fi and Bluetooth
 

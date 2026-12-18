@@ -23,6 +23,7 @@ const { StringDecoder } = require('string_decoder');
 const crypto = require('crypto');
 const { spawn, execFileSync } = require('child_process');
 const bluetooth = require('./bluetooth');
+const pairing = require('./device-pairing');
 const wifi = require('./wifi');
 const tailnet = require('./tailnet');
 const workbuddy = require('./workbuddy');
@@ -30,7 +31,7 @@ const voice = require('./codex-voice');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.6.10';
+const VERSION = '0.6.11';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const PASSPORT_BOARD = 'folotoy-passport';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
@@ -119,6 +120,7 @@ function helloFor(link) {
   if (link.kind === 'usb') {
     link.pairNonce = crypto.randomBytes(16).toString('hex');
     hello.pairNonce = link.pairNonce;
+    pairing.hostProof(link, hello);
   }
   return hello;
 }
@@ -265,6 +267,7 @@ class Hub {
       if (link.kind === 'usb') {
         // Keep the USB port available for an explicit retry in the guide.
         prompted.add(link);
+        pairing.resetTransfer(link);
         link.verifiedKey = undefined;
         link.pairNonce = undefined;
         link.info.usbPairVerified = false;
@@ -367,6 +370,7 @@ class Hub {
       return { id: device.id, ...(board ? { board } : {}),
         ...(legacyUpgrade ? { legacyUpgrade } : {}),
         transport: active?.kind || 'offline', usb: !!usb, ...battery,
+        ...(usb?.standby ? { macStandby: true } : {}),
         ...(usb && !this.usbPaired(usb, device) ? { usbUpdateSupported: false } : {}),
         ...((usb ? usb.info.wifi !== 1 : active && !device.wifiHost && active.info.wifi !== 1)
           ? { wifiSupported: false } : {}),
@@ -392,8 +396,15 @@ class Hub {
       return { id, board: [WAVE_BOARD, PASSPORT_BOARD].includes(board) ? board : 'unknown',
         ...(validFirmwareVersion(fw) ? { fw } : {}),
         ...(wifiOffer ? { wifiOffer } : {}),
+        ...(link.info.multiMac === 1 ? {
+          macCount: link.info.macCount,
+          ...(link.standby ? { standby: true } : {}),
+          ...(busy === link && link.pairCode ? { pairCode: link.pairCode } : {}),
+          ...(paired && link.keySession && !link.keyTransfer ?
+            { keyAttachment: link.keySession.token, hubKeySaved: link.keySession.saved } : {}),
+        } : {}),
         phase: paired ? (busy === link ? 'syncing' : 'paired') :
-          busy === link ? 'confirm' : prompted.has(link) ? 'retry' : 'waiting' };
+          busy === link ? 'confirm' : prompted.has(link) || (link.suppressAuto && !link.standby) ? 'retry' : 'waiting' };
     });
   }
   broadcast(obj) { for (const l of this.readyLinks()) l.send(obj); }
@@ -430,6 +441,7 @@ class Hub {
     link.send(hello);
   }
   onClose(link) {
+    pairing.resetTransfer(link);
     this.voice.clear(link);
     clearTimeout(link.helloTimer);
     clearInterval(link.helloRetry);
@@ -458,24 +470,67 @@ class Hub {
     }
   }
   onMessage(link, msg) {
-    if (!msg || typeof msg !== 'object') return;
+    if (!msg || typeof msg !== 'object' || link.closed) return;
     link.lastSeen = Date.now();
     link.usbProbeAt = undefined;
     switch (msg.t) {
-      case 'hello':
+      case 'mac-changed':
+        if (link.kind === 'usb' && link.ready && link.info.multiMac === 1) {
+          link.suppressAuto = true;
+          link.verifiedKey = undefined;
+          link.info.usbPairVerified = false;
+          delete link.wifiOffer;
+          this.voice.clear(link);
+          pairing.resetTransfer(link);
+          link.send(helloFor(link));
+        }
+        break;
+      case 'hub-key-result':
+        if (link.kind === 'usb') link.keyTransfer?.receive(msg);
+        break;
+      case 'hello': {
+        const wasVerified = !!link.verifiedKey && !link.newEnrollment;
         if (msg.app !== 'agentreminder') return;
         if ((link.kind === 'ble' || (link.kind === 'wifi' && link.pairedDeviceId)) && msg.id !== link.pairedDeviceId) { link.close(); return; }
         if (link.kind === 'usb') {
           if (link.ready && msg.id !== link.info.id) { link.close('identity-changed'); return; }
-          const { pairProof, pairNonce, ...info } = msg;
+          const { pairProof, pairNonce, macChallenge, macAuth, keyChallenge, hubKeySaved, sealed,
+            auth, key, proof, pairCode, keyAttachment, ...info } = msg;
           msg = info; // Keep authentication data out of status, inbox and logs.
           if (msg.usbPairVersion === 1 || link.info?.usbPairVersion === 1) {
             // A delayed duplicate hello must not revoke a later enrollment.
             if (!link.pairNonce || pairNonce !== link.pairNonce) return;
             const device = this.pairings().get(msg.id);
-            link.verifiedKey = msg.ble_paired && msg.usbPairVersion === 1 && pairNonce &&
-              validUsbProof(device?.key, msg.id, pairNonce, pairProof) ? device.key : undefined;
             link.pairNonce = undefined;
+            const multi = msg.multiMac === 1 && msg.usbPairVersion === 1 && msg.wifi === 1 &&
+              /^[a-f0-9]{12}$/i.test(msg.id) && [PASSPORT_BOARD, WAVE_BOARD].includes(msg.board) &&
+              Number.isInteger(msg.macCount) && msg.macCount >= 0 && msg.macCount <= 4 && pairing.challenge(macChallenge);
+            if (msg.multiMac === 1 && !multi) { link.close('invalid-mac-handshake'); return; }
+            link.macProbe = multi ? { id: msg.id, nonce: macChallenge } : undefined;
+            if (multi && msg.macState === 'probe' && device?.key) {
+              if (link.probing) { link.close('stale-mac-challenge'); return; }
+              // The board may have rebooted while retaining its serial port.
+              link.verifiedKey = undefined;
+              if (link.ready) link.info.usbPairVerified = false;
+              delete link.wifiOffer;
+              pairing.resetTransfer(link);
+              this.voice.clear(link);
+              link.probing = true;
+              clearInterval(link.helloRetry);
+              link.send(helloFor(link));
+              return;
+            }
+            link.probing = false;
+            delete link.newEnrollment;
+            const proved = msg.ble_paired && msg.usbPairVersion === 1 && pairNonce &&
+              validUsbProof(device?.key, msg.id, pairNonce, pairProof);
+            link.standby = !!(multi && proved && msg.macState === 'standby');
+            link.verifiedKey = proved && (!multi || msg.macState === 'active') ? device.key : undefined;
+            pairing.updateSession(link, { ...msg, hubKeySaved }, keyChallenge);
+            if (!link.verifiedKey) {
+              delete link.wifiOffer;
+              this.voice.clear(link);
+            }
           }
           if (msg.wifi === 1 || this.pairings().get(msg.id)?.wifiHost) msg.usbPairVerified = !!link.verifiedKey;
         }
@@ -488,6 +543,9 @@ class Hub {
             link.info.notificationHistoryById = msg.notificationHistoryById === true;
             link.info.wifiSync = msg.wifiSync;
             link.info.wifiVerify = msg.wifiVerify;
+            link.info.multiMac = msg.multiMac;
+            link.info.macCount = msg.macCount;
+            link.info.macState = msg.macState;
             link.info.bluetooth_enabled = msg.bluetooth_enabled;
             link.info.voiceSessions = msg.voiceSessions;
             link.info.voiceStream = msg.voiceStream;
@@ -503,12 +561,13 @@ class Hub {
               link.info.sound = msg.soundLevel !== 'muted';
             }
           }
-          return;
+          if (wasVerified || !link.verifiedKey) return;
+        } else {
+          link.ready = true; link.info = msg; clearTimeout(link.helloTimer);
+          clearInterval(link.helloRetry);
+          if (msg.voiceRefresh === true) this.voice.refreshUsb(link);
+          log('device ready', link.kind, link.name, msg.board, msg.fw);
         }
-        link.ready = true; link.info = msg; clearTimeout(link.helloTimer);
-        clearInterval(link.helloRetry);
-        if (msg.voiceRefresh === true) this.voice.refreshUsb(link);
-        log('device ready', link.kind, link.name, msg);
         if (link.kind === 'wifi' && link.pairedDeviceId && net.isIPv4(link.name)) this.onDeviceAddress(msg.id, link.name);
         if (this.readyLinks().includes(link)) {
           if (msg.notificationDismissals === true && this.dismissedNotifications.size) {
@@ -523,6 +582,7 @@ class Hub {
           if (!link.closed && (link.kind === 'ble' || link.kind === 'wifi' || this.supportsHistory(link))) this.replayNotifications(link);
         }
         break;
+      }
       case 'voice-abort': this.voice.abort(link, msg); break;
       case 'voice': this.voice.receive(link, msg); break;
       case 'decision': {
@@ -571,7 +631,7 @@ class Hub {
         break;
       case 'ack': break;
       case 'log': log('device:', msg.msg); break;
-      default: log('unknown msg', msg);
+      default: log('unknown device message');
     }
   }
 
@@ -595,7 +655,11 @@ class Hub {
     const promise = new Promise(resolve => {
       const timer = setTimeout(() => this.resolve(id, null, 'timeout'), timeoutMs);
       this.pending.set(id, { payload, resolve, timer, target, enrollmentKey, mirrored: Boolean(card), deadline: Date.now() + timeoutMs });
-      if (enrollmentKey) target.send({ ...payload, t: 'ble-pair', key: enrollmentKey });
+      if (enrollmentKey) {
+        const multi = target.info.multiMac === 1;
+        if (multi) target.pairCode = pairing.pairCode(enrollmentKey, target.info.id, id);
+        target.send({ ...payload, t: 'ble-pair', key: enrollmentKey, ...(multi ? { multiMac: 1 } : {}) });
+      }
       else for (const link of links) link.send(payload);
       log('approval ->', id, info.agent, info.title);
     });
@@ -1062,7 +1126,7 @@ function runDaemon() {
       log('Wi-Fi sync result', link.kind, device.id.slice(-4), status);
       return link.send({ t: 'wifi-sync-result', id, status });
     };
-    if (pairingBusy || firmwareUpdateActive() || hub.pending.size || link.wifiResult || Date.now() < (link.nextSync || 0)) return reply('busy');
+    if (keyBusy || pairingBusy || firmwareUpdateActive() || hub.pending.size || link.wifiResult || Date.now() < (link.nextSync || 0)) return reply('busy');
     link.nextSync = Date.now() + 10000;
     const result = await usbWifiSetup.sync(link, device, 'board');
     if (!canProvision(link, device)) return;
@@ -1085,8 +1149,9 @@ function runDaemon() {
   }
 
   const prompted = new WeakSet();
-  let pairingBusy;
+  let pairingBusy, keyBusy;
   async function pairUsb(response, selected) {
+    if (keyBusy) return { error: 'device-busy' };
     if (pairingBusy) {
       // Join an automatic confirmation already on the single attached device.
       const attached = hub.connectedLinks().filter(link => link.kind === 'usb');
@@ -1112,6 +1177,7 @@ function runDaemon() {
     const target = candidates[0];
     pairingBusy.selected = target;
     const deviceId = target.info.id;
+    if (target.standby || target.probing) return { error: 'mac-standby' };
     const canPairBluetooth = cfg.bluetooth.enabled && bluetooth.available() && target.info.ble === 1 && /^[0-9A-Fa-f]{12}$/.test(deviceId);
     const canPairWifi = target.info.wifi === 1 && /^[0-9A-Fa-f]{12}$/.test(deviceId);
     let known = devices.get(deviceId);
@@ -1126,8 +1192,9 @@ function runDaemon() {
     if (hub.pending.size || mesh?.outgoing.size) return { error: 'approval-pending' };
     if (!response && prompted.has(target)) return { error: 'already-prompted' };
     prompted.add(target);
+    if (target.info.multiMac === 1 && target.info.macCount >= 4) return { error: 'mac-limit' };
     const key = canPairWifi || canPairBluetooth ? crypto.randomBytes(32).toString('hex') : null;
-    const replacing = canPairWifi && target.info.ble_paired;
+    const replacing = canPairWifi && target.info.ble_paired && target.info.multiMac !== 1;
     const { id, promise } = hub.requestApproval({
       agent: 'setup', conversation: hostName, title: replacing ? localize('Pair this Mac again?', '重新配对这台电脑') : localize('Pair this Mac?', '配对这台电脑'),
       ...(replacing ? { reason: localize('Pairing replaces the previous Mac.', '重新配对会替换原电脑') } : {}),
@@ -1135,6 +1202,7 @@ function runDaemon() {
     }, 60000, target, key);
     response?.on('close', () => { if (!response.writableEnded) hub.cancel(id, 'pairing-client-gone'); });
     const result = await promise;
+    delete target.pairCode;
     if (result.decision !== 'allow') return { error: result.decision || result.reason };
     if (target.closed) return { error: 'device-disconnected' };
     if (key && !result.bluetoothPaired) return { error: 'bluetooth-pairing-not-saved' };
@@ -1149,6 +1217,10 @@ function runDaemon() {
       target.verifiedKey = key;
       target.pairNonce = undefined;
       target.info.usbPairVerified = true;
+      if (target.info.multiMac === 1) {
+        target.newEnrollment = true;
+        target.send(helloFor(target));
+      }
       wifiProfiles.clear(deviceId);
       if (wifiSetupNotice?.deviceId === deviceId) wifiSetupNotice = undefined;
     }
@@ -1168,7 +1240,7 @@ function runDaemon() {
     const reply = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
     try {
       if (req.headers.origin) return reply(403, { error: 'browser requests are not supported' });
-      if (req.url === '/unpair' || req.url === '/inbox' || req.url === '/inbox/read' || req.url === '/inbox/clear' || req.url === '/inbox/test' || req.url === '/inbox/decision' || req.url === '/firmware/prepare' || req.url === '/tailnet/setup' || req.url === '/agent-integrations' || req.url === '/codex-voice' || req.url === '/sleep-prevention' || req.url === '/wifi/configure' || req.url === '/wifi/prepare') {
+      if (req.url === '/hub/key' || req.url === '/unpair' || req.url === '/inbox' || req.url === '/inbox/read' || req.url === '/inbox/clear' || req.url === '/inbox/test' || req.url === '/inbox/decision' || req.url === '/firmware/prepare' || req.url === '/tailnet/setup' || req.url === '/agent-integrations' || req.url === '/codex-voice' || req.url === '/sleep-prevention' || req.url === '/wifi/configure' || req.url === '/wifi/prepare') {
         if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(req.headers.host || '')) {
           return reply(403, { error: 'endpoint requires a loopback host' });
         }
@@ -1308,9 +1380,27 @@ function runDaemon() {
         sleepPrevention.setEnabled(enabled);
         return reply(200, { ok: true });
       }
+      if (req.url === '/hub/key') {
+        if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
+        if (keyBusy || pairingBusy || firmwareUpdateActive() || hub.pending.size || mesh?.outgoing.size)
+          return reply(409, { error: 'busy' });
+        const links = hub.connectedLinks().filter(link => link.kind === 'usb' && link.info.id === body?.deviceId);
+        const target = links[0];
+        if (links.length !== 1 || !hub.usbPaired(target) || target.wifiResult ||
+            (target.info.wifiStatus?.checking && target.info.wifiStatus.enabled !== false) ||
+            target.info.multiMac !== 1 || target.keySession?.token !== body.attachment || !body.attachment)
+          return reply(409, { error: 'attachment-changed' });
+        keyBusy = target;
+        try {
+          const result = await pairing.transfer(target, body, res);
+          if (hub.usbPaired(target)) target.send(helloFor(target));
+          if (!res.destroyed) return reply(result.ok ? 200 : 409, result);
+          return;
+        } finally { keyBusy = undefined; }
+      }
       if (req.url === '/firmware/prepare') {
         if (!firmwareUpdateActive()) return reply(409, { error: 'firmware-update-inactive' });
-        if (pairingBusy || hub.pending.size || mesh?.outgoing.size) return reply(409, { error: 'approval-pending' });
+        if (keyBusy || pairingBusy || hub.pending.size || mesh?.outgoing.size) return reply(409, { error: 'approval-pending' });
         // A first installation can become a paired update while flash tools are being prepared.
         if (body?.deviceId === undefined && hub.connectedLinks().some(link => link.kind === 'usb')) {
           return reply(409, { error: 'firmware-target-changed' });
@@ -1334,7 +1424,7 @@ function runDaemon() {
         if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
         const id = body?.deviceId;
         if (!validDeviceId(id)) return reply(400, { error: 'invalid-device' });
-        if (pairingBusy || firmwareUpdateActive()) return reply(409, { error: 'device-busy' });
+        if (keyBusy || pairingBusy || firmwareUpdateActive()) return reply(409, { error: 'device-busy' });
         const device = hub.pairings().get(id);
         const saved = device && forgetPairing(device);
         if (!saved) return reply(409, { error: 'pairing-changed' });
@@ -1416,7 +1506,7 @@ function runDaemon() {
       if (req.url === '/wifi/configure') {
         if (!authorizedSetup(req)) return reply(403, { ok: false, error: 'unauthorized' });
         if (!validDeviceId(body.deviceId) || !wifi.validCredentials(body.config)) return reply(400, { ok: false, error: 'invalid-wifi-credentials' });
-        if (pairingBusy || [...hub.pending.values()].some(item => item.target) || firmwareUpdateActive()) return reply(409, { ok: false, error: 'wifi-setup-busy' });
+        if (keyBusy || pairingBusy || [...hub.pending.values()].some(item => item.target) || firmwareUpdateActive()) return reply(409, { ok: false, error: 'wifi-setup-busy' });
         const device = hub.pairings().get(body.deviceId);
         const target = provisioningLink(device);
         if (!device?.key || !target) return reply(409, { ok: false, error: 'paired-usb-required' });
@@ -1439,11 +1529,15 @@ function runDaemon() {
         return reply(200, { ok: true });
       }
       if (req.url === '/raw') {
+        if (typeof body?.t !== 'string' || !/^[a-z0-9-]+$/.test(body.t) ||
+            ['hello', 'mac-changed', 'hub-key', 'hub-key-cancel', 'hub-key-result'].includes(body.t))
+          return reply(409, { error: 'reserved-device-message' });
         if (body.t === 'ble-pair') return reply(409, { error: 'use USB pairing' });
         const links = body.t === 'wifi'
           ? hub.connectedLinks().filter(link => link.kind === 'usb' && hub.pairings().has(link.info.id))
           : hub.readyLinks();
         if (body.t === 'wifi') {
+          if (keyBusy) return reply(409, { error: 'device-busy' });
           if (!wifi.validCredentials(body)) return reply(400, { error: 'invalid-wifi-credentials' });
           if (links.length !== 1) return reply(409, { error: 'connect-one-usb-device' });
           const target = links[0];
@@ -1504,6 +1598,7 @@ function runDaemon() {
       }
       const devices = hub.pairings();
       const upgrade = hub.connectedLinks().find(link => link.kind === 'usb' && devices.has(link.info.id) && !prompted.has(link) &&
+        !link.standby && !link.suppressAuto && !link.probing &&
         ((link.info.wifi === 1 && (!link.info.ble_paired ||
           (link.info.usbPairVersion === 1 && !hub.usbPaired(link, devices.get(link.info.id))))) ||
          (cfg.bluetooth.enabled && bluetooth.available() && link.info.ble === 1 &&
@@ -1512,7 +1607,7 @@ function runDaemon() {
         !devices.has(link.info.id) && !prompted.has(link));
       if (upgrade || unpaired) {
         pairUsb(undefined, upgrade || unpaired).catch(error => log('USB pairing failed', error.message));
-      } else if (!pairingBusy && !firmwareUpdateActive() && ![...hub.pending.values()].some(item => item.target)) {
+      } else if (!keyBusy && !pairingBusy && !firmwareUpdateActive() && ![...hub.pending.values()].some(item => item.target)) {
         for (const link of hub.connectedLinks()) {
           if (link.kind === 'usb' && link.info.wifi === 1 && hub.usbPaired(link, devices.get(link.info.id))) {
             const device = syncCapabilities(link, devices.get(link.info.id));
@@ -1532,13 +1627,14 @@ function runDaemon() {
 
 /* --------------------------- HTTP client ---------------------------- */
 
-function call(method, urlPath, body, timeoutMs, signal) {
+function call(method, urlPath, body, timeoutMs, signal, setupToken) {
   const cfg = loadConfig();
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : null;
     const req = http.request({
       host: '127.0.0.1', port: cfg.httpPort, method, path: urlPath,
-      headers: data ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } : {},
+      headers: { ...(data ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } : {}),
+        ...(setupToken ? { 'X-AgentReminder-Setup': setupToken } : {}) },
       timeout: timeoutMs, signal,
     }, (res) => {
       let b = ''; res.on('data', c => b += c);
@@ -1647,12 +1743,32 @@ async function setupUsb(replacedMenu = false) {
 
 async function pairDevice() {
   await preparePairing();
-  console.log(localize("Connect one board by USB and confirm pairing on its screen.", '请连接一台已烧录 AgentReminder 的 USB 设备。出现配对卡片后，按屏幕提示同意。'));
+  console.log(localize("Connect one board by USB. If it shows a code, check it here before confirming on the board.", '用 USB 连接一台设备。如有配对码，请与此处核对后在设备上同意。'));
+  let stopped = false, checking = false;
+  const poll = setInterval(async () => {
+    if (stopped || checking) return;
+    checking = true;
+    try {
+      const token = fs.readFileSync(path.join(HOME_DIR, 'menu-setup.token'), 'utf8').trim();
+      const inbox = await call('GET', '/inbox', null, 800, undefined, token);
+      const target = inbox.setupDevices?.length === 1 && inbox.setupDevices[0];
+      if (!stopped && target?.phase === 'confirm' && /^[0-9]{6}$/.test(target.pairCode)) {
+        console.log(localize('Compare pairing code  ', '核对配对码  ') + target.pairCode);
+        clearInterval(poll);
+      }
+    } catch { /* Older services may have no owner token. */ }
+    finally { checking = false; }
+  }, 350);
   let result;
-  for (let attempt = 0; attempt < 40; attempt++) {
-    result = await call('POST', '/pair', {}, 250000);
-    if (result.error !== 'no-usb') break;
-    await new Promise(resolve => setTimeout(resolve, 500));
+  try {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      result = await call('POST', '/pair', {}, 250000);
+      if (result.error !== 'no-usb') break;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  } finally {
+    stopped = true;
+    clearInterval(poll);
   }
   if (result?.deviceId) {
     console.log(`${result.bluetoothPaired ? localize("Paired. Wait for Bluetooth before unplugging", '蓝牙配对完成，请等待蓝牙连接后拔线') : result.wifi?.ok ? localize("Wi-Fi synced. Wait for connection before unplugging", 'Wi-Fi 已同步，请等待 Wi-Fi 连接后拔线') : localize("USB paired", 'USB 配对完成')}：${result.deviceId}`);
@@ -1661,6 +1777,8 @@ async function pairDevice() {
   }
   const message = {
     'no-usb': localize("No handshake. Check the USB cable, firmware and serial permissions, then retry pair.", '未收到设备握手。请检查 USB 数据线、设备固件和本机串口权限，再运行 pair。'),
+    'mac-standby': localize('Select this Mac or Auto in the board settings.', '请在设备设置中选择本机或自动。'),
+    'mac-limit': localize('Four Macs are saved. Use Forget Mac on the board to free a slot.', '已保存 4 台电脑。请先在设备上移除一台。'),
     'multiple-usb': localize("Connect only the target board and retry pair.", '检测到多个设备。请只保留要配对的设备，再运行 pair。'),
     'approval-pending': localize("Resolve pending approvals before pairing.", '有待处理的审批。请结束后再配对。'),
     'device-disconnected': localize("Reconnect the device before pairing.", '设备已断开，请重新连接再配对。'),

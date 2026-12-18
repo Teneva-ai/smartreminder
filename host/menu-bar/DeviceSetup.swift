@@ -62,6 +62,7 @@ struct WirelessBoardStatus: Decodable {
               legacyUpgrade == "ready" || legacyUpgrade == "bluetooth", let fw, UpdateCheck.valid(fw) else { return false }
         return UpdateCheck.newer(FirmwareBoard.passport.version, than: fw)
     }
+    var macStandby: Bool? = nil
     let needsPairing: Bool?
     let batteryPercent: Int?
     let batteryPower: String?
@@ -77,7 +78,9 @@ struct WirelessBoardStatus: Decodable {
 
     func title(english: Bool, alias: String? = nil) -> String {
         var parts = [displayName(english: english, alias: alias)]
-        if needsPairing == true {
+        if macStandby == true {
+            parts.append(english ? "Select this Mac on the board" : "请在设备上选择本机")
+        } else if needsPairing == true {
             parts.append(english ? "USB · Pair again" : "USB · 需重新配对")
         } else {
             switch transport {
@@ -116,7 +119,7 @@ enum FirmwareBoard: String, CaseIterable {
     var version: String {
         let versions = Bundle.main.object(forInfoDictionaryKey: "AgentReminderFirmwareVersions") as? [String: String]
         // Standalone Swift tools and tests run without the menu's Info.plist.
-        return versions?[rawValue] ?? (self == .waveshare ? "0.3.41" : "0.3.55")
+        return versions?[rawValue] ?? (self == .waveshare ? "0.3.42" : "0.3.56")
     }
     var folder: String { self == .waveshare ? rawValue : "folotoy-ai-passport" }
     var files: [String] {
@@ -191,6 +194,11 @@ struct FirmwarePackage {
 
 struct SetupDevice: Decodable {
     var wifiOffer: String? = nil
+    var macCount: Int? = nil
+    var pairCode: String? = nil
+    var standby: Bool? = nil
+    var keyAttachment: String? = nil
+    var hubKeySaved: Bool? = nil
     let id: String
     let board: String
     let fw: String?
@@ -269,11 +277,14 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
     var deviceName: ((String) -> String?)?
     var onLegacyUpgrade: ((WirelessBoardStatus) -> Void)?
     var onBackup: ((String) -> Void)?
+    var onHubLogin: ((String, String) -> Void)?
     var onTest: ((String) async -> Bool)?
     private var testTask: Task<Void, Never>?
     private var testMessage: String?
     private var serviceIssue: String?
     private let testButton = NSButton()
+    private let loginButton = NSButton()
+    private var canSignIn = false
     var packageReady: ((FirmwareBoard) -> Bool)?
     var firmwareTarget: ((WirelessBoardStatus) -> String?)?
     private var pairedBoard: WirelessBoardStatus?
@@ -345,8 +356,20 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         testButton.title = text("发送测试通知", "Send test notification")
         testButton.action = #selector(testDevice)
         testButton.frame = NSRect(x: 200, y: 16, width: 186, height: 32)
-        for view in [heading, detail, picker, caption, primary, later, testButton] as [NSView] { panel.contentView?.addSubview(view) }
+        loginButton.title = text("从此设备登录 Teneva Hub…", "Sign in to Teneva Hub from this board…")
+        loginButton.bezelStyle = .inline
+        loginButton.target = self
+        loginButton.action = #selector(loginFromBoard)
+        loginButton.sizeToFit()
+        loginButton.setFrameOrigin(NSPoint(x: 24, y: 107))
+        for view in [heading, detail, picker, caption, primary, later, testButton, loginButton] as [NSView] { panel.contentView?.addSubview(view) }
         render()
+    }
+
+    @objc private func loginFromBoard() {
+        guard stage == .done, canSignIn, testTask == nil, let device = serialDevice,
+              device.hubKeySaved == true, let token = device.keyAttachment else { return }
+        onHubLogin?(device.id, token)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -404,8 +427,9 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
 
     func update(devices: [SetupDevice]?, count: Int, writing: Bool, offerBackup: Bool = false,
                 progress: String? = nil, now: Date = Date(), attachmentID: UInt64? = nil,
-                serviceIssue: String? = nil, board: WirelessBoardStatus? = nil) {
+                serviceIssue: String? = nil, board: WirelessBoardStatus? = nil, canSignIn: Bool = false) {
         self.serviceIssue = serviceIssue
+        self.canSignIn = canSignIn
         let changed = self.attachmentID != attachmentID
         if changed {
             detectedAt = nil
@@ -520,7 +544,15 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
             } else {
                 key = text("屏幕上的「同意」键", "the button marked Accept")
             }
-            message = text("核对设备上的电脑名称，按\(key)同意。换电脑配对会替换原配对。", "Check the Mac name and press \(key) to accept. Pairing to another Mac replaces the previous pairing.")
+            if let code = device?.pairCode {
+                title = text("核对配对码  ", "Compare code  ") + code
+                message = text("请核对设备上的六位码和电脑名称。相同才按\(key)同意。原电脑配对会保留。",
+                               "Check the code and Mac name on the board. Press \(key) only if both match. Previous Macs stay paired.")
+            } else if device?.macCount != nil {
+                message = text("请在设备上核对电脑名称和配对码。已有的电脑配对会保留。", "Compare the Mac name and code on the board. Existing pairings will be kept.")
+            } else {
+                message = text("核对设备上的电脑名称，按\(key)同意。换电脑配对会替换原配对。", "Check the Mac name and press \(key) to accept. Pairing to another Mac replaces the previous pairing.")
+            }
             if stage == .retry { action = .pair; button = text("重新配对", "Retry pairing") }
         case .syncing:
             title = text("已配对，正在同步 Wi-Fi", "Paired. Syncing Wi-Fi")
@@ -556,6 +588,17 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
             action = .finish
             button = text("完成", "Done")
         }
+        if stage == .waiting || stage == .retry {
+            if device?.standby == true {
+                title = text("已配对，等待切换", "Paired, waiting to switch")
+                message = text("先完成设备上的请求。在「设置 → 电脑」选择此电脑或自动，无需再次配对。", "Finish pending requests on the board. In Settings → Mac select this Mac or Auto. No need to pair again.")
+                action = nil
+            } else if device?.macCount == 4 {
+                title = text("已保存 4 台电脑", "Four Macs already paired")
+                message = text("在设备「设置 → 电脑」选择不用的电脑，选择「移除电脑」并确认，再重试配对。", "On the board, select an unused Mac in Settings → Mac. Choose Forget Mac and confirm, then retry pairing.")
+                action = nil
+            }
+        }
         let step = [.connecting, .unplugged, .multiple, .detecting].contains(stage) ? 0 :
             [.choose, .flashing, .restarting, .reconnect].contains(stage) ? 1 : 2
         steps[1].stringValue = step == 2 ? text("2   已检测到固件", "2   Firmware found") : text("2   安装固件", "2   Firmware")
@@ -569,6 +612,9 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         if caption.stringValue != hint { caption.stringValue = hint }
         picker.isHidden = stage != .choose && stage != .detecting
         picker.isEnabled = !downloading
+        loginButton.isHidden = stage != .done || !canSignIn || onHubLogin == nil ||
+            device?.hubKeySaved != true || device?.keyAttachment == nil
+        loginButton.isEnabled = testTask == nil
         testButton.isHidden = stage != .done || onTest == nil
         testButton.isEnabled = testTask == nil
         primary.frame = stage == .done ? NSRect(x: 390, y: 16, width: 98, height: 32)
