@@ -4,6 +4,10 @@
 
 Keep local use independent of account registration. Open the system browser for Cloudflare Turnstile and email delivery through Resend. Link the page to a commitment derived from the login credential, device token and approval choice. The browser receives none of these credentials. Enter a six-digit code in SmartReminder. Only after successful verification does the bell stage the new keys in Keychain and use the existing idempotent enrollment path. Preserve existing sign-ins, the separate new-Mac approval flow and all hardware pairing. Email does not grant sign-in or recovery.
 
+Derive the Keychain account name from the existing state directory and the marker filename. On macOS, standardizing the full path can produce a different name once the marker exists under `/private/tmp`. Keep the name used by existing installations so that staging, recovery and sign-out address one item.
+
+钥匙串账户名由已存在的状态目录和标记文件名组成。在 macOS 的 `/private/tmp` 下，直接标准化完整路径可能因标记文件是否存在而得到两个名称。沿用现有安装的名称，确保暂存、恢复和退出操作同一条记录。
+
 ## 2026-12-18 · Confirm a new Wi-Fi network on USB reconnect
 
 Connecting USB for power or maintenance should leave the current radio and saved networks alone. On a changed Mac network, show a single optional sync window for the verified board if it needs a Wi-Fi service link. Require Sync before transferring a new profile or requesting interactive Keychain access. Skip keeps the old profile. The next physical attachment can offer the network again. Preserve the existing explicit pairing and board-initiated sync paths.

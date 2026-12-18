@@ -128,9 +128,13 @@ private struct HubAccount: Codable {
     }
 
     private static func query(_ file: URL) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "ai.teneva.smartreminder.hub",
-         kSecAttrAccount as String: file.standardizedFileURL.path]
+        // Foundation can drop /private only once a path exists. The directory
+        // already exists on first save, while the account marker does not.
+        let account = file.deletingLastPathComponent().standardizedFileURL
+            .appendingPathComponent(file.lastPathComponent, isDirectory: false).path
+        return [kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "ai.teneva.smartreminder.hub",
+                kSecAttrAccount as String: account]
     }
 
     static func load(from file: URL) throws -> HubAccount? {

@@ -1,5 +1,19 @@
 
 // Appended to Main.swift by menu-bar.sh to exercise its private AppKit menu.
+extension HubAccount {
+    static func verifyMarkerIdentity(in directory: URL) throws {
+        let marker = directory.resolvingSymlinksInPath().appendingPathComponent("keychain-probe")
+        func account() -> String? { query(marker)[kSecAttrAccount as String] as? String }
+        precondition(!FileManager.default.fileExists(atPath: marker.path))
+        let firstSave = account()
+        try Data("pending".utf8).write(to: marker, options: .withoutOverwriting)
+        // An existing installation must still find the item created by earlier builds.
+        precondition(firstSave == marker.standardizedFileURL.path && account() == firstSave)
+        try FileManager.default.removeItem(at: marker)
+        precondition(account() == firstSave)
+    }
+}
+
 extension MenuBar {
     private func verifyWifiPolling(settings: String, check: String) {
         let gate = DispatchSemaphore(value: 0)
@@ -900,6 +914,7 @@ extension MenuBar {
             return
         }
         NSApplication.shared.setActivationPolicy(.prohibited)
+        try HubAccount.verifyMarkerIdentity(in: URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true))
         for language in ["zh", "en"] {
             let installation = Installation(node: CommandLine.arguments[1] + "/missing-node", python: nil, revision: nil,
                                             statePath: CommandLine.arguments[1], language: language)

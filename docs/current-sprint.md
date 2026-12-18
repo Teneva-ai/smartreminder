@@ -4,7 +4,11 @@
 
 The bell opens a browser page for email and Cloudflare Turnstile, accepts a six-digit code on the originating Mac and preserves the account-key workflow. HTTP 202 on an existing user's sign-in now enters the pending approval flow. The browser, native AppKit client and a loopback Hub completed an isolated registration with simulated provider responses. Incorrect codes and cancellation left no account. The Mac reloaded its test key from Keychain and checked the enrolled manager and approval preference. No firmware or radio behavior changed.
 
-The published 0.6.10 client cannot initiate this new verification flow. Coordinate the Hub change with a compatible client. Real provider delivery and verification, the release upgrade and the release checklist remain separate checks.
+In a second isolated run, Resend accepted one registration message. Outlook delivered it to Junk about nine seconds after the request. The code from that message completed registration on the initiating Mac. The Hub rejected replay and kept one account and one device after an enrollment retry. Existing login, approval for a second Mac and withdrawal worked. The test used a local Turnstile fixture. The Mac now uses a stable Keychain identifier when the account marker first appears under a temporary path.
+
+The published 0.6.10 client cannot initiate this new verification flow. Coordinate the Hub change with a compatible client. Check inbox placement, real Turnstile on the public registration page, the release upgrade and the release checklist before rollout.
+
+第二次隔离验收使用 Resend 发送了一封真实注册邮件。Outlook 在请求发出约 9 秒后将它投递至垃圾邮件。原 Mac 用邮件验证码完成注册，重复使用验证码被拒绝，重试注册后仍只有一个账户和一台设备。原设备登录、新电脑加入确认和撤回申请均通过。此次模拟了 Turnstile。Mac 在临时目录首次创建账户标记前后使用相同的钥匙串标识。正式版 0.6.10 尚不支持新注册流程。上线前需协调服务端与客户端版本，复核收件箱投递、正式域名的人机验证、升级及发布清单。
 
 ## SmartReminder 0.6.10 · Published build and documentation
 
