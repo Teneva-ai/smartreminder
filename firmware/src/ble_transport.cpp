@@ -18,6 +18,7 @@ constexpr unsigned queueDepth = 16;
 constexpr unsigned queueDepth = 32;
 #endif
 bool voiceMode;
+bool enabled = true;
 bool modemSleep;
 PassportBleTiming timing;
 esp_bd_addr_t peerAddress;
@@ -93,14 +94,14 @@ void startAdvertising() {
 }
 
 void advertise() {
-  if (!server || !paired || connection != noConnection) return;
+  if (!enabled || !server || !paired || connection != noConnection) return;
   advertisingStopped = false;
   timing.advertise(millis());
   startAdvertising();
 }
 
 void start() {
-  if (server) return;
+  if (server || !enabled) return;
   // Arduino's default controller config disables modem sleep. Initialize
   // before BLEDevice::init so btStart uses the configured controller.
   if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_IDLE) {
@@ -201,6 +202,7 @@ void ble_init(const String &id, BleMessage receive, void (*onDisconnect)()) {
   linkClosed = onDisconnect;
   Preferences prefs;
   if (prefs.begin("ar", true)) {
+    enabled = prefs.getBool("bt-enabled", true);
     paired = prefs.getBytesLength("ble-key") == sizeof(key) && prefs.getBytes("ble-key", key, sizeof(key)) == sizeof(key);
     prefs.end();
   }
@@ -234,7 +236,7 @@ void ble_poll() {
   unsigned budget = queueDepth;
   while (budget-- && xQueueReceive(events, &event, 0) == pdTRUE) {
     if (event.type == connected) {
-      if (connection != noConnection) { server->disconnect(event.connection); continue; }
+      if (!enabled || connection != noConnection) { server->disconnect(event.connection); continue; }
       reset();
       connection = event.connection;
       memcpy(peerAddress, event.bytes, sizeof(peerAddress));
@@ -256,6 +258,7 @@ void ble_poll() {
     }
   }
   if (queueOverflow.exchange(false)) disconnectLink();
+  if (!enabled) return;
   if (connection == noConnection) {
     // GAP stops asynchronously. A concurrent connection takes precedence.
     if (timing.slowDown(millis())) BLEDevice::stopAdvertising();
@@ -319,7 +322,26 @@ bool ble_copy_key(uint8_t (&out)[32]) {
 }
 bool ble_active() { return authenticated && !closing; }
 bool ble_modem_sleep() { return modemSleep; }
-bool ble_enabled() { return true; }
+bool ble_enabled() { return enabled; }
+
+bool ble_set_enabled(bool value) {
+  if (enabled == value) return true;
+  Preferences prefs;
+  if (!prefs.begin("ar", false)) return false;
+  const bool saved = prefs.putBool("bt-enabled", value) == sizeof(bool);
+  prefs.end();
+  if (!saved) return false;
+  enabled = value;
+  // Keep the USB proof and LAN encryption key usable with Bluetooth off.
+  if (!enabled && server) {
+    BLEDevice::stopAdvertising();
+    disconnectLink();
+  } else if (enabled && paired) {
+    if (server) advertise();
+    else start();
+  }
+  return true;
+}
 
 void ble_voice_mode(bool active) {
   if (active == voiceMode) return;

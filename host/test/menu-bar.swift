@@ -292,7 +292,38 @@ extension MenuBar {
         let hubTitle = "Teneva Hub · " + label("单机模式", "Local mode")
         let hubMenu = menu.item(withTitle: hubTitle)?.submenu
         precondition(hubMenu?.item(withTitle: label("注册账户…", "Register…")) != nil)
+        // Hold an account lookup while exercising the real local menu. A
+        // denied read is recoverable and never starts a second prompt on poll.
+        let keychainGate = DispatchSemaphore(value: 0)
+        restoreHub { _ in
+            precondition(!Thread.isMainThread)
+            precondition(keychainGate.wait(timeout: .now() + 5) == .success)
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecUserCanceled))
+        }
+        restoreHub { _ in fatalError("overlapping Keychain request") }
+        precondition(hubRestore == .loading && !hubBusy)
+        let loading = NSMenu()
+        addHubActions(to: loading)
+        precondition(loading.items.isEmpty)
+        precondition(menu.item(withTitle: label("帮助…", "Help…"))?.isEnabled == true)
+        func waitForAccount() {
+            let end = Date().addingTimeInterval(5)
+            while hubRestore == .loading && Date() < end {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            }
+            precondition(hubRestore != .loading)
+        }
+        keychainGate.signal()
+        waitForAccount()
+        let denied = NSMenu()
+        addHubActions(to: denied)
+        precondition(hubAccount == nil && hubRestore == .unavailable && denied.numberOfItems == 1)
+        precondition(denied.items[0].title == label("重新读取账户…", "Retry account access…"))
         let account = HubAccount(key: HubAccount.secret(), deviceToken: HubAccount.secret(), pending: nil)
+        restoreHub { _ in account }
+        waitForAccount()
+        precondition(hubRestore == .idle && hubAccount?.deviceToken == account.deviceToken)
+        hubAccount = nil
         let registration = try account.request("register")
         precondition(registration.url?.absoluteString == "https://hub.teneva.ai/v1/register")
         let login = try account.request("login")
@@ -460,6 +491,21 @@ extension MenuBar {
         }
         let wifi = WifiSettingsController(endpoint: installation.endpoint, tokenFile: installation.configFile,
                                          helper: installation.host, language: installation.language)
+        for name in ["--wifi-allow-keychain", "--wifi-current-only", "--wifi-ssid", "--wifi-radio",
+                     "--wifi-target", "--unregister-login", "--wifi-credentials", "--wifi-prefer-current"] {
+            let request = ["--wifi-form-profile", "--wifi-target", name]
+            let silent = wifiProbeOptions(request)
+            precondition(silent.flags == ["--wifi-form-profile"] && silent.target == name)
+            let visible = wifiProbeOptions(request + ["--wifi-allow-keychain", "--wifi-current-only"])
+            precondition(visible.flags == ["--wifi-form-profile", "--wifi-allow-keychain", "--wifi-current-only"])
+            precondition(visible.target == name)
+        }
+        precondition(matchesCurrentWifi("Home", current: "Home", compatible: true))
+        precondition(!matchesCurrentWifi("Home", current: "Home", compatible: false))
+        precondition(!matchesCurrentWifi("Home-2.4G", current: "Home-5G", compatible: true))
+        precondition(!matchesCurrentWifi("Home", current: "home", compatible: true))
+        precondition(!matchesCurrentWifi("Café", current: "Cafe\u{301}", compatible: true))
+        precondition(!matchesCurrentWifi(nil, current: "", compatible: true))
         wifi.verifyCompletion()
         wifi.deviceName = deviceNames.name(for:)
         wifi.selectDevice(waveID, optionalBackup: false, manualPairing: false)

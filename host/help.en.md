@@ -1,4 +1,4 @@
-# SmartReminder 0.6.8 · AI Passport 0.3.53 · Waveshare 0.3.38
+# SmartReminder 0.6.9 · AI Passport 0.3.54 · Waveshare 0.3.40
 
 ## 01 · First install and local use
 
@@ -20,9 +20,16 @@ Choose Unpair… on a device row in the bell, check the ID and confirm. This wor
 
 Bluetooth LE takes priority. Once connected, a board with its own power can be unplugged. Allow Bluetooth when prompted. If you declined, open System Settings → Privacy & Security → Bluetooth. Check the Bluetooth switch and battery.
 
-Wi-Fi is optional. Connect USB, open Backup Wi-Fi settings for the right board and choose a 2.4 GHz network. Reading network names needs Location permission. Enter passwords only in the setup window. Verify the server certificate on an enterprise network.
+Wi-Fi is optional. Pairing tries to sync once. Connect via paired Bluetooth or USB, open Backup Wi-Fi settings for the right board and choose a 2.4 GHz network. Reading network names needs Location permission. Enter passwords only in the setup window. Verify the server certificate on an enterprise network.
 
-After about eight seconds without Bluetooth, the board tries saved Wi-Fi. If both fail, reconnect paired USB. A live firmware check requires a connected device. Sync again after a network or certificate change.
+**On the board**, open Settings and press Next six times from Volume. Use the middle key or tap the matching Waveshare control. These controls require AI Passport 0.3.54 or Waveshare 0.3.40 and SmartReminder 0.6.9 or later.
+
+- **Wi-Fi** switches On or Off independently of Bluetooth and USB. On reconnects to the saved 2.4 GHz network. Off keeps the saved settings. Previous Auto and Always settings both become On. Keeping both radios on can shorten battery life.
+- **Wi-Fi sync** copies the Mac’s network settings over paired Bluetooth or USB, even with Wi-Fi off. On 5 or 6 GHz, the Mac checks for a compatible 2.4 GHz network with the exact same name. If you see Check Mac, review the preselected network or pick another 2.4 GHz network. When you request sync on the board, macOS may ask once to autofill the current personal network’s password from Keychain. If you decline or no password is available, enter it in the Mac window. Saved confirms storage. Update Mac means the service needs updating.
+- **Status** shows the Wi-Fi connection. With Wi-Fi on and a saved network, press **Retry** while disconnected to reconnect immediately. When connected, the middle button is hidden. If you see Sync first, choose Wi-Fi sync.
+- **Bluetooth** toggles independently. Both switches survive a restart. With both off, use paired USB or turn a radio back on. Notifications and replies still go through the paired Mac.
+
+If both wireless links fail, reconnect paired USB. A live firmware check requires a connected device. Sync again after a network or certificate change.
 
 ## 04 · Agent integrations, approvals and missing notifications
 
@@ -44,7 +51,7 @@ With automatic review, Codex decides first. Only a supported request that still 
 
 ## 05 · Controls and notification history on both boards
 
-On AI Passport 0.3.53 and Waveshare 0.3.38, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
+On AI Passport 0.3.54 and Waveshare 0.3.40, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
 
 Battery status appears to the right of the computer name. A green bolt on Waveshare means charging. Passport shows a USB icon when connected to a USB host and “--%” when the battery reading is unavailable.
 
@@ -76,7 +83,7 @@ Before upgrading, note the change from 0.3.34 and 0.3.35. The middle button now 
 
 ## 08 · Service updates and device firmware
 
-Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.8-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
+Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.9-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
 
 With the installer on disk, run bash install.sh --check-env to check prerequisites without installing. If a download fails, check the exact domain shown in the alert or terminal, including any GitHub download host, then retry. A checksum failure requires a fresh verified download. Old GitHub updaters and the signed updates.teneva.ai feed use different hosts.
 
@@ -96,6 +103,8 @@ The bell checks updates.teneva.ai first and tries smartreminder-updates.pages.de
 Local use requires no sign-in. To sync Macs, register through Teneva Hub and save your account key. Sign in on other Macs using that key. If join approval is enabled, open Teneva Hub → Review join request on a signed-in Mac. Compare the codes before allowing access. Later keeps the request pending for the rest of its ten-minute lifetime. Keep keys out of chat and logs.
 
 The bell and service automatically use a shorter local address when the data folder path is long. Keep your data folder and account in place. If the local session still fails, check your Mac user’s permissions on the data and temporary folders and restart SmartReminder.
+
+A Keychain prompt for an existing Hub account can remain open while you use local notifications, approvals and device settings. If access fails, choose **Teneva Hub → Retry account access**. The existing account is preserved.
 
 The Mac installer includes tsnet in smart-mesh. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open Teneva Hub for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to hub.teneva.ai. If the component is missing or damaged, reinstall SmartReminder from a complete package.
 

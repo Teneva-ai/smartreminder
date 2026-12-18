@@ -20,7 +20,7 @@ test('fresh same-network discovery keeps authenticated Wi-Fi up without promptin
   assert.deepEqual(await setup.sync(usb, paired), { ok: true, unchanged: true });
   assert.equal(prompts, 0);
   assert.deepEqual(writes, []);
-  await setup.sync(usb, paired, true); // manual retry
+  await setup.sync(usb, paired, 'retry'); // manual retry
   connected = false;
   await setup.sync(link(), paired);
   connected = true; ssid = 'Other24';
@@ -84,11 +84,11 @@ test('manual pairing retries a finished attempt but does not duplicate an active
     send: async () => ({ ok: true }), saved: () => {}, needsInput: () => {} });
   const usb = link();
   const first = setup.sync(usb, device);
-  const active = setup.sync(usb, device, true);
+  const active = setup.sync(usb, device, 'retry');
   assert.equal(reads, 1);
   finish({ phase: 'ready', config });
   await Promise.all([first, active]);
-  const retry = setup.sync(usb, device, true);
+  const retry = setup.sync(usb, device, 'retry');
   assert.equal(reads, 2);
   finish({ phase: 'ready', config }); await retry;
 });
@@ -118,13 +118,67 @@ test('manual Passport pairing rechecks a missing backup without a second Keychai
     send: async (_usb, value) => { writes.push(value.ssid); return { ok: true }; } });
   assert.equal((await setup.sync(usb, device)).error, 'credentials-required');
   await setup.sync(usb, device);
-  assert.equal((await setup.sync(usb, device, true)).error, 'credentials-required');
+  assert.equal((await setup.sync(usb, device, 'retry')).error, 'credentials-required');
   assert.deepEqual(notices, ['credentials-required', 'credentials-required']);
   assert.equal(prompts, 0);
   ready = true;
-  assert.equal((await setup.sync(usb, device, true)).ok, true);
+  assert.equal((await setup.sync(usb, device, 'retry')).ok, true);
   const paired = { ...device, wifiSetup: setupMetadata(config) };
-  assert.equal((await setup.sync(usb, paired, true)).unchanged, true);
+  assert.equal((await setup.sync(usb, paired, 'retry')).unchanged, true);
   assert.deepEqual(writes, [config.ssid]);
   assert.equal(reads, 4);
+});
+
+test('explicit sync refreshes a saved network even with active BLE and never prompts in the background', async () => {
+  const paired = { ...device, wifiSetup: setupMetadata(config) };
+  const writes = [];
+  const setup = createUsbSetup({
+    prepare: async (id, options) => {
+      assert.equal(options.silent, true);
+      return options.alreadyConnected() ? { phase: 'already-connected' } : { phase: 'ready', config };
+    },
+    connected: () => true, saved() {}, needsInput: () => assert.fail(),
+    send: async link => { writes.push(link.kind); return { ok: true }; }
+  });
+  const ble = { ...link(), kind: 'ble', pairedDeviceId: device.id, verifiedKey: device.key,
+    info: { id: device.id, ble: 1, wifi: 1, wifiSync: 1 } };
+  for (const rejected of [{ ...ble, verifiedKey: undefined }, { ...ble, verifiedKey: 'b'.repeat(64) },
+    { ...ble, info: { ...ble.info, wifiSync: undefined } }, { ...ble, kind: 'wifi' }]) {
+    assert.equal((await setup.sync(rejected, paired, 'board')).ok, false);
+  }
+  const usb = link();
+  usb.info.ble = 1;
+  assert.equal((await setup.sync(usb, paired)).unchanged, true);
+  for (const target of [usb, ble]) assert.equal((await setup.sync(target, paired, 'board')).ok, true);
+  assert.deepEqual(writes, ['usb', 'ble']);
+});
+
+test('pairing and board requests use a verified dual-band match without opening a background Keychain prompt', async () => {
+  const sent = [], notices = [];
+  let prompts = 0, available = true;
+  const profiles = createSetupProfiles(async options => {
+    assert.equal(options.allowKeychain, undefined);
+    if (!options.preferCurrent) return { phase: 'choose-network' };
+    return { ...config, currentSSID: config.ssid, currentChannel: 36,
+      security: 'personal', passwordKnown: available };
+  }, async () => { prompts++; return config; });
+  const setup = createUsbSetup({ prepare: profiles.prepare,
+    send: async (target, credentials) => {
+      assert.deepEqual(credentials, config); sent.push(target.kind); return { ok: true };
+    }, saved() {}, needsInput: (_, reason) => notices.push(reason) });
+  const usb = link();
+  usb.info.ble = 1;
+  const ble = { ...link(), kind: 'ble', pairedDeviceId: device.id, verifiedKey: device.key,
+    info: { id: device.id, ble: 1, wifi: 1, wifiSync: 1 } };
+  assert.equal((await setup.sync(usb, device)).error, 'choose-network');
+  assert.equal((await setup.sync(usb, device, 'pair')).ok, true);
+  profiles.clear(device.id);
+  assert.equal((await setup.sync(usb, device, 'board')).ok, true);
+  assert.equal((await setup.sync(ble, device, 'board')).ok, true);
+  profiles.clear(device.id);
+  available = false;
+  assert.equal((await setup.sync(ble, device, 'board')).error, 'credentials-required');
+  assert.deepEqual(sent, ['usb', 'usb', 'ble']);
+  assert.deepEqual(notices, ['choose-network', 'credentials-required']);
+  assert.equal(prompts, 0);
 });

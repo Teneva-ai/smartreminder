@@ -1,3 +1,4 @@
+#include "board_tailnet.h"
 // AgentReminder firmware: USB CDC, BLE, and optional Wi-Fi transport for the same cards.
 #include "ui_language.h"
 #include <Arduino.h>
@@ -24,10 +25,14 @@ extern "C" esp_err_t __wrap_nvs_flash_init(void) {
 #include "passport_history.h"
 #ifdef AGENTREMINDER_PASSPORT
 static constexpr size_t usbRxBuffer = 4096;
-static constexpr char fwVersion[] = "0.3.53";
+static constexpr char fwVersion[] = "0.3.54";
 #else
 static constexpr size_t usbRxBuffer = 16384;
-static constexpr char fwVersion[] = "0.3.38";
+#ifdef SR_MICROLINK
+static constexpr char fwVersion[] = "0.3.39";
+#else
+static constexpr char fwVersion[] = "0.3.40";
+#endif
 #endif
 
 static uint8_t historyLinks, sessionLinks;
@@ -38,8 +43,26 @@ static String usbBuf;
 static String pairingId, pairingKey;
 static uint32_t pairingAt, lastUsbPacket;
 static bool usbActive;
+static uint8_t wifiSyncLinks, syncChannel;
+static uint32_t syncId, syncStarted;
+enum class SyncState { idle, pair, pending, saved, retry, checkMac, offline, upgrade };
+static SyncState syncState;
 static uint8_t dismissalLinks;
 static std::vector<String> pendingDismissals;
+
+const char *wifiSyncText() {
+  if (syncState == SyncState::pending && millis() - syncStarted >= 45000) syncState = SyncState::retry;
+  switch (syncState) {
+    case SyncState::pair: return uiText("Pair first", "先配对");
+    case SyncState::pending: return uiText("Syncing", "同步中");
+    case SyncState::saved: return uiText("Saved", "已保存");
+    case SyncState::retry: return uiText("Try again", "请重试");
+    case SyncState::checkMac: return uiText("Check Mac", "查看电脑");
+    case SyncState::offline: return uiText("USB / BT", "USB/蓝牙");
+    case SyncState::upgrade: return uiText("Update Mac", "升级服务");
+    default: return wifi_configured() ? uiText("Saved", "已保存") : uiText("From Mac", "从电脑");
+  }
+}
 
 static String deviceId() {
   uint64_t mac = ESP.getEfuseMac();
@@ -52,6 +75,22 @@ static void sendOn(uint8_t ch, JsonDocument &doc) {
   if ((ch & CH_USB)) Serial.print(s);
   if (ch & CH_BLE) ble_send(s);
   if (ch & CH_WIFI) wifi_send(s);
+}
+
+void requestWifiSync() {
+  if (syncState == SyncState::pending && millis() - syncStarted < 45000) return;
+  if (!ble_paired()) { syncState = SyncState::pair; return; }
+  if (!ble_active() && !usbActive) { syncState = SyncState::offline; return; }
+  if (ble_active() && (wifiSyncLinks & CH_BLE)) syncChannel = CH_BLE;
+  else if (usbActive && (wifiSyncLinks & CH_USB)) syncChannel = CH_USB;
+  else { syncState = SyncState::upgrade; return; }
+  syncState = SyncState::pending;
+  syncStarted = millis();
+  syncId = esp_random() | 1u;
+  JsonDocument msg;
+  msg["t"] = "wifi-sync";
+  msg["id"] = syncId;
+  sendOn(syncChannel, msg);
 }
 
 void voiceTransport(uint8_t channel, bool active, bool abort) {
@@ -97,6 +136,9 @@ static void sendDismissals(uint8_t channels) {
 }
 
 void sendNotificationRead(uint8_t channel, const String &id) {
+#ifdef SR_MICROLINK
+  if (channel & CH_TAILNET) BoardTailnet::read(id);
+#endif
   if (!(historyLinks & channel) || id.length() != 36) return;
   JsonDocument doc;
   doc["t"] = "read";
@@ -119,6 +161,9 @@ void sendDecision(const Item &it, const char *decision) {
       const bool saved = ble_save_key(pairingKey.c_str());
       d["ble_paired"] = saved;
       if (saved) {
+#ifdef SR_MICROLINK
+        BoardTailnet::unpair();
+#endif
         wifi_pairing_changed();
         String challenge = pairingId;
         challenge.replace("-", "");
@@ -137,6 +182,12 @@ static void handle(const String &line, uint8_t ch) {
   const char *t = m["t"] | "";
   if (ch == CH_USB) { lastUsbPacket = millis(); usbActive = true; }
 
+#ifdef SR_MICROLINK
+  if ((ch == CH_USB || (ch == CH_BLE && ble_active()) || ch == CH_WIFI) && !strcmp(t, "tailnet-config")) {
+    BoardTailnet::configure(m.as<JsonObjectConst>());
+    return;
+  }
+#endif
   if (ch == CH_USB && !strcmp(t, "voice-ready")) {
     ui_restore_voice(ch, m["id"] | "");
     return;
@@ -147,6 +198,8 @@ static void handle(const String &line, uint8_t ch) {
     return;
   }
   if (!strcmp(t, "hello")) {
+    wifiSyncLinks &= ~ch;
+    if (ch != CH_WIFI && (m["wifiSync"] | 0) == 1) wifiSyncLinks |= ch;
     ui_set_connected_host(ch, m["host"] | "");
     if (m["notificationDismissals"] | false) dismissalLinks |= ch;
     else dismissalLinks &= ~ch;
@@ -174,6 +227,9 @@ static void handle(const String &line, uint8_t ch) {
     else historyLinks &= ~ch;
     if (ch == CH_USB) {
       r["usbPairVersion"] = 1;
+#ifdef SR_MICROLINK
+      BoardTailnet::hello(r);
+#endif
       if (ui_voice_offline(ch)) r["voiceRefresh"] = true;
       const char *nonce = m["pairNonce"] | "";
       if (strlen(nonce) == 32 && strspn(nonce, "0123456789abcdef") == 32) {
@@ -184,6 +240,7 @@ static void handle(const String &line, uint8_t ch) {
     r["soundLevel"] = soundLevelName(notification_sound_level());
     r["bleModemSleep"] = ble_modem_sleep();
     r["wifi"] = 1; r["wifiEnterprise"] = true; r["bluetooth_enabled"] = ble_enabled();
+    if (ch != CH_WIFI) r["wifiSync"] = 1;
     if (ui_battery_percent() >= 0) r["batteryPercent"] = ui_battery_percent();
     if (const char *power = ui_battery_power()) r["batteryPower"] = power;
     wifi_status(r["wifiStatus"].to<JsonObject>());
@@ -193,6 +250,7 @@ static void handle(const String &line, uint8_t ch) {
     sendDismissals(dismissalLinks & ch);
   } else if (!strcmp(t, "ping")) {
     JsonDocument r; r["t"] = "pong"; r["ts"] = m["ts"];
+    r["bluetooth_enabled"] = ble_enabled();
     wifi_set_time((m["ts"] | uint64_t(0)) / 1000ULL);
     if (ui_battery_percent() >= 0) r["batteryPercent"] = ui_battery_percent();
     if (const char *power = ui_battery_power()) r["batteryPower"] = power;
@@ -267,10 +325,16 @@ static void handle(const String &line, uint8_t ch) {
       clearPairing();
     }
     ui_remove(id);
-  } else if (!strcmp(t, "wifi") && ch == CH_USB) {
+  } else if (!strcmp(t, "wifi-sync-result") && syncState == SyncState::pending &&
+             ch == syncChannel && (m["id"] | 0u) == syncId) {
+    const char *status = m["status"] | "";
+    syncState = !strcmp(status, "saved") ? SyncState::saved :
+                !strcmp(status, "check-mac") ? SyncState::checkMac : SyncState::retry;
+  } else if (!strcmp(t, "wifi") && (ch == CH_USB || (ch == CH_BLE && ble_active()))) {
     const bool saved = wifi_configure(m.as<JsonObjectConst>());
     JsonDocument r; r["t"] = "wifi-result"; r["id"] = m["id"]; r["ok"] = saved;
-    sendOn(CH_USB, r);
+    syncState = saved ? SyncState::saved : SyncState::checkMac;
+    sendOn(ch, r);
   }
 }
 
@@ -283,6 +347,8 @@ static void pump(Stream &s, String &buf, uint8_t ch) {
 }
 
 static void disconnected(uint8_t channel) {
+  wifiSyncLinks &= ~channel;
+  if (syncState == SyncState::pending && syncChannel == channel) syncState = SyncState::retry;
   dismissalLinks &= ~channel;
   historyLinks &= ~channel;
   sessionLinks &= ~channel;
@@ -299,6 +365,9 @@ void setup() {
   ble_init(deviceId(), [](const String &line) { handle(line, CH_BLE); }, [] {
     disconnected(CH_BLE);
   });
+#ifdef SR_MICROLINK
+  BoardTailnet::init(deviceId());
+#endif
   wifi_init(deviceId(), [](const String &line) { handle(line, CH_WIFI); }, [] {
     disconnected(CH_WIFI);
   });
@@ -318,6 +387,9 @@ void loop() {
   if (pairingId.length() && millis() - pairingAt >= 60000UL) clearPairing();
   ble_poll();
   wifi_poll();
+#ifdef SR_MICROLINK
+  BoardTailnet::poll([](const String &line) { handle(line, CH_TAILNET); });
+#endif
 
   ui_loop();
   delay(5);

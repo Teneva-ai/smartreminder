@@ -8,8 +8,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { Session } = require('./bluetooth');
 
-const run = (file, args) => new Promise((resolve, reject) => {
-  execFile(file, args, { encoding: 'utf8', timeout: args.includes('--wifi-credentials') || args.includes('--wifi-allow-keychain') ? 120000 : 30000, killSignal: 'SIGKILL', maxBuffer: 65536 }, (error, stdout) => {
+const run = (file, args, interactive = false) => new Promise((resolve, reject) => {
+  execFile(file, args, { encoding: 'utf8', timeout: interactive ? 120000 : 30000, killSignal: 'SIGKILL', maxBuffer: 65536 }, (error, stdout) => {
     if (error) reject(new Error(error.killed || error.signal === 'SIGKILL' ? 'wifi-read-timeout' : 'wifi-information-unavailable'));
     else resolve(stdout.replace(/\r?\n$/, ''));
   });
@@ -62,7 +62,7 @@ async function currentCredentials(execute = run, platform = process.platform, pr
     if (probe.enterprise) {
       if (options.ssid !== undefined && !boundedText(options.ssid, 1, 32)) throw new Error('invalid-wifi-ssid');
       const args = ['--wifi-credentials', ...(options.ssid ? ['--wifi-target', options.ssid] : [])];
-      const result = JSON.parse(await execute(probe.path, args));
+      const result = JSON.parse(await execute(probe.path, args, true));
       if (result.error) throw new Error(/^wifi-[a-z-]{1,80}$/.test(result.error) ? result.error : 'wifi-information-unavailable');
       if (!validCredentials(result)) throw new Error('invalid-wifi-credentials');
       return wireCredentials(result);
@@ -88,10 +88,19 @@ async function currentCredentials(execute = run, platform = process.platform, pr
   return credentials;
 }
 
+function verifiedBle(link) {
+  return link.kind === 'ble' && link.ready && !link.closed && link.info?.wifiSync === 1 &&
+    !!link.verifiedKey && !!link.pairedDeviceId && link.info.id === link.pairedDeviceId;
+}
+
+function pairedBle(link, device) {
+  return verifiedBle(link) && link.pairedDeviceId === device?.id && link.verifiedKey === device.key;
+}
+
 function provision(link, credentials, timeout = 12000) {
   if (link.info?.usbPairVerified === false) return Promise.resolve({ ok: false, error: 'pair-first' });
   if (!validCredentials(credentials)) return Promise.resolve({ ok: false, error: 'invalid-wifi-credentials' });
-  if (link.kind !== 'usb' || link.closed || !link.ready || link.info.wifi !== 1) {
+  if ((link.kind !== 'usb' && !verifiedBle(link)) || link.closed || !link.ready || link.info.wifi !== 1) {
     return Promise.resolve({ ok: false, error: 'wifi-requires-compatible-usb' });
   }
   if (credentials.auth === 'wpa2-enterprise' && link.info.wifiEnterprise !== true) return Promise.resolve({ ok: false, error: 'wifi-firmware-update-required' });
@@ -117,10 +126,18 @@ function startPairedWifi(hub, Link, log, connectSocket = options => net.connect(
   const connections = new Map();
   function tick() {
     const paired = hub.wirelessPairings();
-    // Stop dialing a sleeping backup radio. A dropped BLE session is
-    // detected on the next tick, even without a USB connection.
-    const sleeping = new Set(hub.readyLinks().filter(link => link.kind === 'ble')
-      .map(link => link.pairedDeviceId));
+    // Older firmware puts Wi-Fi to sleep on BLE authentication. New
+    // firmware reports the independent switch over either paired link.
+    // readyLinks still selects a single delivery path for each board.
+    const sleeping = new Set();
+    for (const link of hub.connectedLinks()) {
+      const { id, wifiStatus, wifiSync } = link.info || {};
+      if (link.kind === 'ble' && link.pairedDeviceId === id) {
+        if (wifiSync !== 1 || wifiStatus?.enabled === false) sleeping.add(id);
+      } else if (link.kind === 'usb' && link.info?.usbPairVerified && wifiStatus?.enabled === false) {
+        sleeping.add(id);
+      }
+    }
     const preferred = device => {
       const usb = hub.connectedLinks().find(link => link.kind === 'usb' && link.info.id === device.id && net.isIPv4(link.info.ip || ''));
       return usb?.info.ip || device.wifiAddress || connections.get(device.id)?.target || device.wifiHost;
@@ -205,7 +222,7 @@ function startPairedWifi(hub, Link, log, connectSocket = options => net.connect(
   return { tick, stop() { clearInterval(interval); for (const active of connections.values()) active.stop(); connections.clear(); } };
 }
 
-module.exports = { currentCredentials, validCredentials, provision, startPairedWifi };
+module.exports = { pairedBle, currentCredentials, validCredentials, provision, startPairedWifi };
 
 function setupMetadata(config) {
   if (!validCredentials(config)) return null;
@@ -264,9 +281,12 @@ function setupProfile(native = {}, stored = {}, cached = {}) {
 
 async function readSetupProfile(options = {}, execute = run, probe = networkProbe()) {
   if (!probe?.enterprise) return { phase: 'read-failed', ssid: options.ssid || '' };
+  const interactive = options.allowKeychain === true && !!options.ssid;
   const result = JSON.parse(await execute(probe.path, ['--wifi-form-profile',
+    ...(options.preferCurrent && !options.ssid ? ['--wifi-prefer-current'] : []),
+    ...(options.currentOnly ? ['--wifi-current-only'] : []),
     ...(options.ssid ? ['--wifi-target', options.ssid] : []),
-    ...(options.allowKeychain && options.ssid ? ['--wifi-allow-keychain'] : [])]));
+    ...(interactive ? ['--wifi-allow-keychain'] : [])], interactive));
   return result;
 }
 
@@ -285,17 +305,29 @@ function createSetupProfiles(read = readSetupProfile, authorize = currentCredent
     const cached = profiles.get(id)?.config || {};
     // Empty target means follow the current Mac network, never the last saved network.
     const ssid = options.ssid || '';
-    if (ssid && !options.refresh && cached.ssid === ssid && cached.pass !== '' && validCredentials(cached)) return setupProfile({}, { ...stored, ssid }, cached);
+    if (ssid && !options.currentOnly && !options.refresh && cached.ssid === ssid && cached.pass !== '' && validCredentials(cached)) return setupProfile({}, { ...stored, ssid }, cached);
     const allowKeychain = options.allowKeychain === true && !!ssid && !options.fresh;
-    const key = id + '\0' + ssid + (allowKeychain ? '\0keychain' : '') + (options.fresh ? '\0' + crypto.randomUUID() : '');
+    const currentOnly = allowKeychain && options.currentOnly === true;
+    const key = id + '\0' + ssid + (allowKeychain ? '\0keychain' : '') +
+      (currentOnly ? '\0current' : '') + (options.fresh ? '\0' + crypto.randomUUID() : '');
     if (pending.has(key)) return pending.get(key);
     const task = (async () => {
       let native;
-      try { native = await read(allowKeychain ? { ssid, allowKeychain } : { ssid }); }
+      // Follow the Mac across bands during pairing, explicit sync or a visible form.
+      // A routine attachment must never switch the board to another band.
+      const lookup = { ssid };
+      if (!ssid && (!options.fresh || options.preferCurrent)) lookup.preferCurrent = true;
+      if (currentOnly) lookup.currentOnly = true;
+      if (allowKeychain) lookup.allowKeychain = true;
+      try { native = await read(lookup); }
       catch (error) { native = { ssid, phase: error.message === 'wifi-read-timeout' ? 'read-timeout' : 'read-failed' }; }
+      if (currentOnly && (native.currentSSID !== ssid || native.ssid !== ssid || native.security !== 'personal')) {
+        // Do not reuse any loaded secrets if association changed during consent.
+        return setupProfile({ phase: 'choose-network' });
+      }
       if (ssid && native.ssid && native.ssid !== ssid) native = { ssid, phase: 'network-not-found' };
       const selectedSSID = native.ssid || ssid;
-      // Writing credentials resets the board's radio, even if they are unchanged.
+      // Older firmware resets its radio even for unchanged credentials.
       // Only a fresh association check and a live authenticated link can skip it.
       if (options.fresh && selectedSSID && selectedSSID === native.currentSSID &&
           selectedSSID === stored.ssid && options.alreadyConnected?.()) {
@@ -340,17 +372,20 @@ Object.assign(module.exports, { setupMetadata, setupProfile, createSetupProfiles
 // a cancelled/failed attempt does not nag every daemon tick.
 function createUsbSetup({ prepare, send = provision, saved, needsInput, current = () => true, connected = () => false }) {
   const attempts = new WeakMap(), finished = new WeakSet();
-  function sync(link, device, retry = false) {
+  function sync(link, device, source = 'attach') {
+    const retry = source !== 'attach';
+    const explicit = source === 'pair' || source === 'board';
     if (link.info?.usbPairVerified === false) return Promise.resolve({ ok: false, error: 'pair-first' });
     if (retry && finished.has(link)) { attempts.delete(link); finished.delete(link); }
     if (attempts.has(link)) return attempts.get(link);
-    if (link.kind !== 'usb' || link.closed || !link.ready || link.info.wifi !== 1 || !device?.key) {
+    if ((link.kind !== 'usb' && !pairedBle(link, device)) || link.closed || !link.ready || link.info.wifi !== 1 || !device?.key) {
       return Promise.resolve({ ok: false, error: 'paired-usb-required' });
     }
     const task = (async () => {
       try {
-        const result = await prepare(device.id, { refresh: true, fresh: true, silent: link.info.ble === 1,
-          alreadyConnected: () => (!retry || link.info.ble === 1) && connected(device.id) }, device.wifiSetup || {});
+        const result = await prepare(device.id, { refresh: true, fresh: true, preferCurrent: explicit,
+          silent: source === 'board' || link.info.ble === 1,
+          alreadyConnected: () => !explicit && (!retry || link.info.ble === 1) && connected(device.id) }, device.wifiSetup || {});
         if (link.closed || !current(link, device)) return { ok: false, error: 'device-disconnected' };
         if (result.phase === 'already-connected') return { ok: true, unchanged: true };
         if (result.phase !== 'ready' || !validCredentials(result.config)) {

@@ -1,6 +1,9 @@
+#include "board_tailnet.h"
 // LVGL UI: approval card with 拒绝 / 同意 / 回电脑, otherwise a list of recent notifications.
 #include "ui_language.h"
 #include "ui.h"
+#include "wifi_transport.h"
+#include "ble_transport.h"
 #include "notification_sound.h"
 #include "note_view.h"
 #include "voice_controls.h"
@@ -30,7 +33,8 @@ static constexpr int passportPortraitCueSpan = 90;
 static constexpr int passportLandscapeCueSpan = 80;
 #else
 static constexpr bool compactScreen = false;
-static constexpr int stripRows = 32;
+// Leave internal DMA-capable memory available for Wi-Fi plus BLE.
+static constexpr int stripRows = 16;
 static constexpr int passportScreenPadding = WaveInput::padding;
 static constexpr int passportCueDepth = WaveInput::depth;
 static constexpr int passportPortraitCueSpan = WaveInput::span;
@@ -443,7 +447,11 @@ static void menuCues(PassportMenu menu) {
       control.action == A::deny ? 0x873329 :
       control.action == A::allow ? 0x216343 :
       control.action == A::detail || control.action == A::notifications ? 0x365578 : 0x363636;
-    keyCue(key, control.caption, color, control.action != A::none,
+    const char *caption = control.action == A::adjust
+      ? settingActionText(selectedSetting, selectedSetting == PassportSetting::wifiJoin && wifi_can_retry())
+      : control.caption;
+    if (!*caption) continue;
+    keyCue(key, caption, color, control.action != A::none,
                    control.action == A::notifications ? unreadCount(notes) : 0);
   }
 }
@@ -471,13 +479,29 @@ static String settingValue(PassportSetting item) {
     case PassportSetting::details: return showDetails ? uiText("On", "开启") : uiText("Off", "关闭");
     case PassportSetting::screenTimeout: return String(unsigned(screenTimeout)) + uiText(" s", " 秒");
     case PassportSetting::language: return uiText("English", "中文");
+    case PassportSetting::wifiMode: return wifi_policy() == WifiPolicy::off ? uiText("Off", "关闭") :
+      uiText("On", "开启");
+    case PassportSetting::wifiSync: return wifiSyncText();
+    case PassportSetting::wifiJoin: return wifi_state_text();
+    case PassportSetting::bluetooth: return ble_enabled() ? uiText("On", "开启") : uiText("Off", "关闭");
     case PassportSetting::count: break;
   }
   return "";
 }
 
+// Keep the Wi-Fi association separate from the optional private link.
+// The other radio rows retain the local IP address.
+static String networkTitle() {
+#ifdef SR_MICROLINK
+  const char *status = BoardTailnet::status();
+  if (status && wifi_ip().length()) return status;
+#endif
+  return wifi_ip();
+}
+
 static void buildSettings() {
-  const char *const names[] = {uiText("Volume", "音量"), uiText("Font", "字体"), uiText("Layout", "方向"), uiText("Details", "显示详情"), uiText("Sleep", "自动熄屏"), uiText("Language", "语言")};
+  const char *const names[] = {uiText("Volume", "音量"), uiText("Font", "字体"), uiText("Layout", "方向"), uiText("Details", "显示详情"), uiText("Sleep", "自动熄屏"), uiText("Language", "语言"),
+    "Wi-Fi", uiText("Wi-Fi sync", "同步网络"), uiText("Status", "网络状态"), uiText("Bluetooth", "蓝牙")};
   static_assert(sizeof(names) / sizeof(names[0]) == settingCount, "Missing setting label");
   lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
   auto *pane = cardBody();
@@ -485,13 +509,18 @@ static void buildSettings() {
   const bool wide = ui_landscape();
   lv_obj_set_flex_align(pane, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(pane, wide ? 2 : 6, 0);
-  const char *title = settingSaved ? uiText("Settings", "设备设置") : uiText("Not saved", "未保存");
+  String title = settingSaved ? uiText("Settings", "设备设置") : uiText("Not saved", "未保存");
+  if (settingSaved && selectedSetting >= PassportSetting::wifiMode) {
+    const String summary = selectedSetting == PassportSetting::wifiJoin ? networkTitle() : wifi_ip();
+    if (summary.length()) title = summary;
+    else if (selectedSetting == PassportSetting::wifiMode) title = wifi_state_text();
+  }
   auto *header = metaLabel(pane, title, lv_color_hex(settingSaved ? 0xA8DAFF : 0xFFD369));
   lv_obj_set_style_text_font(header, &passportHintFont, 0);
   lv_obj_set_style_text_align(header, LV_TEXT_ALIGN_CENTER, 0);
 
   // Keep the original five-row footprint on the smaller panel.
-  const unsigned start = selectedSetting == PassportSetting::language ? 1 : 0;
+  const unsigned start = settingStart(selectedSetting);
   for (unsigned i = start; i < start + 5; ++i) {
     const auto item = static_cast<PassportSetting>(i);
     const bool selected = item == selectedSetting;
@@ -505,9 +534,14 @@ static void buildSettings() {
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     auto *name = metaLabel(row, names[i], lv_color_hex(selected ? 0xFFFFFF : 0xC0CAD2));
     auto *value = metaLabel(row, settingValue(item), lv_color_hex(selected ? 0xFFFFFF : 0x79D6AE));
+    const bool networkRow = item == PassportSetting::wifiJoin || item == PassportSetting::wifiSync;
+    const lv_font_t *rowFont = uiEnglish() && compactScreen && !wide && networkRow ? &lv_font_montserrat_14 :
+      uiEnglish() && compactScreen ? &lv_font_montserrat_16 :
+      compactScreen && !wide && networkRow ? &passportHintFont :
+      selected || !wide ? &fontMeta : &passportHintFont;
     for (auto *part : {name, value}) {
       lv_obj_set_width(part, LV_SIZE_CONTENT);
-      lv_obj_set_style_text_font(part, uiEnglish() && compactScreen ? &lv_font_montserrat_16 : selected || !wide ? &fontMeta : &passportHintFont, 0);
+      lv_obj_set_style_text_font(part, rowFont, 0);
     }
     if (item == PassportSetting::font && selected)
       lv_obj_set_style_text_font(value, FONT, 0);
@@ -1187,6 +1221,15 @@ static void adjustSetting(uint32_t now) {
       wake();
       break;
     case PassportSetting::language: uiEnglish() = !uiEnglish(); break;
+    case PassportSetting::wifiMode:
+      settingSaved = wifi_set_policy(wifi_policy() == WifiPolicy::off ? WifiPolicy::on : WifiPolicy::off);
+      dirty = true;
+      return;
+    case PassportSetting::wifiSync: requestWifiSync(); dirty = true; return;
+    case PassportSetting::wifiJoin:
+      if (wifi_can_retry()) { wifi_connect_now(); dirty = true; }
+      return;
+    case PassportSetting::bluetooth: settingSaved = ble_set_enabled(!ble_enabled()); dirty = true; return;
     case PassportSetting::count: return;
   }
   Preferences prefs;
@@ -1382,6 +1425,15 @@ void ui_loop() {
     return;
   }
   pollBattery(now);
+  if (passportScreen == PassportMenu::settings && selectedSetting >= PassportSetting::wifiMode && approvals.empty()) {
+    static uint32_t checked;
+    static String status;
+    if (now - checked >= 500) {
+      checked = now;
+      const String state = networkTitle() + "|" + wifi_ip() + "|" + wifi_state_text() + "|" + wifiSyncText();
+      if (state != status) { status = state; dirty = true; }
+    }
+  }
   if (dirty) rebuild();
   if (dimAt && int32_t(now - dimAt) >= 0 && approvals.empty() &&
       replyMode != ReplyMode::uploading && replyMode != ReplyMode::recording) {

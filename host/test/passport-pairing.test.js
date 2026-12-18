@@ -177,6 +177,22 @@ test(model + ' ' + language + ' A → B → A: confirm replacement once, verify 
   write('choice', 'allow');
   assert.equal((await post('/pair', { deviceId: id })).status, 200);
   assert.notEqual(cfg('A').pairedDevices[0].key, paired.key);
+  const transport = language === 'en' ? 'usb' : 'ble';
+  const missing = (model === 'folotoy-passport') === (transport === 'ble');
+  if (missing) write('missing', '1');
+  write('sync', transport);
+  write('events', '');
   assert.equal((await post('/inbox/test', { deviceId: id })).status, 200);
+  const expected = transport + '-17-' + (missing ? 'check-mac' : 'saved');
+  for (let n = 0; n < 60 && !events().includes(expected); ++n) await delay(20);
+  const delivery = transport === 'ble' ? 'ble-wifi' : 'wifi';
+  assert.deepEqual(events(), ['notify', 'Test24', ...(missing ? [] : [delivery]), expected]);
+  if (missing) {
+    const notice = (await menu()).wifiSetupNotice;
+    assert.equal(notice.deviceId, id);
+    assert.equal(notice.requested, true);
+    assert.equal(notice.reason, 'credentials-required');
+  }
+  assert(!read('A/config.json').includes('test-password'));
 });
 }

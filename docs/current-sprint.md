@@ -1,5 +1,37 @@
 # Current Sprint
 
+## SmartReminder 0.6.9 · release validation
+
+The release candidate includes AI Passport 0.3.54 and Waveshare 0.3.40. Both expose independent radio switches, Wi-Fi sync over paired Bluetooth or USB, Status and Retry. On a sync request the Mac looks for an exact 2.4 GHz match, checks security and offers one Keychain prompt for missing personal credentials in the visible form. An unchanged connected profile keeps its connection. The public firmware omits experimental board enrollment. A test bell with a different signing identity exposed a blocking Keychain read during Hub startup. The new menu loads that account in the background and keeps local functions available, with manual retry after failure. See [the release notes](release-0.6.9.md).
+
+The 0.6.9 candidate bell upgraded a paired Waveshare AMOLED 2.16 from the experimental 0.3.39 to public firmware 0.3.40. The first pass cancelled at confirmation. After installation the service verified the same board, version and pairing, both radios reconnected and one targeted Bluetooth test was dispatched. The Mac found a compatible 2.4 GHz network without prompting. The Mac did not supply the password silently. Automated form checks used synthetic credentials. The subsequent fix for network names that look like helper flags leaves all six firmware files unchanged. Follow [PR #9](https://github.com/Teneva-ai/smartreminder/pull/9) for the final checks on both models.
+
+## Development history · independent radios and paired MicroLink
+
+AI Passport 0.3.54 and Waveshare 0.3.39 support separate Wi-Fi and Bluetooth switches, paired sync and immediate retry. English and Simplified Chinese instructions cover the independent switches and the difference between Wi-Fi sync, Status and Retry. The final menu labels passed the Waveshare hardware checks below. The published Mac release is unchanged.
+
+Waveshare AMOLED 2.16 was upgraded through an isolated SmartReminder bell from 0.3.38 to 0.3.39. The first integrated image received provisioning but failed to join. The second build moved large TLS allocations to PSRAM and reduced the display strip. After restart it joined with the same sealed profile. A separate tsnet peer with a synthetic inbox sent four cards. Each had one delivery and one read receipt. The second card arrived while Wi-Fi was still connected. With Wi-Fi confirmed off, the third stayed queued until automatic reconnection, then arrived once about 17 seconds after connection startup. The fourth arrived with Bluetooth disconnected. Bluetooth reconnected while Wi-Fi stayed up. USB remained attached throughout. No test payload used the USB, Bluetooth or LAN card sender. This tests the private data path with a paired Mac, not battery-only startup or different physical sites.
+
+Both temporary Hub sessions were revoked. The bell restored 0.3.38. Readback matched the original app digest, pairing and Wi-Fi data. No active test profile remained. The installed service verified the paired USB connection and reconnected via BLE. See [the paired validation procedure](../experiments/waveshare-microlink/README.md).
+
+On 2026-12-18 a temporary SmartReminder bell with the current pairing and the installed 0.6.6 service upgraded the Waveshare again from 0.3.38 to the final 0.3.39 menu build at `2feea99`. The service checked the paired target before the application-only write. Readback verified the firmware digest, unchanged pairing and Wi-Fi profile, and absence of a test network token. The board was left on 0.3.39 after that run.
+
+On the Chinese settings screen, Status hid the middle action when connected and when Wi-Fi was off. Pressing the middle key while connected left the link up. With Wi-Fi off, Wi-Fi sync showed the expected Update Mac prompt on the older service. After enabling Wi-Fi, the user pressed Retry and confirmed it disappeared upon connection. Touch controls worked. The first single-board notification arrived via Bluetooth. With Bluetooth off, the Mac briefly selected USB, then Wi-Fi. The second test notification was sent over authenticated local Wi-Fi and arrived once. Bluetooth resumed priority with Wi-Fi still connected. This run did not use MicroLink or exercise a successful device-initiated credential sync with a newer service.
+
+On 2026-12-18 the local Mac upgraded from 0.6.6 to the 0.6.7 development build at `b91ad10` using the checkout installer. This was a source installation, not a public update test. Both pairing keys, preferences and five notifications survived handoff. The 0.3.39 Waveshare reconnected over verified USB, Bluetooth and authenticated local Wi-Fi. No board was flashed in this run.
+
+The user pressed Wi-Fi sync on the board. The Mac received one Bluetooth request and returned Check Mac. The user confirmed the matching Wi-Fi window opened. The Mac was on 5 GHz with a same-name 2.4 GHz network available. The service required network selection and the form needed additional credentials. After the user completed the form, the board reported Saved and Connected. The host updated the same network metadata, observed the local Wi-Fi socket close, and authenticated the same board again five seconds later. Bluetooth remained available. This validated the assisted flow with USB attached. A fully automatic credential transfer was not tested.
+
+The follow-up local build `8665cf1` found a compatible 2.4 GHz network with the same SSID as the 5 GHz Mac association. After a new board request over Bluetooth the user confirmed the correct network was preselected. A subsequent configuration update and authenticated Wi-Fi reconnect were observed. These do not establish that Keychain supplied the password.
+
+The next local test used development build `f9cb9e1` with one interactive Keychain lookup for an explicit board request. The replacement daemon retained both pairings and reconnected to the Waveshare. All 159 Node tests, the bilingual menu, Wi-Fi presentation tests, installed help and package checks passed. An isolated AppKit exercise with simulated service responses and window visibility saved once on consent, did not save on denial or a changed Mac network, and made no interactive request on reconnect. No live Keychain consent or automatic credential transfer was verified. The 5 GHz observation covers a same-name 2.4 GHz network, not a 6 GHz association.
+
+Before the autofill change, the 158 Node tests, English and Chinese menu checks, device setup checks and isolated source, archive and simulated download installs passed. The update test initially expected the old Wi-Fi wording. It now checks the actual Wi-Fi sync, Status and Retry labels in both languages on both boards and passes.
+
+Before distributing the MicroLink experiment, restrict board credentials, test new-account enrollment and revocation and check low-memory behavior with concurrent audio. The local-only public build has separate Mac and firmware acceptance gates. A temporary reduced MicroLink build exceeded its existing app partition and was never flashed.
+
+## SmartReminder 0.6.7 build 54 · Release candidate
+
 ## SmartReminder 0.6.8 build 55 · Hub session compatibility
 
 Keep the original local session address on short paths and select a private address when it exceeds the macOS limit. Test real Swift to Node connections across the UTF-8 boundary, separate installations, stale files and logout. Both device firmwares remain unchanged.

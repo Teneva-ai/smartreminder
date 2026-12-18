@@ -1,10 +1,17 @@
-# SmartReminder · Waveshare ESP32-S3-Touch-AMOLED-2.16 0.3.38
+# SmartReminder · Waveshare ESP32-S3-Touch-AMOLED-2.16 0.3.40
 
-[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.8.md)
+[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.9.md)
+
+**On the board**, open Settings and press Next six times from Volume. Use the middle key or tap the matching Waveshare control. These controls require AI Passport 0.3.54 or Waveshare 0.3.40 and SmartReminder 0.6.9 or later.
+
+- **Wi-Fi** switches On or Off independently of Bluetooth and USB. On reconnects to the saved 2.4 GHz network. Off keeps the saved settings. Previous Auto and Always settings both become On. Keeping both radios on can shorten battery life.
+- **Wi-Fi sync** copies the Mac’s network settings over paired Bluetooth or USB, even with Wi-Fi off. On 5 or 6 GHz, the Mac checks for a compatible 2.4 GHz network with the exact same name. If you see Check Mac, review the preselected network or pick another 2.4 GHz network. When you request sync on the board, macOS may ask once to autofill the current personal network’s password from Keychain. If you decline or no password is available, enter it in the Mac window. Saved confirms storage. Update Mac means the service needs updating.
+- **Status** shows the Wi-Fi connection. With Wi-Fi on and a saved network, press **Retry** while disconnected to reconnect immediately. When connected, the middle button is hidden. If you see Sync first, choose Wi-Fi sync.
+- **Bluetooth** toggles independently. Both switches survive a restart. With both off, use paired USB or turn a radio back on. Notifications and replies still go through the paired Mac.
 
 A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
 
-With SmartReminder 0.6.8, connect only the target over USB and use **Settings → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
+With SmartReminder 0.6.9, connect only the target over USB and use **Settings → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
 
 From Home press middle for **Settings**. Press **Next** five times for **Language** and **Adjust** to switch. In Chinese use 设置 → 下一条 → 语言 → 调整. New boards start in English. Previously paired boards keep Chinese on upgrade. Switching affects this board alone and survives a restart.
 
@@ -23,11 +30,18 @@ Enable local Codex voice replies on the Mac. On eligible cards choose Details �
 
 Use a short press on PWR for Allow. Firmware through 0.3.35 used the right button. Tap the labels after rotation. Slide off Hold to cancel. Text defaults to 35 px with 40 px available. A green bolt beside the battery means charging. Orange indicates 15% or less without charging.
 
-Bluetooth LE is preferred. After 8 seconds without Bluetooth, the board tries saved 2.4 GHz Wi-Fi. Once Bluetooth is stable for 2 seconds Wi-Fi sleeps. Paired USB provides fallback. Configure personal Wi-Fi or PEAP/MSCHAPv2 over USB after verifying enterprise trust on the Mac. Device storage is unencrypted. For recovery, use the image offsets listed below only on the 16 MB board with 8 MB PSRAM.
+Bluetooth LE is preferred. Wi-Fi and Bluetooth reconnect independently. Paired USB provides fallback. Configure personal Wi-Fi or PEAP/MSCHAPv2 over paired USB or encrypted Bluetooth after verifying enterprise trust on the Mac. Device storage is unencrypted. For recovery, use the image offsets listed below only on the 16 MB board with 8 MB PSRAM.
 
 Choose **Unpair…** on a device row in the bell, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose **Continue pairing… → Retry pairing**.
 
 ## 简体中文
+
+**在设备上**从首页进入「设置」，从「音量」开始按六次「下一条」。按中键操作，微雪也可点对应的屏幕按键。需要 AI Passport 0.3.54 或微雪 0.3.40，搭配 SmartReminder 0.6.9 或更高版本。
+
+- **Wi-Fi** 独立开关。开启后自动重连已保存的 2.4 GHz 网络，关闭保留配置。旧版「自动」和「常开」升级后均为开启。蓝牙连接和 USB 插拔不改变开关，同时开启两种无线功能可能缩短续航。
+- **同步网络** 通过已配对的蓝牙或 USB 获取 Mac 的网络配置。Wi-Fi 关闭时也能保存。若 Mac 使用 5 或 6 GHz，会先查找同名且认证方式兼容的 2.4 GHz 网络。看到「查看电脑」时，请核对备用 Wi-Fi 窗口预选的网络，或手动选择其他 2.4 GHz 网络。由设备发起同步时，macOS 可能会请求一次钥匙串授权，自动填入当前个人 Wi-Fi 的密码。若拒绝或没有保存密码，请在 Mac 窗口手动输入。「已保存」仅表示配置已写入。「升级服务」表示需要更新 Mac 服务。
+- **网络状态** 显示 Wi-Fi 连接情况。已保存网络且 Wi-Fi 开启时，掉线后可按中键「重试」。已连接时隐藏中键提示。看到「先同步」时，回到「同步网络」从电脑获取配置。
+- **蓝牙** 可单独开关。两个开关重启后保留。全部关闭时可通过已配对的 USB 使用，或在设备上重新打开无线连接。通知和回复仍经过配对的 Mac。
 
 在铃铛的设备行选择「解绑…」，核对编号后确认。在线、离线均可。只删除这台 Mac 上的配对和本地名称，其他设备仍保持配对。设备上的历史消息和 Wi-Fi 设置会保留。再次使用时，请接入 USB 并在设备上确认新配对。若线还连着，点「继续配对… → 重新配对」。
 
@@ -35,11 +49,11 @@ Choose **Unpair…** on a device row in the bell, check the ID and confirm. This
 
 首页中键进设置，按五次「下一条」选到「语言」，中键「调整」切换。英文界面用 Settings → Next → Language → Adjust。新设备默认英文，已配对设备首次升级保留中文。与 Mac 分开保存，重启后保持。
 
-**SmartReminder 0.6.8 搭配微雪 0.3.38。** 升级前只连接目标板，核对编号和版本。0.3.34／0.3.35 右键同意，升级后中键同意、右键回电脑。等待重启后向导确认版本，再发送测试通知。
+**SmartReminder 0.6.9 搭配微雪 0.3.40。** 升级前只连接目标板，核对编号和版本。0.3.34／0.3.35 右键同意，升级后中键同意、右键回电脑。等待重启后向导确认版本，再发送测试通知。
 
-**Waveshare 0.3.38 for SmartReminder 0.6.8.** Press middle to confirm pairing or approve. Press right to hand an approval back to the Mac. Use [Help 05–07](../../../host/help.en.md) for notification history, local Codex voice replies and touch controls.
+**Waveshare 0.3.40 for SmartReminder 0.6.9.** Press middle to confirm pairing or approve. Press right to hand an approval back to the Mac. Use [Help 05–07](../../../host/help.en.md) for notification history, local Codex voice replies and touch controls.
 
-**微雪固件 0.3.38，Mac 服务 0.6.8。** 插入 USB 后服务会核对已有配对，首次配对或换电脑时请核对主机名并短按中键确认。设备优先使用低功耗蓝牙。失去蓝牙 8 秒后尝试已保存的 2.4 GHz Wi-Fi，蓝牙恢复稳定 2 秒后关闭 Wi-Fi。两者都不可用时仍可通过已配对的 USB 接收通知和审批。
+**微雪固件 0.3.40，Mac 服务 0.6.9。** 插入 USB 后服务会核对已有配对，首次配对或换电脑时请核对主机名并短按中键确认。设备优先使用低功耗蓝牙。Wi-Fi 和蓝牙独立重连。电脑为每块板选择一条本地投递路径，优先蓝牙，其次 Wi-Fi 和 USB。两者都不可用时仍可通过已配对的 USB 接收通知和审批。
 
 电量计检测到电池时在机器名右侧显示剩余百分比。绿色闪电表示电源芯片报告正在充电，充满或停止充电时闪电消失。电量不高于 15% 且没有充电时显示橙色。新版压缩字库并在 PSRAM 中缓存常用字形，保留原字号和字形。
 

@@ -24,19 +24,29 @@ Each board remembers its own language. On Home press **Settings** (middle), then
 
 [Release checklist](docs/release-checklist.md) · [GitHub Actions and publishing](docs/smartreminder-migration.md)
 
-## What changes in 0.6.8
+## Wi-Fi and Bluetooth
 
-[Bilingual release notes](docs/release-0.6.8.md) · [Operating guide](host/help.en.md) · [中文帮助](host/help.zh.md)
+Update the Mac first, then connect one board at a time and choose **Settings → Check device firmware**. Pair by USB and confirm the Mac on the board. The service tries to save the current network. You can skip Wi-Fi without losing the pairing.
+
+**On the board**, open Settings and press Next six times from Volume. Use the middle key or tap the matching Waveshare control. These controls require AI Passport 0.3.54 or Waveshare 0.3.40 and SmartReminder 0.6.9 or later.
+
+- **Wi-Fi** switches On or Off independently of Bluetooth and USB. On reconnects to the saved 2.4 GHz network. Off keeps the saved settings. Previous Auto and Always settings both become On. Keeping both radios on can shorten battery life.
+- **Wi-Fi sync** copies the Mac’s network settings over paired Bluetooth or USB, even with Wi-Fi off. On 5 or 6 GHz, the Mac checks for a compatible 2.4 GHz network with the exact same name. If you see Check Mac, review the preselected network or pick another 2.4 GHz network. When you request sync on the board, macOS may ask once to autofill the current personal network’s password from Keychain. If you decline or no password is available, enter it in the Mac window. Saved confirms storage. Update Mac means the service needs updating.
+- **Status** shows the Wi-Fi connection. With Wi-Fi on and a saved network, press **Retry** while disconnected to reconnect immediately. When connected, the middle button is hidden. If you see Sync first, choose Wi-Fi sync.
+- **Bluetooth** toggles independently. Both switches survive a restart. With both off, use paired USB or turn a radio back on. Notifications and replies still go through the paired Mac.
+
+## What’s new in 0.6.9
+[Bilingual release notes](docs/release-0.6.9.md) · [Operating guide](host/help.en.md) · [中文帮助](host/help.zh.md)
 
 | Component | What you get | What to do |
 | --- | --- | --- |
-| Mac service 0.6.8 | Teneva Hub reconnects even when the data folder path is long. | Update from the bell. Keep your existing account and pairings. |
-| AI Passport 0.3.53 | Unchanged firmware.  Blue press feedback and faster release detection | Short press and release middle to approve |
-| Waveshare 0.3.38 | Unchanged firmware.  Touch and key safeguards with the same feedback | Short press PWR or tap Allow |
+| Mac service 0.6.9 | Matches the Mac’s network on 2.4 GHz and can fill in a saved password with Keychain permission | Check the selected network when prompted. Manual entry remains available. |
+| AI Passport 0.3.54 | Independent Wi-Fi and Bluetooth switches, Wi-Fi sync and Retry | Use the middle button to adjust and the right button to advance. |
+| Waveshare 0.3.40 | The same controls via touch or buttons | Tap Sync to request a network. Status offers Retry only while disconnected. |
 
 Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched.
 
-For manual installation, choose `SmartReminder-0.6.8-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
+For manual installation, choose `SmartReminder-0.6.9-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
 
 ## Help and troubleshooting
 
@@ -92,7 +102,7 @@ After setup, click the **SmartReminder bell** in the menu bar. The installer put
 
 Local builds use ad hoc signing by default, so macOS may ask for Location access again after updates. To opt into stable signing, set `AGENTREMINDER_SIGN_IDENTITY` to the full 40-digit SHA-1 fingerprint of a code signing certificate when installing. The installer verifies and reuses that identity for subsequent updates and stops if signing fails. Changing identities may require fresh consent.
 
-**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.38, Passport 0.3.53 and host 0.6.8. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
+**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.40, Passport 0.3.54 and host 0.6.9. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
 Both boards display battery status to the right of the computer name. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. When a reading is unavailable, Passport shows “--%” and retains its USB indicator. Waveshare hides the battery.
 
@@ -102,7 +112,7 @@ Both boards display battery status to the right of the computer name. A green bo
 
 **Pairing includes optional backup Wi-Fi.** On first confirmation or manual pairing, the service tries to sync the current 2.4 GHz network. If you need to choose a network or fill in missing details, one window opens. Choose Skip to use Bluetooth alone.
 
-After two seconds of authenticated Bluetooth, the board shuts down Wi-Fi. After eight seconds without Bluetooth, it tries the saved 2.4 GHz network. USB carries cards while both wireless links are unavailable. Reconnect USB after changing networks to try a silent 2.4 GHz sync. Use backup Wi-Fi settings in the bell menu to choose another access point or fill in missing details.
+Wi-Fi and Bluetooth reconnect independently. The Mac selects one local delivery path per board, preferring Bluetooth over Wi-Fi and USB. USB carries cards while both wireless links are unavailable. Reconnect USB after changing networks to try a silent 2.4 GHz sync. Use backup Wi-Fi settings in the bell menu to choose another access point or fill in missing details.
 
 You can connect both boards to one Mac. Check the model and last four digits of the board ID in the bell menu before setting up backup Wi-Fi. Both boards support personal networks and PEAP/MSCHAPv2 enterprise networks.
 
@@ -251,7 +261,7 @@ The Mac installer includes tsnet in `smart-mesh`. No Go toolchain, Tailscale app
 4. If enabled, a banner and a bell badge announce new requests. On a signed-in Mac, open **Teneva Hub → Review join request** and compare the eight-character code on both computers before choosing **Allow**. **Later** leaves the request pending. Requests expire after ten minutes. Use the Teneva Hub menu to withdraw. An offline enrolled Mac still requires confirmation. After all Macs sign out, the account key alone restores access.
 5. Open the bell to check connected peers. Use **View account key** to copy the key again. Save it before signing out on your last Mac.
 
-The menu stores both credentials in the macOS Keychain and restores the network session after a daemon restart. Retry sign-out if the control service is unavailable.
+The menu stores both credentials in the macOS Keychain and restores the network session after a daemon restart. If a Keychain prompt remains open, the bell still handles local notifications and approvals. If the read fails, select **Teneva Hub → Retry account access**. Retry sign-out if the control service is unavailable.
 
 Older network settings stay on disk. Sign in with Teneva after upgrading to enable sync. The installer flag `--init-tailnet` opens registration or displays the saved account key. Enrollment uses the menu. The daemon then maintains the connection independently. Hub coordinates registration and discovery. Cards travel over the embedded encrypted network, with DERP relaying when direct connections fail.
 
@@ -263,8 +273,8 @@ Remote approvals are off by default. On the originating Mac, choose **Account de
 
 Run `node --test host/test/*.test.js`. On a logged-in Mac, run `bash host/test/menu-bar.sh` to check both menu languages. Build Waveshare firmware with `pio run -d firmware` and regenerate Passport binaries and checksums with `bash firmware/build-passport.sh`. [Protocol and remote integration](docs/protocol.md)
 
-Enterprise setup reuses the current Mac’s authenticated PEAP/MSCHAPv2 session and network-specific Keychain account, with a local secure-input fallback. The board validates the CA chain and pins the accepted server certificate. A server certificate rotation requires USB resync. EAP-TLS, TTLS and MFA are not implemented. See the [protocol](docs/protocol.md).
+Enterprise setup reuses the current Mac’s authenticated PEAP/MSCHAPv2 session and network-specific Keychain account, with a local secure-input fallback. The board validates the CA chain and pins the accepted server certificate. After a server certificate rotation, verify the new certificate and sync again over paired USB or supported encrypted Bluetooth. EAP-TLS, TTLS and MFA are not implemented. See the [protocol](docs/protocol.md).
 
-When you see **Backup Wi-Fi saved**, choose **Done** or press Return. Notifications continue after you close the window. To switch networks, open **Bell menu → Device → Backup Wi-Fi settings…**, choose **Change backup network…** and connect that board with a USB data cable. Press Esc to cancel while waiting for USB.
+When you see **Backup Wi-Fi saved**, choose **Done** or press Return. Notifications continue after you close the window. To switch networks, open **Bell menu → Device → Backup Wi-Fi settings…**, choose **Change backup network…** and use paired Bluetooth with compatible firmware or connect that board with a USB data cable. Press Esc to cancel while waiting for USB.
 
-Passwords go to the device over USB and stay out of host settings and logs. Passport 0.3.23 and later support personal and PEAP/MSCHAPv2 enterprise networks. Captive portals and guest isolation are unsupported. See the [Passport guide](firmware/release/folotoy-ai-passport/README.md).
+Passwords go to the paired device over USB or encrypted Bluetooth and stay out of host settings and logs. Passport 0.3.23 and later support personal and PEAP/MSCHAPv2 enterprise networks. Captive portals and guest isolation are unsupported. See the [Passport guide](firmware/release/folotoy-ai-passport/README.md).
