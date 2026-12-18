@@ -1,6 +1,6 @@
 # The bell menu, updates and multiple Macs
 
-[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.13 release notes](release-0.6.13.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.14 release notes](release-0.6.14.md) · [Offline help](../host/help.en.md)
 
 [Bell menu](#use-the-bell-menu) · [Agents](#agent-setup) · [Updates](#update-or-uninstall) · [Teneva Hub](#multiple-computers-and-devices) · [Command line](#linux-ssh-and-command-line)
 
@@ -12,10 +12,12 @@ Only the bell appears when idle. It shows unread groups as a number and flags pe
 
 If the menu bar is crowded, reopen `~/Applications/AgentReminder.app` in Finder. Click the bell in the upper right of Wi-Fi settings for the same menu.
 
+The bell groups approvals and notifications first, followed by devices, agent integrations and Teneva Hub, the two update checks, then Settings, Help and About. Quit sits at the bottom. In older versions, open Settings for the two checks and About.
+
 | Item | What it does |
 | --- | --- |
-| **Notifications** | Keeps the latest notice per host, project, and conversation with its receipt time. Opening a notice marks it read, and the bell counts unread groups. The boards keep cards after marking them read. Use the submenu to mark all as read or clear notifications. On older boards with a Clear action, clearing a card also removes it from the bell and other devices. Bulk actions apply to cards listed when you opened the menu. Clearing a current group also removes older turns from local device history. Later arrivals stay unread. |
 | **Pending approvals** | Shows approvals and questions even when the board is offline. Open a card to approve, deny, answer a two-choice question, or hand it back to its agent. With Codex Desktop approvals enabled, settling a request in Codex, the menu, or on a board clears the other copies. **Hand back all approvals and clear notifications…** asks for confirmation before returning approvals to the originating clients and clearing notifications locally and on connected boards. |
+| **Notifications** | Keeps the latest notice per host, project, and conversation with its receipt time. Opening a notice marks it read, and the bell counts unread groups. The boards keep cards after marking them read. Use the submenu to mark all as read or clear notifications. On older boards with a Clear action, clearing a card also removes it from the bell and other devices. Bulk actions apply to cards listed when you opened the menu. Clearing a current group also removes older turns from local device history. Later arrivals stay unread. |
 | **Device status** | Shows each paired device, ID suffix, active connection, USB attachment and available battery percentage. A bolt and Charging indicate charge on Waveshare. Passport reports USB host presence only. Sleeping boards keep their last reading. Offline rows hide battery data. |
 | **Add device…** | Detects USB boards, guides firmware download, verification and installation when needed, and shows pairing progress. |
 | **Device → Unpair…** | Choose **Unpair…** on a device row in the bell, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose **Continue pairing… → Retry pairing**. |
@@ -25,16 +27,17 @@ If the menu bar is crowded, reopen `~/Applications/AgentReminder.app` in Finder.
 | **Device → Update firmware…** | Connecting USB automatically shows the firmware version reported over USB, even when notifications use Bluetooth. The device row shows “installed → available” for updates. Reconnect USB if the version is unknown. On a paired pre-Wi-Fi AI Passport (0.3.0–0.3.21) without USB verification, select **Upgrade legacy firmware…**. Enable Bluetooth, leave just this board connected by USB and confirm the upgrade in the guide. Only the application partition is written. Confirm pairing after restart if prompted. Other unverified devices cannot update directly. Connect only that device over USB and confirm before flashing. You can reinstall the same version. Downgrades are disabled. Keep USB connected during the update. |
 | **Local agent integrations** | Manages integrations on this Mac only. Shows Codex hook trust and provides independent controls for Codex Hooks, Codex Desktop approvals, Claude Code CLI, dsh, and WorkBuddy. Codex Desktop changes apply after reopening ChatGPT. |
 | **Teneva Hub** | Register or sign in for multi-Mac sync, view online nodes, copy the account key or sign out. |
+| **Check device firmware…** | Compare devices with the firmware on this Mac without an online catalog request. More than one board can be checked. Flash only one at a time. |
+| **Check for updates…** | Check online for Mac and firmware packages. When available, the version number or **Firmware update available…** appears in this same row. Review the summary before installation. Installing a package reopens the bell and keeps pairings and network settings. Flashing a board requires separate confirmation. |
 | **Settings → Language** | Switch between English and Simplified Chinese for the bell and offline Help. Board settings stay independent. |
-| **Settings → Send test notification** | Checks delivery to the menu and local devices. |
+| **Settings → Codex voice replies (preview)** | Allow local replies on AI Passport and Waveshare. Off by default. Requires the Codex runtime bundled with ChatGPT and a model that accepts audio. |
 | **Settings → Launch at login** | Appears as SmartReminder in macOS Login Items & Extensions. It starts the bell and local service, and restores the Codex Dock configuration when enabled. |
 | **Settings → Prevent idle sleep** | Defaults to on when the macOS service starts and keeps the system awake while the Mac is locked or the display is off. Turning it off is remembered across restarts. |
 | **Settings → Automatically check for updates** | Enabled by default. Checks the Mac service and both firmware packages at first launch and 24 hours after success. Failures retry after one hour. Connecting a supported USB board also refreshes the catalog if the last check was at least an hour ago. Turning this off still allows local comparisons against bundled and cached versions. An ↑ beside the bell indicates an update. No device information is uploaded. |
+| **Settings → Send test notification** | Checks delivery to the menu and local devices. |
 | **Help…** | Search offline instructions for setup, both boards, connectivity, voice replies, upgrades and troubleshooting. |
-| **Settings → Check device firmware…** | Compare devices with the firmware on this Mac without an online catalog request. More than one board can be checked. Flash only one at a time. |
-| **Settings → Codex voice replies (preview)** | Allow local replies on AI Passport and Waveshare. Off by default. Requires the Codex runtime bundled with ChatGPT and a model that accepts audio. |
-| **Settings → Check for updates…** | Shows the Mac service and each device together. Reconnect offline boards to check them. New firmware packages on the update service are detected even at the same Mac version. **Install firmware package** installs the Mac service with the new images and reopens the bell, preserving pairings and Tailnet settings. It never flashes a board automatically. |
-| **Settings → About** | The last item in Settings shows the installed version, release notes and firmware requirements. |
+| **About** | See the installed version and what changed. A shortcut opens the separate device firmware check. |
+| **Quit menu bar app** | Close the bell. This action appears on its own at the bottom. |
 
 ### Approvals and recent cards
 
@@ -91,22 +94,22 @@ With automatic review, Codex decides first. Only a supported request that still 
 
 | Component | What you get | What to do |
 | --- | --- | --- |
-| Mac service 0.6.13 | Multiple Mac pairings and encrypted Hub keys on boards | Compare the six-digit code. After pairing, sign in from setup if needed. |
-| AI Passport 0.3.56 | Holds four Macs and four networks | In Settings → Mac, press middle to switch and right to advance. |
-| Waveshare 0.3.42 | The same Mac switching, encrypted key and Wi-Fi roaming | Press middle briefly or tap the matching control. |
+| Mac service 0.6.14 | Multiple Mac pairings and encrypted Hub keys on boards | Compare the six-digit code. After pairing, sign in from setup if needed. |
+| AI Passport 0.3.57 | Holds four Macs and four networks | In Settings → Mac, press middle to switch and right to advance. |
+| Waveshare 0.3.43 | The same Mac switching, encrypted key and Wi-Fi roaming | Press middle briefly or tap the matching control. |
 
 Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched.
 
-1. **Review the Mac changes.** Choose **Settings → Check for updates…** or open the new version in the main menu. Check the version and short feature summary. Use **Check device firmware** separately for device details. Choose **Later** to defer. If a check is already running, the bell shows its result without starting another download.
-2. **Verify the restart.** Once the new service responds and approvals are clear, the bell shows the changes once. You can keep that window open while using the menu. **Settings → About** reopens the summary. Review any hook trust prompts.
-3. **Check the actual board.** Open **Settings → Check device firmware**. Match the ID suffix and version on each row. If the version is unknown, reconnect with a data cable. A newer device is left alone. For an upgrade, connect just the target, review the features, and confirm. Keep USB connected through restart.
+1. **Review the Mac changes.** Choose **Bell → Check for updates…** or open the new version in the main menu. Check the version and short feature summary. Use **Check device firmware** separately for device details. Choose **Later** to defer. If a check is already running, the bell shows its result without starting another download.
+2. **Verify the restart.** Once the new service responds and approvals are clear, the bell shows the changes once. You can keep that window open while using the menu. **Bell → About** reopens the summary. Review any hook trust prompts.
+3. **Check the actual board.** Open **Bell → Check device firmware**. Match the ID suffix and version on each row. If the version is unknown, reconnect with a data cable. A newer device is left alone. For an upgrade, connect just the target, review the features, and confirm. Keep USB connected through restart.
 4. **Check the result.** For an existing paired board the bell waits for the same ID, model and target version over USB. If verification times out, reconnect the board, finish pairing if prompted and check again before considering another flash. Choose **Settings → Send test notification** to check delivery. Test notifications are read-only. Test voice with a real local Codex completion.
 
 **Older clients.** SmartReminder 0.6.1 and 0.6.2 discover updates through GitHub. AgentReminder 0.5.46 and SmartReminder from 0.6.3 use the signed update feed. On older clients the installer presents the change summary before replacement.
 
 ### Resuming a download
 
-If a Mac update stops, choose Settings → Check for updates again and confirm the same version. The installer rechecks saved chunks and resumes interrupted ones where supported. If the server ignores the requested range, only that chunk restarts. The installer clears the download cache after verification.
+If a Mac update stops, choose Bell → Check for updates again and confirm the same version. The installer rechecks saved chunks and resumes interrupted ones where supported. If the server ignores the requested range, only that chunk restarts. The installer clears the download cache after verification.
 
 The bell checks updates.teneva.ai first and tries smartreminder-updates.pages.dev on network errors. Only if neither host supplies a verified chunk can the installer download the complete matching archive from the official GitHub Release. A trusted signed manifest and installer are required. The updater verifies every chunk and the archive before installation.
 

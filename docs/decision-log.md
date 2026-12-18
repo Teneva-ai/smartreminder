@@ -1,5 +1,13 @@
 # Decision Log
 
+## 2026-12-19 · Keep the two update checks side by side
+
+The main bell menu always groups the offline firmware comparison with the online package check. The online row changes its title in place when a version is available. About stays beside Help and opens the same public summary as the upgrade notice. The automatic check preference stays in Settings. Both bell buttons present the same menu.
+
+## 2026-12-19 · Handle repeated USB discovery during startup
+
+A starting board can receive several copies of the same discovery hello before the first authenticated reply. For up to six seconds from the initial probe, repeat the outstanding challenge for an identical nonce on the unverified USB connection. Consume it on every proof attempt. Keep the bounded Mac retry for previously installed firmware.
+
 ## 2026-12-18 · Keep release summaries independent of local hardware
 
 Use the release’s signed service summary in the update preview and the same installed text in What’s new and About. Check firmware separately from the bell or the shortcut in the information window. Only the firmware check may combine per-model changes with real device information or open a flash confirmation. A failed online check still offers the local firmware check.

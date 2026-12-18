@@ -1,5 +1,9 @@
 # Current Sprint
 
+## SmartReminder 0.6.14 · Bell menu and USB reconnection
+
+[Build 61](release-0.6.14.md) brings Check device firmware, Check for updates and About to the top level. Separate groups keep active requests, devices, integrations, updates, application controls and Quit in stable positions. Settings keeps the automatic update preference. AI Passport 0.3.57 and Waveshare 0.3.43 handle duplicate USB discovery packets before a proof arrives. The [release checklist](release-checklist.md) covers acceptance and publishing.
+
 ## SmartReminder 0.6.13 · Public update summaries
 
 [Build 60](release-0.6.13.md) uses one bilingual public summary for the signed preview, installed notice and About window. The firmware check retains device-specific information and flashing controls. On startup, a duplicate USB discovery can rotate the challenge before the first host proof arrives. The service retries a fresh challenge once for the same device, without allowing notifications or key transfers before authentication.

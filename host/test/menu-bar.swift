@@ -1,7 +1,7 @@
 
 // Appended to Main.swift by menu-bar.sh to exercise its private AppKit menu.
 extension MenuBar {
-    private func verifyWifiPolling(settings: String, check: String) {
+    private func verifyWifiPolling(check: String) {
         let gate = DispatchSemaphore(value: 0)
         var changes = 0
         func drainRead() {
@@ -18,7 +18,7 @@ extension MenuBar {
         }, onChange: { changes += 1 })
         wifiAssociation.poll(read: { fatalError("overlapping Wi-Fi read") }, onChange: {})
         redraw()
-        precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: check)?.isEnabled == true)
+        precondition(menu.item(withTitle: check)?.isEnabled == true)
         gate.signal()
         drainRead()
         precondition(changes == 0)
@@ -81,8 +81,37 @@ extension MenuBar {
             redraw()
         }
         let help = label("帮助…", "Help…")
+        let firmware = label("检查设备固件…", "Check device firmware…")
+        let aboutTitle = label("关于", "About")
+        func verifyGroups(_ updateTitle: String, busy: Bool = false, checking: Bool = false) {
+            func groups(_ parent: NSMenu) -> [[String]] {
+                let rows = parent.items.filter { !$0.isHidden }
+                let sections = rows.split(omittingEmptySubsequences: false) { $0.isSeparatorItem }
+                precondition(sections.allSatisfy { !$0.isEmpty })
+                return sections.map { $0.map(\.title) }
+            }
+            let main = groups(menu)
+            precondition(main.suffix(3) == [
+                [firmware, updateTitle], [settings, help, aboutTitle], [label("退出菜单栏应用", "Quit menu bar app")]
+            ])
+            let options = menu.item(withTitle: settings)!.submenu!
+            let preferences = groups(options)
+            precondition(preferences.count == 3 && preferences[0].first == label("语言", "Language"))
+            precondition(preferences[1] == [label("登录时启动", "Launch at login"), label("阻止闲置睡眠", "Prevent idle sleep"),
+                                            label("自动检查更新", "Automatically check for updates")])
+            precondition(preferences[2] == [label("发送测试通知", "Send test notification")])
+            for (title, action, enabled) in [(firmware, #selector(checkDeviceFirmware), !busy),
+                                             (updateTitle, #selector(checkForUpdates), !checking),
+                                             (aboutTitle, #selector(showAbout), true)] {
+                let rows = menu.items.filter { $0.action == action }
+                precondition(rows.count == 1 && rows[0].title == title && rows[0].isEnabled == enabled)
+                precondition(rows[0].target === self && rows[0].submenu == nil)
+                precondition(!options.items.contains { $0.action == action })
+            }
+        }
         inbox = nil
         redraw()
+        verifyGroups(check)
         precondition(menu.item(withTitle: help)?.isEnabled == true)
         for connected in [false, true] {
             codexDockStatus = CodexDockStatus(dockOverrideActive: true, bridgeRunning: connected, shim: "/fixture")
@@ -120,7 +149,7 @@ extension MenuBar {
         precondition(topics.numberOfItems == 10 && page.isSelectable)
         topics.selectItem(at: 7)
         topics.sendAction(topics.action, to: topics.target)
-        precondition(page.string.hasPrefix("08 · ") && page.string.contains(label("设置 → 关于", "Settings → About")))
+        precondition(page.string.hasPrefix("08 · ") && page.string.contains(label("铃铛 → 关于", "Bell → About")))
         manual.window?.makeFirstResponder(page)
         page.setSelectedRange(NSRange(location: 0, length: 12))
         let board = NSPasteboard.withUniqueName()
@@ -136,11 +165,12 @@ extension MenuBar {
         let firstSetup = firmwareSummary()
         guard case .guide = firstSetup.1.first else { fatalError("Missing first-device guide") }
         precondition(firstSetup.0.informativeText.contains("USB"))
-        let settingsMenu = menu.item(withTitle: settings)?.submenu
-        precondition(settingsMenu?.item(withTitle: label("检查设备固件…", "Check device firmware…")) != nil)
-        let aboutTitle = label("关于", "About")
-        precondition(settingsMenu?.items.suffix(2).map { $0.title } == [check, aboutTitle])
-        precondition(settingsMenu?.items.last?.action == #selector(showAbout))
+        verifyGroups(check)
+        pairingOperation = .pair
+        redraw()
+        verifyGroups(check, busy: true)
+        pairingOperation = nil
+        redraw()
         let about = versionSummary(afterUpgrade: false)
         let notice = versionSummary(afterUpgrade: true)
         precondition(about.messageText == label("关于 SmartReminder 1.0.0", "About SmartReminder 1.0.0"))
@@ -178,7 +208,7 @@ extension MenuBar {
         precondition(InformationWindow.open.count == 2 && NSApp.modalWindow == nil)
         precondition(NSApp.activationPolicy() == .prohibited)
         redraw()
-        precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: check)?.isEnabled == true)
+        precondition(menu.item(withTitle: check)?.isEnabled == true)
         let info = InformationWindow.open.last!.alert
         precondition(info.buttons.count == 2 && info.window.isVisible)
         info.buttons[0].performClick(nil)
@@ -283,6 +313,7 @@ extension MenuBar {
         for enabled in [false, true] {
             network["codexVoiceReplies"] = enabled
             try render([])
+            verifyGroups(check)
             precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: voiceLabel)?.state == (enabled ? .on : .off))
             let remoteLabel = label("允许跨电脑语音回复", "Allow voice replies across computers")
             precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: remoteLabel) == nil)
@@ -475,7 +506,7 @@ extension MenuBar {
         precondition(menu.item(withTitle: setup)?.isEnabled == true)
         precondition(approvalMenuItem == nil && item.button?.title == "")
         try render([wave, passport])
-        precondition(menu.items.filter { !$0.isSeparatorItem }.count == 9)
+        verifyGroups(check)
         let service = "Teneva Hub"
         let agents = label("本地 Agent 接入", "Local agent integrations")
         let entry = menu.item(withTitle: hubTitle)!
@@ -524,7 +555,7 @@ extension MenuBar {
         let test = label("发送测试通知", "Send test notification")
         precondition(menu.item(withTitle: test) == nil)
         precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: test)?.isEnabled == true)
-        verifyWifiPolling(settings: settings, check: check)
+        verifyWifiPolling(check: check)
         for id in [waveID, passportID] {
             let row = boardRows[id]!
             precondition(row.title.hasPrefix("办公桌 " + id.suffix(4)))
@@ -755,7 +786,7 @@ extension MenuBar {
         precondition(ref.revision == sha && !package.informativeText.contains("0.4.0"))
         precondition(package.buttons[0].title == label("安装固件包", "Install firmware package"))
         precondition(item.button!.title.contains("↑") && boardRows[waveID]!.title.contains("0.4.0"))
-        precondition(menu.item(withTitle: label("有新固件包…", "Firmware update available…")) != nil)
+        verifyGroups(label("有新固件包…", "Firmware update available…"))
         var combined = UpdateCheck.Release(revision: sha, version: "1.0.1", firmware: newer, repository: .smart, metadataHash: "", installer: nil)
         combined.notes = UpgradeNotes(["SmartReminderChanges": [
             "service": ["version": "1.0.1", "zh": "新版服务说明", "en": "New service features"],
@@ -806,8 +837,9 @@ extension MenuBar {
         showAlert(hookReviewTitle, hookReviewDetail)
         var fetches = 0
         checkUpdates(manual: false) { _ in fetches += 1; return same }
-        precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: check)?.isEnabled == true)
-        checkForUpdates()
+        verifyGroups(check)
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: check))
+        verifyGroups(label("正在检查更新…", "Checking for updates…"), checking: true)
         checkUpdates(manual: true) { _ in fatalError("Duplicate update request") }
         let deadline = Date().addingTimeInterval(3)
         while checkingUpdates && Date() < deadline {
@@ -834,7 +866,7 @@ extension MenuBar {
         // The secondary action should dismiss the summary and open the firmware result.
         let (localResult, availableActions) = firmwareSummary()
         precondition(availableActions.isEmpty)
-        showAbout()
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: aboutTitle))
         InformationWindow.open[0].alert.buttons[1].performClick(nil)
         let firmwareDeadline = Date().addingTimeInterval(3)
         while InformationWindow.open.isEmpty && Date() < firmwareDeadline {
@@ -857,9 +889,7 @@ extension MenuBar {
         updates.record(.init(revision: sha, version: "1.0.1", firmware: bundled, repository: .smart, metadataHash: "", installer: nil))
         updates.record(nil)
         try render([passport])
-        precondition(menu.items.contains { $0.title.contains("1.0.1") })
-        precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: check) == nil)
-        precondition(menu.item(withTitle: settings)?.submenu?.items.last?.title == aboutTitle)
+        verifyGroups(label("发现新版 1.0.1…", "Version 1.0.1 available…"))
         wave["needsPairing"] = true
         try render([wave], usb: [["id": waveID, "board": FirmwareBoard.waveshare.rawValue, "phase": "retry"]])
         precondition(menu.item(withTitle: label("继续配对…", "Continue pairing…"))?.isEnabled == true)

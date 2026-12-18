@@ -38,8 +38,8 @@ struct UpdateCheckTest {
             }
         }
         precondition(notes.text(version: "9.9.9", english: true) == nil)
-        precondition(notes.text(for: .passport, version: "0.3.56", english: true)?.contains("blue outline") == true)
-        precondition(notes.text(for: .waveshare, version: "0.3.56", english: true) == nil)
+        precondition(notes.text(for: .passport, version: "0.3.57", english: true)?.contains("blue outline") == true)
+        precondition(notes.text(for: .waveshare, version: "0.3.57", english: true) == nil)
         for board in FirmwareBoard.allCases {
             let en = notes.text(for: board, version: board.version, english: true)
             let zh = notes.text(for: board, version: board.version, english: false)
@@ -57,12 +57,12 @@ struct UpdateCheckTest {
         precondition(installed.takeUpgradeNotice(from: "0.6.2", running: current))
         precondition(!load(current).takeUpgradeNotice(from: "0.6.2", running: current))
         let pending = FirmwareVerification(id: "1234", model: .passport, previous: "0.3.33", deadline: start + 45)
-        func usb(_ id: String = "1234", _ model: FirmwareBoard = .passport, _ fw: String = "0.3.56",
+        func usb(_ id: String = "1234", _ model: FirmwareBoard = .passport, _ fw: String = "0.3.57",
                  _ phase: String = "paired") -> SetupDevice {
             SetupDevice(id: id, board: model.rawValue, fw: fw, phase: phase)
         }
         for other in [[], [usb("4321")], [usb("1234", .waveshare)], [usb("1234", .passport, "0.3.33")],
-                      [usb("1234", .passport, "0.3.56", "confirm")], [usb(), usb("2222", .waveshare)]] {
+                      [usb("1234", .passport, "0.3.57", "confirm")], [usb(), usb("2222", .waveshare)]] {
             precondition(pending.result(devices: other, now: start) == .waiting)
             precondition(pending.result(devices: other, now: start + 46) == .timedOut)
         }
@@ -178,7 +178,7 @@ struct UpdateCheckTest {
         for bad in ["", "v1.2.3", "1.0", "1.2.3-dev", "0.6.2\n", "1.0.0.1"] {
             precondition(!UpdateCheck.valid(bad))
         }
-        for invalid in [[:], ["folotoy-passport": "0.4.1"], ["folotoy-passport": "bad", "waveshare-amoled-2.16": "0.3.42"]] {
+        for invalid in [[:], ["folotoy-passport": "0.4.1"], ["folotoy-passport": "bad", "waveshare-amoled-2.16": "0.3.43"]] {
             do {
                 _ = try await UpdateCheck.query(installed: updates.installed, key: publicKey) { _, _, _ in
                     var broken = local
@@ -202,7 +202,8 @@ struct UpdateCheckTest {
         precondition(board(nil, "0.3.53") == FirmwareBoard.passport.version)
         precondition(board(nil, "0.3.54") == FirmwareBoard.passport.version)
         precondition(board(nil, "0.3.55") == FirmwareBoard.passport.version)
-        precondition(board(nil, "0.3.56") == nil)
+        precondition(board(nil, "0.3.56") == FirmwareBoard.passport.version)
+        precondition(board(nil, "0.3.57") == nil)
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.33", route: "usb") == FirmwareBoard.waveshare.version)
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.35") == FirmwareBoard.waveshare.version)
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.36") == FirmwareBoard.waveshare.version)
@@ -211,7 +212,8 @@ struct UpdateCheckTest {
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.39") == FirmwareBoard.waveshare.version)
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.40") == FirmwareBoard.waveshare.version)
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.41") == FirmwareBoard.waveshare.version)
-        precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.42") == nil)
+        precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.42") == FirmwareBoard.waveshare.version)
+        precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.43") == nil)
         precondition(board(nil, "0.3.32", route: "offline") == nil)
         precondition(board(nil, "0.3.32", stale: true) == nil)
         precondition(board("unknown", "0.1.0") == nil && board(nil, nil) == nil)

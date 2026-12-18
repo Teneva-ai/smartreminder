@@ -2,7 +2,7 @@
 
 [简体中文](passport-voice.zh.md) · [Device controls](hardware-and-buttons.md#board-controls) · [Offline help](../host/help.en.md)
 
-[SmartReminder 0.6.13](release-0.6.13.md) includes AI Passport 0.3.56 and Waveshare 0.3.42. Update the Mac first. Under **Settings → Check device firmware**, verify one board at a time and keep it connected until the bell confirms the version.
+[SmartReminder 0.6.14](release-0.6.14.md) includes AI Passport 0.3.57 and Waveshare 0.3.43. Update the Mac first. Choose **Check device firmware** from the bell menu. Verify one board at a time and keep it connected until the bell confirms the version.
 
 ## Send a reply
 

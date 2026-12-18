@@ -1,6 +1,6 @@
 # SmartReminder
 
-**English** · [简体中文](README.zh.md) · [0.6.13 development notes](docs/release-0.6.13.md) · [License](LICENSE)
+**English** · [简体中文](README.zh.md) · [0.6.14 release notes](docs/release-0.6.14.md) · [License](LICENSE)
 
 **Follow your coding agents from the Mac menu bar.** The bell groups notifications by Mac, project and conversation. You can review a command, answer a two-choice question or read a completed task without leaving your current project. You can use the bell by itself without signing in.
 
@@ -16,9 +16,9 @@ You need **macOS 13 or later**, **Node.js 18 or later** and **Xcode Command Line
 
 ### Install from a checkout or release
 
-This branch contains **0.6.13 in development**. Use this checkout and its firmware for the new features below. The published 0.6.10 package retains single-Mac pairing.
+SmartReminder **0.6.14** lets you switch between paired Macs, keep your saved Wi-Fi networks and review Codex requests on the device. Open the bell menu for **Check device firmware**, **Check for updates** and **About**.
 
-Open Terminal in the repository or extract `SmartReminder-0.6.10-<hash>.tar` from [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.10) and open its folder. The `AgentReminder` archive is identical and exists for older updaters. Use one copy. Check prerequisites first, then install.
+Open Terminal in the repository or extract `SmartReminder-0.6.14-<hash>.tar` from [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.14) and open its folder. The `AgentReminder` archive is identical and exists for older updaters. Use one copy. Check prerequisites first, then install.
 
 ```bash
 bash install.sh --check-env
@@ -66,12 +66,12 @@ For CLI approvals, the hook runs before the terminal prompt. [Check hook trust, 
 
 ## Optional desk devices
 
-Connect one board with a USB data cable. Choose **Add device…**, verify the model, Mac name and six-digit code, then confirm on the board. Back up the original firmware before a first flash. For an existing device, update the Mac first, then use **Settings → Check device firmware**. Installing the Mac service leaves the board firmware untouched.
+Connect one board with a USB data cable. Choose **Add device…**, verify the model, Mac name and six-digit code, then confirm on the board. Back up the original firmware before a first flash. For an existing device, update the Mac first, then use **Bell → Check device firmware**. Installing the Mac service leaves the board firmware untouched.
 
-| Device | Firmware for 0.6.13 | Controls |
+| Device | Firmware for 0.6.14 | Controls |
 | --- | --- | --- |
-| [FoloToy AI Passport](firmware/release/folotoy-ai-passport/README.md) | 0.3.56 | Three buttons, 24 px text by default |
-| [Waveshare ESP32-S3-Touch-AMOLED-2.16](firmware/release/waveshare-amoled-2.16/README.md) | 0.3.42 | Three buttons and touch, 35 px text by default |
+| [FoloToy AI Passport](firmware/release/folotoy-ai-passport/README.md) | 0.3.57 | Three buttons, 24 px text by default |
+| [Waveshare ESP32-S3-Touch-AMOLED-2.16](firmware/release/waveshare-amoled-2.16/README.md) | 0.3.43 | Three buttons and touch, 35 px text by default |
 
 - **Notifications and approvals.** Open **Alerts** for the latest ten messages, starting with the newest unread one. To approve a request, check the action and briefly press the middle button on current firmware. [Button map](docs/hardware-and-buttons.md#board-controls)
 - **Switch Macs.** Pair once by USB on each Mac. The board remembers four Macs and connects to one at a time over Bluetooth. Use Settings → Mac to switch or select Auto. Sync Wi-Fi once each at home and at work. [Add or forget a Mac](docs/hardware-and-buttons.md#pairing)

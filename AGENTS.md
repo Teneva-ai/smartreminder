@@ -56,9 +56,9 @@ Follow `docs/release-checklist.md`. Record results, source and target versions, 
 2. **真实服务升级。** 在真实 Mac 上通过正常更新流程从已发布旧版升级到待合并版本。验证升级前说明、取消、安装、重启接管、升级后提示、版本、设置、配对和通知保留。
 
    **Real service upgrade.** On a real Mac, use the normal updater to upgrade a released version to the PR build. Verify the change summary, cancellation, installation, restart, service handoff, post-upgrade notice, running version and retention of settings, pairings and notifications.
-3. **真实固件升级。** 每种受支持机型都要用真机逐台通过 SmartReminder 铃铛「设置 → 检查设备固件」升级。核对目标设备、升级说明和版本，重启后验证版本、配对、重连、通知及新旧功能。模拟测试、编译或校验包不能替代真实升级，直接刷写不能替代服务内固件更新。
+3. **真实固件升级。** 每种受支持机型都要用真机逐台通过 SmartReminder 铃铛主菜单的「检查设备固件」升级。核对目标设备、升级说明和版本，重启后验证版本、配对、重连、通知及新旧功能。模拟测试、编译或校验包不能替代真实升级，直接刷写不能替代服务内固件更新。
 
-   **Real firmware upgrades.** Upgrade one physical device of each supported type at a time through SmartReminder's bell menu under Settings → Check device firmware. Verify the target, change summary and versions. After reboot, confirm the running firmware, pairing, reconnection, notifications and both existing and new features. Builds, checksum checks and simulations alone cannot satisfy either upgrade check. Direct flashing cannot satisfy the service-driven firmware check.
+   **Real firmware upgrades.** Upgrade one physical device of each supported type at a time through SmartReminder's bell menu using Check device firmware. Verify the target, change summary and versions. After reboot, confirm the running firmware, pairing, reconnection, notifications and both existing and new features. Builds, checksum checks and simulations alone cannot satisfy either upgrade check. Direct flashing cannot satisfy the service-driven firmware check.
 
 ## Before finishing
 
