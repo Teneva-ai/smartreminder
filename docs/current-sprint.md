@@ -1,6 +1,6 @@
 # Current Sprint
 
-## SmartReminder 0.6.10 · Wi-Fi verification and roaming in development
+## SmartReminder 0.6.10 · Wi-Fi verification and roaming release validation
 
 The [candidate](release-0.6.10.md) pairs Mac build 57 with AI Passport 0.3.55 and Waveshare 0.3.41. Both firmware builds and native checks cover profile order, legacy reads, write failures, timeouts, automatic switching and a sleeping Mac. The C3 font uses smaller glyph records with the same bitmaps to stay within the existing application partition.
 
@@ -14,7 +14,9 @@ A live sync used a single macOS Keychain authorization and the installed service
 
 Each online board then tried a different, randomly generated unavailable network. Both reported verification failure after about 20 seconds, kept two profiles and automatically returned to the saved working network. Measured from the Wi-Fi session drop, authenticated service connections were restored in 26.1 s on Waveshare and 23.1 s on Passport. Both remained linked for another heartbeat. The target’s Bluetooth and the other board’s Wi-Fi service stayed online throughout each test.
 
-Before merge, verify the normal Mac updater from a released build on a physical Mac, including cancellation. The installer exercise above is separate. Two distinct working APs were unavailable for a physical roaming test. Check moving between two live networks, Wi-Fi off across a physical power cycle, a sleeping Mac, and screen receipt. Recheck the initial USB timeout if it recurs.
+A separate acceptance run on the same Mac used an isolated 0.6.9 installation. A private AppKit driver selected the normal updater actions against a temporary signed feed and four verified cached chunks. The preview included the service and both firmware summaries. Choosing Later left the original process, installation, settings and unread notification intact. Installing 0.6.10 launched the new bell, changed the daemon PID and triggered the upgrade notice. Both fixture pairings, the settings digest, language and unread ID survived. The installed application passed signature verification. All 39 archive entries matched Git and the six firmware binaries matched the hardware candidate. Both languages passed offline Help checks for all ten topics, search, clearing, copying to a private pasteboard, the setup question mark, About and CLI topic 06.
+
+Two working access points were not available simultaneously. Switching between two reachable networks, retaining Wi-Fi Off across a power cycle and a sleeping Mac have simulation coverage. Physical tests covered a changed network and automatic recovery after an unsuccessful alternative. Screen receipt remains unobserved. Investigate the first USB timeout if it recurs.
 
 ## SmartReminder 0.6.9 · release validation
 
