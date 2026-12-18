@@ -113,7 +113,11 @@ The bell checks updates.teneva.ai first and tries smartreminder-updates.pages.de
 
 ## 09 · Multiple Macs and account safety
 
-Local use requires no sign-in. To sync Macs, register through Teneva Hub and save your account key. Sign in on other Macs using that key. If join approval is enabled, open Teneva Hub → Review join request on a signed-in Mac. Compare the codes before allowing access. Later keeps the request pending for the rest of its ten-minute lifetime. Keep keys out of chat and logs.
+Local use requires no sign-in. For a new account, choose **Teneva Hub → Register → Open verification page**. Enter your email at hub.teneva.ai, complete the Cloudflare check and select **Send code**. In the bell, choose **Teneva Hub → Enter email code**, enter the latest six digits within 10 minutes and click **Register**. Save your account key. Email cannot recover a lost key.
+
+If no message arrives, check spam for noreply@notify.teneva.ai. Use **Reopen email page** and request another code after a minute. Five mistakes invalidate a code. Closing the code window before verification cancels this attempt. Keep keys and codes out of chat and logs. To use an existing key, close the email code window first. Then paste the key or import it from a paired USB device.
+
+Existing accounts and other Macs use **Sign in with key**. If join approval is enabled, open Teneva Hub → Review join request on a signed-in Mac. Compare the eight-character codes on both Macs before allowing access. Later keeps the request pending for the rest of its ten-minute lifetime.
 
 The bell and service automatically use a shorter local address when the data folder path is long. Keep your data folder and account in place. If the local session still fails, check your Mac user’s permissions on the data and temporary folders and restart SmartReminder.
 

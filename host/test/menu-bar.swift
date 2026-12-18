@@ -1,5 +1,19 @@
 
 // Appended to Main.swift by menu-bar.sh to exercise its private AppKit menu.
+extension HubAccount {
+    static func verifyMarkerIdentity(in directory: URL) throws {
+        let marker = directory.resolvingSymlinksInPath().appendingPathComponent("keychain-probe")
+        func account() -> String? { query(marker)[kSecAttrAccount as String] as? String }
+        precondition(!FileManager.default.fileExists(atPath: marker.path))
+        let firstSave = account()
+        try Data("pending".utf8).write(to: marker, options: .withoutOverwriting)
+        // An existing installation must still find the item created by earlier builds.
+        precondition(firstSave == marker.standardizedFileURL.path && account() == firstSave)
+        try FileManager.default.removeItem(at: marker)
+        precondition(account() == firstSave)
+    }
+}
+
 extension MenuBar {
     private func verifyWifiPolling(settings: String, check: String) {
         let gate = DispatchSemaphore(value: 0)
@@ -363,6 +377,17 @@ extension MenuBar {
             connected["usb"] = true
             try render([connected], usb: [info])
             precondition(ops() == ["read", "erase"])
+            precondition(canTransferHubKey)
+            startRegistration(approval: false, open: { _ in true })
+            try render([connected], usb: [info])
+            precondition(!canTransferHubKey && ops() == ["read", "erase"])
+            let blocked = tailnetMenuItem!.submenu!.items.filter { $0.representedObject is KeyAction }
+            precondition(blocked.allSatisfy { !$0.isEnabled })
+            signInHub(key: account.key)
+            precondition(hubAccount == nil && !FileManager.default.fileExists(atPath: hubFile.path))
+            registrationWindow!.window.close()
+            try render([connected], usb: [info])
+            precondition(canTransferHubKey && ops() == ["read", "erase"])
             hubAccount = joining
             try render([connected], usb: [info])
             precondition(ops().isEmpty)
@@ -393,6 +418,69 @@ extension MenuBar {
         protected.registrationApproval = true
         let chosen = try JSONSerialization.jsonObject(with: protected.request("register").httpBody!) as! [String: Any]
         precondition(chosen["requireApproval"] as? Bool == true)
+        let vector = HubAccount(key: String(repeating: "a", count: 64), deviceToken: String(repeating: "b", count: 64),
+                                pending: "register", registrationApproval: true)
+        let binding = "f9ffae86e8177f9b7c07e65ae65e1ae44e596c8b8ee492dafaf0b88b8ad960f9"
+        precondition(vector.verificationPage(english: true).absoluteString == "https://hub.teneva.ai/register#en." + binding)
+        precondition(vector.verificationPage(english: false).fragment == "zh." + binding)
+        precondition(account.verificationPage(english: true) != protected.verificationPage(english: true))
+        let verifyRequest = try vector.request("register/verify", code: "012340")
+        precondition(verifyRequest.url?.absoluteString == "https://hub.teneva.ai/v1/register/verify")
+        let vectorRegistration = try vector.request("register")
+        precondition(verifyRequest.value(forHTTPHeaderField: "Authorization") == vectorRegistration.value(forHTTPHeaderField: "Authorization"))
+        let verification = try JSONSerialization.jsonObject(with: verifyRequest.httpBody!) as! [String: Any]
+        precondition(verification["code"] as? String == "012340" && verification["requireApproval"] as? Bool == true)
+        precondition(verification["deviceToken"] as? String == vector.deviceToken && verification.count == 3)
+        precondition(!String(decoding: vectorRegistration.httpBody!, as: UTF8.self).contains("012340"))
+        let persisted = try JSONEncoder().encode(vector)
+        precondition(!String(decoding: persisted, as: UTF8.self).contains("012340"))
+        for bad in ["", "12345", "1234567", "１２３４５６", "12 456", "12345a"] {
+            precondition((try? vector.request("register/verify", code: bad)) == nil)
+        }
+        precondition((try? vector.request("login", code: "012340")) == nil)
+        precondition(HubAccount.isEnrollmentResponse(202, operation: "login"))
+        precondition(!HubAccount.isEnrollmentResponse(202, operation: "register"))
+        precondition(!HubAccount.isEnrollmentResponse(403, operation: "login"))
+        precondition(verificationError(200, Data(#"{"verified":true}"#.utf8)) == nil)
+        precondition(verificationError(200, Data(#"{"ok":true}"#.utf8)) != nil)
+        precondition(verificationError(403, Data(#"{"verified":true}"#.utf8)) != nil)
+        precondition(verificationError(400, Data(#"{"error":"email-code-expired"}"#.utf8))?.contains(label("失效", "expired")) == true)
+        var pages: [URL] = []
+        startRegistration(approval: true, open: { pages.append($0); return true })
+        let pin = registrationWindow!
+        precondition(pin.window.isVisible && NSApp.modalWindow == nil)
+        precondition(pin.submit.keyEquivalent == "\r" && pin.submit.title == label("注册", "Register"))
+        precondition(pages.count == 1 && pages[0].fragment?.hasPrefix(installation.language + ".") == true)
+        pin.open()
+        precondition(pages.count == 2 && pages[0] == pages[1])
+        pin.input.stringValue = "12a"
+        pin.sendCode()
+        precondition(!pin.status.stringValue.isEmpty && pin.submit.isEnabled)
+        let inProgress = NSMenu()
+        addHubActions(to: inProgress)
+        precondition(inProgress.item(withTitle: label("输入邮箱验证码…", "Enter email code…")) != nil)
+        pin.window.close()
+        precondition(registrationWindow == nil && hubAccount == nil && !FileManager.default.fileExists(atPath: hubFile.path))
+        var attempts = 0, accepted = false
+        let prompt = RegistrationWindow(english: installation.language == "en", openPage: { false }, verify: { code in
+            precondition(code == "012345")
+            attempts += 1
+            return attempts == 1 ? "test error" : nil
+        }, finish: { accepted = $0 })
+        prompt.show()
+        prompt.open()
+        precondition(prompt.status.stringValue.contains("hub.teneva.ai"))
+        prompt.input.stringValue = "012345"
+        prompt.sendCode()
+        prompt.sendCode()
+        let verificationDeadline = Date().addingTimeInterval(3)
+        while !prompt.submit.isEnabled && Date() < verificationDeadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        precondition(attempts == 1 && !accepted && prompt.status.stringValue == "test error")
+        prompt.sendCode()
+        while !accepted && Date() < verificationDeadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+        precondition(attempts == 2 && accepted && prompt.input.stringValue.isEmpty)
         hubAccount = account
         for setting in [true, false] {
             requireApproval = setting
@@ -903,6 +991,7 @@ extension MenuBar {
             return
         }
         NSApplication.shared.setActivationPolicy(.prohibited)
+        try HubAccount.verifyMarkerIdentity(in: URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true))
         for language in ["zh", "en"] {
             let installation = Installation(node: CommandLine.arguments[1] + "/missing-node", python: nil, revision: nil,
                                             statePath: CommandLine.arguments[1], language: language)

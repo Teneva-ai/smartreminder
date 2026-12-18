@@ -1,6 +1,6 @@
 # SmartReminder
 
-**English** · [简体中文](README.zh.md) · [0.6.13 development notes](docs/release-0.6.13.md) · [License](LICENSE)
+**English** · [简体中文](README.zh.md) · [0.6.13 release notes](docs/release-0.6.13.md) · [License](LICENSE)
 
 **Follow your coding agents from the Mac menu bar.** The bell groups notifications by Mac, project and conversation. You can review a command, answer a two-choice question or read a completed task without leaving your current project. You can use the bell by itself without signing in.
 
@@ -16,9 +16,9 @@ You need **macOS 13 or later**, **Node.js 18 or later** and **Xcode Command Line
 
 ### Install from a checkout or release
 
-This branch contains **0.6.13 in development**. Use this checkout and its firmware for the new features below. The published 0.6.10 package retains single-Mac pairing.
+**SmartReminder 0.6.13** supports email verification for new Hub accounts. Existing users keep their sign-in and pairings. To pair another Mac, update the board first.
 
-Open Terminal in the repository or extract `SmartReminder-0.6.10-<hash>.tar` from [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.10) and open its folder. The `AgentReminder` archive is identical and exists for older updaters. Use one copy. Check prerequisites first, then install.
+Open Terminal in the repository or extract `SmartReminder-0.6.13-<hash>.tar` from [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.13) and open its folder. The `AgentReminder` archive is identical and exists for older updaters. Use one copy. Check prerequisites first, then install.
 
 ```bash
 bash install.sh --check-env
@@ -85,7 +85,7 @@ Connect one board with a USB data cable. Choose **Add device…**, verify the mo
 | --- | --- |
 | Pair, unpair, change networks or use the buttons | [Hardware and controls](docs/hardware-and-buttons.md) |
 | Configure agents, update, migrate or uninstall | [Menu and updates](docs/menu-and-updates.md) |
-| Receive notifications from another Mac | [Teneva Hub](docs/menu-and-updates.md#multiple-computers-and-devices) · Optional account, built-in networking, separate approval grants. No Tailscale installation or account required. |
+| Receive notifications from another Mac | [Teneva Hub](docs/menu-and-updates.md#multiple-computers-and-devices) · Verify your email when creating an account. Existing users sign in with their key. Networking is built in. Remote approvals require a separate grant. No Tailscale installation or account required. |
 | Fix setup, connection or download problems | [Troubleshooting](docs/troubleshooting.md) · **Help…** in the bell also works offline. |
 | Read the bundled instructions | [English](host/help.en.md) · [简体中文](host/help.zh.md) |
 | Develop or verify a build | [Protocol and SSH](docs/protocol.md) · [Release checklist](docs/release-checklist.md) · [Build and publishing](docs/smartreminder-migration.md) |

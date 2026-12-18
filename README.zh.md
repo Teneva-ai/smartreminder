@@ -1,6 +1,6 @@
 # SmartReminder
 
-[English](README.md) · **简体中文** · [0.6.13 开发版说明](docs/release-0.6.13.md) · [许可证](LICENSE)
+[English](README.md) · **简体中文** · [0.6.13 版本说明](docs/release-0.6.13.md) · [许可证](LICENSE)
 
 **在 Mac 菜单栏跟进编程助手的工作。** 铃铛按电脑、项目和会话整理通知。你可以直接查看已完成的任务、审批命令或回答二选一问题。单机使用无需硬件，也无需注册 Teneva 账户。
 
@@ -16,9 +16,9 @@
 
 ### 从仓库或发布包安装
 
-本分支为 **0.6.13 开发版**，以下新功能需要安装本分支的服务和配套固件。已发布的 0.6.10 仍使用原来的单电脑配对方式。
+**SmartReminder 0.6.13** 支持新注册联机账户时验证邮箱。已有登录和配对会保留。要为设备添加另一台 Mac，请先升级设备固件。
 
-在项目根目录打开终端，或从 [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.10) 下载 `SmartReminder-0.6.10-<摘要>.tar`，解压后进入该目录。同一版本的 `AgentReminder` 包内容相同，供旧版更新器使用。只需安装一份。先检查环境，再运行安装命令。
+在项目根目录打开终端，或从 [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.13) 下载 `SmartReminder-0.6.13-<摘要>.tar`，解压后进入该目录。同一版本的 `AgentReminder` 包内容相同，供旧版更新器使用。只需安装一份。先检查环境，再运行安装命令。
 
 ```bash
 bash install.sh --check-env --lang zh
@@ -85,7 +85,7 @@ CLI 会先运行审批 hook，再显示终端提示。[核对 Hooks 信任、自
 | --- | --- |
 | 配对、解绑、切换网络或查看按键 | [设备与按键](docs/hardware-and-buttons.zh.md) |
 | 配置编程助手、升级、迁移或卸载 | [铃铛菜单与更新](docs/menu-and-updates.zh.md) |
-| 收到其他 Mac 的通知 | [Teneva Hub](docs/menu-and-updates.zh.md#多台电脑与多个设备) · 联机需注册，网络组件已内置，远程审批需单独授权。无需安装 Tailscale 或注册其账户。 |
+| 收到其他 Mac 的通知 | [Teneva Hub](docs/menu-and-updates.zh.md#多台电脑与多个设备) · 新注册联机账户需验证邮箱，已有账户用密钥登录。网络组件已内置，远程审批需单独授权。无需安装 Tailscale 或注册其账户。 |
 | 排查安装、连接或下载问题 | [常见问题](docs/troubleshooting.zh.md) · 铃铛里的「帮助…」也可离线查看。 |
 | 阅读随包安装的说明 | [English](host/help.en.md) · [简体中文](host/help.zh.md) |
 | 开发或验证版本 | [协议与 SSH](docs/protocol.md) · [发布检查清单](docs/release-checklist.zh.md) · [构建与发布](docs/smartreminder-migration.zh.md) |

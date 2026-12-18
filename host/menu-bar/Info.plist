@@ -23,8 +23,8 @@
     <key>service</key>
     <dict>
       <key>version</key><string>0.6.13</string>
-      <key>zh</key><string>一台设备可在多台 Mac 间切换，无需重新设置 Wi-Fi。可用加密的联机密钥登录新 Mac，也可在设备上确认 Codex 的应用和工具访问请求。</string>
-      <key>en</key><string>Switch between paired Macs without setting up Wi-Fi again. Carry an encrypted Hub key to sign in on a new Mac. Review Codex requests to access apps and tools on your device.</string>
+      <key>zh</key><string>一台设备可在多台 Mac 间切换，无需重新设置 Wi-Fi。新注册联机账户时需验证邮箱。已有账户可用原密钥或设备上的加密副本登录。设备上也可确认 Codex 的权限请求。</string>
+      <key>en</key><string>Switch between paired Macs without setting up Wi-Fi again. Verify your email when creating a Hub account. Use your existing key or an encrypted copy on the device to sign in. Review Codex access requests on the device.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>

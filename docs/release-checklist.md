@@ -21,7 +21,7 @@ Record the source and target versions, actual hardware, results and issues in th
 | 06 · Voice | Eligibility, opt-in, press and release, limits, silence, original conversation and duplicate prevention |
 | 07 · Waveshare | Old right and new middle approval keys, touch after rotation, slide to cancel, 35/40 px and microphone |
 | 08 · Updates | Review, cancellation, restart notice, offline check, one-board guard, legacy guidance, timeout and downgrade refusal |
-| 09 · Networking | Sign-up, login, confirmation, encrypted USB save and import, wrong passphrase, replace, erase, grants, offline behavior and sign-out |
+| 09 · Networking | Browser verification, email code on the initiating Mac, cancellation and retry, existing key sign-in, join approval, encrypted USB save and import, wrong passphrase, replace, erase, grants, offline behavior and sign-out |
 | 10 · CLI | Language overrides, topic selection, status, test and uninstall |
 
 ## Validate the package and upgrade paths

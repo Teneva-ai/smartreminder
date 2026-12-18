@@ -6,13 +6,13 @@
 
 每次准备发布先按[帮助与功能核对清单](release-checklist.zh.md)检查中英文帮助、实际菜单与固件操作。打包脚本会校验帮助中的三个版本和主题编号。安装器在签名前把两份帮助复制到应用资源中，同时为命令行安装副本。
 
-[0.6.13 开发版](release-0.6.13.md)（构建号 60）配套 Passport 0.3.56 和微雪 0.3.42。请先更新服务并逐台通过铃铛更新固件，再添加电脑。旧配对会作为第一台电脑保留，已保存的网络不变。多电脑记录和加密联机密钥仅由新固件识别。旧固件仍使用单机记录，回退后请核对当前电脑。真实服务升级和两款设备升级仍需在合并前验收。
+[SmartReminder 0.6.13](release-0.6.13.md)（构建号 60）配套 Passport 0.3.56 和微雪 0.3.42。仅新注册联机账户需要验证邮箱，升级保留原账户和密钥。请先更新服务并逐台通过铃铛更新固件，再添加电脑。旧配对会作为第一台电脑保留，已保存的网络不变。多电脑记录和加密联机密钥仅由新固件识别。旧固件仍使用单机记录，回退后请核对当前电脑。真实服务升级和两款设备升级仍需在合并前验收。
 
-## GitHub Actions 与 0.6.10
+## GitHub Actions 与 0.6.13
 
 PR 和 main 的推送自动运行 Mac 服务、双语菜单、模拟升级、两款固件编译及打包检查。运行结果中的 candidate 保留 7 天。使用本地命令 `bash host/tools/verify.sh mac`、`bash host/tools/verify.sh firmware` 和 `bash host/tools/verify.sh package` 可复现检查。打包输出目录须为空。然后运行 `bash host/tools/verify.sh installs dist/candidate`。macOS 安装任务直接使用 Ubuntu 生成的候选包，用独立目录对照源码、解压包和指定提交下载安装。实际编译和签名，模拟网络与启动。核对版本、默认值、执行权限、帮助、固件与修复路径。更新站保留按提交号和按哈希访问的固件，以便没有 Git 信息的安装也能修复。
 
-[SmartReminder 0.6.10](release-0.6.10.md)（构建号 57）对应 Passport 0.3.55 和微雪 0.3.41。先记录真实服务升级及两种设备通过铃铛更新的结果。合并后，在 main 手动运行 Verify and prepare release，填写版本号并确认实机和文档验收，才会创建草稿并核对五个附件。已有标签不会覆盖。不要把签名私钥或 Cloudflare 凭据上传到 GitHub。按下文保留完整历史目录、在本地签名并部署，确认更新站可用后由发布者公开 GitHub 草稿。Verify public release 自动核对公开下载、签名和两代修复文件，也可运行 `node host/tools/verify-published.mjs v0.6.10`。以下 0.6.3 说明保留为迁移示例。
+[SmartReminder 0.6.10](release-0.6.10.md)（构建号 57）对应 Passport 0.3.55 和微雪 0.3.41。先记录真实服务升级及两种设备通过铃铛更新的结果。合并后，在 main 手动运行 Verify and prepare release，填写版本号并确认实机和文档验收，才会创建草稿并核对五个附件。已有标签不会覆盖。不要把签名私钥或 Cloudflare 凭据上传到 GitHub。按下文保留完整历史目录、在本地签名并部署，确认更新站可用后由发布者公开 GitHub 草稿。Verify public release 自动核对公开下载、签名和两代修复文件，也可运行 `node host/tools/verify-published.mjs v0.6.13`。以下 0.6.3 说明保留为迁移示例。
 
 ## 发布顺序
 

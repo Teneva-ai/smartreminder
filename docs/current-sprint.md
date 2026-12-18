@@ -1,5 +1,21 @@
 # Current Sprint
 
+## SmartReminder 0.6.13 · Email verification for new Hub accounts
+
+The bell opens a browser page for email and Cloudflare Turnstile, accepts a six-digit code on the originating Mac and preserves the account-key workflow. HTTP 202 on an existing user's sign-in now enters the pending approval flow. The browser, native AppKit client and a loopback Hub completed an isolated registration with simulated provider responses. Incorrect codes and cancellation left no account. The Mac reloaded its test key from Keychain and checked the enrolled manager and approval preference. No firmware or radio behavior changed.
+
+In a second isolated run, Resend accepted one registration message. Outlook delivered it to Junk about nine seconds after the request. The code from that message completed registration on the initiating Mac. The Hub rejected replay and kept one account and one device after an enrollment retry. Existing login, approval for a second Mac and withdrawal worked. The test used a local Turnstile fixture. The Mac now uses a stable Keychain identifier when the account marker first appears under a temporary path.
+
+The Tokyo Hub now requires email verification for new accounts. A separate local installation of the registration branch completed the public Turnstile check and received one registration message in the Outlook inbox. The originating Mac completed enrollment, joined its own network and saw only itself. Sign-out removed its test device and network node. The verified account remains in the registration count. The original accounts and device records matched the backup, and the previously online devices reconnected.
+
+The 0.6.10 client can still sign in with an existing key. New users need the email code window in 0.6.13. During verification the bell blocks both manual and USB key sign-in, including sign-in from the setup guide.
+
+隔离验收覆盖了错误验证码、取消、重试、已用验证码失效、旧账户登录和新电脑加入确认。第一次真实邮件投递进入了 Outlook 垃圾邮件。Mac 在临时目录首次创建账户标记前后使用同一个钥匙串标识。
+
+东京 Hub 已对新注册启用邮箱验证。注册分支的独立 Mac 实例通过正式域名的 Turnstile 验证，Outlook 收件箱收到一封注册邮件。原 Mac 完成注册并独立入网，只看到自身。退出后测试设备和网络节点均已撤销，已验证账户保留在注册统计中。原有账户和设备记录与备份一致，原在线设备已重连。
+
+0.6.10 仍可用原密钥登录。新注册需要 0.6.13 的邮箱验证码窗口。验证期间，铃铛和设置向导暂停手动密钥登录和 USB 密钥登录。
+
 ## SmartReminder 0.6.13 · Public update summaries
 
 [Build 60](release-0.6.13.md) uses one bilingual public summary for the signed preview, installed notice and About window. The firmware check retains device-specific information and flashing controls. On startup, a duplicate USB discovery can rotate the challenge before the first host proof arrives. The service retries a fresh challenge once for the same device, without allowing notifications or key transfers before authentication.
