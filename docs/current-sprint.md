@@ -4,6 +4,14 @@
 
 [Build 60](release-0.6.13.md) uses one bilingual public summary for the signed preview, installed notice and About window. The firmware check retains device-specific information and flashing controls. On startup, a duplicate USB discovery can rotate the challenge before the first host proof arrives. The service retries a fresh challenge once for the same device, without allowing notifications or key transfers before authentication.
 
+The original 0.6.12 updater on a real Mac used a local signed feed and four verified chunks from `1f3b321`. Choosing Later kept the running version. Installation started a new daemon and showed the 0.6.13 notice. The signature, both pairings, all seven notification groups, unread state, settings, language, Hub identity and Codex configuration were preserved. The installed notice offered a separate firmware check. A client running the older code still controls its own pre-install layout.
+
+With the new code, the signed preview matched the installed summary for two starting versions and four device sets in both languages. About and What’s new used that same text. A separate firmware check still showed both test versions. All 182 Node tests, AppKit and migration checks, package verification and all three installation paths passed. The two firmware images are unchanged from build 58.
+
+The installed approval bridge was tested against the App Servers in ChatGPT and the standalone Codex CLI. A local test tool requested access to a fictional application. Simulated Waveshare and Passport inputs exercised approval, denial and handoff. Both servers returned the expected one-time decisions, including the two OpenAI form spellings. This test used isolated profiles and did not access a real application. An existing ChatGPT process must be reopened to load the updated bridge.
+
+Physical checks remain open for the Passport upgrade, display and button behavior, key transfers, switching between two real Macs and roaming between two reachable access points. See the [release checklist](release-checklist.md). This build is local and unpublished.
+
 ## SmartReminder 0.6.12 · Device permission decisions and bell access
 
 [Development build 59](release-0.6.12.md) keeps both firmware images from build 58. The Codex desktop bridge can now show one-time tool consent and turn-scoped file or network permissions on either board. A second bell in Wi-Fi settings opens the existing menu when macOS hides its status item. The feature branch and all checks below are local. No release has been published.
@@ -26,7 +34,7 @@ On a real Mac, a separate AppKit driver built from the 0.6.10 sources exercised 
 
 Both original firmware versions authenticated over USB, reconnected over BLE and showed two saved Wi-Fi profiles each with the new service. After a network change, the Hub reported two nodes online. Waveshare reconnected to the service over Wi-Fi. Wi-Fi was switched off on Passport, which continued using Bluetooth. These observations do not identify which saved network was used. With both boards attached, the service reported one BLE dispatch per targeted test. Both connections stayed active and the inbox count was unchanged. Both bilingual board manuals and the hardware guides were checked against all twelve Settings rows, including the two after Bluetooth.
 
-Physical device acceptance remains open. Follow the [release checklist](release-checklist.md) for one bell-driven upgrade per board. Check both displays, USB consent, two real Macs competing for Bluetooth, actual home and office access points and delivery after a power cycle. No release has been published.
+At this stage both boards were still on their original firmware. The later build entries above record the separate bell-driven upgrades and remaining hardware checks.
 
 ## SmartReminder 0.6.10 · Published build and documentation
 
