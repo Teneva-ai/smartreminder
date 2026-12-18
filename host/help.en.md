@@ -1,4 +1,4 @@
-# SmartReminder 0.6.9 · AI Passport 0.3.54 · Waveshare 0.3.40
+# SmartReminder 0.6.10 · AI Passport 0.3.55 · Waveshare 0.3.41
 
 ## 01 · First install and local use
 
@@ -22,12 +22,17 @@ Bluetooth LE takes priority. Once connected, a board with its own power can be u
 
 Wi-Fi is optional. Pairing tries to sync once. Connect via paired Bluetooth or USB, open Backup Wi-Fi settings for the right board and choose a 2.4 GHz network. Reading network names needs Location permission. Enter passwords only in the setup window. Verify the server certificate on an enterprise network.
 
-**On the board**, open Settings and press Next six times from Volume. Use the middle key or tap the matching Waveshare control. These controls require AI Passport 0.3.54 or Waveshare 0.3.40 and SmartReminder 0.6.9 or later.
+**On the board**, open Settings and press Next six times from Volume. Use the middle key or tap the matching Waveshare control. For verified networks, use AI Passport 0.3.55 or Waveshare 0.3.41 and SmartReminder 0.6.10 or later.
 
-- **Wi-Fi** switches On or Off independently of Bluetooth and USB. On reconnects to the saved 2.4 GHz network. Off keeps the saved settings. Previous Auto and Always settings both become On. Keeping both radios on can shorten battery life.
-- **Wi-Fi sync** copies the Mac’s network settings over paired Bluetooth or USB, even with Wi-Fi off. On 5 or 6 GHz, the Mac checks for a compatible 2.4 GHz network with the exact same name. If you see Check Mac, review the preselected network or pick another 2.4 GHz network. When you request sync on the board, macOS may ask once to autofill the current personal network’s password from Keychain. If you decline or no password is available, enter it in the Mac window. Saved confirms storage. Update Mac means the service needs updating.
-- **Status** shows the Wi-Fi connection. With Wi-Fi on and a saved network, press **Retry** while disconnected to reconnect immediately. When connected, the middle button is hidden. If you see Sync first, choose Wi-Fi sync.
+- **Wi-Fi** switches On or Off independently of Bluetooth and USB. On automatically tries saved 2.4 GHz networks. Off keeps the saved settings. Previous Auto and Always settings both become On. Keeping both radios on can shorten battery life.
+- **Wi-Fi sync** copies the Mac’s network settings over paired Bluetooth or USB. On 5 or 6 GHz, the Mac checks for a compatible 2.4 GHz network with the exact same name. If you see Check Mac, review the preselected network or pick another 2.4 GHz network. When you request sync on the board, macOS may ask once to autofill the current personal network’s password from Keychain. If you decline or no password is available, enter it in the Mac window. Update Mac means the service needs updating.
+- **Testing** means the board is joining the selected network and checking that its IP address stays stable. **Saved** confirms storage. **Not saved** leaves the old networks available. Check the password, signal and router, then sync again. **Turn on** means the board holds the latest request in memory. Enable Wi-Fi before restarting to test and save it.
+- **Status** shows **Wi-Fi only** after joining the network and **Linked** after the paired Mac authenticates over Wi-Fi. If it stays on Wi-Fi only, wake the Mac, open the bell and check that both devices can reach each other on the LAN. With Wi-Fi on and a saved network, press **Retry** while disconnected to reconnect immediately. When connected, the middle button is hidden. If you see Sync first, choose Wi-Fi sync.
 - **Bluetooth** toggles independently. Both switches survive a restart. With both off, use paired USB or turn a radio back on. Notifications and replies still go through the paired Mac.
+
+**After changing networks**, connect the paired board by USB with Wi-Fi on. If the Mac detects a different network and the board has no Wi-Fi link to the service, the bell offers to sync once per USB connection. Check the board ID and network, then choose **Sync** or **Skip**. Skip keeps your saved networks. If the name or security differs, choose a 2.4 GHz network manually. Bluetooth can stay connected.
+
+**Adding another network.** Pair once, then sync at each location. The board keeps up to four distinct network names, including the existing one after an upgrade. A verified password change updates the same slot. A fifth network replaces the oldest written entry after verification. Large enterprise certificates can fill storage sooner. If the Mac is unavailable for about 45 seconds, the board tries other saved networks, then waits before repeating. Bluetooth stays independent.
 
 If both wireless links fail, reconnect paired USB. A live firmware check requires a connected device. Sync again after a network or certificate change.
 
@@ -51,7 +56,7 @@ With automatic review, Codex decides first. Only a supported request that still 
 
 ## 05 · Controls and notification history on both boards
 
-On AI Passport 0.3.54 and Waveshare 0.3.40, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
+On AI Passport 0.3.55 and Waveshare 0.3.41, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
 
 Battery status appears to the right of the computer name. A green bolt on Waveshare means charging. Passport shows a USB icon when connected to a USB host and “--%” when the battery reading is unavailable.
 
@@ -83,7 +88,7 @@ Before upgrading, note the change from 0.3.34 and 0.3.35. The middle button now 
 
 ## 08 · Service updates and device firmware
 
-Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.9-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
+Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.10-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
 
 With the installer on disk, run bash install.sh --check-env to check prerequisites without installing. If a download fails, check the exact domain shown in the alert or terminal, including any GitHub download host, then retry. A checksum failure requires a fresh verified download. Old GitHub updaters and the signed updates.teneva.ai feed use different hosts.
 

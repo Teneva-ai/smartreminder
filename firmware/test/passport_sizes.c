@@ -28,11 +28,16 @@ static unsigned measure(const lv_font_t *font, const uint32_t *text) {
 }
 
 int main(void) {
+    assert(sizeof(Glyph) == 8);
     lv_font_t text, hint;
     for (int i = 0; i < 3; ++i) {
         const bool large = i != 1;
         passport_fonts(&text, &hint, large);
         assert(measure(&text, U"通知详情") == 4 * (large ? 24 : 21));
+        assert(measure(&hint, U"网络状态服务在线") + 14 <= 178);
+        assert(measure(&hint, U"网络状态仅连网络") + 14 <= 178);
+        assert(measure(&hint, U"同步网络验证中") + 14 <= 178);
+        assert(measure(&hint, U"同步网络未保存") + 14 <= 178);
         assert(measure(&hint, U"网络状态认证失败") + 14 <= 178);
         assert(measure(&hint, U"同步网络查看电脑") + 14 <= 178);
         assert(measure(&PACKED_FONT, U"重试") == 48);

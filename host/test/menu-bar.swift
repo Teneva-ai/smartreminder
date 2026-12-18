@@ -171,6 +171,7 @@ extension MenuBar {
         precondition(instructions.contains(label("中文界面搜「钩子」", "In Simplified Chinese, search for 钩子")))
         showVersionSummary(afterUpgrade: true)
         precondition(InformationWindow.open.count == 2 && NSApp.modalWindow == nil)
+        precondition(NSApp.activationPolicy() == .prohibited)
         redraw()
         precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: check)?.isEnabled == true)
         let info = InformationWindow.open.last!.alert
@@ -500,6 +501,12 @@ extension MenuBar {
             precondition(visible.flags == ["--wifi-form-profile", "--wifi-allow-keychain", "--wifi-current-only"])
             precondition(visible.target == name)
         }
+        precondition(supportsCurrentWifi(.wpa3Personal) { $0 == .wpa3Transition })
+        precondition(supportsCurrentWifi(.wpa2Personal) { $0 == .wpa3Transition })
+        precondition(!supportsCurrentWifi(.wpa3Personal) { $0 == .wpa2Personal })
+        precondition(!supportsCurrentWifi(.wpa3Personal) { $0 == .none })
+        precondition(!supportsCurrentWifi(.wpa2Enterprise) { $0 == .wpa3Transition })
+        precondition(!supportsCurrentWifi(.unknown) { _ in true })
         precondition(matchesCurrentWifi("Home", current: "Home", compatible: true))
         precondition(!matchesCurrentWifi("Home", current: "Home", compatible: false))
         precondition(!matchesCurrentWifi("Home-2.4G", current: "Home-5G", compatible: true))
@@ -522,6 +529,29 @@ extension MenuBar {
         }
         var usb = waveUSB(FirmwareBoard.waveshare.version)
         wave["usb"] = true
+        var offers = waveUSB(FirmwareBoard.waveshare.version)
+        offers[0]["wifiOffer"] = "first"
+        var attachedPassport = passport
+        attachedPassport["usb"] = true
+        offers.append(["id": passportID, "board": FirmwareBoard.passport.rawValue, "phase": "paired", "fw": FirmwareBoard.passport.version, "wifiOffer": "second"])
+        try render([wave, attachedPassport], pending: true, usb: offers)
+        precondition(nextUSBWifiOffer() == nil)
+        try render([wave, attachedPassport], usb: offers)
+        precondition(nextUSBWifiOffer()?.id == waveID)
+        shownUSBWifiOffers[waveID] = "first"
+        precondition(nextUSBWifiOffer()?.id == passportID)
+        shownUSBWifiOffers[passportID] = "second"
+        precondition(nextUSBWifiOffer() == nil)
+        try render([wave, attachedPassport], usb: usb + [offers[1]])
+        precondition(nextUSBWifiOffer() == nil)
+        try render([wave, attachedPassport], usb: offers)
+        precondition(nextUSBWifiOffer() == nil)
+        try render([wave], usb: [])
+        precondition(nextUSBWifiOffer() == nil && shownUSBWifiOffers.isEmpty)
+        var linkedWave = wave
+        linkedWave["wifiService"] = true
+        try render([linkedWave], usb: [offers[0]])
+        precondition(nextUSBWifiOffer() == nil)
         wave["batteryPower"] = "charging"
         try render([wave, passport], notices: [first], pending: true, usb: usb)
         precondition(boardRows[passportID]!.title.hasPrefix("AI Passport DCBA"))
@@ -811,6 +841,7 @@ extension MenuBar {
             let installation = Installation(node: CommandLine.arguments[1] + "/missing-node", python: nil, revision: nil,
                                             statePath: CommandLine.arguments[1], language: language)
             try MenuBar(installation: installation).verifyMenu()
+            precondition(NSApp.activationPolicy() == .prohibited)
         }
     }
 }

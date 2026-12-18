@@ -31,6 +31,9 @@ case "${1:-}" in
     "${CXX:-c++}" -std=c++17 -O2 -Ifirmware/.pio/libdeps/esp32s3/ArduinoJson/src \
       firmware/test/wifi_profile.cc -o "$work/wifi-profile"
     "$work/wifi-profile"
+    "${CXX:-c++}" -std=c++17 -O2 -DAGENTREMINDER_PASSPORT -Ifirmware/.pio/libdeps/folotoy-passport/ArduinoJson/src \
+      firmware/test/wifi_profile.cc -o "$work/wifi-passport-profile"
+    "$work/wifi-passport-profile"
     grep -qxF 'static constexpr const uint8_t *passportCell = nullptr;' firmware/.pio/build/folotoy-passport/generated/passport_cell.inc
     for board in folotoy-passport esp32s3; do
       python3 firmware/test/passport_font.py "$board"

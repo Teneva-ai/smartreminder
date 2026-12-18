@@ -553,6 +553,8 @@ private enum DialogDock {
     }()
 
     static func update(presenting: Bool = false) {
+        // A headless AppKit test must not promote its command-line process to a Dock app.
+        guard NSApp.activationPolicy() != .prohibited else { return }
         let visible = presenting || !InformationWindow.open.isEmpty || help?.isVisible == true || help?.isMiniaturized == true || WifiSetupPresentation.showDock(modal: modalDepth > 0,
             visible: settings?.isVisible == true, minimized: settings?.isMiniaturized == true)
         let policy: NSApplication.ActivationPolicy = visible ? .regular : .accessory
@@ -563,8 +565,13 @@ private enum DialogDock {
         if presenting { NSApp.activate(ignoringOtherApps: true) }
     }
 
-    static func present(_ window: NSWindow) {
+    static func present(_ window: NSWindow, activate: Bool = true) {
         settings = window
+        if !activate {
+            window.orderFront(nil)
+            update()
+            return
+        }
         update(presenting: true)
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
@@ -649,6 +656,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let wifiAssociation = WifiAssociationObserver()
     private let wifiLocationManager = CLLocationManager()
     private var shownWifiSetupNotice: String?
+    private var shownUSBWifiOffers: [String: String] = [:]
     private var setupUsb = ProcessInfo.processInfo.arguments.contains("--setup-usb")
     private var configuringCodex = false
     private var changingSleepPrevention = false
@@ -867,6 +875,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                             deviceSync: notice.requested == true)
                     }
                 }
+                presentUSBWifiOfferIfReady()
                 if serviceNeedsStartup || inbox?.canManageIntegrations == nil || inbox?.canInitializeTailnet == nil {
                     startService()
                 }
@@ -1086,7 +1095,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var details: [String] = []
         if let fw = board.fw { details.append(label("固件 \(fw)", "Firmware \(fw)")) }
         if board.bluetoothState == "board-off" { details.append(label("设备蓝牙已关闭", "Bluetooth is off on the board")) }
-        if board.bluetooth && board.wifiSaved { details.append(label("已保存备用 Wi-Fi", "Backup Wi-Fi saved")) }
+        if let summary = board.wifiSummary(english: installation.language == "en") { details.append(summary) }
+        else if board.bluetooth && board.wifiSaved { details.append(label("已保存备用 Wi-Fi", "Backup Wi-Fi saved")) }
         row.toolTip = details.isEmpty ? nil : details.joined(separator: " · ")
     }
 
@@ -3383,10 +3393,36 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return false
     }
 
+    // Process at most one verified attachment at a time. Keep other boards
+    // queued while approvals, pairing, an upgrade or another form is open.
+    private func nextUSBWifiOffer() -> SetupDevice? {
+        guard let inbox, let setup = inbox.setupDevices else { return nil }
+        shownUSBWifiOffers = shownUSBWifiOffers.filter { id, _ in setup.contains { $0.id == id } }
+        guard inbox.approvals.isEmpty, !deviceBusy, !trackingMenu, !installingUpdate,
+              guide == nil, NSApp.modalWindow == nil, InformationWindow.open.isEmpty,
+              wifiSettings?.window?.isVisible != true, wifiSettings?.window?.isMiniaturized != true
+        else { return nil }
+        return setup.first { device in
+            guard let offer = device.wifiOffer, !offer.isEmpty, shownUSBWifiOffers[device.id] != offer,
+                  device.phase == "paired", setup.filter({ $0.id == device.id }).count == 1,
+                  let board = inbox.boards?.first(where: { $0.id == device.id }),
+                  board.usb, board.model?.rawValue == device.board, board.needsPairing != true,
+                  board.wifiSupported != false, board.wifiChecking != true, board.wifiEnabled != false,
+                  board.wifiService != true, board.transport != "wifi" else { return false }
+            return true
+        }
+    }
+
+    private func presentUSBWifiOfferIfReady() {
+        guard !serviceNeedsStartup, let device = nextUSBWifiOffer(), let offer = device.wifiOffer else { return }
+        shownUSBWifiOffers[device.id] = offer
+        presentWifiSettings(deviceID: device.id, optionalBackup: true, usbOffer: offer)
+    }
+
     @objc private func showWifiSettings() { presentWifiSettings() }
 
     private func presentWifiSettings(deviceID: String? = nil, optionalBackup: Bool = false,
-                                     manualPairing: Bool = false, deviceSync: Bool = false) {
+                                     manualPairing: Bool = false, deviceSync: Bool = false, usbOffer: String? = nil) {
         guide?.close()
         if wifiSettings == nil, let helper = Bundle.main.executableURL {
             wifiSettings = WifiSettingsController(endpoint: installation.endpoint,
@@ -3394,14 +3430,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 helper: helper, language: installation.language)
         }
         wifiSettings?.deviceName = { [weak self] in self?.deviceNames.name(for: $0) }
-        if let deviceID { wifiSettings?.selectDevice(deviceID, optionalBackup: optionalBackup, manualPairing: manualPairing, deviceSync: deviceSync) }
+        if let deviceID { wifiSettings?.selectDevice(deviceID, optionalBackup: optionalBackup, manualPairing: manualPairing, deviceSync: deviceSync, usbOffer: usbOffer) }
         wifiSettings?.onClose = { DialogDock.closed() }
-        if let window = wifiSettings?.window { DialogDock.present(window) }
+        wifiSettings?.onCheckFirmware = { [weak self] in self?.checkDeviceFirmware() }
+        if let window = wifiSettings?.window { DialogDock.present(window, activate: usbOffer == nil) }
         wifiSettings?.showWindow(nil)
 
         // Request in the visible app, not only in a background helper. macOS may
         // defer the latter when the app's authorization has not been established.
-        if wifiLocationManager.authorizationStatus == .notDetermined {
+        if usbOffer == nil && wifiLocationManager.authorizationStatus == .notDetermined {
             wifiLocationManager.requestWhenInUseAuthorization()
         } else if manualPairing && wifiLocationManager.authorizationStatus == .denied {
             wifiSettings?.openLocationSettings()
@@ -3436,6 +3473,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let result: Pairing = try await request("pair", method: "POST", body: body, timeout: 250)
                 if let id = result.deviceId, id == deviceID {
                     if result.bluetoothPaired == true { await checkPairingBluetooth() }
+                    if result.wifi?.error == "wifi-deferred" {
+                        showAlert(label("设备已配对", "Device paired"),
+                                  label("网络已暂存，请在重启前打开设备 Wi-Fi，验证成功后会自动保存。",
+                                        "Turn on the board’s Wi-Fi before restarting. It will save the pending network after verification."))
+                        return
+                    }
                     if result.bluetoothPaired == true && result.wifi != nil && result.wifi?.error != "wifi-unsupported" {
                         if guide == nil && result.wifi?.ok == false && result.wifi?.error != "device-disconnected" {
                             presentWifiSettings(deviceID: id, optionalBackup: true, manualPairing: true)
@@ -3573,6 +3616,18 @@ private func matchesCurrentWifi(_ name: String?, current: String, compatible: Bo
     return name.utf8.elementsEqual(current.utf8)
 }
 
+// CoreWLAN may report the negotiated protocol for the current association
+// and a transition mode for the AP. Match only when both support that protocol.
+private func supportsCurrentWifi(_ current: CWSecurity, supports: (CWSecurity) -> Bool) -> Bool {
+    guard current != .unknown else { return false }
+    if supports(current) { return true }
+    switch current {
+    case .wpa3Personal, .wpa2Personal: return supports(.wpa3Transition)
+    case .wpa3Transition: return supports(.wpa3Personal)
+    default: return false
+    }
+}
+
 // An SSID may be identical to any helper flag. Consume the target value
 // before deciding which mode to run or whether Keychain may show a prompt.
 private func wifiProbeOptions(_ arguments: [String]) -> (flags: Set<String>, target: String?) {
@@ -3622,7 +3677,15 @@ private final class WifiNetworkProbe: NSObject, CLLocationManagerDelegate {
                 }
                 let currentChannel = interface.wlanChannel()?.channelNumber ?? 0
                 var radio: [String: Any] = ["currentSSID": current, "currentChannel": currentChannel, "currentBand": interface.wlanChannel()?.channelBand.rawValue ?? 0, "networks": list]
-                if args.contains("--wifi-radio") { radio["country"] = interface.countryCode() ?? ""; output(radio) }
+                if args.contains("--wifi-radio") {
+                    radio["country"] = interface.countryCode() ?? ""
+                    radio["currentSecurity"] = interface.security().rawValue
+                    radio["sameNameSecurity"] = available.filter { $0.ssid?.utf8.elementsEqual(current.utf8) == true }.map { network in
+                        [CWSecurity.none, .wpa2Personal, .wpa3Personal, .wpa3Transition, .wpa2Enterprise, .wpa3Enterprise]
+                            .filter { network.supportsSecurity($0) }.map { $0.rawValue }
+                    }
+                    output(radio)
+                }
                 let target = requested?.isEmpty == false ? requested! : current
                 let automatic = requested?.isEmpty != false && !current.isEmpty
                 let autoHighBand = automatic && interface.wlanChannel()?.channelBand != .band2GHz
@@ -3633,7 +3696,7 @@ private final class WifiNetworkProbe: NSObject, CLLocationManagerDelegate {
                     if autoHighBand && !(profile && args.contains("--wifi-prefer-current")) { return false }
                     if !currentOnly && !automatic { return true }
                     return matchesCurrentWifi(network.ssid, current: current,
-                        compatible: security != .unknown && network.supportsSecurity(security))
+                        compatible: supportsCurrentWifi(security) { network.supportsSecurity($0) })
                 }
                 if currentOnly && (selected == nil || security == .none || !current.utf8.elementsEqual(target.utf8)) {
                     output(["phase": "choose-network", "networks": list])

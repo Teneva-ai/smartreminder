@@ -8,10 +8,21 @@
 #endif
 
 typedef struct {
-    uint16_t code, offset, advance;
+    uint16_t code, offset;
+#ifdef AGENTREMINDER_PASSPORT
+    // Keep the complete font inside the C3 factory partition. pack_font.py
+    // checks every initializer before compilation. No bitmap changes.
+    uint32_t advance : 9, width : 5, height : 6;
+    int32_t x : 6, y : 6;
+#else
+    uint16_t advance;
     uint8_t width, height;
     int8_t x, y;
+#endif
 } Glyph;
+#ifdef AGENTREMINDER_PASSPORT
+_Static_assert(sizeof(Glyph) == 8, "Passport glyph layout must fit in 8 bytes");
+#endif
 
 typedef struct {
     const Glyph *glyphs;

@@ -10,33 +10,33 @@
   <key>CFBundleDisplayName</key><string>SmartReminder</string>
   <key>CFBundleExecutable</key><string>AgentReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>56</string>
-  <key>CFBundleShortVersionString</key><string>0.6.9</string>
+  <key>CFBundleVersion</key><string>57</string>
+  <key>CFBundleShortVersionString</key><string>0.6.10</string>
   <key>AgentReminderUpdateProtocol</key><string>1</string>
   <key>AgentReminderFirmwareVersions</key>
   <dict>
-    <key>waveshare-amoled-2.16</key><string>0.3.40</string>
-    <key>folotoy-passport</key><string>0.3.54</string>
+    <key>waveshare-amoled-2.16</key><string>0.3.41</string>
+    <key>folotoy-passport</key><string>0.3.55</string>
   </dict>
   <key>SmartReminderChanges</key>
   <dict>
     <key>service</key>
     <dict>
-      <key>version</key><string>0.6.9</string>
-      <key>zh</key><string>请再从「设置 → 检查设备固件」逐台升级 AI Passport 至 0.3.54、微雪至 0.3.40。两款设备可独立开关 Wi-Fi 和蓝牙。在设备上选「设置 → 同步网络」，通过已配对的蓝牙或 USB 获取配置。Mac 会查找同名的 2.4 GHz 网络，可能会请求钥匙串授权。等待 Hub 钥匙串授权时本地功能仍可使用。原配对和设置会保留。</string>
-      <key>en</key><string>Next, use Settings → Check device firmware to update AI Passport to 0.3.54 or Waveshare to 0.3.40, one at a time. Switch Wi-Fi and Bluetooth independently. Choose Settings → Wi-Fi sync on the board over paired Bluetooth or USB. Your Mac looks for a matching 2.4 GHz network and may request Keychain access. Local controls stay available during Hub sign-in. Pairings and settings are preserved.</string>
+      <key>version</key><string>0.6.10</string>
+      <key>zh</key><string>请在「设置 → 检查设备固件」逐台升级 Passport 至 0.3.55、微雪至 0.3.41。配对或「同步网络」时，设备会先试连，再保存最多 4 个网络。失败时保留原配置。Wi-Fi 开启后会自动切换网络。换网后接入 USB，若尚未通过 Wi-Fi 连上服务，可在弹窗中选择同步或跳过。可在铃铛查看 Wi-Fi 与服务的连接状态。蓝牙和 USB 仍可单独使用。</string>
+      <key>en</key><string>Use Settings → Check device firmware to update Passport to 0.3.55 and Waveshare to 0.3.41 separately. Pairing and Wi-Fi sync test before saving up to four networks. A failed test keeps your settings. Boards switch automatically and report Wi-Fi and Mac status. After changing networks, connect USB to review the sync prompt if Wi-Fi is offline. Bluetooth and USB still work.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>
-      <key>version</key><string>0.3.54</string>
-      <key>zh</key><string>在设置中独立开关 Wi-Fi 和蓝牙。「同步网络」从电脑获取配置，「网络状态」显示连接情况，断线时按「重试」。短按中键，松手同意。按下时显示蓝色边框，松手响应更快。长按和跨卡按压无效。</string>
-      <key>en</key><string>Turn Wi-Fi and Bluetooth on or off independently. Use Wi-Fi sync to copy settings from your Mac. Status offers Retry when disconnected. Short press and release middle to allow. A blue outline shows the press. Faster release, with long holds and presses across cards ignored.</string>
+      <key>version</key><string>0.3.55</string>
+      <key>zh</key><string>配对或「同步网络」时先验证，最多保存 4 个网络。Wi-Fi 关闭时请在重启前开启以完成验证。「网络状态」显示「仅连网络」或「服务在线」，断网时可按「重试」。同意审批请短按中键，按下显示蓝色边框，松手生效。</string>
+      <key>en</key><string>Pairing and Wi-Fi sync test each network before saving it. Store up to four networks. If Wi-Fi is off, switch it on before restarting to finish verification. Status shows Wi-Fi only or Linked. Retry is available when disconnected. To approve, short press the middle key. A blue outline appears before release.</string>
     </dict>
     <key>waveshare-amoled-2.16</key>
     <dict>
-      <key>version</key><string>0.3.40</string>
-      <key>zh</key><string>在设置中独立开关 Wi-Fi 和蓝牙。「同步网络」从电脑获取配置，「网络状态」显示连接情况，断线时按「重试」。短按中键 PWR 松手同意，或轻点同意。按下显示蓝色边框。长按、滑出和触屏按键冲突不批准。</string>
-      <key>en</key><string>Turn Wi-Fi and Bluetooth on or off independently. Use Wi-Fi sync to copy settings from your Mac. Status offers Retry when disconnected. Short press and release PWR or tap Allow. A blue outline shows the press. Long holds, slides off and mixed inputs cannot approve.</string>
+      <key>version</key><string>0.3.41</string>
+      <key>zh</key><string>配对或「同步网络」时先验证，最多保存 4 个网络。Wi-Fi 关闭时请在重启前开启以完成验证。「网络状态」显示「仅连网络」或「服务在线」，断网时可按「重试」。短按中键 PWR 或轻点同意，长按或滑出不提交。</string>
+      <key>en</key><string>Pairing and Wi-Fi sync test each network before saving it. Store up to four networks. If Wi-Fi is off, switch it on before restarting to finish verification. Status shows Wi-Fi only or Linked. Retry is available when disconnected. Press PWR briefly or tap Allow. A long press or a finger that slides off cancels the action.</string>
     </dict>
   </dict>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

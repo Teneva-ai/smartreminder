@@ -1,5 +1,15 @@
 # Decision Log
 
+## 2026-12-18 · Confirm a new Wi-Fi network on USB reconnect
+
+Connecting USB for power or maintenance should leave the current radio and saved networks alone. On a changed Mac network, show a single optional sync window for the verified board if it needs a Wi-Fi service link. Require Sync before transferring a new profile or requesting interactive Keychain access. Skip keeps the old profile. The next physical attachment can offer the network again. Preserve the existing explicit pairing and board-initiated sync paths.
+
+## 2026-12-18 · Verify credentials on the board and check the local service separately
+
+A sleeping Mac or a LAN that isolates clients can prevent delivery on a valid Wi-Fi network. Require the requested SSID and a stable local address before replacing credentials. Show the authenticated Mac heartbeat separately. Keep one pending profile only in RAM while Wi-Fi is off. Time out bad candidates and resume saved networks without touching Bluetooth or pairing.
+
+Store at most four distinct SSIDs on each board. Keep each generation with its credentials in one NVS write. Replace an existing SSID in place or use the oldest written slot if full. Avoid writes on normal roaming and identical credentials. Retain legacy keys for upgrades and rollback. Large enterprise certificates can exhaust the shared NVS partition earlier. Keep the previous credentials on storage errors. A bounded search followed by a rest period limits radio activity while a paired Mac is asleep.
+
 ## 2026-12-18 · Restore the Hub account separately from local startup
 
 A Keychain lookup in the app launch callback blocked the entire bell when a different signing identity needed consent. Restore on a background task and keep account changes disabled until the read finishes. Offer an explicit retry on failure, keep the existing account marker and never automate a system permission decision.

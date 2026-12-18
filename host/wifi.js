@@ -97,7 +97,11 @@ function pairedBle(link, device) {
   return verifiedBle(link) && link.pairedDeviceId === device?.id && link.verifiedKey === device.key;
 }
 
-function provision(link, credentials, timeout = 12000) {
+function provision(link, credentials, timeout) {
+  const verify = link.info?.wifiVerify === 1;
+  // Older boards answer as soon as NVS is written. A verifying board needs
+  // up to 20 s for association, DHCP and a stable address, plus transport.
+  timeout ??= verify ? 26000 : 12000;
   if (link.info?.usbPairVerified === false) return Promise.resolve({ ok: false, error: 'pair-first' });
   if (!validCredentials(credentials)) return Promise.resolve({ ok: false, error: 'invalid-wifi-credentials' });
   if ((link.kind !== 'usb' && !verifiedBle(link)) || link.closed || !link.ready || link.info.wifi !== 1) {
@@ -116,9 +120,11 @@ function provision(link, credentials, timeout = 12000) {
     link.wifiResult = result => {
       if (result.id !== id) return;
       if (result.ok === true && link.info.ble === 1) link.info.wifiStatus = { ...link.info.wifiStatus, configured: true };
-      finish(result.ok === true ? { ok: true } : { ok: false, error: 'wifi-save-failed' });
+      const error = verify && ['wifi-verify-failed', 'wifi-deferred', 'wifi-sync-in-progress'].includes(result.error)
+        ? result.error : 'wifi-save-failed';
+      finish(result.ok === true ? { ok: true } : { ok: false, error });
     };
-    link.send({ t: 'wifi', id, ...wireCredentials(credentials), bluetooth: link.info.ble === 1 });
+    link.send({ t: 'wifi', id, ...(verify ? { verify: 1 } : {}), ...wireCredentials(credentials), bluetooth: link.info.ble === 1 });
   });
 }
 
@@ -139,8 +145,15 @@ function startPairedWifi(hub, Link, log, connectSocket = options => net.connect(
       }
     }
     const preferred = device => {
-      const usb = hub.connectedLinks().find(link => link.kind === 'usb' && link.info.id === device.id && net.isIPv4(link.info.ip || ''));
-      return usb?.info.ip || device.wifiAddress || connections.get(device.id)?.target || device.wifiHost;
+      // A paired board can change LANs while Bluetooth remains the preferred
+      // delivery path. Treat a fresh address as a dial hint only. Saving it
+      // still requires an authenticated Wi-Fi hello from the same board.
+      const live = hub.connectedLinks().filter(link => link.info.id === device.id &&
+        (hub.usbPaired(link, device) || pairedBle(link, device)) &&
+        link.info.wifiStatus?.connected !== false && net.isIPv4(link.info.ip || '') &&
+        !/^(?:0|127|169\.254)\./.test(link.info.ip) && parseInt(link.info.ip, 10) < 224)
+        .sort((a, b) => b.lastSeen - a.lastSeen)[0];
+      return live?.info.ip || device.wifiAddress || connections.get(device.id)?.target || device.wifiHost;
     };
     for (const [id, active] of connections) {
       const device = paired.get(id);
@@ -383,11 +396,26 @@ function createUsbSetup({ prepare, send = provision, saved, needsInput, current 
     }
     const task = (async () => {
       try {
-        const result = await prepare(device.id, { refresh: true, fresh: true, preferCurrent: explicit,
-          silent: source === 'board' || link.info.ble === 1,
+        // A routine reattach must not supersede a queued manual sync or
+        // interrupt a working Wi-Fi service on another saved network.
+        const attach = source === 'attach' && link.kind === 'usb';
+        const suggest = attach && link.info.usbPairVerified === true && link.info.wifiSync === 1;
+        const unavailable = () => link.info.wifiStatus?.checking || link.info.wifiStatus?.service ||
+          link.info.wifiStatus?.enabled === false;
+        const skipAttach = () => attach && (((link.info.wifiVerify === 1 || suggest) && unavailable()) ||
+          (suggest && (link.info.usbPairVerified !== true || connected(device.id))));
+        if (skipAttach()) return { ok: true, unchanged: true };
+        const result = await prepare(device.id, { refresh: true, fresh: true, preferCurrent: explicit || suggest,
+          silent: suggest || source === 'board' || link.info.ble === 1,
           alreadyConnected: () => !explicit && (!retry || link.info.ble === 1) && connected(device.id) }, device.wifiSetup || {});
         if (link.closed || !current(link, device)) return { ok: false, error: 'device-disconnected' };
-        if (result.phase === 'already-connected') return { ok: true, unchanged: true };
+        if (result.phase === 'already-connected' || skipAttach()) return { ok: true, unchanged: true };
+        // An established pairing is not consent to copy a different network.
+        // Keep the offer on this USB link only, never include SSIDs or secrets.
+        if (suggest && result.currentSSID && result.currentSSID !== device.wifiSetup?.ssid) {
+          link.wifiOffer = crypto.randomUUID();
+          return { ok: true, unchanged: true };
+        }
         if (result.phase !== 'ready' || !validCredentials(result.config)) {
           needsInput(device.id, result.phase);
           return { ok: false, error: result.phase };
@@ -395,7 +423,7 @@ function createUsbSetup({ prepare, send = provision, saved, needsInput, current 
         const ack = await send(link, result.config);
         if (link.closed || !current(link, device)) return { ok: false, error: 'device-disconnected' };
         if (ack.ok) saved(device.id, result.config);
-        else needsInput(device.id, ack.error);
+        else if (ack.error !== 'wifi-deferred' && ack.error !== 'wifi-sync-in-progress') needsInput(device.id, ack.error);
         return ack;
       } catch (_) {
         if (!link.closed && current(link, device)) needsInput(device.id, 'read-timeout');

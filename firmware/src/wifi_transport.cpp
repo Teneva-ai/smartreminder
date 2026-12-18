@@ -4,10 +4,12 @@
 #include <Preferences.h>
 #include <mbedtls/gcm.h>
 #include <mbedtls/md.h>
+#include <atomic>
 #include <vector>
 #include "ble_transport.h"
 #include "enterprise_wifi.h"
 #include "wifi_profile.h"
+#include "wifi_records.h"
 #include "ui_language.h"
 #include <sys/time.h>
 
@@ -20,10 +22,18 @@ void (*linkClosed)();
 String hostname;
 bool listening, mdnsUp, encrypted, authenticated;
 WifiPolicy mode = WifiPolicy::on;
-bool configured, running, enterpriseNetwork;
+bool running, enterpriseNetwork;
+WifiProfiles profiles;
+WifiRoaming roam;
+WifiTrial trial;
+JsonDocument candidate;
+int trialSlot = -1;
+bool rewrite;
+bool serviceHello;
 volatile uint16_t disconnectReason;
+std::atomic<bool> gotAddress{false};
 uint64_t savedClock;
-uint32_t lastPacket, retryAt;
+uint32_t lastPacket;
 uint64_t sent, received;
 uint8_t txKey[32], rxKey[32];
 std::vector<uint8_t> input, output;
@@ -31,7 +41,7 @@ size_t outputOffset;
 
 void closeLink() {
   client.stop();
-  encrypted = authenticated = false;
+  encrypted = authenticated = serviceHello = false;
   sent = received = 0;
   input.clear(); output.clear(); outputOffset = 0;
   memset(txKey, 0, sizeof(txKey)); memset(rxKey, 0, sizeof(rxKey));
@@ -90,54 +100,91 @@ void stopWifi() {
   if (enterpriseNetwork) enterprise_clear();
   WiFi.disconnect(true);
   running = false;
-  retryAt = 0;
 }
 
-void connectWifi() {
-  retryAt = millis();
-  Preferences prefs;
-  if (!prefs.begin("ar", true)) return;
-  const String saved = prefs.getString("wifi-config", "");
-  JsonDocument config;
-#ifndef AGENTREMINDER_PASSPORT
-  // Older Waveshare builds stored the personal network in two NVS entries.
-  // Keep these intact for rollback. A new atomic profile takes precedence.
-  if (!prefs.isKey("wifi-config")) {
-    config["ssid"] = prefs.getString("ssid", "");
-    config["pass"] = prefs.getString("pass", "");
-  }
-#endif
-  savedClock = prefs.getULong64("wifi-clock", 0);
-  prefs.end();
-  if (config.isNull() && deserializeJson(config, saved)) return;
-  const String ssid = config["ssid"] | "", pass = config["pass"] | "";
-  if (ssid.isEmpty()) return;
-  WiFi.persistent(false); // Keep credentials in the app namespace only.
+bool hasAddress() {
+  if (!running || !gotAddress || WiFi.status() != WL_CONNECTED) return false;
+  const IPAddress ip = WiFi.localIP();
+  return ip[0] && ip[0] != 127 && ip[0] < 224 && !(ip[0] == 169 && ip[1] == 254);
+}
+
+bool serviceOnline() {
+  return serviceHello && authenticated && millis() - lastPacket < 40000UL;
+}
+
+void connectWifi(JsonObjectConst config) {
+  const char *ssid = config["ssid"] | "";
+  if (!ssid[0]) return;
+  gotAddress = false;
+  WiFi.persistent(false);
   if (!WiFi.mode(WIFI_STA)) return;
   running = true;
   WiFi.setHostname(hostname.c_str());
   WiFi.setSleep(true);
   WiFi.setAutoReconnect(true);
-  enterpriseNetwork = !strcmp(config["auth"] | "", "wpa2-enterprise");
+  enterpriseNetwork = config["auth"] == "wpa2-enterprise";
   enterprise_clear();
   wifi_set_time(std::max(savedClock, config["unixTime"] | uint64_t(0)));
-  if (enterpriseNetwork) {
-    enterprise_begin(config.as<JsonObjectConst>());
-  } else WiFi.begin(ssid.c_str(), pass.c_str());
+  if (enterpriseNetwork) enterprise_begin(config);
+  else WiFi.begin(ssid, config["pass"] | "");
+}
+
+void startSaved(uint32_t now) {
+  const int slot = roam.start(profiles, now);
+  if (slot < 0) return;
+  Preferences prefs;
+  if (!prefs.begin("ar", true)) return;
+  JsonDocument doc;
+  const bool valid = WifiRecords::read(prefs, slot, doc);
+  prefs.end();
+  if (valid) connectWifi(doc.as<JsonObjectConst>());
+}
+
+void startTrial(bool extended) {
+  stopWifi();
+  disconnectReason = 0;
+  trial.start(millis(), extended);
+  connectWifi(candidate.as<JsonObjectConst>());
+}
+
+void pollTrial(uint32_t now) {
+  const bool matched = hasAddress() && WiFi.SSID() == candidate["ssid"].as<const char *>();
+  WifiResult result = trial.check(now, matched ? uint32_t(WiFi.localIP()) : 0);
+  if (result == WifiResult::pending) return;
+  if (result == WifiResult::saved && rewrite) {
+    Preferences prefs;
+    if (!prefs.begin("ar", false) ||
+        !WifiRecords::save(prefs, profiles, trialSlot, candidate.as<JsonObjectConst>()))
+      result = WifiResult::storage;
+    prefs.end();
+  }
+  candidate.clear();
+  if (result == WifiResult::saved) {
+    roam.restart(trialSlot);
+    roam.start(profiles, now);
+  } else {
+    stopWifi();
+    roam.restart(roam.current >= 0 ? roam.current : roam.preferred);
+  }
+  trialSlot = -1;
+  wifi_verified(result);
 }
 }
 
 void wifi_init(const String &id, WifiMessage receive, void (*disconnected)()) {
   hostname = "agentreminder-" + id; hostname.toLowerCase();
   receiveMessage = receive; linkClosed = disconnected;
-  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) { disconnectReason = info.wifi_sta_disconnected.reason; }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    gotAddress = false;
+    disconnectReason = info.wifi_sta_disconnected.reason;
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t) { gotAddress = true; }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
   Preferences prefs;
   if (prefs.begin("ar", true)) {
     mode = wifiPolicyFrom(prefs.getUChar("wifi-mode", 0));
-    configured = prefs.isKey("wifi-config");
-#ifndef AGENTREMINDER_PASSPORT
-    if (!configured) configured = !prefs.getString("ssid", "").isEmpty();
-#endif
+    JsonDocument doc;
+    for (int i = 0; i < WifiProfiles::limit; ++i)
+      profiles.order[i] = WifiRecords::read(prefs, i, doc);
     savedClock = prefs.getULong64("wifi-clock", 0);
     prefs.end();
   }
@@ -156,10 +203,13 @@ void wifi_set_time(uint64_t seconds) {
 }
 
 void wifi_status(JsonObject result) {
-  result["configured"] = configured;
+  result["configured"] = wifi_configured();
+  result["profiles"] = profiles.count();
+  result["checking"] = wifi_verifying();
+  result["service"] = hasAddress() && serviceOnline();
   result["enabled"] = mode != WifiPolicy::off;
   result["standby"] = false;
-  result["connected"] = running && WiFi.status() == WL_CONNECTED;
+  result["connected"] = hasAddress();
   result["auth"] = enterpriseNetwork ? "wpa2-enterprise" : "personal";
   result["reason"] = uint16_t(disconnectReason);
   if (enterpriseNetwork) enterprise_status(result);
@@ -167,58 +217,73 @@ void wifi_status(JsonObject result) {
   if (ip.length()) result["ip"] = ip;
 }
 
-bool wifi_configure(JsonObjectConst message) {
+void wifi_service_hello() { serviceHello = true; }
+bool wifi_verifying() { return trialSlot >= 0; }
+
+WifiResult wifi_configure(JsonObjectConst message) {
+  if (wifi_verifying() && mode == WifiPolicy::on) return WifiResult::busy;
   const auto ssidValue = message["ssid"].as<JsonString>();
   const char *ssid = ssidValue.c_str();
-  if (!ble_paired() || !ssid || !ssidValue.size() || ssidValue.size() > 32 || strlen(ssid) != ssidValue.size()) return false;
+  if (!ble_paired() || !ssid || !ssidValue.size() || ssidValue.size() > 32 || strlen(ssid) != ssidValue.size()) return WifiResult::failed;
   JsonDocument config;
-  config["ssid"] = ssid;
+  config["ssid"] = message["ssid"];
   const char *auth = message["auth"] | "personal";
   if (!strcmp(auth, "wpa2-enterprise")) {
-    if (!enterprise_valid(message)) return false;
-    config["auth"] = auth; config["unixTime"] = message["unixTime"];
+    if (!enterprise_valid(message)) return WifiResult::failed;
+    config["auth"] = "wpa2-enterprise"; config["unixTime"] = message["unixTime"];
     auto eap = config["eap"].to<JsonObject>();
     for (const char *field : {"method", "identity", "username", "password", "caPem", "serverSha256"}) eap[field] = message["eap"][field];
   } else {
-    if (strcmp(auth, "personal") || !message["pass"].is<const char *>()) return false;
+    if (strcmp(auth, "personal") || !message["pass"].is<const char *>()) return WifiResult::failed;
     const auto pass = message["pass"].as<JsonString>(); const size_t length = pass.size();
     if (strlen(pass.c_str()) != length || (length && (length < 8 || length > 64)) ||
-        (length == 64 && strspn(pass.c_str(), "0123456789abcdefABCDEF") != 64)) return false;
-    config["pass"] = pass;
+        (length == 64 && strspn(pass.c_str(), "0123456789abcdefABCDEF") != 64)) return WifiResult::failed;
+    config["pass"] = message["pass"];
   }
-  if (config.overflowed()) return false;
-  const size_t size = measureJson(config);
-  String serialized;
-  if (size > 8192 || !serialized.reserve(size) || serializeJson(config, serialized) != size) return false;
+  if (config.overflowed()) return WifiResult::failed;
   Preferences prefs;
-  if (!prefs.begin("ar", false)) return false;
-  if (wifiKeepAssociation(configured, running && WiFi.status() == WL_CONNECTED, [&]() {
-        return wifiSameProfile(prefs.getString("wifi-config", ""), serialized, config.as<JsonObjectConst>());
-      })) {
-    prefs.end();
-    if (config["unixTime"].is<uint64_t>()) wifi_set_time(config["unixTime"].as<uint64_t>());
-    return true;
+  if (!prefs.begin("ar", true)) return WifiResult::storage;
+  int matching = -1;
+  bool identical = false;
+  JsonDocument previous;
+  for (int i = 0; i < WifiProfiles::limit; ++i) {
+    if (!profiles.order[i]) continue;
+    if (!WifiRecords::read(prefs, i, previous)) return WifiResult::storage;
+    if (previous["ssid"] != ssid) continue;
+    matching = i;
+    identical = wifiSameProfile(previous, config.as<JsonObjectConst>());
+    break;
   }
-  const bool saved = prefs.putString("wifi-config", serialized) == serialized.length();
   prefs.end();
-  if (!saved) return false;
-  configured = true;
-  stopWifi();
-  disconnectReason = 0;
-  // Keep BLE available for the acknowledgement and preserve the selected Wi-Fi mode.
-  return true;
+  if (wifiKeepAssociation(matching >= 0 && matching == roam.current, hasAddress(), [&]() {
+        return identical && WiFi.SSID() == ssid;
+      })) {
+    if (config["unixTime"].is<uint64_t>()) wifi_set_time(config["unixTime"].as<uint64_t>());
+    return WifiResult::saved;
+  }
+  // While off, hold just the newest request in RAM. Never enable the radio
+  // or overwrite a working record just because the Mac attached.
+  candidate = std::move(config);
+  trialSlot = profiles.destination(matching);
+  rewrite = !identical;
+  if (mode == WifiPolicy::off) return WifiResult::deferred;
+  startTrial(message["verify"] == 1);
+  return WifiResult::pending;
 }
 
-String wifi_ip() { return running && WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String(); }
+String wifi_ip() { return hasAddress() ? WiFi.localIP().toString() : String(); }
 
 void wifi_pairing_changed() {
+  candidate.clear();
+  trialSlot = -1;
+  roam.restart(-1);
   // Retire the previous computer's session keys, even if no new Wi-Fi
   // credentials are available. Keep the saved access point for fallback.
   stopWifi();
 }
 
 WifiPolicy wifi_policy() { return mode; }
-bool wifi_configured() { return configured; }
+bool wifi_configured() { return profiles.count() > 0; }
 
 bool wifi_set_policy(WifiPolicy value) {
   Preferences prefs;
@@ -227,26 +292,31 @@ bool wifi_set_policy(WifiPolicy value) {
   prefs.end();
   if (!saved) return false;
   mode = value;
-  if (value == WifiPolicy::off) stopWifi();
+  if (mode == WifiPolicy::off) {
+    stopWifi();
+    if (wifi_verifying()) wifi_verified(WifiResult::deferred);
+  } else if (wifi_verifying()) startTrial(true);
+  else roam.restart(roam.preferred);
   return true;
 }
 
 bool wifi_can_retry() {
-  return wifiCanRetry(mode, configured, ble_paired(), running && WiFi.status() == WL_CONNECTED);
+  return !wifi_verifying() && wifiCanRetry(mode, wifi_configured(), ble_paired(), hasAddress());
 }
 
 void wifi_connect_now() {
   if (!wifi_can_retry()) return;
   stopWifi();
   disconnectReason = 0;
-  retryAt = 0;
+  roam.restart(roam.preferred);
 }
 
 const char *wifi_state_text() {
   if (mode == WifiPolicy::off) return uiText("Off", "关闭");
-  if (!configured) return uiText("Sync first", "先同步");
+  if (wifi_verifying()) return uiText("Testing", "验证中");
+  if (!wifi_configured()) return uiText("Sync first", "先同步");
   if (!ble_paired()) return uiText("Pair first", "先配对");
-  if (running && WiFi.status() == WL_CONNECTED) return uiText("Connected", "已连接");
+  if (hasAddress()) return serviceOnline() ? uiText("Linked", "服务在线") : uiText("Wi-Fi only", "仅连网络");
   switch (disconnectReason) {
     case WIFI_REASON_NO_AP_FOUND: return uiText("No AP", "无网络");
     case WIFI_REASON_AUTH_FAIL:
@@ -259,21 +329,24 @@ const char *wifi_state_text() {
 
 void wifi_poll() {
   const uint32_t now = millis();
-  if (!wifiNeeded(mode, configured, ble_paired())) {
+  if (!wifiNeeded(mode, wifi_configured() || wifi_verifying(), ble_paired())) {
     stopWifi();
     return;
   }
-  if (!running) {
-    if (!retryAt || now - retryAt >= 30000UL) connectWifi();
+  if (wifi_verifying()) {
+    pollTrial(now);
+  } else if (roam.current < 0) {
+    startSaved(now);
+  } else if (roam.advance(profiles, now, hasAddress(), serviceOnline(), enterpriseNetwork)) {
+    stopWifi();
     return;
   }
-  if (WiFi.status() != WL_CONNECTED) {
+  if (!hasAddress()) {
     if (client || encrypted) closeLink();
     if (mdnsUp) MDNS.end();
     mdnsUp = false;
     if (listening) server.end();
     listening = false;
-    if (millis() - retryAt >= 30000UL) { retryAt = millis(); connectWifi(); }
     return;
   }
   if (!listening) { server.begin(); server.setNoDelay(true); listening = true; }

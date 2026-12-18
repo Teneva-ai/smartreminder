@@ -709,7 +709,7 @@ test('package checkout rejects unsupported Tailnet setup and a stale release dig
   const build = () => run('python3', ['host/tools/release-package.py', '--update'], { cwd: checkout, env });
   const guide = path.join(checkout, 'host/help.en.md');
   const manual = fs.readFileSync(guide, 'utf8');
-  fs.writeFileSync(guide, manual.replace('SmartReminder 0.6.9', 'SmartReminder 0.6.2'));
+  fs.writeFileSync(guide, manual.replace('SmartReminder 0.6.10', 'SmartReminder 0.6.2'));
   await assert.rejects(build(), /Stale help versions/);
   fs.writeFileSync(guide, manual.replace('## 02 ·', '## 99 ·'));
   await assert.rejects(build(), /misplaced topic/);

@@ -182,3 +182,81 @@ test('pairing and board requests use a verified dual-band match without opening 
   assert.deepEqual(notices, ['choose-network', 'credentials-required']);
   assert.equal(prompts, 0);
 });
+
+test('pairing only records verified profiles, skips background interference and respects Wi-Fi Off', async () => {
+  let outcome, saves = 0, prompts = 0, reads = 0;
+  const setup = createUsbSetup({
+    prepare: async () => { reads++; return { phase: 'ready', config }; },
+    send: async () => outcome, saved: () => saves++, needsInput: () => prompts++
+  });
+  for (const wifiStatus of [{ checking: true }, { enabled: false }, { service: true }]) {
+    const usb = link();
+    Object.assign(usb.info, { wifiVerify: 1, wifiStatus });
+    assert.equal((await setup.sync(usb, device)).unchanged, true);
+  }
+  assert.equal(reads, 0);
+  const usb = link();
+  usb.info.wifiVerify = 1;
+  for (const error of ['wifi-deferred', 'wifi-sync-in-progress', 'wifi-verify-failed']) {
+    outcome = { ok: false, error };
+    assert.equal((await setup.sync(usb, device, 'pair')).error, error);
+    assert.equal(saves, 0);
+  }
+  assert.equal(prompts, 1);
+  outcome = { ok: true };
+  assert.equal((await setup.sync(usb, device, 'board')).ok, true);
+  assert.equal(saves, 1);
+});
+
+test('new Mac network prompts once per verified attachment without copying credentials', async () => {
+  const paired = { ...device, wifiSetup: { ssid: 'Old' } };
+  let scans = 0, connected = false;
+  const setup = createUsbSetup({
+    prepare: async (_id, options) => {
+      scans++;
+      assert(options.silent && options.preferCurrent);
+      return { phase: 'ready', currentSSID: config.ssid, config };
+    },
+    connected: () => connected, saved: () => assert.fail(), needsInput: () => assert.fail(),
+    send: async () => assert.fail('a different network needs a user action')
+  });
+  const attach = () => ({ ...link(), info: { wifi: 1, wifiSync: 1, usbPairVerified: true, ble: 1 } });
+  const usb = attach();
+  await Promise.all([setup.sync(usb, paired), setup.sync(usb, paired)]);
+  const offer = usb.wifiOffer;
+  assert.match(offer, /^[0-9a-f-]{36}$/);
+  await setup.sync(usb, paired);
+  assert.equal(usb.wifiOffer, offer);
+  assert.equal(scans, 1);
+  const next = attach();
+  await setup.sync(next, paired);
+  assert.notEqual(next.wifiOffer, offer);
+  const protectedBoard = attach();
+  connected = true;
+  await setup.sync(protectedBoard, paired);
+  assert.equal(protectedBoard.wifiOffer, undefined);
+  assert.equal(scans, 2);
+  connected = false;
+  for (const wifiStatus of [{ enabled: false }, { service: true }, { checking: true }]) {
+    const other = attach();
+    other.info.wifiStatus = wifiStatus;
+    await setup.sync(other, paired);
+    assert.equal(other.wifiOffer, undefined);
+  }
+  assert.equal(scans, 2);
+});
+
+test('USB network change can offer manual selection, never prompts for a stale or disabled device', async () => {
+  for (const transition of ['ok', 'unplugged', 'off', 'linked', 'key-changed']) {
+    const usb = { ...link(), info: { wifi: 1, wifiSync: 1, usbPairVerified: true, ble: 1 } };
+    const setup = createUsbSetup({ prepare: async () => {
+      if (transition === 'unplugged') usb.closed = true;
+      if (transition === 'off') usb.info.wifiStatus = { enabled: false };
+      if (transition === 'linked') usb.info.wifiStatus = { service: true };
+      if (transition === 'key-changed') usb.info.usbPairVerified = false;
+      return { currentSSID: 'Current5', phase: 'unsupported-band' };
+    }, send: () => assert.fail(), saved: () => assert.fail(), needsInput: () => assert.fail() });
+    await setup.sync(usb, device);
+    assert.equal(!!usb.wifiOffer, transition === 'ok', transition);
+  }
+});
