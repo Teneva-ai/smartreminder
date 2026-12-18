@@ -3630,6 +3630,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let deviceID { wifiSettings?.selectDevice(deviceID, optionalBackup: optionalBackup, manualPairing: manualPairing, deviceSync: deviceSync, usbOffer: usbOffer) }
         wifiSettings?.onClose = { DialogDock.closed() }
         wifiSettings?.onCheckFirmware = { [weak self] in self?.checkDeviceFirmware() }
+        wifiSettings?.onShowBell = { [weak self] button in
+            guard let self, !trackingMenu, NSApp.modalWindow == nil else { return }
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY), in: button)
+        }
         if let window = wifiSettings?.window { DialogDock.present(window, activate: usbOffer == nil) }
         wifiSettings?.showWindow(nil)
 

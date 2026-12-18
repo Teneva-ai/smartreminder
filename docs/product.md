@@ -1,8 +1,12 @@
 # SmartReminder product requirements
 
-SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.11 development notes](release-0.6.11.md) describe the update and how to review pending requests.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.12 development notes](release-0.6.12.md) describe the update and how to review pending requests.
 
-## What to verify in 0.6.10
+## What to verify in 0.6.12
+
+On both boards, check a second computer over USB, compare the six digits, switch the active Mac, restart and reconnect. Verify that each computer keeps its own pairing and that verified networks follow the board. Test optional encrypted Hub key storage with a separate passphrase and preserve the account's join settings. Review tool and file access in Codex, the bell and both boards. A single decision clears the other copies. Verify that the Wi-Fi window provides the same bell menu if the status item is hidden.
+
+## Checks carried over from 0.6.10
 
 On both boards, enable Wi-Fi and Bluetooth independently. A paired device can request sync over BLE or verified USB. On a dual-band network, prefer a compatible 2.4 GHz access point with the same name. Test an unavailable network, manual entry, Keychain consent and cancellation. A pending network must not turn Wi-Fi on. With Wi-Fi off, keep it only in memory until the user enables Wi-Fi. Verify association and a stable local address before saving. Preserve existing networks on failure. Check four distinct names across restarts, updating a password and replacing the oldest entry with a fifth verified network. Distinguish a local IP address from a live authenticated Mac. Recover automatically after moving between networks or waking the Mac. An unchanged connected profile must not interrupt current delivery. Verify the service picks only one path and Retry disappears when connected.
 

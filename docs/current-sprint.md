@@ -1,5 +1,9 @@
 # Current Sprint
 
+## SmartReminder 0.6.12 · Device permission decisions and bell access
+
+[Development build 59](release-0.6.12.md) keeps both firmware images from build 58. The Codex desktop bridge can now show one-time tool consent and turn-scoped file or network permissions on either board. A second bell in Wi-Fi settings opens the existing menu when macOS hides its status item. The feature branch and all checks below are local. No release has been published.
+
 ## SmartReminder 0.6.11 · Multiple Macs and a portable Hub key
 
 [Development build 58](release-0.6.11.md) targets upgrades from 0.6.10 build 57, AI Passport 0.3.55 → 0.3.56 and Waveshare 0.3.41 → 0.3.42. Each board remembers four Macs and selects one for USB, Bluetooth and LAN traffic. Pairing compares six digits. The four verified Wi-Fi profiles stay with the board. An optional, passphrase-encrypted Hub key lets a newly paired Mac sign in through the normal account approval flow.

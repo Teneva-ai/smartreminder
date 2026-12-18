@@ -1,6 +1,6 @@
 # SmartReminder
 
-**English** · [简体中文](README.zh.md) · [0.6.11 development notes](docs/release-0.6.11.md) · [License](LICENSE)
+**English** · [简体中文](README.zh.md) · [0.6.12 development notes](docs/release-0.6.12.md) · [License](LICENSE)
 
 **Follow your coding agents from the Mac menu bar.** The bell groups notifications by Mac, project and conversation. You can review a command, answer a two-choice question or read a completed task without leaving your current project. You can use the bell by itself without signing in.
 
@@ -16,7 +16,7 @@ You need **macOS 13 or later**, **Node.js 18 or later** and **Xcode Command Line
 
 ### Install from a checkout or release
 
-This branch contains **0.6.11 in development**. Use this checkout and its firmware for the new features below. The published 0.6.10 package retains single-Mac pairing.
+This branch contains **0.6.12 in development**. Use this checkout and its firmware for the new features below. The published 0.6.10 package retains single-Mac pairing.
 
 Open Terminal in the repository or extract `SmartReminder-0.6.10-<hash>.tar` from [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.10) and open its folder. The `AgentReminder` archive is identical and exists for older updaters. Use one copy. Check prerequisites first, then install.
 
@@ -57,7 +57,7 @@ The installer detects supported agents. Use **Local agent integrations** in the 
 | Agent | After installation |
 | --- | --- |
 | Codex CLI and Desktop | Review the `Stop` and `PermissionRequest` hooks in **Settings → Hooks → User config** or `/hooks`. Trust only commands you recognize. |
-| Codex Desktop approvals | Enable **Local agent integrations → Codex Desktop approvals** and restart the selected app. Codex runs automatic review first when enabled. A human decision in the window, bell or an authorized board clears the other prompts. |
+| Codex Desktop approvals | Enable **Local agent integrations → Codex Desktop approvals** and restart the selected app. Codex runs automatic review first when enabled. Reopen ChatGPT after updating. Authorize a tool once or allow listed file and network access for this turn. A decision in the window, bell or an authorized board clears the other prompts. |
 | Claude Code CLI | Start a new `claude` session. Supports `AskUserQuestion` and, from 2.1.76, `Elicitation`. |
 | dsh | Configure the Claude Code hooks bridge with the [Cordis example](integrations/dsh/cordis.patch.yml) and the absolute path to `~/.agentreminder/dsh-hooks.json`. |
 | WorkBuddy on macOS | Reopen WorkBuddy. The bell shows completions and approval reminders. Confirm commands in WorkBuddy. |
@@ -68,7 +68,7 @@ For CLI approvals, the hook runs before the terminal prompt. [Check hook trust, 
 
 Connect one board with a USB data cable. Choose **Add device…**, verify the model, Mac name and six-digit code, then confirm on the board. Back up the original firmware before a first flash. For an existing device, update the Mac first, then use **Settings → Check device firmware**. Installing the Mac service leaves the board firmware untouched.
 
-| Device | Firmware for 0.6.11 | Controls |
+| Device | Firmware for 0.6.12 | Controls |
 | --- | --- | --- |
 | [FoloToy AI Passport](firmware/release/folotoy-ai-passport/README.md) | 0.3.56 | Three buttons, 24 px text by default |
 | [Waveshare ESP32-S3-Touch-AMOLED-2.16](firmware/release/waveshare-amoled-2.16/README.md) | 0.3.42 | Three buttons and touch, 35 px text by default |

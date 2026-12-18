@@ -1,6 +1,6 @@
 # SmartReminder
 
-[English](README.md) · **简体中文** · [0.6.11 开发版说明](docs/release-0.6.11.md) · [许可证](LICENSE)
+[English](README.md) · **简体中文** · [0.6.12 开发版说明](docs/release-0.6.12.md) · [许可证](LICENSE)
 
 **在 Mac 菜单栏跟进编程助手的工作。** 铃铛按电脑、项目和会话整理通知。你可以直接查看已完成的任务、审批命令或回答二选一问题。单机使用无需硬件，也无需注册 Teneva 账户。
 
@@ -16,7 +16,7 @@
 
 ### 从仓库或发布包安装
 
-本分支为 **0.6.11 开发版**，以下新功能需要安装本分支的服务和配套固件。已发布的 0.6.10 仍使用原来的单电脑配对方式。
+本分支为 **0.6.12 开发版**，以下新功能需要安装本分支的服务和配套固件。已发布的 0.6.10 仍使用原来的单电脑配对方式。
 
 在项目根目录打开终端，或从 [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.10) 下载 `SmartReminder-0.6.10-<摘要>.tar`，解压后进入该目录。同一版本的 `AgentReminder` 包内容相同，供旧版更新器使用。只需安装一份。先检查环境，再运行安装命令。
 
@@ -57,7 +57,7 @@ repo=Teneva-ai/smartreminder
 | 编程助手 | 安装后要做什么 |
 | --- | --- |
 | Codex CLI 和桌面端 | 在「设置 → 钩子 → 用户配置」或 `/hooks` 中核对 `Stop` 和 `PermissionRequest`，只信任你认可的命令。 |
-| Codex 桌面双端审批 | 从「本地 Agent 接入 → Codex 双端审批（桌面端）」启用并重启所选应用。开启自动审核时，先由 Codex 判断。需要人工审批时，在窗口、铃铛或获授权的设备上处理一次，其余提示随即消失。 |
+| Codex 桌面双端审批 | 从「本地 Agent 接入 → Codex 双端审批（桌面端）」启用并重启所选应用。开启自动审核时，先由 Codex 判断。更新后重开 ChatGPT，可在设备同意单次工具调用或本轮联网、文件访问。在窗口、铃铛或获授权的设备上处理一次，其余提示随即消失。 |
 | Claude Code CLI | 开启新的 `claude` 会话。支持 `AskUserQuestion`，从 2.1.76 开始还支持 `Elicitation`。 |
 | dsh | 参照 [Cordis 示例](integrations/dsh/cordis.patch.yml) 配置 Claude Code hooks 桥接，指向 `~/.agentreminder/dsh-hooks.json` 的绝对路径。 |
 | WorkBuddy（macOS） | 重开 WorkBuddy。铃铛显示完成通知和审批提醒，命令仍需回到 WorkBuddy 确认。 |
@@ -68,7 +68,7 @@ CLI 会先运行审批 hook，再显示终端提示。[核对 Hooks 信任、自
 
 用 USB 数据线接入一台设备，点「添加设备…」，核对型号、电脑名称和六位配对码后在设备上确认。首次刷写前请备份原固件。已有设备请先升级 Mac 服务，再点「设置 → 检查设备固件」。升级 Mac 服务不会自动刷写设备。
 
-| 设备 | 0.6.11 配套固件 | 操作方式 |
+| 设备 | 0.6.12 配套固件 | 操作方式 |
 | --- | --- | --- |
 | [FoloToy AI Passport](firmware/release/folotoy-ai-passport/README.md) | 0.3.56 | 三个实体键，正文默认 24 像素 |
 | [微雪 ESP32-S3-Touch-AMOLED-2.16](firmware/release/waveshare-amoled-2.16/README.md) | 0.3.42 | 三个实体键和触屏，正文默认 35 像素 |

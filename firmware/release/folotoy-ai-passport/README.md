@@ -1,6 +1,8 @@
 # SmartReminder · AI Passport 0.3.56
 
-[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.11.md)
+[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.12.md)
+
+**Codex permissions.** Reopen ChatGPT after updating the Mac service. With desktop approvals enabled, check the tool or file and network access on the card. Press middle to allow, left to deny or right to hand back to the Mac. Tool consent is for one call. Listed file and network permissions apply only to this turn.
 
 **Several Macs.** Compare the six digits on the board and in the bell before pressing middle to accept USB pairing. Up to four Macs keep separate pairings. In Settings → Mac, press Switch to select each Mac in turn, then Auto. Manual selection survives restart. In Auto, verified USB can switch Macs. When idle, the first authenticated wireless link wins. Bluetooth connects to one Mac. To free a slot, select a Mac and confirm Forget Mac → Review. Wi-Fi and the encrypted Hub copy are retained.
 
@@ -20,7 +22,7 @@
 
 A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
 
-With SmartReminder 0.6.11, connect only the target over USB and use **Settings → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
+With SmartReminder 0.6.12, connect only the target over USB and use **Settings → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
 
 From Home press middle for **Settings**. Press **Next** five times for **Language** and **Adjust** to switch. In Chinese use 设置 → 下一条 → 语言 → 调整. New boards start in English. Previously paired boards keep Chinese on upgrade. Switching affects this board alone and survives a restart.
 
@@ -45,6 +47,8 @@ Choose **Unpair…** on a device row in the bell, check the ID and confirm. This
 
 ## 简体中文
 
+**Codex 权限。** 更新服务后重开 ChatGPT。启用桌面双端审批时，核对卡片上的工具、文件路径和联网请求，短按中键同意、左键拒绝、右键回电脑。工具仅授权一次，列出的文件和联网权限仅本轮有效。
+
 **多台电脑。** 用 USB 配对时先核对铃铛和设备上的六位码，再按中键同意。最多保存 4 台电脑的独立配对。在「设置 → 电脑」按「切换」依次选择，循环一轮回到「自动」。手动选择重启后保留。自动模式允许已验证的 USB 切换电脑，空闲时先通过无线认证的电脑接管。蓝牙一次连一台。释放名额时先选中电脑，再到「移除电脑 → 查看」核对确认，Wi-Fi 和加密联机密钥会保留。
 
 **可选的联机密钥。** 用 USB 接到已配对且已登录的 Mac，从 Teneva Hub 选择保存加密密钥，设置至少 12 个字符的独立口令。新 Mac 配对后，从设备登录并输入该口令。每次操作都要在设备上确认。原有 Hub 加入审批仍生效。请另行备份密钥，更换账户密钥后替换副本，转交设备前删除副本。
@@ -67,11 +71,11 @@ Choose **Unpair…** on a device row in the bell, check the ID and confirm. This
 
 首页中键进设置，按五次「下一条」选到「语言」，中键「调整」切换。英文界面用 Settings → Next → Language → Adjust。新设备默认英文，已配对设备首次升级保留中文。与 Mac 分开保存，重启后保持。
 
-[0.3.56 功能变化与升级步骤](../../../docs/release-0.6.11.md) · [Changes and upgrade steps in English](../../../docs/release-0.6.11.md#english)
+[0.3.56 功能变化与升级步骤](../../../docs/release-0.6.12.md) · [Changes and upgrade steps in English](../../../docs/release-0.6.12.md#english)
 
 可同时接入多块板核对版本。刷写时请只保留这一台，通过「设置 → 检查设备固件」核对 USB 编号和升级说明。刷写后保持连接，等待同一设备报告 0.3.56。若超时先重插检查，不要立即再次刷写。
 
-适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.56 搭配 SmartReminder 0.6.11 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
+适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.56 搭配 SmartReminder 0.6.12 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
 
 设备从 CW2017 读取电量。USB 图标表示接入 USB 主机，单独接充电器时可能不显示。公开固件沿用电量计已有的电芯参数，读数无效时在机器名右侧显示「--%」，USB 接入提示独立显示。请勿仅凭电池容量选择其他电芯参数。
 
@@ -79,7 +83,7 @@ Wi-Fi 和蓝牙独立重连。电脑为每块板选择一条本地投递路径�
 
 无待审批时，默认 30 秒无操作后关闭背光。可在设置中选择 15、30 或 60 秒。短按任一键唤醒，首次短按只唤醒屏幕。新通知和审批会自动点亮屏幕。开机或断开后，蓝牙前 30 秒快速广播，未连接时再降低广播频率。认证完成后，设备向 Mac 请求省电连接参数，实际参数由双方协商。
 
-Firmware 0.3.56 and SmartReminder 0.6.11 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. When the network changes, reconnect USB to review the sync prompt. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. With no pending approval, the backlight turns off after 15, 30 (default) or 60 seconds of inactivity. Tap once to wake the screen.
+Firmware 0.3.56 and SmartReminder 0.6.12 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. When the network changes, reconnect USB to review the sync prompt. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. With no pending approval, the backlight turns off after 15, 30 (default) or 60 seconds of inactivity. Tap once to wake the screen.
 
 The USB symbol indicates host presence. The public build preserves the CW2017 cell profile and hides invalid readings. A blank gauge may need a vendor-confirmed profile before it can report a percentage.
 

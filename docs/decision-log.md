@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-18 · Share explicit Codex permission decisions
+
+Use the existing approval card on both boards for one-time tool consent and turn-scoped network or file requests. Preserve the desktop prompt and its automatic reviewer. Only the first explicit human decision can answer. Hand back authentication, ambiguous scopes, unsupported forms and permission lists that cannot fit in the bell. Keep the Hub join flow, macOS permission dialogs and hook trust in their original clients. Give the Wi-Fi window a second entry to the same bell menu so a crowded menu bar cannot hide firmware checks or approval controls.
+
 ## 2026-12-18 · Keep board pairings, networks and Hub access separate
 
 Allocate four independent local Mac slots on both boards. Preserve the former pairing as slot one and keep verified Wi-Fi profiles at board scope. A fifth Mac requires explicit removal of a slot. A verified wired attachment can select a Mac in Auto. Only an idle board can change Macs over a radio. Support one active Mac so the board can always identify the recipient of approvals, read receipts and voice replies. Keep the v1 radio protocol and try eligible pairing keys only on the first frame. Use the same selection for USB, BLE and Wi-Fi and retire old sessions on switch.

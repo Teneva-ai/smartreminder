@@ -105,6 +105,10 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     private let changeButton = NSButton()
     private let firmwareButton = NSButton()
     var onCheckFirmware: (() -> Void)?
+    private let bellButton = NSButton()
+    var onShowBell: ((NSButton) -> Void)? {
+        didSet { bellButton.isHidden = onShowBell == nil }
+    }
     private let checkmark = NSImageView()
     private var changeRequestedID: String?
     private var headerLabel: NSTextField?
@@ -175,6 +179,22 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         super.init(window: window)
         window.title = text("Wi-Fi 设置", "Wi-Fi settings")
         window.delegate = self
+        // Reopening the app can be the only way to reach the bell on a
+        // crowded or notched display. Keep the network form and its defaults.
+        bellButton.image = NSImage(systemSymbolName: "bell", accessibilityDescription: "SmartReminder")
+        bellButton.imagePosition = .imageOnly
+        bellButton.bezelStyle = .texturedRounded
+        bellButton.toolTip = text("打开 SmartReminder 菜单", "Open the SmartReminder menu")
+        bellButton.setAccessibilityLabel("SmartReminder")
+        bellButton.target = self
+        bellButton.action = #selector(openBell)
+        bellButton.isHidden = true
+        bellButton.frame = NSRect(x: 0, y: 2, width: 36, height: 24)
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.layoutAttribute = .right
+        accessory.view = NSView(frame: NSRect(x: 0, y: 0, width: 44, height: 28))
+        accessory.view.addSubview(bellButton)
+        window.addTitlebarAccessoryViewController(accessory)
         window.center()
         build()
         let args = ProcessInfo.processInfo.arguments
@@ -183,6 +203,11 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unsupported") }
     private func text(_ zh: String, _ en: String) -> String { english ? en : zh }
+
+    @objc private func openBell() {
+        guard !busy, !saving else { return }
+        onShowBell?(bellButton)
+    }
 
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
@@ -585,6 +610,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     }
     private func setBusy(_ value: Bool) {
         busy = value; scanButton.isEnabled = !value; readButton.isEnabled = !value
+        bellButton.isEnabled = !value
         saveButton.isEnabled = !value && !ids.isEmpty; updateFields()
     }
 

@@ -48,7 +48,7 @@ heartbeat. Missing or invalid readings clear the cached percentage. From 0.6.3 a
 
 ## Several Macs on one board
 
-SmartReminder 0.6.11, Passport 0.3.56 and Waveshare 0.3.42 add `multiMac:1` on USB. The identity of a Mac is its per-board 32-byte random pairing key. Computer names are editable labels. Bluetooth transport state, local enrollment, Wi-Fi profiles and Hub membership have separate lifetimes.
+SmartReminder 0.6.12, Passport 0.3.56 and Waveshare 0.3.42 add `multiMac:1` on USB. The identity of a Mac is its per-board 32-byte random pairing key. Computer names are editable labels. Bluetooth transport state, local enrollment, Wi-Fi profiles and Hub membership have separate lifetimes.
 
 1. Both sides retain the v1 `pairNonce` and `pairProof`. The board returns `macCount` (0–4), a fresh 16-byte lowercase hex `macChallenge` and `macState` on each modern USB hello. A new attachment starts with `probe`. A known Mac replies with a fresh `pairNonce`, the previous `macChallenge` and `macAuth`. The latter is lowercase hexadecimal HMAC-SHA256 under the binary pairing key over `sr-host-v1:<board-id>:<macChallenge>:<pairNonce>`. The board ID is the exact 12-character ID from hello.
 2. A matching slot receives `pairProof` for that slot. Only `active` permits delivery and provisioning. `standby` means another Mac was selected manually or protected work is in progress. It suppresses automatic enrollment. A stale challenge returns a new probe. An unrecognized proof yields `unknown`. The service authenticates again after `mac-changed` or restart. A newly detected board without a local key can proceed directly from discovery to enrollment.
@@ -227,6 +227,10 @@ App Server requests trigger mirroring in these cases. With CLI automatic
 review, any remaining manual prompts stay in the CLI. A manual CLI hook
 still waits for an answer. To Mac closes the mirrored cards without answering
 the native request. Late responses for a settled request are ignored.
+
+The bridge also maps [Codex permission profiles](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/src/protocol/v2/permissions.rs) from `item/permissions/requestApproval` to an ordinary approval card. The card shows the turn scope, any environment, network access and each absolute read or write path. Approval returns the requested profile with `scope: "turn"`. Denial returns an empty profile for the same scope. A root path, a pattern, a special path, an unfamiliar permission or a summary exceeding the bell’s 500-character limit stays in Codex. There is no session grant.
+
+An empty object schema in `mcpServer/elicitation/request` can represent a [one-time tool confirmation](https://github.com/openai/codex/blob/main/codex-rs/core/src/mcp_tool_call.rs). Show the server, available connector and tool names and the message. An explicit Allow produces `{action:"accept",content:{}}`. Deny produces `{action:"decline",content:null}`. Never copy persistence options, tool arguments or request metadata into the response. URL requests, [explicit user-input and browser authentication markers](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/mcp_approval_meta.rs) and unknown approval kinds require the desktop. Keep the existing two-choice mapping for supported [MCP forms](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation). An unresolved prompt stays open in the client.
 
 An active menu keeps ordinary requests pending after the last compatible device disconnects. With no available local receiver, the daemon hands those requests back. USB pairing always requires its target board. Device heartbeats expire after 40 seconds without a response. Approval IDs are UUIDs. Reconnects replay outstanding approvals with their remaining timeout. The device also expires stale approval cards locally if a cancellation cannot arrive.
 

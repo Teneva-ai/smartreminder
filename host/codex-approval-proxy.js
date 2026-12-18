@@ -36,6 +36,98 @@ function approvalChoices(message) {
   return choices.includes('accept') && deny ? { allow: 'accept', deny } : null;
 }
 
+function onlyKeys(value, keys) {
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).every(key => keys.includes(key));
+}
+
+function singleLine(value) {
+  return typeof value === 'string' && value.trim() && value === value.trim() &&
+    !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value);
+}
+
+function readableSummary(summary) {
+  return summary.length <= 500 && !/[\p{Cf}\p{Cs}\p{Cc}]/u.test(summary.replaceAll('\n', ''));
+}
+
+// Boards display "reason" and the bell limits it to 500 characters. Grant
+// only a profile that fits in full, including the scope and every resource.
+function permissionRequest({ permissions, environmentId, reason }) {
+  if (!onlyKeys(permissions, ['network', 'fileSystem'])) return;
+  const { network, fileSystem } = permissions;
+  const lines = [localize('Permission for this turn only', '权限申请 · 仅本轮')];
+  if (environmentId != null) {
+    if (!singleLine(environmentId)) return;
+    lines.push(localize('Environment  ', '环境  ') + environmentId);
+  }
+  const header = lines.length;
+  if (network != null) {
+    if (!onlyKeys(network, ['enabled']) || network.enabled !== true) return;
+    lines.push(localize('Network access', '允许联网'));
+  }
+  if (fileSystem != null) {
+    if (!onlyKeys(fileSystem, ['read', 'write', 'entries', 'globScanMaxDepth']) || fileSystem.globScanMaxDepth != null) return;
+    const add = (access, resource) => {
+      if (!['read', 'write'].includes(access) || !singleLine(resource) || resource === '/' ||
+          !path.posix.isAbsolute(resource) || path.posix.normalize(resource) !== resource) return false;
+      lines.push((access === 'write' ? localize('Write  ', '写入  ') : localize('Read  ', '读取  ')) + resource);
+      return true;
+    };
+    for (const access of ['read', 'write']) {
+      const paths = fileSystem[access] ?? [];
+      if (!Array.isArray(paths) || !paths.every(resource => add(access, resource))) return;
+    }
+    const entries = fileSystem.entries ?? [];
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries) {
+      if (!onlyKeys(entry, ['access', 'path']) || !onlyKeys(entry.path, ['type', 'path']) ||
+          entry.path.type !== 'path' || !add(entry.access, entry.path.path)) return;
+    }
+  }
+  if (lines.length === header) return;
+  if (reason != null && typeof reason !== 'string') return;
+  if (reason) lines.push(reason);
+  const summary = lines.join('\n');
+  if (!readableSummary(summary)) return;
+  return {
+    card: { title: localize('Permission request', '权限申请'), reason: summary },
+    respond: decision => ({ permissions: decision === 'allow' ? permissions : {}, scope: 'turn' }),
+  };
+}
+
+// A login or another interactive flow can have an empty schema too.
+function needsDesktop(meta) {
+  return meta != null && (typeof meta !== 'object' || Array.isArray(meta) ||
+    (meta.codex_requires_user_input != null && meta.codex_requires_user_input !== false) ||
+    (meta.codex_approval_kind != null && meta.codex_approval_kind !== 'mcp_tool_call') ||
+    (meta.codex_request_type != null && meta.codex_request_type !== 'approval_request'));
+}
+
+// A simple consent form takes a protocol decision. Never echo persistence
+// options, raw tool arguments or authentication metadata back to Codex.
+function consentRequest({ mode, serverName, environmentId, message, requestedSchema: schema, _meta: meta }) {
+  if (!['form', 'openai/form', 'openaiForm'].includes(mode) || !singleLine(serverName) ||
+      typeof message !== 'string' || !message.trim() ||
+      !onlyKeys(schema, ['$schema', 'type', 'properties', 'required', 'additionalProperties']) ||
+      schema.type !== 'object' || !onlyKeys(schema.properties, []) ||
+      (schema.required != null && (!Array.isArray(schema.required) || schema.required.length)) ||
+      (schema.additionalProperties !== undefined && schema.additionalProperties !== false)) return;
+  const lines = [serverName];
+  if (meta?.codex_approval_kind === 'mcp_tool_call' && !singleLine(meta.tool_name)) return;
+  for (const field of [environmentId, meta?.connector_name, meta?.tool_name]) {
+    if (field == null) continue;
+    if (!singleLine(field)) return;
+    lines.push(field);
+  }
+  lines.push(message);
+  const summary = lines.join('\n');
+  if (!readableSummary(summary)) return;
+  return {
+    card: { title: localize('Permission request', '权限申请'), reason: summary },
+    respond: decision => decision === 'allow' ? { action: 'accept', content: {} } : { action: 'decline', content: null },
+  };
+}
+
 function inputRequest(message) {
   const params = message.params || {};
   let request;
@@ -50,11 +142,31 @@ function inputRequest(message) {
       } });
       break;
     }
-    case 'mcpServer/elicitation/request':
+    case 'mcpServer/elicitation/request': {
+      if (needsDesktop(params._meta)) {
+        request = { card: { title: localize('Continue in Codex', '回到 Codex'), interaction: true,
+          reason: localize('Complete this request on your computer.', '请在电脑上完成此请求。') } };
+        break;
+      }
+      request = consentRequest(params);
+      if (request) {
+        respond = request.respond;
+        break;
+      }
       request = formCard(params.mode, params.message, params.requestedSchema);
       if (request.content) respond = decision => ({ action: 'accept', content: request.content(decision) });
       break;
-    case 'item/permissions/requestApproval':
+    }
+    case 'item/permissions/requestApproval': {
+      request = permissionRequest(params);
+      if (request) {
+        respond = request.respond;
+        break;
+      }
+      request = { card: { title: localize('Approve on computer', '请在电脑上审批'), interaction: true,
+        reason: localize('Review all requested permissions in Codex.', '请在 Codex 核对完整权限后处理。') } };
+      break;
+    }
     case 'applyPatchApproval':
     case 'execCommandApproval':
     case 'item/commandExecution/requestApproval':
@@ -128,6 +240,9 @@ class ApprovalBridge {
       respond = input?.respond;
     }
     if (!card) return;
+    if (message.method === 'mcpServer/elicitation/request' || message.method === 'item/permissions/requestApproval') {
+      this.trace('permission-route', { method: message.method, route: !respond ? 'desktop' : card.interaction ? 'choice' : 'approval' });
+    }
     const controller = new AbortController();
     this.pending.set(id, controller);
     this.settleFromDevice(id, card, controller, respond);
