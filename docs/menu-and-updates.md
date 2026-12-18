@@ -127,7 +127,7 @@ The Mac installer includes tsnet in `smart-mesh`. No Go toolchain, Tailscale app
 
 1. On the first Mac, choose **Teneva Hub → Register → Open verification page**. Enter your email at `hub.teneva.ai`, complete Cloudflare Turnstile, then select **Send code**. In SmartReminder on that Mac, enter the latest six digits within ten minutes and click **Register**. Reopen the input from **Teneva Hub → Enter email code**. Save the generated account key. Email verification cannot replace the key.
 2. On each additional Mac, choose **Teneva Hub → Sign in with key** or use a paired USB board as described below. Each account supports up to eight Macs.
-3. Choose **Require approval for new Macs** at registration or change it in **Teneva Hub**. New accounts default to off. Existing accounts keep approval enabled. Turning it off cancels outstanding requests and allows new sign-ins with the account key alone.
+3. Choose **Require approval for new Macs** at registration or change it in **Teneva Hub**. New accounts default to off. Existing accounts keep their previous choice. Turning it off cancels outstanding requests and allows new sign-ins with the account key alone.
 4. If enabled, a banner and a bell badge announce new requests. On a signed-in Mac, open **Teneva Hub → Review join request** and compare the eight-character code on both computers before choosing **Allow**. **Later** leaves the request pending. Requests expire after ten minutes. Use the Teneva Hub menu to withdraw. An offline enrolled Mac still requires confirmation. After all Macs sign out, the account key alone restores access.
 5. Open the bell to check connected peers. Use **View account key** to copy the key again. Save it before signing out on your last Mac.
 

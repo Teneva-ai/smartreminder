@@ -85,6 +85,10 @@ Both builds use the same screen actions and labels. On Waveshare 0.3.36 the PWR 
 
 ## Board pairing and Hub membership
 
+The optional Hub registration flow starts in the bell. The Mac generates its key and device token locally. The browser receives a single hash binding the derived login credential, the token and the join approval choice. The registration page checks Turnstile and requests an email through the Hub. The user enters the six-digit code on the originating Mac within ten minutes. The bell verifies it over HTTPS before saving pending enrollment to Keychain. The app rejects redirects for Hub requests. Cancelling before verification leaves the local account and pairing state unchanged.
+
+Manual entry and import from a paired board both use the existing key sign-in flow. Both wait until the registration window closes. A pending join returns HTTP 202 and uses a separate eight-character confirmation on an enrolled Mac. The USB pairing code, email code and join confirmation serve separate purposes. See [registration and sign-in](menu-and-updates.md#multiple-computers-and-devices).
+
 A board keeps up to four per-Mac keys under one versioned NVS entry. The old BLE credential becomes the first slot on upgrade. One paired Mac owns the current radio sessions. Both radios derive separate directional keys from the selected pairing. Auto can move to a verified USB Mac or accept an authenticated wireless hello while idle. Manual selection persists until switched. Approval cards, read acknowledgements, reply destinations and replay stay scoped to the selected Mac. Both firmware targets share the same implementation.
 
 Local pairing requires no account. The optional Hub copy is an opaque, board-bound envelope encrypted by the AppKit menu with a separate passphrase. The menu and board confirm each transfer over verified USB. The daemon relays the envelope and the board stores one copy. On another paired Mac the menu decrypts it and requests a fresh Hub session through the normal login and approval path. No existing Mac session or remote permissions are copied. See the [USB and key transfer protocol](protocol.md#portable-teneva-hub-key).

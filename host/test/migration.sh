@@ -72,12 +72,15 @@ cat > "$work/bin/open" <<'SH'
 echo "$@" > "$HOME/open.log"
 exit "${FAIL_OPEN:-0}"
 SH
+EXPECTED_SUMMARY=$(plutil -extract SmartReminderChanges.service.en raw host/menu-bar/Info.plist)
+export EXPECTED_SUMMARY
+[[ $EXPECTED_SUMMARY == *'email'* && $EXPECTED_SUMMARY == *'encrypted'* && $EXPECTED_SUMMARY == *'Codex'* && $EXPECTED_SUMMARY != *'USB'* ]]
 cat > "$work/bin/osascript" <<'SH'
 #!/bin/bash
 set -eu
 dialog=$(cat)
 [[ "$dialog" == *"default button 2 cancel button 1"* && "$dialog" == *"on error number -128"* ]] || exit 4
-[[ $2 == "SmartReminder ${PREVIOUS:-0.5.45} → 0.6.13" && $3 == *'encrypted Hub key'* && $3 == *'Codex'* && $3 != *'USB'* && $4 == Later && $5 == 'Install update' ]] || exit 3
+[[ $2 == "SmartReminder ${PREVIOUS:-0.5.45} → 0.6.13" && $3 == "$EXPECTED_SUMMARY" && $4 == Later && $5 == 'Install update' ]] || exit 3
 echo "$2" >> "$HOME/changes.log"
 if [[ ${DEFER_UPDATE:-} == 1 ]]; then echo "$4"; else echo "$5"; fi
 SH
