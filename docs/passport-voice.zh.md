@@ -1,10 +1,10 @@
 # AI Passport 和微雪语音回复
 
-[English](passport-voice.md)
+[English](passport-voice.md) · [设备按键](hardware-and-buttons.zh.md#设备按键) · [离线帮助](../host/help.zh.md)
 
-[0.6.3 候选版说明](release-0.6.3.md) · 适用于本机 Codex 完成通知。先将 Mac 服务升级到 0.6.3，再从铃铛「设置 → 检查设备固件」核对随包版本（AI Passport 0.3.51 或微雪 0.3.36）。需要刷写时只连接这台设备，等版本确认后，在 Mac 上开启「Codex 语音回复（试用）」。跨电脑通知只读。
+[SmartReminder 0.6.10](release-0.6.10.md) 配套 AI Passport 0.3.55 和微雪 0.3.41。先升级 Mac 服务，再从铃铛「设置 → 检查设备固件」逐台核对版本。需要刷写时只连接目标设备，保持接线直到铃铛确认版本。
 
-服务 0.6.5、Passport 0.3.53 和微雪 0.3.38 支持独立的「设置 → 语言」。英文界面的 Reply in details 表示进入详情可回复，Hold 表示按住录音，Release 表示松开发送。
+在配对的 Mac 上开启「设置 → Codex 语音回复（试用）」，此功能默认关闭。请使用 ChatGPT 自带的 Codex 运行环境和支持音频输入的模型，并开启设备的「显示详情」。Mac 与设备可分别设置语言。英文界面的 Reply in details 表示进入详情可回复，Hold 表示按住录音，Release 表示松开发送。
 
 ## 操作
 
