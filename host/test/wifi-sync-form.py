@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 requests = Counter()
 device = 'AABBCCDDEEFF'
@@ -33,6 +34,10 @@ class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
         _, kind, mode, action = self.path.split('/')
         assert action == 'status'
+        if kind == 'offer' and requests[kind, mode, 'saved']:
+            # Keep the controller's post-save refresh in flight past the first
+            # test poll. A concurrent refresh returns immediately.
+            time.sleep(0.12)
         usb = kind in ('offer', 'usb')
         info = dict(id=device, board='folotoy-passport' if usb else 'waveshare-amoled-2.16',
                     ble=1, wifi=1, wifiSync=1, wifiStatus=dict(enabled=not usb, configured=False))

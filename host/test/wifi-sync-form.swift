@@ -2,6 +2,14 @@
 // Compiled in the same file as WiFiSettings.swift. Run the production AppKit
 // controller off screen against an isolated loopback service with no Keychain.
 extension WifiSettingsController {
+    private func waitForForm(_ mode: String, until ready: () -> Bool) async throws {
+        for _ in 0..<100 {
+            if ready() { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        precondition(ready(), "Wi-Fi form did not settle: \(mode)")
+    }
+
     func exerciseOffer(_ mode: String, id: String) async throws {
         var checked = false
         onCheckFirmware = { checked = true }
@@ -29,7 +37,7 @@ extension WifiSettingsController {
             precondition(network.stringValue.isEmpty && password.stringValue.isEmpty)
             showNetworks(["Example"], selected: "Example")
             comboBoxSelectionDidChange(Notification(name: NSComboBox.selectionDidChangeNotification))
-            try await Task.sleep(nanoseconds: 50_000_000)
+            try await waitForForm(mode) { !preparing && profilePhase == "ready" }
             await refresh()
             precondition(pendingConnect == nil && !saving)
         }
@@ -41,9 +49,10 @@ extension WifiSettingsController {
         precondition(saveButton.isEnabled && saveButton.title == text("同步", "Sync"), mode)
         precondition(password.stringValue.isEmpty == (mode != "confirm"), mode)
         save()
-        for _ in 0..<100 {
-            try await Task.sleep(nanoseconds: 20_000_000)
-            if !preparing && !saving && pendingConnect == nil { break }
+        // save() clears saving before its status refresh completes. Calling
+        // refresh() while that request is in flight would return immediately.
+        try await waitForForm(mode) {
+            !preparing && !saving && !refreshing && !awaitingConnection && pendingConnect == nil
         }
         await refresh()
         precondition(password.stringValue.isEmpty && pendingConnect == nil, mode)
@@ -59,8 +68,7 @@ extension WifiSettingsController {
         defer { panel.close() }
         precondition(panel.isVisible)
         await refresh()
-        for _ in 0..<100 where saving { try await Task.sleep(nanoseconds: 20_000_000) }
-        precondition(!saving)
+        try await waitForForm(mode) { !preparing && !saving && !refreshing }
         // Poll as the real window does. A declined request must not retry consent.
         await refresh()
         if mode != "allow" {
