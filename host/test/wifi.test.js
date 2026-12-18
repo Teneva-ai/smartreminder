@@ -6,8 +6,10 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
 process.env.AGENTREMINDER_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agentreminder-wifi-'));
 const { Hub, Link } = require('../agentreminder');
+const pairing = require('../device-pairing');
 const { currentCredentials, validCredentials, provision, startPairedWifi } = require('../wifi');
 const { Session, cipherStream, frame } = require('../bluetooth');
 const id = 'AABBCCDDEEFF', key = 'ab'.repeat(32);
@@ -115,6 +117,56 @@ test('a stale Waveshare USB enrollment pauses only that board’s wireless retri
   hub.heartbeat();
   hub.onMessage(link, { ...usbHello(sent.at(-2).pairNonce), board: model });
   assert.equal(hub.wirelessPairings().get(id).key, key);
+});
+
+test('two boards keep independent USB consent and BLE delivery when one switches Macs', async t => {
+  const devices = [
+    { id, key, board: 'folotoy-passport', wifiHost: 'agentreminder-aabbccddeeff.local' },
+    { id: '112233445566', key: 'cd'.repeat(32), board: 'waveshare-amoled-2.16', wifiHost: 'agentreminder-112233445566.local' },
+  ];
+  const hub = new Hub({ pairedDevices: devices });
+  const [passport, wave] = devices.map(device => {
+    const sent = [];
+    const usb = new Link('usb', device.id, line => sent.push(JSON.parse(line)), () => {}, hub);
+    const ble = board(hub, 'ble', device.id, device.id);
+    t.after(() => { usb.close(); ble.link.close(); });
+    hub.add(usb);
+    const reply = state => {
+      const { pairNonce } = sent.at(-1);
+      const pairProof = crypto.createHmac('sha256', Buffer.from(device.key, 'hex'))
+        .update(`agentreminder-usb-v1:${device.id}:${pairNonce}`).digest('hex');
+      hub.onMessage(usb, { t: 'hello', app: 'agentreminder', id: device.id, board: device.board,
+        wifi: 1, ble_paired: true, usbPairVersion: 1, pairNonce, multiMac: 1, macCount: 2,
+        macState: state, macChallenge: crypto.randomBytes(16).toString('hex'),
+        ...(state === 'probe' ? {} : { pairProof }),
+        ...(state === 'active' ? { keyChallenge: crypto.randomBytes(16).toString('hex'), hubKeySaved: true } : {}) });
+    };
+    reply('probe');
+    reply('active');
+    const status = () => hub.usbSetupStatus(null, new WeakSet()).find(d => d.id === device.id);
+    return { usb, ble, sent, status, reply };
+  });
+  assert.deepEqual(hub.readyLinks(), [passport.ble.link, wave.ble.link]);
+  const a = passport.status().keyAttachment, b = wave.status().keyAttachment;
+  assert(a && b && a !== b);
+  const read = attachment => pairing.transfer(passport.usb, { op: 'read', deviceId: id, attachment }, new EventEmitter());
+  assert.equal((await read(b)).error, 'attachment-changed');
+  assert(!passport.sent.some(m => m.t === 'hub-key'));
+  const pending = read(a);
+  const request = passport.sent.at(-1);
+  assert.equal(request.t, 'hub-key');
+  hub.onMessage(wave.usb, { t: 'hub-key-result', id: request.id, status: 'denied' });
+  assert(passport.usb.keyTransfer);
+  passport.ble.link.close();
+  hub.onMessage(passport.usb, { t: 'mac-changed' });
+  passport.reply('standby');
+  assert.equal((await pending).error, 'attachment-changed');
+  assert(passport.status().standby && !passport.status().keyAttachment);
+  assert.equal(wave.status().keyAttachment, b);
+  assert(!wave.sent.some(m => m.t.startsWith('hub-key')));
+  assert.deepEqual(hub.readyLinks(), [wave.ble.link]);
+  wave.ble.link.close();
+  assert.deepEqual(hub.readyLinks(), [wave.usb]);
 });
 
 test('legacy paired flag alone cannot sync Wi-Fi, and an expired approval cannot enroll a board', async t => {
