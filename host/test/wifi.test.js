@@ -119,6 +119,51 @@ test('a stale Waveshare USB enrollment pauses only that board’s wireless retri
   assert.equal(hub.wirelessPairings().get(id).key, key);
 });
 
+test('USB boot retries one rotated board challenge without trusting a stale response', t => {
+  for (const model of ['waveshare-amoled-2.16', 'folotoy-passport']) {
+    for (const variant of ['rotated', 'replay', 'loop', 'swapped', 'downgrade', 'wrong proof']) {
+      const hub = new Hub({ pairedDevices: [{ id, key, board: model, wifiHost: 'agentreminder-aabbccddeeff.local' }] });
+      const sent = [];
+      const link = new Link('usb', id, line => sent.push(JSON.parse(line)), () => {}, hub);
+      t.after(() => link.close());
+      hub.add(link);
+      const probe = challenge => ({ ...usbHello(sent.at(-1).pairNonce), board: model, pairProof: undefined,
+        multiMac: 1, macCount: 1, macState: 'probe', macChallenge: challenge.repeat(16) });
+      const first = probe('aa');
+      hub.onMessage(link, first);
+      const firstProof = sent.at(-1);
+      assert.equal(firstProof.macChallenge, first.macChallenge);
+      hub.onMessage(link, first); // queued duplicate with the original nonce
+      assert.equal(sent.length, 2);
+      const second = probe(variant === 'replay' ? 'aa' : 'bb');
+      if (variant === 'swapped') second.id = '112233445566';
+      if (variant === 'downgrade') delete second.multiMac;
+      hub.onMessage(link, second);
+      assert(!hub.usbPaired(link) && !link.keySession && !hub.readyLinks().length);
+      if (['swapped', 'downgrade', 'replay'].includes(variant)) {
+        assert(link.closed && sent.length === 2);
+        continue;
+      }
+      const retry = sent.at(-1);
+      assert.equal(retry.macChallenge, second.macChallenge);
+      assert.notEqual(retry.pairNonce, firstProof.pairNonce);
+      assert.notEqual(retry.macAuth, firstProof.macAuth);
+      if (variant === 'loop') {
+        hub.onMessage(link, probe('cc'));
+        assert(link.closed && sent.length === 3);
+        continue;
+      }
+      const active = { ...probe('cc'), macState: 'active', keyChallenge: 'dd'.repeat(16), hubKeySaved: false };
+      hub.onMessage(link, { ...active, ...usbHello(firstProof.pairNonce), board: model });
+      assert(!hub.usbPaired(link) && !link.keySession);
+      const nonce = variant === 'wrong proof' ? firstProof.pairNonce : retry.pairNonce;
+      hub.onMessage(link, { ...active, pairProof: usbHello(nonce).pairProof });
+      assert.equal(hub.usbPaired(link), variant === 'rotated');
+      assert.equal(Boolean(link.keySession), variant === 'rotated');
+    }
+  }
+});
+
 test('two boards keep independent USB consent and BLE delivery when one switches Macs', async t => {
   const devices = [
     { id, key, board: 'folotoy-passport', wifiHost: 'agentreminder-aabbccddeeff.local' },

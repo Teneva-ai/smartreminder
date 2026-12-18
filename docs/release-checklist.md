@@ -8,6 +8,7 @@ Record the source and target versions, actual hardware, results and issues in th
 
 - [ ] Compare the previous release with the actual candidate, including defaults, renamed actions, recovery and preview features. Check both models even when only one changed.
 - [ ] Align the [English](../README.md) and [Chinese](../README.zh.md) READMEs, both board manuals, [English](../host/help.en.md) and [Chinese](../host/help.zh.md) offline guides, release notes and upgrade prompts. Check protocol and migration notes. Match all three version numbers and keep topics 01–10 in the same order.
+- [ ] Read the short English and Chinese summaries for this release. Confirm the signed preview, What’s new and About show the same public text with zero, one and multiple paired devices. Keep device identifiers, model-specific release notes and flashing actions in Check device firmware.
 - [ ] Verify the installed bell Help and setup question mark offline in both languages. Search, clear a failed search, switch topics and copy text. Check installed CLI help including `help 06 --lang en` and `help 06 --lang zh`.
 
 | Topic | Verify on the candidate |

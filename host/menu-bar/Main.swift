@@ -1672,8 +1672,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func showAbout() { showVersionSummary(afterUpgrade: false) }
 
     private func showVersionSummary(afterUpgrade: Bool) {
-        let alert = versionSummary(afterUpgrade: afterUpgrade)
-        InformationWindow.show(alert, activate: !afterUpgrade) { [weak self] in
+        showWithFirmwareShortcut(versionSummary(afterUpgrade: afterUpgrade), activate: !afterUpgrade)
+    }
+
+    private func showWithFirmwareShortcut(_ alert: NSAlert, activate: Bool = true) {
+        InformationWindow.show(alert, activate: activate) { [weak self] in
             guard let self, !deviceBusy, !installingUpdate else { return }
             checkDeviceFirmware()
         }
@@ -1685,28 +1688,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.messageText = afterUpgrade
             ? label("SmartReminder \(updates.installed) 新功能", "What’s new in SmartReminder \(updates.installed)")
             : label("关于 SmartReminder \(updates.installed)", "About SmartReminder \(updates.installed)")
-        var lines = [updates.notes.text(version: updates.installed, english: english)].compactMap { $0 }
-        let boards = inbox?.boards ?? []
-        for board in boards {
-            guard let model = board.model else { continue }
-            let name = board.displayName(english: english, alias: deviceNames.name(for: board.id))
-            guard let current = board.onlineFirmware else {
-                let hint = board.needsPairing == true
-                    ? label("请通过 USB 配对后检查固件。", "Pair over USB to check firmware.")
-                    : label("连接后可检查固件。", "Check firmware once connected.")
-                lines.append(name + " · " + hint)
-                continue
-            }
-            if UpdateCheck.newer(model.version, than: current) {
-                lines.append(name + "  " + current + " → " + model.version +
-                             label(" · 请连接 USB 单独升级。", " · Connect USB to upgrade separately."))
-            } else {
-                lines.append(name + "  " + current + label(" · 已满足语音固件要求。", " · Meets the voice firmware requirement."))
-            }
-        }
-        lines.append(label("支持 AI Passport 0.3.50 起、微雪 0.3.36 起。使用支持音频的 Codex 模型，在「设置」中开启「Codex 语音回复（试用）」。其他电脑的通知只读。",
-                           "Use AI Passport 0.3.50+ or Waveshare 0.3.36+ with an audio-capable Codex model. Turn on Settings → Codex voice replies (preview). Notifications from other computers are read-only."))
-        alert.informativeText = lines.joined(separator: "\n\n")
+        alert.informativeText = updates.notes.text(version: updates.installed, english: english)
+            ?? label("可在帮助中查看使用说明。", "See Help for instructions.")
         alert.addButton(withTitle: label("好", "OK"))
         alert.addButton(withTitle: label("检查设备固件…", "Check device firmware…"))
         return alert
@@ -1719,10 +1702,45 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case instructions(UpdateCheck.Release)
     }
 
-    // Only a fresh result can authorize a download. A failed request still lets
-    // the user inspect and apply a verified firmware package already on this Mac.
-    private func updateSummary(_ result: UpdateCheck.Release?, localCheck: Bool = false,
+    // The online preview and What’s new use the same public, version-matched
+    // copy. A device can connect or change while either window is open.
+    private func updateSummary(_ result: UpdateCheck.Release?,
                                failure: UpdateFetchFailure? = nil) -> (NSAlert, [UpdateAction]) {
+        let alert = NSAlert()
+        let english = installation.language == "en"
+        if let result {
+            let appUpdate = UpdateCheck.newer(result.version, than: updates.installed)
+            if appUpdate || updates.hasPackageUpdate {
+                if appUpdate {
+                    alert.messageText = "SmartReminder \(updates.installed) → \(result.version)"
+                    alert.informativeText = result.notes.text(version: result.version, english: english)
+                        ?? label("有新版 SmartReminder 可供安装。", "A new version of SmartReminder is available.")
+                } else {
+                    alert.messageText = label("有新固件包", "Firmware update available")
+                    alert.informativeText = label("可下载新版固件包。安装后，设备固件需单独更新。",
+                                                  "A new firmware package is available. Update device firmware separately after installation.")
+                }
+                let title = appUpdate ? label("安装 Mac 更新", "Install Mac update") : label("安装固件包", "Install firmware package")
+                alert.addButton(withTitle: title)
+                alert.addButton(withTitle: label("查看安装说明", "View installation instructions"))
+                alert.addButton(withTitle: label("稍后", "Later")).keyEquivalent = "\u{1b}"
+                return (alert, [.install(result), .instructions(result)])
+            }
+            alert.messageText = label("未发现可用更新", "No updates found")
+            alert.informativeText = label("SmartReminder \(updates.installed) 已是最新版本。", "SmartReminder \(updates.installed) is up to date.")
+        } else {
+            alert.messageText = label("无法检查在线更新", "Could not check online")
+            alert.informativeText = failure?.message(english: english)
+                ?? label("无法读取在线版本，请稍后重试。", "Update service unavailable. Try again later.")
+        }
+        // A failed check cannot authorize a download. The bundled firmware is
+        // still available offline through a separate, explicit device check.
+        alert.addButton(withTitle: label("好", "OK"))
+        alert.addButton(withTitle: label("检查设备固件…", "Check device firmware…"))
+        return (alert, [])
+    }
+
+    private func firmwareSummary() -> (NSAlert, [UpdateAction]) {
         let alert = NSAlert()
         var actions: [UpdateAction] = []
         var lines: [String] = []
@@ -1732,40 +1750,21 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             actions.append(action)
         }
         let english = installation.language == "en"
-        let appUpdate = result != nil && updates.available != nil
-        let packages = FirmwareBoard.allCases.filter { result != nil && updates.packageUpdate(for: $0) != nil }
-        let install = appUpdate || !packages.isEmpty
-        let mac = label("Mac 服务", "Mac service") + "  " + updates.installed
-        if let result {
-            lines.append(appUpdate ? mac + " → " + result.version : mac + "  ·  " +
-                (result.version == updates.installed ? label("已是最新", "Up to date") : "SmartReminder " + result.version))
-            if appUpdate, let text = result.notes.text(version: result.version, english: english) {
-                lines.append(text)
-            }
-        } else if localCheck {
-            lines.append(label("对比设备当前版本和本机固件包。写入前会再次确认。",
-                               "Comparing device versions with this Mac’s firmware packages. Flashing requires confirmation."))
-        } else {
-            let reason = failure?.message(english: english) ??
-                label("无法读取在线版本，请稍后重试。", "Update service unavailable. Try again later.")
-            lines.append(reason + label("\n以下仅核对本机已有的固件。", "\nOnly firmware already on this Mac was checked."))
-        }
+        lines.append(label("对比设备当前版本和本机固件包。写入前会再次确认。",
+                           "Comparing device versions with this Mac’s firmware packages. Flashing requires confirmation."))
         let boards = inbox?.boards ?? []
-        var incompleteCheck = false
         var hasDeviceUpdate = false
         var needsUSB = false
         var described = Set<FirmwareBoard>()
         func describe(_ model: FirmwareBoard, _ version: String) {
             guard described.insert(model).inserted else { return }
-            let notes = version == model.version ? updates.notes : result?.notes
-            if let text = notes?.text(for: model, version: version, english: english) {
+            if let text = updates.notes.text(for: model, version: version, english: english) {
                 lines.append(text)
             }
         }
         for board in boards {
             let name = board.displayName(english: english, alias: deviceNames.name(for: board.id))
             guard let version = board.onlineFirmware, let model = board.model else {
-                incompleteCheck = true
                 let reason = board.needsPairing == true ? label("需重新配对", "Pair again")
                     : board.transport == "offline" ? label("离线，连接后检查", "Offline, check after reconnecting")
                     : label("无法确认固件版本", "Firmware version unknown")
@@ -1781,26 +1780,22 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 continue
             }
             if board.usbUpdateSupported == false {
-                incompleteCheck = true
                 lines.append(current + label("  ·  不支持 USB 验证，无法直接更新", "  ·  USB verification unavailable. Direct update disabled."))
                 continue
             }
-            if let target = updates.target(for: board, localOnly: result == nil) {
+            if let target = updates.target(for: board, localOnly: true) {
                 hasDeviceUpdate = true
                 lines.append(current + " → " + target)
                 describe(model, target)
-                if target == model.version {
-                    if firmwareTargetMatches(board.id, model: model) {
-                        if !deviceBusy && inbox?.canUpdateFirmware == true && inbox?.approvals.isEmpty == true {
-                            add(label("更新 \(name) 固件…", "Update \(name) firmware…"), .flash(board))
-                        } else {
-                            lines.append(label("请先处理当前操作或审批。", "Finish pending actions or approvals first."))
-                        }
-                    } else { needsUSB = true }
-                }
+                if firmwareTargetMatches(board.id, model: model) {
+                    if !deviceBusy && inbox?.canUpdateFirmware == true && inbox?.approvals.isEmpty == true {
+                        add(label("更新 \(name) 固件…", "Update \(name) firmware…"), .flash(board))
+                    } else {
+                        lines.append(label("请先处理当前操作或审批。", "Finish pending actions or approvals first."))
+                    }
+                } else { needsUSB = true }
             } else {
-                let latest = (result == nil ? nil : updates.packageUpdate(for: model)) ?? model.version
-                lines.append(current + "  ·  " + (UpdateCheck.newer(version, than: latest)
+                lines.append(current + "  ·  " + (UpdateCheck.newer(version, than: model.version)
                     ? label("设备版本更高", "Newer on device") : label("已是最新", "Up to date")))
             }
         }
@@ -1809,7 +1804,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lines.append(label("暂无已配对设备。用 USB 数据线接入一台设备，从「添加设备」检查或安装固件，再确认配对。",
                                "No paired devices. Connect one board with a USB data cable. Use Add device to check or install firmware and confirm pairing."))
         }
-        if localCheck, let inbox, !deviceBusy, inbox.approvals.isEmpty,
+        if let inbox, !deviceBusy, inbox.approvals.isEmpty,
            boards.isEmpty || inbox.setupDevices?.contains(where: { $0.phase != "paired" }) == true {
             add(guideTitle(inbox), .guide)
         }
@@ -1819,39 +1814,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if needsUSB {
             lines.append(label("请用 USB 只连接一台待更新设备，然后从设备菜单更新。", "Connect one target by USB, then update it from its device menu."))
         }
-        if let result, install {
-            for model in packages {
-                let name = model == .waveshare ? label("微雪", "Waveshare") : "AI Passport"
-                if let version = updates.packageUpdate(for: model) {
-                    lines.append(label("\(name) 固件包  \(model.version) → \(version)", "\(name) package  \(model.version) → \(version)"))
-                    describe(model, version)
-                }
-            }
-            lines.append(packages.isEmpty
-                ? label("安装后铃铛会重新打开，保留配对和联机设置。", "The bell will reopen with pairings and network settings preserved.")
-                : label("先安装含新固件包的 Mac 服务。重开后，连接 USB 并确认刷写。", "Install the Mac service with the new firmware package first. After relaunch, connect USB and confirm flashing."))
-            let title = !appUpdate && !packages.isEmpty ? label("安装固件包", "Install firmware package")
-                : label("安装 Mac 更新", "Install Mac update")
-            add(title, .install(result))
-            add(label("查看安装说明", "View installation instructions"), .instructions(result))
-        }
-        if localCheck {
-            alert.messageText = hasDeviceUpdate ? label("有可用固件", "Firmware available") : label("设备固件检查", "Device firmware check")
-        } else if install || hasDeviceUpdate {
-            alert.messageText = label("有可用更新", "Updates available")
-        } else if result == nil {
-            alert.messageText = label("无法检查在线更新", "Could not check online")
-        } else if incompleteCheck {
-            alert.messageText = label("更新检查结果", "Update check results")
-        } else {
-            alert.messageText = label("未发现可用更新", "No updates found")
-        }
+        alert.messageText = hasDeviceUpdate ? label("有可用固件", "Firmware available") : label("设备固件检查", "Device firmware check")
         alert.informativeText = lines.joined(separator: "\n\n")
-        // Return selects the primary action. A firmware choice opens a separate confirmation.
-        if let index = actions.firstIndex(where: { if case .install = $0 { return true }; return false }) {
-            buttons.insert(buttons.remove(at: index), at: 0)
-            actions.insert(actions.remove(at: index), at: 0)
-        }
         for title in buttons { alert.addButton(withTitle: title) }
         if buttons.isEmpty {
             alert.addButton(withTitle: label("好", "OK"))
@@ -1897,9 +1861,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func presentUpdates(_ result: UpdateCheck.Release?, localCheck: Bool = false,
                                 failure: UpdateFetchFailure? = nil) async {
-        let (alert, actions) = updateSummary(result, localCheck: localCheck, failure: failure)
+        let (alert, actions) = localCheck ? firmwareSummary() : updateSummary(result, failure: failure)
         if actions.isEmpty {
-            InformationWindow.show(alert)
+            if localCheck { InformationWindow.show(alert) }
+            else { showWithFirmwareShortcut(alert) }
             return
         }
         let index = DialogDock.run(alert).rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue

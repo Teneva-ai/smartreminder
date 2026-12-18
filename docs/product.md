@@ -1,8 +1,8 @@
 # SmartReminder product requirements
 
-SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.12 development notes](release-0.6.12.md) describe the update and how to review pending requests.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.13 development notes](release-0.6.13.md) describe the update and how to review pending requests.
 
-## What to verify in 0.6.12
+## What to verify in 0.6.13
 
 On both boards, check a second computer over USB, compare the six digits, switch the active Mac, restart and reconnect. Verify that each computer keeps its own pairing and that verified networks follow the board. Test optional encrypted Hub key storage with a separate passphrase and preserve the account's join settings. Review tool and file access in Codex, the bell and both boards. A single decision clears the other copies. Verify that the Wi-Fi window provides the same bell menu if the status item is hidden.
 

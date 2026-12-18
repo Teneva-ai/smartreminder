@@ -10,8 +10,8 @@
   <key>CFBundleDisplayName</key><string>SmartReminder</string>
   <key>CFBundleExecutable</key><string>AgentReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>59</string>
-  <key>CFBundleShortVersionString</key><string>0.6.12</string>
+  <key>CFBundleVersion</key><string>60</string>
+  <key>CFBundleShortVersionString</key><string>0.6.13</string>
   <key>AgentReminderUpdateProtocol</key><string>1</string>
   <key>AgentReminderFirmwareVersions</key>
   <dict>
@@ -22,9 +22,9 @@
   <dict>
     <key>service</key>
     <dict>
-      <key>version</key><string>0.6.12</string>
-      <key>zh</key><string>从「设置 → 检查设备固件」逐台升级 Passport 至 0.3.56、微雪至 0.3.42。USB 核对六位码后可记住 4 台电脑，蓝牙一次连一台。在「设置 → 电脑」切换或选自动。在家和办公室各用一次「同步网络」保存 Wi-Fi。可在 Teneva Hub 保存加密密钥，加入审批仍有效。重开 ChatGPT 后可在设备确认部分 Codex 权限申请。菜单栏被遮挡时，可用 Wi-Fi 设置窗口的铃铛。</string>
-      <key>en</key><string>Use Settings → Check device firmware for Passport 0.3.56 and Waveshare 0.3.42, one at a time. Compare the six-digit USB code to pair four Macs. Bluetooth uses one Mac at a time. Select a Mac or Auto. Use Wi-Fi sync at home and work. Save an encrypted Hub key. Join approvals still apply. Reopen ChatGPT to review Codex permission requests on the board. Wi-Fi settings also has a bell menu.</string>
+      <key>version</key><string>0.6.13</string>
+      <key>zh</key><string>一台设备可在多台 Mac 间切换，无需重新设置 Wi-Fi。可用加密的联机密钥登录新 Mac，也可在设备上确认 Codex 的应用和工具访问请求。</string>
+      <key>en</key><string>Switch between paired Macs without setting up Wi-Fi again. Carry an encrypted Hub key to sign in on a new Mac. Review Codex requests to access apps and tools on your device.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>

@@ -1,5 +1,13 @@
 # Decision Log
 
+## 2026-12-18 · Keep release summaries independent of local hardware
+
+Use the release’s signed service summary in the update preview and the same installed text in What’s new and About. Check firmware separately from the bell or the shortcut in the information window. Only the firmware check may combine per-model changes with real device information or open a flash confirmation. A failed online check still offers the local firmware check.
+
+## 2026-12-18 · Retry one fresh USB challenge during startup
+
+A board starting after an upgrade can receive the same discovery packet twice. The second packet rotates its challenge before the first host proof arrives. Retry once on the same USB connection with a distinct challenge and a fresh host nonce. Discard older replies, keep delivery and key transfer disabled until the correct board proves the shared key and close the link on a changed identity, repeated challenge or second retry.
+
 ## 2026-12-18 · Share explicit Codex permission decisions
 
 Use the existing approval card on both boards for one-time tool consent and turn-scoped network or file requests. Preserve the desktop prompt and its automatic reviewer. Only the first explicit human decision can answer. Hand back authentication, ambiguous scopes, unsupported forms and permission lists that cannot fit in the bell. Keep the Hub join flow, macOS permission dialogs and hook trust in their original clients. Give the Wi-Fi window a second entry to the same bell menu so a crowded menu bar cannot hide firmware checks or approval controls.

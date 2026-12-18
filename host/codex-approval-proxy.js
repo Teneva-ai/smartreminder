@@ -112,12 +112,29 @@ function consentRequest({ mode, serverName, environmentId, message, requestedSch
       schema.type !== 'object' || !onlyKeys(schema.properties, []) ||
       (schema.required != null && (!Array.isArray(schema.required) || schema.required.length)) ||
       (schema.additionalProperties !== undefined && schema.additionalProperties !== false)) return;
-  const lines = [serverName];
+  const lines = [localize('Permission for this request only', '权限申请 · 仅本次'), serverName];
   if (meta?.codex_approval_kind === 'mcp_tool_call' && !singleLine(meta.tool_name)) return;
-  for (const field of [environmentId, meta?.connector_name, meta?.tool_name]) {
+  for (const field of [environmentId, meta?.connector_name, meta?.tool_title, meta?.tool_name]) {
     if (field == null) continue;
     if (!singleLine(field)) return;
-    lines.push(field);
+    if (!lines.includes(field)) lines.push(field);
+  }
+  // The displayed question can be as short as "Allow access?". Include a
+  // named application or origin without forwarding arbitrary tool arguments.
+  const params = meta?.tool_params;
+  if (meta?.codex_approval_kind === 'mcp_tool_call' && params) {
+    for (const key of ['app_name', 'appName', 'bundle_id', 'bundleIdentifier', 'origin']) {
+      const target = params[key];
+      if (target == null) continue;
+      if (!singleLine(target)) return;
+      if (key === 'origin') {
+        try {
+          const url = new URL(target);
+          if (!['http:', 'https:'].includes(url.protocol) || url.origin !== target.replace(/\/$/, '')) return;
+        } catch { return; }
+      }
+      if (!lines.includes(target)) lines.push(target);
+    }
   }
   lines.push(message);
   const summary = lines.join('\n');

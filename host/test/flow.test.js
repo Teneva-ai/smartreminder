@@ -122,6 +122,13 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   const message = JSON.parse(line);
   if (message.method === 'fixture/trigger') {
     send({ id: message.params.requestId, method: 'item/commandExecution/requestApproval', params: { reason: '双端测试' } });
+  } else if (message.method === 'fixture/trigger-access') {
+    send({ id: message.params.requestId, method: 'mcpServer/elicitation/request', params: {
+      serverName: 'fixture', threadId: 'local', mode: 'form', message: 'Allow app access?',
+      requestedSchema: { type: 'object', properties: {} },
+      _meta: { codex_request_type: 'approval_request', codex_approval_kind: 'mcp_tool_call',
+        tool_name: 'access_app', tool_params: { app_name: 'Test Calendar' }, persist: ['session', 'always'] },
+    } });
   } else if (message.method === 'fixture/trigger-question') {
     send({ id: message.params.requestId, method: 'item/tool/requestUserInput', params: { questions: [{
       id: 'environment', question: '请选择部署环境', isOther: true, options: [{ label: '预览' }, { label: '正式' }],
@@ -164,6 +171,27 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   await until(() => desktop.some(m => m.method === 'serverRequest/resolved' && m.params.requestId === 102));
   assert.deepEqual(received.filter(m => m.t === 'approval').at(-1).choices, ['预览', '正式']);
   assert(desktop.some(m => m.method === 'fixture/received' && m.params.answers?.environment?.answers[0] === '正式'));
+
+  for (const [requestId, answer] of [[203, 'allow'], [204, 'deny'], [205, 'skip']]) {
+    decision = answer;
+    const start = received.length;
+    send({ method: 'fixture/trigger-access', params: { requestId } });
+    await until(() => received.slice(start).some(m => m.t === 'approval'));
+    const access = received.slice(start).find(m => m.t === 'approval');
+    assert.equal(access.interaction, false);
+    assert.match(access.reason, /Test Calendar/);
+    assert(!JSON.stringify(access).includes('persist'));
+    await until(() => received.some(m => m.t === 'resolved' && m.id === access.id));
+    const answerReceived = m => m.method === 'fixture/received' && m.params.requestId === requestId;
+    if (answer === 'skip') {
+      assert(!desktop.some(answerReceived));
+      send({ id: requestId, result: { action: 'cancel', content: null } });
+    }
+    await until(() => desktop.some(answerReceived));
+    assert.deepEqual(desktop.filter(answerReceived).map(m => m.params),
+      [{ requestId, action: { allow: 'accept', deny: 'decline', skip: 'cancel' }[answer], content: answer === 'allow' ? {} : null }]);
+    assert.equal((await inbox()).approvals.length, 0);
+  }
   const sendInbox = (route, data) => fetch(`http://127.0.0.1:${httpPort}${route}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data),
   }).then(r => r.json());
@@ -235,7 +263,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     body: JSON.stringify({ id, decision }),
   });
   assert.equal((await menuInbox()).canResolveApprovals, true);
-  assert.equal((await menuInbox()).serviceVersion, '0.6.12');
+  assert.equal((await menuInbox()).serviceVersion, '0.6.13');
   const setVoice = (enabled, headers, peers) => fetch(new URL('/codex-voice', menuURL), {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify({ enabled, peers }),

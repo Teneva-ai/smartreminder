@@ -14,6 +14,12 @@ Use English by default for new installations and primary documentation. Keep Sim
 
 新安装和主文档默认英文，保留简体中文和已有语言偏好。同步维护两种语言的 README。
 
+## Public update notices / 面向公众的更新提示
+
+为每个版本单独撰写简短、易懂、内容一致的中英文更新摘要，突出本版对用户有用的新功能和重要改进。「有可用更新」和升级后的「新功能」使用同一份公开摘要。不得复制开发对话、个人需求、调试过程或内部验收记录。提示中不得出现具体设备的名称、编号、连接状态、当前固件或逐台刷写步骤。设备详情和升级操作放在「检查设备固件」及对应的确认界面。发布前核对未配对、单设备和多设备环境中的公开摘要一致。
+
+Write a short, plain-language summary for each version in English and Simplified Chinese. Focus on new features and improvements that matter to users. Use the same public summary in Updates available and What’s new. Exclude development conversations, individual requests, debugging details and internal test records. Keep device names, identifiers, connection status, installed firmware and flashing steps in Check device firmware and its confirmation screens. Before release, verify that the public summary is identical with no paired devices, one device or several devices.
+
 ## Before changing code
 
 1. Read `.ai/context.md` for the project map and current facts.

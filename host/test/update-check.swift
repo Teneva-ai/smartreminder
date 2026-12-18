@@ -28,8 +28,15 @@ struct UpdateCheckTest {
         precondition(local["AgentReminderFirmwareVersions"] as? [String: String] == bundled)
         let notes = UpgradeNotes(local)
         let current = local["CFBundleShortVersionString"] as! String
-        precondition(notes.text(version: current, english: true)?.contains("Wi-Fi sync") == true)
-        precondition(notes.text(version: current, english: false)?.contains("同步网络") == true)
+        for english in [true, false] {
+            guard let summary = notes.text(version: current, english: english) else { fatalError("Missing release summary") }
+            for feature in ["Mac", "Wi-Fi", "Codex", english ? "encrypted" : "加密"] {
+                precondition(summary.contains(feature))
+            }
+            for deviceDetail in ["USB", "Passport", "Waveshare", "微雪", "PWR"] + Array(bundled.values) {
+                precondition(!summary.contains(deviceDetail))
+            }
+        }
         precondition(notes.text(version: "9.9.9", english: true) == nil)
         precondition(notes.text(for: .passport, version: "0.3.56", english: true)?.contains("blue outline") == true)
         precondition(notes.text(for: .waveshare, version: "0.3.56", english: true) == nil)

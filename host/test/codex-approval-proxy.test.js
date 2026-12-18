@@ -211,7 +211,8 @@ test('empty tool consent forms accept and decline without inventing form values'
     const { bridge, server, device } = fixture();
     bridge.fromServer(consent({ mode }));
     assert(!device[0].card.interaction);
-    assert.equal(device[0].card.reason, 'local-tool\nAllow access to the test folder?');
+    assert.match(device[0].card.reason, /this request only|仅本次/);
+    assert(device[0].card.reason.endsWith('local-tool\nAllow access to the test folder?'));
     device[0].resolve({ decision });
     await nextTick();
     assert.deepEqual(server.map(JSON.parse), [{ id: 'tool-1', result: decision === 'allow'
@@ -249,10 +250,33 @@ test('a Codex tool permission names the tool and grants once without leaking arg
     tool_params: { private: 'private-argument' }, persist: ['session', 'always'], codex_conversation_grant: true,
   } }));
   await nextTick();
-  assert.equal(cards[0].reason, 'codex_apps\nlocal\nFiles\nlist_directory\nAllow access to the test folder?');
+  assert(cards[0].reason.endsWith('codex_apps\nlocal\nFiles\nlist_directory\nAllow access to the test folder?'));
   assert.deepEqual(replies, [{ id: 'tool-1', result: { action: 'accept', content: {} } }]);
   assert.deepEqual(events[0], ['permission-route', { method: 'mcpServer/elicitation/request', route: 'approval' }]);
   assert.doesNotMatch(JSON.stringify([events, cards, replies]), /private-argument|persist|always/);
+});
+
+test('app access shows the target and rejects ambiguous or credential-bearing origins', async () => {
+  for (const [params, expected] of [
+    [{ app_name: 'Example', bundle_id: 'app.example', token: 'hidden-value' }, 'Example\napp.example'],
+    [{ origin: 'https://example.com' }, 'https://example.com'],
+    [{ origin: 'https://user:password@example.com' }, null],
+    [{ origin: 'https://example.com/?key=hidden-value' }, null],
+    [{ appName: 'Example\nAnother' }, null],
+  ]) {
+    const { bridge, server, device } = fixture();
+    bridge.fromServer(consent({ serverName: 'local', message: 'Allow access?', _meta: {
+      codex_request_type: 'approval_request', codex_approval_kind: 'mcp_tool_call',
+      tool_name: 'request_access', tool_title: 'Access request', tool_params: params,
+    } }));
+    const { card } = device[0];
+    assert.doesNotMatch(JSON.stringify(card), /hidden-value|password/);
+    if (expected) assert(!card.interaction && card.reason.includes(expected));
+    else assert(card.interaction && !card.choices);
+    device[0].resolve({ decision: 'allow' });
+    await nextTick();
+    assert.equal(server.length, expected ? 1 : 0);
+  }
 });
 
 test('permission and consent handoff, cancellation and desktop wins never submit a late grant', async () => {

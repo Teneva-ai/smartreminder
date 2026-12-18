@@ -1,8 +1,16 @@
 # Current Sprint
 
+## SmartReminder 0.6.13 · Public update summaries
+
+[Build 60](release-0.6.13.md) uses one bilingual public summary for the signed preview, installed notice and About window. The firmware check retains device-specific information and flashing controls. On startup, a duplicate USB discovery can rotate the challenge before the first host proof arrives. The service retries a fresh challenge once for the same device, without allowing notifications or key transfers before authentication.
+
 ## SmartReminder 0.6.12 · Device permission decisions and bell access
 
 [Development build 59](release-0.6.12.md) keeps both firmware images from build 58. The Codex desktop bridge can now show one-time tool consent and turn-scoped file or network permissions on either board. A second bell in Wi-Fi settings opens the existing menu when macOS hides its status item. The feature branch and all checks below are local. No release has been published.
+
+The original 0.6.11 AppKit updater opened a signed local preview for build 59. Later preserved the running service. Installation changed the service PID, showed the post-update notice and retained both pairings, seven notification groups, settings, language, signing identity, Hub account and Codex configuration. Both radios reconnected. A missing Chinese menu label in the original candidate was corrected and the update and migration checks passed. The final archive passed all three installation paths.
+
+On a real Mac, the second bell opened Settings → Check device firmware. With only Waveshare attached over USB, the menu confirmed the upgrade from 0.3.41 to 0.3.42. The first USB challenge expired, causing a reconnect delay of about 32 seconds. The board then reported its original Mac as active, two saved networks, an authenticated Wi-Fi link, the original sound and orientation and a healthy font. One targeted BLE test was dispatched. The authenticated USB session and radio state remained stable across 17 samples in 48 seconds. No Hub key was written.
 
 ## SmartReminder 0.6.11 · Multiple Macs and a portable Hub key
 

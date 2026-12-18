@@ -31,7 +31,7 @@ const voice = require('./codex-voice');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.6.12';
+const VERSION = '0.6.13';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const PASSPORT_BOARD = 'folotoy-passport';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
@@ -497,7 +497,7 @@ class Hub {
           const { pairProof, pairNonce, macChallenge, macAuth, keyChallenge, hubKeySaved, sealed,
             auth, key, proof, pairCode, keyAttachment, ...info } = msg;
           msg = info; // Keep authentication data out of status, inbox and logs.
-          if (msg.usbPairVersion === 1 || link.info?.usbPairVersion === 1) {
+          if (msg.usbPairVersion === 1 || link.info?.usbPairVersion === 1 || link.macProbeAttempts) {
             // A delayed duplicate hello must not revoke a later enrollment.
             if (!link.pairNonce || pairNonce !== link.pairNonce) return;
             const device = this.pairings().get(msg.id);
@@ -506,21 +506,32 @@ class Hub {
               /^[a-f0-9]{12}$/i.test(msg.id) && [PASSPORT_BOARD, WAVE_BOARD].includes(msg.board) &&
               Number.isInteger(msg.macCount) && msg.macCount >= 0 && msg.macCount <= 4 && pairing.challenge(macChallenge);
             if (msg.multiMac === 1 && !multi) { link.close('invalid-mac-handshake'); return; }
-            link.macProbe = multi ? { id: msg.id, nonce: macChallenge } : undefined;
+            const previous = link.macProbe;
+            if (link.macProbeAttempts && (!multi || previous.id !== msg.id || previous.board !== msg.board)) {
+              link.close('identity-changed');
+              return;
+            }
+            link.macProbe = multi ? { id: msg.id, board: msg.board, nonce: macChallenge } : undefined;
             if (multi && msg.macState === 'probe' && device?.key) {
-              if (link.probing) { link.close('stale-mac-challenge'); return; }
+              // During boot two queued discovery hellos can rotate the board's
+              // challenge before the first proof arrives. Retry once, with a
+              // fresh challenge and host nonce, while keeping USB unverified.
+              if (link.macProbeAttempts && (link.macProbeAttempts >= 2 || previous.nonce === macChallenge)) {
+                link.close('stale-mac-challenge');
+                return;
+              }
               // The board may have rebooted while retaining its serial port.
               link.verifiedKey = undefined;
               if (link.ready) link.info.usbPairVerified = false;
               delete link.wifiOffer;
               pairing.resetTransfer(link);
               this.voice.clear(link);
-              link.probing = true;
+              link.macProbeAttempts = (link.macProbeAttempts || 0) + 1;
               clearInterval(link.helloRetry);
               link.send(helloFor(link));
               return;
             }
-            link.probing = false;
+            link.macProbeAttempts = 0;
             delete link.newEnrollment;
             const proved = msg.ble_paired && msg.usbPairVersion === 1 && pairNonce &&
               validUsbProof(device?.key, msg.id, pairNonce, pairProof);
@@ -1177,7 +1188,7 @@ function runDaemon() {
     const target = candidates[0];
     pairingBusy.selected = target;
     const deviceId = target.info.id;
-    if (target.standby || target.probing) return { error: 'mac-standby' };
+    if (target.standby || target.macProbeAttempts) return { error: 'mac-standby' };
     const canPairBluetooth = cfg.bluetooth.enabled && bluetooth.available() && target.info.ble === 1 && /^[0-9A-Fa-f]{12}$/.test(deviceId);
     const canPairWifi = target.info.wifi === 1 && /^[0-9A-Fa-f]{12}$/.test(deviceId);
     let known = devices.get(deviceId);
@@ -1598,7 +1609,7 @@ function runDaemon() {
       }
       const devices = hub.pairings();
       const upgrade = hub.connectedLinks().find(link => link.kind === 'usb' && devices.has(link.info.id) && !prompted.has(link) &&
-        !link.standby && !link.suppressAuto && !link.probing &&
+        !link.standby && !link.suppressAuto && !link.macProbeAttempts &&
         ((link.info.wifi === 1 && (!link.info.ble_paired ||
           (link.info.usbPairVersion === 1 && !hub.usbPaired(link, devices.get(link.info.id))))) ||
          (cfg.bluetooth.enabled && bluetooth.available() && link.info.ble === 1 &&
