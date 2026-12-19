@@ -31,7 +31,7 @@ const voice = require('./codex-voice');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.6.16';
+const VERSION = '0.6.17';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const PASSPORT_BOARD = 'folotoy-passport';
 const HOME_DIR = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');

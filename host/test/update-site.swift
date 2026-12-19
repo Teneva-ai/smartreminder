@@ -11,7 +11,7 @@ import Foundation
             precondition(repo.url(path).absoluteString == "https://updates.teneva.ai/v1/" + path)
             return try Data(contentsOf: site.appendingPathComponent(path))
         }
-        precondition(release.version == "0.6.16" && release.chunks.count > 1)
+        precondition(release.version == "0.6.17" && release.chunks.count > 1)
         let source = URL(fileURLWithPath: CommandLine.arguments[2])
         let installer = try Data(contentsOf: source.appendingPathComponent("install.sh"))
         precondition(release.installer == installer)

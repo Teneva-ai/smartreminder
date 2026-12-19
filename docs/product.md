@@ -1,8 +1,12 @@
 # SmartReminder product requirements
 
-SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.16 release notes](release-0.6.16.md) describe the update and how to review pending requests.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.17 release notes](release-0.6.17.md) describe the update and how to review pending requests.
 
-## What to verify in 0.6.16
+## What to verify in 0.6.17
+
+Both boards start at Slow when upgrading from 0.6.16. Check long Mac names, project names, previews, details and requests at both speeds. Restart each board to check persistence. Short text stays still. Manual paging or swiping pauses automatic reading for 5.5 seconds at either speed.
+
+## Checks carried over from 0.6.16
 
 Check all four volume levels on each board, including retained mute and previews. Verify that both name rows stay visible as long previews scroll, manual paging or swiping pauses automatic scrolling in Details and short text stays still. About lists the installed summary as bullets. The main menu and upgrade notice still offer the firmware check.
 
