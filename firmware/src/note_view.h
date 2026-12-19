@@ -15,6 +15,10 @@ inline NoteAction noteTap(bool detail, int position) {
 class ReadingScroll {
   uint32_t nextAt = 0;
 public:
+  bool fast = false;
+  // Both axes use the original 0.6.16 speed as their baseline.
+  uint32_t multiplier() const { return fast ? 4 : 2; }
+
   void start(uint32_t now) { nextAt = now + 2600; }
   void manual(uint32_t now) { nextAt = now + 5500; }
   bool due(uint32_t now) const { return int32_t(now - nextAt) >= 0; }
@@ -24,7 +28,8 @@ public:
       start(now);
       return offset > 0 ? -offset : 0;
     }
-    nextAt = now + (remaining <= 2 ? 3000 : 65);
-    return remaining < 2 ? remaining : 2;
+    const int32_t pixels = 2 * multiplier();
+    nextAt = now + (remaining <= pixels ? 3000 : 65);
+    return remaining < pixels ? remaining : pixels;
   }
 };

@@ -1,4 +1,4 @@
-# SmartReminder 0.6.16 · AI Passport 0.3.58 · Waveshare 0.3.44
+# SmartReminder 0.6.17 · AI Passport 0.3.59 · Waveshare 0.3.45
 
 ## 01 · First install and local use
 
@@ -16,7 +16,7 @@
 
 Choose Unpair… on a device row in the bell, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose Continue pairing… → Retry pairing.
 
-**Add another Mac.** Use SmartReminder 0.6.16 with AI Passport 0.3.58 or Waveshare 0.3.44. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
+**Add another Mac.** Use SmartReminder 0.6.17 with AI Passport 0.3.59 or Waveshare 0.3.45. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
 
 **Switch computers.** On the board, use Settings → Mac → Switch. The header shows the Mac name. The number identifies its slot even for duplicate names. Each press selects the next Mac, then returns to Auto after one pass. Manual selection survives restart. In Auto, a verified USB connection can select a Mac. With no active link, the first authenticated Bluetooth or Wi-Fi connection selects one. Finish approvals, replies and network tests before switching. Both radios serve the same Mac. Bluetooth connects to one Mac at a time and can be off during USB pairing. A Mac can still use multiple boards.
 
@@ -28,7 +28,7 @@ Bluetooth LE takes priority. Once connected, a board with its own power can be u
 
 Wi-Fi is optional. Pairing tries to sync once. Connect via paired Bluetooth or USB, open Backup Wi-Fi settings for the right board and choose a 2.4 GHz network. Reading network names needs Location permission. Enter passwords only in the setup window. Verify the server certificate on an enterprise network.
 
-**On the board**, open Settings and press Next six times from Volume. Use the middle key or tap the matching Waveshare control. For verified networks, use AI Passport 0.3.55 or Waveshare 0.3.41 and SmartReminder 0.6.10 or later.
+**On the board**, open Settings and press Next until Wi-Fi is selected. Use the middle key or tap the matching Waveshare control. For verified networks, use AI Passport 0.3.55 or Waveshare 0.3.41 and SmartReminder 0.6.10 or later.
 
 - **Wi-Fi** switches On or Off independently of Bluetooth and USB. On automatically tries saved 2.4 GHz networks. Off keeps the saved settings. Previous Auto and Always settings both become On. Keeping both radios on can shorten battery life.
 - **Wi-Fi sync** copies the Mac’s network settings over paired Bluetooth or USB. On 5 or 6 GHz, the Mac checks for a compatible 2.4 GHz network with the exact same name. If you see Check Mac, review the preselected network or pick another 2.4 GHz network. When you request sync on the board, macOS may ask once to autofill the current personal network’s password from Keychain. If you decline or no password is available, enter it in the Mac window. Update Mac means the service needs updating.
@@ -64,7 +64,7 @@ With automatic review, Codex decides first. Only a supported request that still 
 
 ## 05 · Controls and notification history on both boards
 
-On AI Passport 0.3.58 and Waveshare 0.3.44, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
+On AI Passport 0.3.59 and Waveshare 0.3.45, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
 
 Battery status appears to the right of the computer name. A green bolt on Waveshare means charging. Passport shows a USB icon when connected to a USB host and “--%” when the battery reading is unavailable.
 
@@ -72,9 +72,11 @@ Home. Press middle for Settings or right to open the newest unread message among
 
 Notifications. Left returns, middle opens details and right advances. Opening details or viewing for two seconds marks a card read. A quick skip leaves it unread. The blue count on Home shows unread cards. The Mac groups by conversation while the board keeps separate messages.
 
-**Volume and scrolling.** In Settings → Volume, press Adjust to cycle through High → Low → Quiet → Mute. Each audible level plays a preview. Notification previews keep the Mac and project names on separate lines. Long names scroll sideways. Long previews and details scroll automatically. Turning a page or swiping on Waveshare pauses scrolling for 5.5 seconds.
+**Volume.** In Settings → Volume, press Adjust to cycle through High → Low → Quiet → Mute. Each audible level plays a preview.
 
-Details. Left returns, middle opens Reply and right (Page) turns the page. In Settings, left returns, middle adjusts and right selects the next item. Set volume, font (Passport defaults to 24 px with 21 available, Waveshare to 35 px with 40 available), orientation (Layout), Show Details (Details) and screen timeout (Sleep) (15, 30 or 60 seconds). Turning off details hides replies. Choose Language with Next, then press Adjust to switch immediately. Each board saves its own choice. Paired boards keep Chinese on the first upgrade. New boards start in English. The Mac setting is independent. Messages retain their original text.
+**Scroll speed.** From Volume, press Next four times, then press Adjust to switch between Slow (default, 2× the 0.6.16 speed) and Fast (4×). Each board remembers its choice. Long Mac and project names scroll sideways on separate lines. Long previews, details and requests scroll vertically. Turning a page or swiping on Waveshare pauses automatic scrolling for 5.5 seconds.
+
+Details. Left returns, middle opens Reply and right (Page) turns the page. In Settings, left returns, middle adjusts and right selects the next item. Set volume, font (Passport defaults to 24 px with 21 available, Waveshare to 35 px with 40 available), orientation (Layout), Show Details (Details), Scroll speed and screen timeout (Sleep) (15, 30 or 60 seconds). Turning off details hides replies. Choose Language with Next, then press Adjust to switch immediately. Each board saves its own choice. Paired boards keep Chinese on the first upgrade. New boards start in English. The Mac setting is independent. Messages retain their original text.
 
 Approvals. Left denies, middle approves and right returns to the Mac. For a two-choice question, left selects the first option and middle the second. Follow the labels on screen.
 
@@ -98,7 +100,7 @@ Before upgrading, note the change from 0.3.34 and 0.3.35. The middle button now 
 
 ## 08 · Service updates and device firmware
 
-Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.16-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
+Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.17-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
 
 With the installer on disk, run bash install.sh --check-env to check prerequisites without installing. If a download fails, check the exact domain shown in the alert or terminal, including any GitHub download host, then retry. A checksum failure requires a fresh verified download. Old GitHub updaters and the signed updates.teneva.ai feed use different hosts.
 

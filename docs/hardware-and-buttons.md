@@ -1,10 +1,10 @@
 # Pair a board, use the buttons and reply by voice
 
-[SmartReminder home](../README.md) · [简体中文](hardware-and-buttons.zh.md) · [0.6.16 release notes](release-0.6.16.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](hardware-and-buttons.zh.md) · [0.6.17 release notes](release-0.6.17.md) · [Offline help](../host/help.en.md)
 
 [Pairing](#pairing) · [Buttons](#board-controls) · [Wireless connections](#wi-fi-and-bluetooth) · [Voice replies](#codex-voice-replies)
 
-Use SmartReminder **0.6.16** with [AI Passport **0.3.58**](../firmware/release/folotoy-ai-passport/README.md) or [Waveshare ESP32-S3-Touch-AMOLED-2.16 **0.3.44**](../firmware/release/waveshare-amoled-2.16/README.md). For paired devices, [update the Mac first](menu-and-updates.md#update-or-uninstall), then check each board through the bell.
+Use SmartReminder **0.6.17** with [AI Passport **0.3.59**](../firmware/release/folotoy-ai-passport/README.md) or [Waveshare ESP32-S3-Touch-AMOLED-2.16 **0.3.45**](../firmware/release/waveshare-amoled-2.16/README.md). For paired devices, [update the Mac first](menu-and-updates.md#update-or-uninstall), then check each board through the bell.
 
 ## Pairing
 
@@ -16,11 +16,11 @@ Use SmartReminder **0.6.16** with [AI Passport **0.3.58**](../firmware/release/f
 
 **Pairing includes optional backup Wi-Fi.** When you confirm a pairing or start one manually, the service tries to sync the current 2.4 GHz network. If you need to choose a network or fill in missing details, one window opens. Choose Skip to use Bluetooth alone.
 
-**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.44, Passport 0.3.58 and host 0.6.16. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
+**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.45, Passport 0.3.59 and host 0.6.17. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
 Both boards display battery status to the right of the computer name. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. When a reading is unavailable, Passport shows “--%” and retains its USB indicator. Waveshare hides the battery.
 
-**Add another Mac.** Use SmartReminder 0.6.16 with AI Passport 0.3.58 or Waveshare 0.3.44. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
+**Add another Mac.** Use SmartReminder 0.6.17 with AI Passport 0.3.59 or Waveshare 0.3.45. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
 
 **Switch computers.** On the board, use Settings → Mac → Switch. The header shows the Mac name. The number identifies its slot even for duplicate names. Each press selects the next Mac, then returns to Auto after one pass. Manual selection survives restart. In Auto, a verified USB connection can select a Mac. With no active link, the first authenticated Bluetooth or Wi-Fi connection selects one. Finish approvals, replies and network tests before switching. Both radios serve the same Mac. Bluetooth connects to one Mac at a time and can be off during USB pairing. A Mac can still use multiple boards.
 
@@ -57,17 +57,19 @@ Opening Details marks a card read immediately. Otherwise the card must remain vi
 
 ### Settings
 
-Use **Next** to move through Volume, Font, Layout, Details, Sleep, Language, Wi-Fi, Wi-Fi sync, Status, Bluetooth, Mac and Forget Mac. Press **Adjust** to change a value. Wi-Fi sync and Status have their own actions.
+Use **Next** to move through Volume, Font, Layout, Details, Scroll speed, Sleep, Language, Wi-Fi, Wi-Fi sync, Status, Bluetooth, Mac and Forget Mac. Press **Adjust** to change a value. Wi-Fi sync and Status have their own actions.
 
-**Volume and scrolling.** In Settings → Volume, press Adjust to cycle through High → Low → Quiet → Mute. Each audible level plays a preview. Notification previews keep the Mac and project names on separate lines. Long names scroll sideways. Long previews and details scroll automatically. Turning a page or swiping on Waveshare pauses scrolling for 5.5 seconds. The setting survives a restart. Quiet uses half the digital amplitude of Low. Scrolling starts after 2.6 seconds and pauses for 3 seconds at the end before returning to the top.
+**Volume.** In Settings → Volume, press Adjust to cycle through High → Low → Quiet → Mute. Each audible level plays a preview. The board remembers the volume after a restart. Quiet uses half the digital amplitude of Low.
 
-From Volume, press **Next** ten times to reach **Mac**. With at least two Macs paired, **Switch** selects the next Mac. Press **Next** once more for **Forget Mac**. With a Mac paired, **Review** shows its name and slot number for confirmation. You can decline to keep the pairing.
+**Scroll speed.** From Volume, press Next four times, then press Adjust to switch between Slow (default, 2× the 0.6.16 speed) and Fast (4×). Each board remembers its choice. Long Mac and project names scroll sideways on separate lines. Long previews, details and requests scroll vertically. Turning a page or swiping on Waveshare pauses automatic scrolling for 5.5 seconds. Text starts moving after 2.6 seconds and pauses for 3 seconds at the end before returning to the top.
+
+From Volume, press **Next** until **Mac** is selected. With at least two Macs paired, **Switch** selects the next Mac. Press **Next** once more for **Forget Mac**. With a Mac paired, **Review** shows its name and slot number for confirmation. You can decline to keep the pairing.
 
 Passport defaults to 24 px with 21 px available. Waveshare defaults to 35 px with 40 px available. The screen sleeps after 15, 30 (default) or 60 seconds. Pending approvals keep it awake.
 
 Show Details defaults to on. Turning it off hides voice indicators and disables replies on this device. Approvals still work. Turning it back on still requires Mac authorization. Tap a gray Reply to see why it is unavailable.
 
-Each board remembers its own language. On Home press **Settings** (middle), then **Next** five times to reach **Language**, then **Adjust** (middle) to switch. In Chinese use **设置 → 下一条 → 语言 → 调整**. Waveshare also accepts touch. New boards start in English. Previously paired boards keep Chinese on first upgrade. Notification content stays in its original language.
+Each board remembers its own language. On Home press **Settings** (middle), then **Next** until **Language** is selected, then **Adjust** (middle) to switch. In Chinese use **设置 → 下一条 → 语言 → 调整**. Waveshare also accepts touch. New boards start in English. Previously paired boards keep Chinese on first upgrade. Notification content stays in its original language.
 
 ## Wi-Fi and Bluetooth
 
@@ -75,7 +77,7 @@ One Mac can manage several boards. For each one, it uses Bluetooth LE first, the
 
 ### Sync from the board
 
-**On the board**, open Settings and press Next six times from Volume to reach Wi-Fi. Use the middle key or tap the matching Waveshare control. For verified networks, use AI Passport 0.3.55 or Waveshare 0.3.41 and SmartReminder 0.6.10 or later.
+**On the board**, open Settings and press Next until Wi-Fi is selected. Use the middle key or tap the matching Waveshare control. For verified networks, use AI Passport 0.3.55 or Waveshare 0.3.41 and SmartReminder 0.6.10 or later.
 
 - **Wi-Fi** switches On or Off independently of Bluetooth and USB. On automatically tries saved 2.4 GHz networks. Off keeps the saved settings. Previous Auto and Always settings both become On. Keeping both radios on can shorten battery life.
 - **Wi-Fi sync** copies the Mac’s network settings over paired Bluetooth or USB. On 5 or 6 GHz, the Mac checks for a compatible 2.4 GHz network with the exact same name. If you see Check Mac, review the preselected network or pick another 2.4 GHz network. When you request sync on the board, macOS may ask once to autofill the current personal network’s password from Keychain. If you decline or no password is available, enter it in the Mac window. Update Mac means the service needs updating.

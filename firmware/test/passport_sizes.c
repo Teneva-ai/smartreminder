@@ -35,6 +35,8 @@ int main(void) {
         passport_fonts(&text, &hint, large);
         assert(measure(&text, U"通知详情") == 4 * (large ? 24 : 21));
         assert(measure(&hint, U"主机项目轻声") == 6 * 18);
+        assert(measure(&PACKED_FONT, U"滚动速度慢") + 14 <= 178);
+        assert(measure(&PACKED_FONT, U"滚动速度快") + 14 <= 178);
         assert(measure(&PACKED_FONT, U"Vol: Quiet") <= 130);
         assert(measure(&hint, U"网络状态服务在线") + 14 <= 178);
         assert(measure(&hint, U"网络状态仅连网络") + 14 <= 178);

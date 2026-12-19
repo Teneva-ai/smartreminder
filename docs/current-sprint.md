@@ -1,8 +1,14 @@
 # Current Sprint
 
+## SmartReminder 0.6.17 · Scroll speed
+
+[Build 64](release-0.6.17.md) bundles AI Passport 0.3.59 and Waveshare 0.3.45. Both boards share a Scroll speed setting after Details. Slow (default) moves at twice the 0.6.16 rate and Fast at four times that rate. The choice applies to long names and automatic reading, survives a restart and needs no Mac protocol change.
+
+两款设备均可在「显示详情」下方调整「滚动速度」。以 0.6.16 为基准，默认「慢」为 2 倍速，「快」为 4 倍速。长名称和正文自动滚动共用此设置，设备分别保存。
+
 ## SmartReminder 0.6.16 · Quiet volume and scrolling notifications
 
-[Build 63](release-0.6.16.md) bundles AI Passport 0.3.58 and Waveshare 0.3.44. Both boards keep the Mac and project names visible, scroll long notifications and details, and add Quiet between Low and Mute. About shows the installed version, teneva.ai and one bullet per change. Verify the signed update and record acceptance in the PR before merging.
+[Build 63](release-0.6.16.md) bundles AI Passport 0.3.58 and Waveshare 0.3.44. Both boards keep the Mac and project names visible, scroll long notifications and details, and add Quiet between Low and Mute. About shows the installed version, teneva.ai and one bullet per change. Released in [PR #14](https://github.com/Teneva-ai/smartreminder/pull/14).
 
 0.6.16 新增轻声，通知预览保留两行名称，长通知和详情自动滚动。「关于」逐条列出本版改进。
 

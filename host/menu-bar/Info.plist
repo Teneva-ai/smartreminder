@@ -10,33 +10,33 @@
   <key>CFBundleDisplayName</key><string>SmartReminder</string>
   <key>CFBundleExecutable</key><string>AgentReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>63</string>
-  <key>CFBundleShortVersionString</key><string>0.6.16</string>
+  <key>CFBundleVersion</key><string>64</string>
+  <key>CFBundleShortVersionString</key><string>0.6.17</string>
   <key>AgentReminderUpdateProtocol</key><string>1</string>
   <key>AgentReminderFirmwareVersions</key>
   <dict>
-    <key>waveshare-amoled-2.16</key><string>0.3.44</string>
-    <key>folotoy-passport</key><string>0.3.58</string>
+    <key>waveshare-amoled-2.16</key><string>0.3.45</string>
+    <key>folotoy-passport</key><string>0.3.59</string>
   </dict>
   <key>SmartReminderChanges</key>
   <dict>
     <key>service</key>
     <dict>
-      <key>version</key><string>0.6.16</string>
-      <key>zh</key><string>新增比小声更轻的「轻声」档，保留静音。通知预览完整显示电脑名和项目名，长名称可横向滚动。长通知和详情会自动滚动。「关于」逐条列出本版改进。</string>
-      <key>en</key><string>Quiet is softer than Low, and Mute is still available. Mac and project names have separate rows and scroll sideways. Long previews and details scroll automatically. About lists each improvement separately.</string>
+      <key>version</key><string>0.6.17</string>
+      <key>zh</key><string>可在「设置」中调整长名称和正文的滚动速度。默认「慢」为原速的 2 倍，「快」为 4 倍。每台设备单独保存选择。</string>
+      <key>en</key><string>Choose a scroll speed for long names and messages in Settings. Slow (default) runs at 2× the previous speed and Fast at 4×. Each device remembers its choice.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>
-      <key>version</key><string>0.3.58</string>
-      <key>zh</key><string>新增比小声更轻的「轻声」档，保留静音。通知预览完整显示电脑名和项目名，长名称可横向滚动。长通知和详情会自动滚动。</string>
-      <key>en</key><string>Quiet is softer than Low, and Mute is still available. Mac and project names have separate rows and scroll sideways. Long previews and details scroll automatically.</string>
+      <key>version</key><string>0.3.59</string>
+      <key>zh</key><string>在「设置 → 滚动速度」选择「慢」（默认，2 倍速）或「快」（4 倍速）。电脑名、项目名、通知预览和详情共用此设置，重启后保留。按键翻页后，自动滚动暂停 5.5 秒。</string>
+      <key>en</key><string>In Settings → Scroll speed, choose Slow (default, 2×) or Fast (4×). Mac and project names, previews and details use the same speed. The setting survives a restart. Turning a page pauses automatic scrolling for 5.5 seconds.</string>
     </dict>
     <key>waveshare-amoled-2.16</key>
     <dict>
-      <key>version</key><string>0.3.44</string>
-      <key>zh</key><string>新增比小声更轻的「轻声」档，保留静音。通知预览完整显示电脑名和项目名，长名称可横向滚动。长通知和详情会自动滚动。手动滑动后，自动滚动暂停片刻。</string>
-      <key>en</key><string>Quiet is softer than Low, and Mute is still available. Mac and project names have separate rows and scroll sideways. Long previews and details scroll automatically. Swiping pauses automatic scrolling.</string>
+      <key>version</key><string>0.3.45</string>
+      <key>zh</key><string>在「设置 → 滚动速度」选择「慢」（默认，2 倍速）或「快」（4 倍速）。电脑名、项目名、通知预览和详情共用此设置，重启后保留。手动滑动或按键翻页后，自动滚动暂停 5.5 秒。</string>
+      <key>en</key><string>In Settings → Scroll speed, choose Slow (default, 2×) or Fast (4×). Mac and project names, previews and details use the same speed. The setting survives a restart. Swiping or turning a page pauses automatic scrolling for 5.5 seconds.</string>
     </dict>
   </dict>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
