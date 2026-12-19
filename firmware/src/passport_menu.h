@@ -9,7 +9,7 @@ enum class MenuAction {
   deny, allow, handoff, up, down
 };
 
-enum class PassportSetting { volume, font, orientation, details, screenTimeout, language, wifiMode, wifiSync, wifiJoin, bluetooth, mac, forget, count };
+enum class PassportSetting { volume, font, orientation, details, scrollSpeed, screenTimeout, language, wifiMode, wifiSync, wifiJoin, bluetooth, mac, forget, count };
 constexpr unsigned settingCount = static_cast<unsigned>(PassportSetting::count);
 
 inline unsigned settingStart(PassportSetting item) {

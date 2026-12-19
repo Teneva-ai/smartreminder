@@ -256,6 +256,13 @@ static lv_obj_t *timedMetadata(lv_obj_t *parent, const String &text, const Strin
   return leading;
 }
 
+static void scrollLabel(lv_obj_t *text) {
+  // Scale LVGL 9.2's default duration limits too, including the cap for long names.
+  const auto rate = readingScroll.multiplier();
+  lv_obj_set_style_anim_duration(text, lv_anim_speed_clamped(40 * rate, 300 / rate, 10000 / rate), 0);
+  lv_label_set_long_mode(text, LV_LABEL_LONG_SCROLL_CIRCULAR);
+}
+
 // Reserve the power indicator's natural width. Only the host text scrolls.
 static lv_obj_t *hostWithBattery(lv_obj_t *parent, const String &text, lv_color_t color,
                                  const lv_font_t *font) {
@@ -265,7 +272,7 @@ static lv_obj_t *hostWithBattery(lv_obj_t *parent, const String &text, lv_color_
   lv_obj_set_style_text_font(host, font, 0);
   lv_obj_set_width(host, 0);
   lv_obj_set_flex_grow(host, 1);
-  lv_label_set_long_mode(host, LV_LABEL_LONG_SCROLL_CIRCULAR);
+  scrollLabel(host);
   addBatteryLabel(row);
   return row;
 }
@@ -284,7 +291,7 @@ static void cardMetadata(lv_obj_t *parent, const Item &item) {
                   color, &nameFont);
   auto *project = label(parent, singleLine(uiText("Project ", "项目 ") + item.project), color);
   lv_obj_set_style_text_font(project, &nameFont, 0);
-  lv_label_set_long_mode(project, LV_LABEL_LONG_SCROLL_CIRCULAR);
+  scrollLabel(project);
 }
 
 static const char *soundText() {
@@ -490,6 +497,7 @@ static String settingValue(PassportSetting item) {
     case PassportSetting::font: return compactScreen ? (largeFont ? "24" : "21") : (largeFont ? "40" : "35");
     case PassportSetting::orientation: return ui_landscape() ? uiText("Wide", "横屏") : uiText("Tall", "竖屏");
     case PassportSetting::details: return showDetails ? uiText("On", "开启") : uiText("Off", "关闭");
+    case PassportSetting::scrollSpeed: return readingScroll.fast ? uiText("Fast", "快") : uiText("Slow", "慢");
     case PassportSetting::screenTimeout: return String(unsigned(screenTimeout)) + uiText(" s", " 秒");
     case PassportSetting::language: return uiText("English", "中文");
     case PassportSetting::wifiMode: return wifi_policy() == WifiPolicy::off ? uiText("Off", "关闭") :
@@ -520,7 +528,8 @@ static String networkTitle() {
 }
 
 static void buildSettings() {
-  const char *const names[] = {uiText("Volume", "音量"), uiText("Font", "字体"), uiText("Layout", "方向"), uiText("Details", "显示详情"), uiText("Sleep", "自动熄屏"), uiText("Language", "语言"),
+  const char *const names[] = {uiText("Volume", "音量"), uiText("Font", "字体"), uiText("Layout", "方向"), uiText("Details", "显示详情"),
+    uiText("Scroll speed", "滚动速度"), uiText("Sleep", "自动熄屏"), uiText("Language", "语言"),
     "Wi-Fi", uiText("Wi-Fi sync", "同步网络"), uiText("Status", "网络状态"), uiText("Bluetooth", "蓝牙"),
     uiText("Mac", "电脑"), uiText("Forget Mac", "移除电脑")};
   static_assert(sizeof(names) / sizeof(names[0]) == settingCount, "Missing setting label");
@@ -544,7 +553,7 @@ static void buildSettings() {
   }
   auto *header = metaLabel(pane, title, lv_color_hex(settingSaved ? 0xA8DAFF : 0xFFD369));
   lv_obj_set_style_text_font(header, &passportHintFont, 0);
-  if (selectedSetting >= PassportSetting::mac) lv_label_set_long_mode(header, LV_LABEL_LONG_SCROLL_CIRCULAR);
+  if (selectedSetting >= PassportSetting::mac) scrollLabel(header);
   lv_obj_set_style_text_align(header, LV_TEXT_ALIGN_CENTER, 0);
 
   // Keep the original five-row footprint on the smaller panel.
@@ -600,7 +609,7 @@ static void linkRow(lv_obj_t *body, const String &host) {
   for (const auto &link : connections) {
     if (!link.active || link.host == host) continue;
     auto *other = metaLabel(body, String((link.channel == CH_BLE ? uiText("BT", "蓝牙") : link.name)) + " · " + link.host, lv_color_hex(0xD5D5D5));
-    lv_label_set_long_mode(other, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    scrollLabel(other);
   }
 }
 
@@ -904,7 +913,7 @@ static void voiceTarget(lv_obj_t *pane, const Item &note) {
   hostWithBattery(pane, host, lv_color_white(), &passportHintFont);
   auto *line = metaLabel(pane, note.conversation, lv_color_white());
   lv_obj_set_style_text_font(line, &passportHintFont, 0);
-  lv_label_set_long_mode(line, LV_LABEL_LONG_SCROLL_CIRCULAR);
+  scrollLabel(line);
 }
 
 static void buildReply(const Item &note) {
@@ -1094,6 +1103,7 @@ void ui_init() {
 #endif
     largeFont = prefs.getBool("largeFont", compactScreen);
     showDetails = prefs.getBool("showDetails", true);
+    readingScroll.fast = prefs.getBool("fastScroll", false);
     screenTimeout = screenSeconds(prefs.getUChar("screenTimeout", 30));
     prefs.end();
   }
@@ -1246,6 +1256,7 @@ static void adjustSetting(uint32_t now) {
     case PassportSetting::font: return toggleFont();
     case PassportSetting::orientation: return toggleOrientation();
     case PassportSetting::details: showDetails = !showDetails; break;
+    case PassportSetting::scrollSpeed: readingScroll.fast = !readingScroll.fast; break;
     case PassportSetting::screenTimeout:
       screenTimeout = nextScreenSeconds(screenTimeout);
       wake();
@@ -1269,11 +1280,14 @@ static void adjustSetting(uint32_t now) {
   Preferences prefs;
   settingSaved = false;
   if (prefs.begin("ar", false)) {
-    settingSaved = selectedSetting == PassportSetting::language
-      ? prefs.putBool("english", uiEnglish()) == sizeof(bool)
-      : selectedSetting == PassportSetting::details
-      ? prefs.putBool("showDetails", showDetails) == sizeof(bool)
-      : prefs.putUChar("screenTimeout", screenTimeout) == sizeof(uint8_t);
+    if (selectedSetting == PassportSetting::language)
+      settingSaved = prefs.putBool("english", uiEnglish()) == sizeof(bool);
+    else if (selectedSetting == PassportSetting::details)
+      settingSaved = prefs.putBool("showDetails", showDetails) == sizeof(bool);
+    else if (selectedSetting == PassportSetting::scrollSpeed)
+      settingSaved = prefs.putBool("fastScroll", readingScroll.fast) == sizeof(bool);
+    else if (selectedSetting == PassportSetting::screenTimeout)
+      settingSaved = prefs.putUChar("screenTimeout", screenTimeout) == sizeof(uint8_t);
     prefs.end();
   }
   dirty = true;

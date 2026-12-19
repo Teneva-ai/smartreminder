@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-19 · Store one automatic scroll speed per board
+
+Store Fast in the board’s `ar/fastScroll` preference. An absent value means Slow. Scale horizontal motion and its duration limits together so even the longest names take half or a quarter of the 0.6.16 time. Scale vertical travel by the same factor. Keep the reading pauses, manual page size and touch gestures independent of speed.
+
 ## 2026-12-19 · Keep About focused on the installed release
 
 About uses the installed public summary, with one bullet per sentence. Keep the firmware shortcut in the post-upgrade notice and the main menu. Opening About no longer offers a firmware action.
