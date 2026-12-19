@@ -1,10 +1,10 @@
 # 设备配对、按键与语音回复
 
-[SmartReminder 首页](../README.zh.md) · [English](hardware-and-buttons.md) · [0.6.13 版本说明](release-0.6.13.md) · [离线帮助](../host/help.zh.md)
+[SmartReminder 首页](../README.zh.md) · [English](hardware-and-buttons.md) · [0.6.15 版本说明](release-0.6.15.md) · [离线帮助](../host/help.zh.md)
 
 [配对](#配对设备) · [按键](#设备按键) · [无线连接](#wi-fi-和蓝牙) · [语音回复](#codex-语音回复)
 
-SmartReminder **0.6.13** 配套 [AI Passport **0.3.56**](../firmware/release/folotoy-ai-passport/README.md) 和 [微雪 ESP32-S3-Touch-AMOLED-2.16 **0.3.42**](../firmware/release/waveshare-amoled-2.16/README.md)。已有配对时，请[先更新 Mac](menu-and-updates.zh.md#更新或卸载)，再通过铃铛逐台检查设备。
+SmartReminder **0.6.15** 配套 [AI Passport **0.3.57**](../firmware/release/folotoy-ai-passport/README.md) 和 [微雪 ESP32-S3-Touch-AMOLED-2.16 **0.3.43**](../firmware/release/waveshare-amoled-2.16/README.md)。已有配对时，请[先更新 Mac](menu-and-updates.zh.md#更新或卸载)，再通过铃铛逐台检查设备。
 
 ## 配对设备
 
@@ -16,11 +16,11 @@ SmartReminder **0.6.13** 配套 [AI Passport **0.3.56**](../firmware/release/fol
 
 **配对时可一起设置备用 Wi-Fi。** 首次确认配对或从菜单手动配对时，服务会尝试同步 Mac 当前的 2.4 GHz 网络。需要选网络或补资料时，只打开一个窗口。点「跳过」即可继续用蓝牙。
 
-**微雪和 AI Passport 都优先使用低功耗蓝牙**（微雪 0.3.42、Passport 0.3.56、主机 0.6.13）。首次使用按系统提示允许蓝牙。已配对的设备升级后，插一次 USB 即可沿用原配对。铃铛菜单会显示当前通知通道和 USB 接入状态。看到「低功耗蓝牙」或「备用 Wi-Fi」后可以拔线，请确保设备有电。
+**微雪和 AI Passport 都优先使用低功耗蓝牙**（微雪 0.3.43、Passport 0.3.57、主机 0.6.15）。首次使用按系统提示允许蓝牙。已配对的设备升级后，插一次 USB 即可沿用原配对。铃铛菜单会显示当前通知通道和 USB 接入状态。看到「低功耗蓝牙」或「备用 Wi-Fi」后可以拔线，请确保设备有电。
 
 两款设备在机器名右侧显示剩余电量。微雪的绿色闪电表示正在充电。Passport 的 USB 图标表示已接入 USB 主机，不能据此判断是否正在充电。电量计未就绪时，Passport 显示「--%」并保留 USB 接入提示，微雪隐藏电量。
 
-**添加电脑。** 使用 SmartReminder 0.6.13 和 AI Passport 0.3.56 或微雪 0.3.42。用 USB 接入一台设备，对照铃铛、设置向导或 `pair` 命令显示的六位配对码，核对设备上的电脑名称。相符才在 60 秒内短按中键同意，微雪也可轻点「同意」。不符请拒绝。可从「继续配对」重试。升级保留原电脑，设备最多记住 4 台 Mac，每台各有密钥。旧单机固件在确认后会替换原配对，添加第二台电脑前请先升级固件。
+**添加电脑。** 使用 SmartReminder 0.6.15 和 AI Passport 0.3.57 或微雪 0.3.43。用 USB 接入一台设备，对照铃铛、设置向导或 `pair` 命令显示的六位配对码，核对设备上的电脑名称。相符才在 60 秒内短按中键同意，微雪也可轻点「同意」。不符请拒绝。可从「继续配对」重试。升级保留原电脑，设备最多记住 4 台 Mac，每台各有密钥。旧单机固件在确认后会替换原配对，添加第二台电脑前请先升级固件。
 
 **切换电脑。** 在设备上选「设置 → 电脑 → 切换」。顶部显示电脑名称，同名可用编号区分。每按一次切到下一台，循环一轮后回到「自动」。手动选择重启后保留。自动模式下，已验证的 USB 接入可切换电脑。没有活动连接时，先通过蓝牙或 Wi-Fi 认证的电脑接管。请先完成审批、语音回复和网络验证。两种无线连接服务同一台电脑。蓝牙一次连一台 Mac，关闭蓝牙也能用 USB 配对。一台 Mac 仍能同时使用多块设备。
 

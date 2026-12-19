@@ -27,13 +27,13 @@ extern "C" esp_err_t __wrap_nvs_flash_init(void) {
 #include "passport_history.h"
 #ifdef AGENTREMINDER_PASSPORT
 static constexpr size_t usbRxBuffer = 4096;
-static constexpr char fwVersion[] = "0.3.56";
+static constexpr char fwVersion[] = "0.3.57";
 #else
 static constexpr size_t usbRxBuffer = 16384;
 #ifdef SR_MICROLINK
 static constexpr char fwVersion[] = "0.3.39";
 #else
-static constexpr char fwVersion[] = "0.3.42";
+static constexpr char fwVersion[] = "0.3.43";
 #endif
 #endif
 
@@ -43,6 +43,7 @@ static bool streamingAudio;
 
 static String usbBuf;
 static String pairingId, pairingKey, pairingName, macChallenge, legacyRequest;
+static UsbDiscovery usbDiscovery;
 static uint32_t pairingAt, lastUsbPacket;
 static bool usbActive, usbTrusted, usbModern, legacyPrompted;
 static void disconnected(uint8_t channel);
@@ -153,6 +154,7 @@ void sendVoice(uint8_t ch, const String &id, unsigned seq, const uint8_t *bytes,
 static void clearPairing() { pairingId = pairingKey = pairingName = ""; }
 
 static void releaseUsb() {
+  usbDiscovery = {};
   PortableKey::cancel();
   legacyRequest = "";
   legacyPrompted = false;
@@ -299,12 +301,15 @@ static void usbHello(JsonDocument &m, JsonDocument &reply) {
   reply["usbPairVersion"] = 1;
   reply["multiMac"] = 1;
   reply["macCount"] = Macs::list().count;
-  if (Macs::validHex(nonce, 32)) reply["pairNonce"] = nonce;
+  const bool validNonce = Macs::validHex(nonce, 32);
+  if (validNonce) reply["pairNonce"] = nonce;
   bool trusted = false;
   if (modern) {
     const bool answering = macChallenge.length() == 32 && m["macChallenge"] == macChallenge;
     const int found = answering ? Macs::identify(macChallenge, nonce, m["macAuth"] | "") : -1;
-    macChallenge = Macs::challenge();
+    const bool probe = !usbTrusted && validNonce && m["macChallenge"].isNull() && m["macAuth"].isNull();
+    if (!usbDiscovery.repeated(probe ? nonce : nullptr, millis()) || macChallenge.isEmpty())
+      macChallenge = Macs::challenge();
     reply["macChallenge"] = macChallenge;
     if (found < 0) {
       reply["macState"] = answering ? "unknown" : "probe";

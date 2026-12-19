@@ -1637,13 +1637,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addAgentIntegrations()
         addTailnetMenu()
         menu.addItem(.separator())
-        let settings = submenu(action(label("设置", "Settings")), in: menu)
-        addSettings(to: settings)
-        settings.addItem(action(label("检查设备固件…", "Check device firmware…"), #selector(checkDeviceFirmware),
-                                enabled: !deviceBusy && !installingUpdate))
-        addUpdateCheck(to: updates.available == nil && !updates.hasPackageUpdate ? settings : menu)
-        settings.addItem(action(label("关于", "About"), #selector(showAbout)))
+        addUpdateChecks()
+        menu.addItem(.separator())
+        addSettings(to: submenu(action(label("设置", "Settings")), in: menu))
         menu.addItem(action(label("帮助…", "Help…"), #selector(openHelp)))
+        menu.addItem(action(label("关于", "About"), #selector(showAbout)))
+        menu.addItem(.separator())
         menu.addItem(action(label("退出菜单栏应用", "Quit menu bar app"), #selector(quit),
                             enabled: applicationShouldTerminate(NSApp) == .terminateNow))
     }
@@ -1692,22 +1691,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             choice.state = installation.language == code ? .on : .off
             languages.addItem(choice)
         }
-        let test = action(label("发送测试通知", "Send test notification"), #selector(sendTest),
-                          enabled: inbox?.canSendTest == true && firmwareUpdate == nil)
-        test.toolTip = label("只发送到本机和本机连接的设备", "Only this Mac and its connected devices receive the test")
-        menu.addItem(test)
-        menu.addItem(.separator())
-        let sleep = action(label("阻止闲置睡眠", "Prevent idle sleep"), #selector(toggleSleepPrevention),
-                           enabled: inbox?.canManageSleepPrevention == true && !changingSleepPrevention)
-        if let prevention = inbox?.sleepPrevention, prevention.enabled {
-            sleep.state = prevention.active ? .on : .mixed
-        }
-        menu.addItem(sleep)
         if let enabled = inbox?.codexVoiceReplies {
             let voice = action(label("Codex 语音回复（试用）", "Codex voice replies (preview)"), #selector(toggleVoiceReplies))
             voice.state = enabled ? .on : .off
             menu.addItem(voice)
         }
+        menu.addItem(.separator())
         let login = action(label("登录时启动", "Launch at login"), #selector(toggleLoginItem))
         switch SMAppService.mainApp.status {
         case .enabled: login.state = .on
@@ -1715,13 +1704,25 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         default: break
         }
         menu.addItem(login)
-        menu.addItem(.separator())
+        let sleep = action(label("阻止闲置睡眠", "Prevent idle sleep"), #selector(toggleSleepPrevention),
+                           enabled: inbox?.canManageSleepPrevention == true && !changingSleepPrevention)
+        if let prevention = inbox?.sleepPrevention, prevention.enabled {
+            sleep.state = prevention.active ? .on : .mixed
+        }
+        menu.addItem(sleep)
         let automatic = action(label("自动检查更新", "Automatically check for updates"), #selector(toggleAutomaticUpdates))
         automatic.state = updates.enabled ? .on : .off
         menu.addItem(automatic)
+        menu.addItem(.separator())
+        let test = action(label("发送测试通知", "Send test notification"), #selector(sendTest),
+                          enabled: inbox?.canSendTest == true && firmwareUpdate == nil)
+        test.toolTip = label("只发送到本机和本机连接的设备", "Only this Mac and its connected devices receive the test")
+        menu.addItem(test)
     }
 
-    private func addUpdateCheck(to menu: NSMenu) {
+    private func addUpdateChecks() {
+        menu.addItem(action(label("检查设备固件…", "Check device firmware…"), #selector(checkDeviceFirmware),
+                            enabled: !deviceBusy && !installingUpdate))
         let title = updates.available.map { label("发现新版 \($0)…", "Version \($0) available…") }
             ?? (updates.hasPackageUpdate ? label("有新固件包…", "Firmware update available…") : label("检查更新…", "Check for updates…"))
         let check = action(updateRequest == .manual ? label("正在检查更新…", "Checking for updates…") : title,
@@ -3762,8 +3763,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let target = model.name + "  " + model.version
         if result == .timedOut {
             showAlert(label("固件已写入，尚未确认版本", "Firmware written. Version unconfirmed"),
-                      target + "\n\n" + label("请重新连接原设备的 USB 数据线，完成配对，再到「设置 → 检查设备固件」核对版本。请勿直接重复刷写。",
-                                               "Reconnect the original board by USB, finish pairing and use Settings → Check device firmware. Check the version before flashing again."), activate: false)
+                      target + "\n\n" + label("请重新连接原设备的 USB 数据线，完成配对，再从铃铛菜单选择「检查设备固件」核对版本。请勿直接重复刷写。",
+                                               "Reconnect the original board by USB, finish pairing and choose Check device firmware from the bell menu. Check the version before flashing again."), activate: false)
             return
         }
         let version = pending.previous.map { $0 + " → " + model.version } ?? model.version

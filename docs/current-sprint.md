@@ -1,5 +1,13 @@
 # Current Sprint
 
+## SmartReminder 0.6.15 · Bell menu and USB reconnection
+
+[Build 62](release-0.6.15.md) brings Check device firmware, Check for updates and About to the top level. Separate groups keep active requests, devices, integrations, updates, application controls and Quit in stable positions. Settings keeps the automatic update preference. AI Passport 0.3.57 and Waveshare 0.3.43 handle duplicate USB discovery packets before a proof arrives. The [release checklist](release-checklist.md) covers acceptance and publishing.
+
+The unreleased [0.6.14 build 61](release-0.6.14.md) was installed on the test Mac before integration with email verification. Build 62 uses a new service version so the normal updater can replace that build. Existing account keys and approvals remain valid. Both firmware packages are unchanged from the menu candidate.
+
+0.6.15 整合邮箱验证和铃铛主菜单改动。已安装未公开的 0.6.14 开发版也能正常升级。已有账户密钥和加入审批方式不变。两款固件与菜单候选版一致。
+
 ## SmartReminder 0.6.13 · Email verification for new Hub accounts
 
 The integrated candidate passed a real Mac upgrade from the released 0.6.10 (57) to 0.6.13 (60) in a separate installation. The 0.6.10 updater read an isolated signed feed and four verified cached chunks. Later preserved the two running processes. Install started a new bell and service and recorded the one-time upgrade notice. The signature, language, settings, two test pairings, one unread test notification and existing user profile were preserved. Both installed help files matched the CLI and app resources. Signed previews, the upgrade notice and About matched in both languages across two starting versions and four board combinations. The migration test now compares the full English installer text with the release metadata.

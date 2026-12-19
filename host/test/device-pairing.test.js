@@ -107,6 +107,10 @@ test(model + ' keeps two Macs, distinct keys, both networks and a portable Hub k
       return current !== previousToken && /^[0-9a-f]{64}$/.test(current) && current;
     });
     await until(device);
+    if (previousToken) {
+      const stale = await fetch(base + '/inbox', { headers: { 'X-AgentReminder-Setup': previousToken } });
+      assert.equal((await stale.json()).setupDevices, undefined);
+    }
   }
   const ready = async () => {
     await until(async () => (await device())?.keyAttachment);

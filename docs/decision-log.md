@@ -1,5 +1,13 @@
 # Decision Log
 
+## 2026-12-19 · Keep the two update checks side by side
+
+The main bell menu always groups the offline firmware comparison with the online package check. The online row changes its title in place when a version is available. About stays beside Help and opens the same public summary as the upgrade notice. The automatic check preference stays in Settings. Both bell buttons present the same menu.
+
+## 2026-12-19 · Handle repeated USB discovery during startup
+
+A starting board can receive several copies of the same discovery hello before the first authenticated reply. For up to six seconds from the initial probe, repeat the outstanding challenge for an identical nonce on the unverified USB connection. Consume it on every proof attempt. Keep the bounded Mac retry for previously installed firmware.
+
 ## 2026-12-18 · Verify new Hub accounts on the registering Mac
 
 Keep local use independent of account registration. Open the system browser for Cloudflare Turnstile and email delivery through Resend. Link the page to a commitment derived from the login credential, device token and approval choice. The browser receives none of these credentials. Enter a six-digit code in SmartReminder. Only after successful verification does the bell stage the new keys in Keychain and use the existing idempotent enrollment path. Preserve existing sign-ins, the separate new-Mac approval flow and all hardware pairing. Email does not grant sign-in or recovery.
