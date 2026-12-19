@@ -6,17 +6,23 @@ future_root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work"/{old,bridge,transition,bin,home,0.6.1,0.6.2,0.6.3,0.6.10}
-git archive 2e5c2d25657f5a7e29b3d9ae4ed681676a87996f | tar -xf - -C "$work/0.6.10"
-git archive 1c9e3037aa976c64ae7c19b8a8ca27e327fed0c1 | tar -xf - -C "$work/0.6.1"
-git archive 20a14e60d5eda0faa106ad9910dd34e75509f2d1 | tar -xf - -C "$work/0.6.2"
-git archive 9521fc294f9e3f3c821a8ae30e1a4282489c653a | tar -xf - -C "$work/0.6.3"
+# bsdtar can stop at the end marker before Git finishes writing padding.
+# Avoid a spurious SIGPIPE under pipefail and still check both commands.
+extract_revision() {
+  git archive --output="$work/revision.tar" "$1"
+  tar -xf "$work/revision.tar" -C "$2"
+}
+extract_revision 2e5c2d25657f5a7e29b3d9ae4ed681676a87996f "$work/0.6.10"
+extract_revision 1c9e3037aa976c64ae7c19b8a8ca27e327fed0c1 "$work/0.6.1"
+extract_revision 20a14e60d5eda0faa106ad9910dd34e75509f2d1 "$work/0.6.2"
+extract_revision 9521fc294f9e3f3c821a8ae30e1a4282489c653a "$work/0.6.3"
 # AgentReminder v0.5.44
-git archive e17afb059b85be96f978f7222eb9fe689abda23b | tar -xf - -C "$work/bridge"
+extract_revision e17afb059b85be96f978f7222eb9fe689abda23b "$work/bridge"
 # AgentReminder v0.5.43
-git archive fa70b953096bbe69c91820ee0139f8b9387ee31f | tar -xf - -C "$work/old"
+extract_revision fa70b953096bbe69c91820ee0139f8b9387ee31f "$work/old"
 root=$work/transition
 # AgentReminder v0.5.45
-git archive d29d4abcfc8e2a02861e995a9882c9e3c03d2df8 | tar -xf - -C "$root"
+extract_revision d29d4abcfc8e2a02861e995a9882c9e3c03d2df8 "$root"
 original=$(python3 "$root/host/tools/release-package.py" --output "$work/assets")
 future=$(python3 host/tools/release-package.py --output "$work/assets")
 node host/tools/update-site.mjs --test-site "$work/site" "$future"
