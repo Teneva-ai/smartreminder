@@ -1,5 +1,11 @@
 # Current Sprint
 
+## SmartReminder 0.6.16 · Quiet volume and scrolling notifications
+
+[Build 63](release-0.6.16.md) bundles AI Passport 0.3.58 and Waveshare 0.3.44. Both boards keep the Mac and project names visible, scroll long notifications and details, and add Quiet between Low and Mute. About shows the installed version, teneva.ai and one bullet per change. Verify the signed update and record acceptance in the PR before merging.
+
+0.6.16 新增轻声，通知预览保留两行名称，长通知和详情自动滚动。「关于」逐条列出本版改进。
+
 ## SmartReminder 0.6.15 · Bell menu and USB reconnection
 
 [Build 62](release-0.6.15.md) brings Check device firmware, Check for updates and About to the top level. Separate groups keep active requests, devices, integrations, updates, application controls and Quit in stable positions. Settings keeps the automatic update preference. AI Passport 0.3.57 and Waveshare 0.3.43 handle duplicate USB discovery packets before a proof arrives. The [release checklist](release-checklist.md) covers acceptance and publishing.

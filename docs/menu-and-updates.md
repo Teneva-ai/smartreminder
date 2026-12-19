@@ -1,6 +1,6 @@
 # The bell menu, updates and multiple Macs
 
-[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.15 release notes](release-0.6.15.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.16 release notes](release-0.6.16.md) · [Offline help](../host/help.en.md)
 
 [Bell menu](#use-the-bell-menu) · [Agents](#agent-setup) · [Updates](#update-or-uninstall) · [Teneva Hub](#multiple-computers-and-devices) · [Command line](#linux-ssh-and-command-line)
 
@@ -36,7 +36,7 @@ The bell groups approvals and notifications first, followed by devices, agent in
 | **Settings → Automatically check for updates** | Enabled by default. Checks the Mac service and both firmware packages at first launch and 24 hours after success. Failures retry after one hour. Connecting a supported USB board also refreshes the catalog if the last check was at least an hour ago. Turning this off still allows local comparisons against bundled and cached versions. An ↑ beside the bell indicates an update. No device information is uploaded. |
 | **Settings → Send test notification** | Checks delivery to the menu and local devices. |
 | **Help…** | Search offline instructions for setup, both boards, connectivity, voice replies, upgrades and troubleshooting. |
-| **About** | See the installed version and what changed. A shortcut opens the separate device firmware check. |
+| **About** | See the installed SmartReminder version, teneva.ai and one bullet per improvement. Use **Check device firmware** in the bell menu for device updates. |
 | **Quit menu bar app** | Close the bell. This action appears on its own at the bottom. |
 
 ### Approvals and recent cards
@@ -94,9 +94,9 @@ With automatic review, Codex decides first. Only a supported request that still 
 
 | Component | What you get | What to do |
 | --- | --- | --- |
-| Mac service 0.6.15 | Multiple Mac pairings and encrypted Hub keys on boards | Compare the six-digit code. After pairing, sign in from setup if needed. |
-| AI Passport 0.3.57 | Holds four Macs and four networks | In Settings → Mac, press middle to switch and right to advance. |
-| Waveshare 0.3.43 | The same Mac switching, encrypted key and Wi-Fi roaming | Press middle briefly or tap the matching control. |
+| Mac service 0.6.16 | Multiple Mac pairings and encrypted Hub keys on boards | Compare the six-digit code. After pairing, sign in from setup if needed. |
+| AI Passport 0.3.58 | Holds four Macs and four networks | In Settings → Mac, press middle to switch and right to advance. |
+| Waveshare 0.3.44 | The same Mac switching, encrypted key and Wi-Fi roaming | Press middle briefly or tap the matching control. |
 
 Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched.
 

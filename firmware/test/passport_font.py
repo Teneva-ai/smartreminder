@@ -63,7 +63,7 @@ for label in ("配对这台电脑", "添加电脑？", "切换", "查看", "移�
 assert 6 * max(advances[ord(digit)] for digit in '0123456789') <= 178
 for row in ("电脑自动 4/4", "移除电脑先配对", "移除电脑4/4"):
     assert sum(advances[ord(char)] for char in row) + 4 <= 240 - 2 * (8 + 5)
-for label in ("音量：大声", "音量：小声", "音量：静音"):
+for label in ("音量：大声", "音量：小声", "音量：轻声", "音量：静音"):
     width = sum(advances[ord(char)] for char in label)
     assert width <= 178
     if board == "folotoy-passport":

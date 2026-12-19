@@ -119,7 +119,7 @@ enum FirmwareBoard: String, CaseIterable {
     var version: String {
         let versions = Bundle.main.object(forInfoDictionaryKey: "AgentReminderFirmwareVersions") as? [String: String]
         // Standalone Swift tools and tests run without the menu's Info.plist.
-        return versions?[rawValue] ?? (self == .waveshare ? "0.3.43" : "0.3.57")
+        return versions?[rawValue] ?? (self == .waveshare ? "0.3.44" : "0.3.58")
     }
     var folder: String { self == .waveshare ? rawValue : "folotoy-ai-passport" }
     var files: [String] {

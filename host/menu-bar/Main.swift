@@ -1851,7 +1851,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func showAbout() { showVersionSummary(afterUpgrade: false) }
 
     private func showVersionSummary(afterUpgrade: Bool) {
-        showWithFirmwareShortcut(versionSummary(afterUpgrade: afterUpgrade), activate: !afterUpgrade)
+        let alert = versionSummary(afterUpgrade: afterUpgrade)
+        if afterUpgrade { showWithFirmwareShortcut(alert, activate: false) }
+        else { InformationWindow.show(alert) }
     }
 
     private func showWithFirmwareShortcut(_ alert: NSAlert, activate: Bool = true) {
@@ -1861,16 +1863,42 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func aboutHighlights(_ summary: String, english: Bool) -> String {
+        var points: [String] = []
+        if english {
+            summary.enumerateSubstrings(in: summary.startIndex..<summary.endIndex, options: .bySentences) { sentence, _, _, _ in
+                if let sentence { points.append(sentence) }
+            }
+        } else {
+            // Foundation can attach the opening 「 of the next sentence to the previous one.
+            points = summary.replacingOccurrences(of: "([。！？]+[」』”’）]*)", with: "$1\n", options: .regularExpression)
+                .components(separatedBy: "\n")
+        }
+        return points.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.map { "• " + $0 }.joined(separator: "\n")
+    }
+
     private func versionSummary(afterUpgrade: Bool) -> NSAlert {
         let english = installation.language == "en"
         let alert = NSAlert()
-        alert.messageText = afterUpgrade
-            ? label("SmartReminder \(updates.installed) 新功能", "What’s new in SmartReminder \(updates.installed)")
-            : label("关于 SmartReminder \(updates.installed)", "About SmartReminder \(updates.installed)")
-        alert.informativeText = updates.notes.text(version: updates.installed, english: english)
-            ?? label("可在帮助中查看使用说明。", "See Help for instructions.")
+        let summary = updates.notes.text(version: updates.installed, english: english)
         alert.addButton(withTitle: label("好", "OK"))
-        alert.addButton(withTitle: label("检查设备固件…", "Check device firmware…"))
+        if afterUpgrade {
+            alert.messageText = label("SmartReminder \(updates.installed) 新功能", "What’s new in SmartReminder \(updates.installed)")
+            alert.informativeText = summary ?? label("可在帮助中查看使用说明。", "See Help for instructions.")
+            alert.addButton(withTitle: label("检查设备固件…", "Check device firmware…"))
+        } else {
+            alert.messageText = "SmartReminder \(updates.installed)"
+            alert.informativeText = "teneva.ai"
+            if let summary {
+                // Size the list independently of the narrow, centered alert text.
+                let list = NSTextField(wrappingLabelWithString: aboutHighlights(summary, english: english))
+                list.alignment = .left
+                list.preferredMaxLayoutWidth = min(600, (NSScreen.main?.visibleFrame.width ?? 800) - 100)
+                list.setFrameSize(list.fittingSize)
+                alert.accessoryView = list
+            }
+        }
         return alert
     }
 
