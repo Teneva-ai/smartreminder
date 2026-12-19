@@ -1863,6 +1863,21 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func aboutHighlights(_ summary: String, english: Bool) -> String {
+        var points: [String] = []
+        if english {
+            summary.enumerateSubstrings(in: summary.startIndex..<summary.endIndex, options: .bySentences) { sentence, _, _, _ in
+                if let sentence { points.append(sentence) }
+            }
+        } else {
+            // Foundation can attach the opening 「 of the next sentence to the previous one.
+            points = summary.replacingOccurrences(of: "([。！？]+[」』”’）]*)", with: "$1\n", options: .regularExpression)
+                .components(separatedBy: "\n")
+        }
+        return points.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.map { "• " + $0 }.joined(separator: "\n")
+    }
+
     private func versionSummary(afterUpgrade: Bool) -> NSAlert {
         let english = installation.language == "en"
         let alert = NSAlert()
@@ -1877,11 +1892,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             alert.informativeText = "teneva.ai"
             if let summary {
                 // Size the list independently of the narrow, centered alert text.
-                var points: [String] = []
-                summary.enumerateSubstrings(in: summary.startIndex..<summary.endIndex, options: .bySentences) { sentence, _, _, _ in
-                    if let sentence { points.append("• " + sentence.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                }
-                let list = NSTextField(wrappingLabelWithString: points.joined(separator: "\n"))
+                let list = NSTextField(wrappingLabelWithString: aboutHighlights(summary, english: english))
                 list.alignment = .left
                 list.preferredMaxLayoutWidth = min(600, (NSScreen.main?.visibleFrame.width ?? 800) - 100)
                 list.setFrameSize(list.fittingSize)

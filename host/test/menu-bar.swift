@@ -203,6 +203,10 @@ extension MenuBar {
             }
         }
         verifyAbout(about)
+        precondition(aboutHighlights("详情自动滚动。「关于」分行显示。", english: false) ==
+                     "• 详情自动滚动。\n• 「关于」分行显示。")
+        precondition(aboutHighlights("Visit teneva.ai for 0.6.16. Read the changes.", english: true) ==
+                     "• Visit teneva.ai for 0.6.16.\n• Read the changes.")
         precondition(notice.informativeText == notes.text(version: "1.0.0", english: installation.language == "en"))
         precondition(notice.buttons.last?.title == label("检查设备固件…", "Check device firmware…"))
         precondition(menu.items.contains { $0.title.contains(label("本机服务已就绪", "Local service ready")) })
