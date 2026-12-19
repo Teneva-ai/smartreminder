@@ -240,6 +240,17 @@ void passport_fonts(lv_font_t *text, lv_font_t *hint, bool large) {
     hint->base_line = 5;
 }
 #else
+// Keep all CJK names at one size, including characters outside the UI font.
+void wave_name_font(lv_font_t *font) {
+    static PackedFont names;
+    names = body;
+    names.px = 22;
+    *font = agentreminder_cjk_35;
+    font->dsc = &names;
+    font->line_height = 28;
+    font->base_line = 6;
+}
+
 void wave_font(lv_font_t *text, bool large) {
     static PackedFont resized;
     resized = body;

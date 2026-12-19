@@ -59,7 +59,7 @@ static CardExposure<String> cardExposure;
 static lv_obj_t *inputMeter;
 static uint32_t detailHintUntil;
 static lv_obj_t *readingArea;
-static uint32_t readingScrollAt;
+static ReadingScroll readingScroll;
 static size_t selectedNote;
 static String detailId, displayedDetailId;
 static bool inDetail() { return showDetails && !detailId.isEmpty(); }
@@ -92,12 +92,13 @@ extern "C" void passport_fonts(lv_font_t *text, lv_font_t *hint, bool large);
 static lv_font_t passportHostFont, passportHintFont;
 static bool largeFont = true;
 #else
+extern "C" void wave_name_font(lv_font_t *font);
 extern "C" void wave_font(lv_font_t *text, bool large);
 static bool largeFont = false;
 static lv_font_t passportHintFont;
 LV_FONT_DECLARE(agentreminder_meta_24);
 #endif
-static lv_font_t fontCn, fontMeta;
+static lv_font_t fontCn, fontMeta, nameFont;
 static bool fontReady = false;
 bool ui_font_ok() { return fontReady; }
 #define FONT (&fontCn)
@@ -134,7 +135,7 @@ static void touch_cb(lv_indev_t *, lv_indev_data_t *data) {
     if (wakeOnly) { data->state = LV_INDEV_STATE_RELEASED; return; }
     if (controls.touch(x, y, millis())) { data->state = LV_INDEV_STATE_RELEASED; return; }
     data->point.x = x; data->point.y = y; data->state = LV_INDEV_STATE_PRESSED;
-    readingScrollAt = millis() + 5500;
+    readingScroll.manual(millis());
   } else { controls.releaseTouch(millis()); wakeOnly = false; data->state = LV_INDEV_STATE_RELEASED; }
 }
 #endif
@@ -146,17 +147,11 @@ static void wake() {
   dimAt = millis() + screenTimeout * 1000UL;
 }
 
-// Approval text scrolls after a pause. Waveshare touch input defers auto-scroll.
 static void updateReadingScroll(uint32_t now) {
-  if (!readingArea || approvals.empty() || int32_t(now - readingScrollAt) < 0) return;
-  const int32_t remaining = lv_obj_get_scroll_bottom(readingArea);
-  if (remaining > 0) {
-    lv_obj_scroll_by_bounded(readingArea, 0, -std::min<int32_t>(2, remaining), LV_ANIM_OFF);
-    readingScrollAt = now + (remaining <= 2 ? 3000 : 65);
-  } else {
-    if (lv_obj_get_scroll_y(readingArea) > 0) lv_obj_scroll_to_y(readingArea, 0, LV_ANIM_OFF);
-    readingScrollAt = now + 2600;
-  }
+  if (!readingArea || !readingScroll.due(now)) return;
+  const auto step = readingScroll.step(now, lv_obj_get_scroll_y(readingArea),
+                                      lv_obj_get_scroll_bottom(readingArea));
+  if (step) lv_obj_scroll_by_bounded(readingArea, 0, -step, LV_ANIM_OFF);
 }
 
 /* ---------------- helpers ---------------- */
@@ -278,9 +273,17 @@ static lv_obj_t *hostWithBattery(lv_obj_t *parent, const String &text, lv_color_
 static void cardMetadata(lv_obj_t *parent, const Item &item) {
   if (item.host.isEmpty()) return;
   auto color = lv_color_hex(0xC5C5C5);
-  if (compactScreen && !ui_landscape()) hostWithBattery(parent, item.host, color, &passportHintFont);
-  else hostWithBattery(parent, uiText("Mac ", "主机 ") + item.host, color, &fontMeta);
-  auto *project = metaLabel(parent, uiText("Project ", "项目 ") + item.project, color);
+  // Explicit newlines would still add rows in LVGL's circular scroll mode.
+  auto singleLine = [](String text) {
+    text.replace('\r', ' ');
+    text.replace('\n', ' ');
+    return text;
+  };
+  const bool omitPrefix = compactScreen && !ui_landscape();
+  hostWithBattery(parent, singleLine(omitPrefix ? item.host : uiText("Mac ", "主机 ") + item.host),
+                  color, &nameFont);
+  auto *project = label(parent, singleLine(uiText("Project ", "项目 ") + item.project), color);
+  lv_obj_set_style_text_font(project, &nameFont, 0);
   lv_label_set_long_mode(project, LV_LABEL_LONG_SCROLL_CIRCULAR);
 }
 
@@ -288,6 +291,7 @@ static const char *soundText() {
   const auto level = notification_sound_level();
   if (level == SoundLevel::loud) return uiText("Vol: High", "音量：大声");
   if (level == SoundLevel::soft) return uiText("Vol: Low", "音量：小声");
+  if (level == SoundLevel::quiet) return uiText("Vol: Quiet", "音量：轻声");
   return uiText("Vol: Off", "音量：静音");
 }
 
@@ -415,8 +419,11 @@ static void configureFonts() {
   passport_fonts(&fontCn, &passportHintFont, largeFont);
   fontCn.fallback = &lv_font_montserrat_16;
   passportHintFont.fallback = &lv_font_montserrat_14;
+  nameFont = passportHintFont;
 #else
   wave_font(&fontCn, largeFont);
+  wave_name_font(&nameFont);
+  nameFont.fallback = &lv_font_montserrat_16;
   fontCn.fallback = &lv_font_montserrat_28;
   passportHintFont = agentreminder_meta_24;
   passportHintFont.fallback = FONT;
@@ -477,6 +484,7 @@ static String settingValue(PassportSetting item) {
   switch (item) {
     case PassportSetting::volume: {
       const auto sound = notification_sound_level();
+      if (sound == SoundLevel::quiet) return uiText("Quiet", "轻声");
       return sound == SoundLevel::loud ? uiText("High", "大声") : sound == SoundLevel::soft ? uiText("Low", "小声") : uiText("Mute", "静音");
     }
     case PassportSetting::font: return compactScreen ? (largeFont ? "24" : "21") : (largeFont ? "40" : "35");
@@ -665,6 +673,7 @@ static lv_obj_t *cardScrollArea(lv_obj_t *parent, int rowGap) {
   lv_obj_set_style_pad_row(area, rowGap, 0);
   lv_obj_add_flag(area, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(area, LV_DIR_VER);
+  readingScroll.start(millis());
   return area;
 }
 
@@ -683,7 +692,6 @@ static void buildApproval() {
 
   auto *summary = cardScrollArea(body, compactScreen ? 6 : 16);
   readingArea = summary;
-  readingScrollAt = millis() + 2600;
 
   label(summary, it.reason.length() ? it.reason : it.title, lv_color_hex(0xFFD369));
   if (it.interaction && hasChoices(it)) {
@@ -1001,6 +1009,7 @@ static void buildNotes() {
   lv_obj_set_style_border_width(card, 4, 0);
   lv_obj_set_style_pad_all(card, 6, 0);
   lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(card, 4, 0);
   noteBadge = metaLabel(card, "", lv_color_white());
   lv_obj_set_style_text_font(noteBadge, &passportHintFont, 0);
   lv_label_set_long_mode(noteBadge, LV_LABEL_LONG_WRAP);
@@ -1008,8 +1017,9 @@ static void buildNotes() {
   label(card, note.title, lv_color_white());
   if (note.interaction && note.reason.length()) label(card, note.reason, lv_color_white());
   if (note.conversation.length()) label(card, note.conversation, lv_color_hex(0xD2D2D2));
-  cardMetadata(card, note);
   if (note.interaction) metaLabel(card, uiText("Continue on Mac", "请在电脑上继续"), lv_color_hex(0xC5C5C5));
+  // Reserve both name rows outside the variable-height notification text.
+  cardMetadata(pane, note);
 }
 
 static void rebuild(bool force = false) {
@@ -1221,7 +1231,7 @@ static void scrollReading(int distance, uint32_t now, bool wrap = false) {
     lv_obj_scroll_to_y(readingArea, 0, LV_ANIM_OFF);
   else
     lv_obj_scroll_by_bounded(readingArea, 0, distance, LV_ANIM_OFF);
-  readingScrollAt = now + 5500;
+  readingScroll.manual(now);
 }
 
 static void toggleSound(uint32_t now) {

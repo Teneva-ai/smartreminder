@@ -91,6 +91,12 @@ test('USB firmware follows fresh handshakes on the same port while Bluetooth del
     const firmware = () => hub.usbSetupStatus(null, new WeakSet())[0].fw;
     hub.onMessage(link, first);
     assert.equal(firmware(), '0.3.16');
+    for (const soundLevel of ['muted', 'quiet', 'soft', 'loud']) {
+      hub.heartbeat();
+      hub.onMessage(link, { ...usbHello(sent.at(-2).pairNonce), board: model, soundLevel });
+      assert.equal(link.info.soundLevel, soundLevel);
+      assert.equal(link.info.sound, soundLevel !== 'muted');
+    }
     for (const fw of ['0.3.34', 'bad', undefined, '0.3.35']) {
       hub.heartbeat();
       hub.onMessage(link, { ...usbHello(sent.at(-2).pairNonce), board: model, fw });

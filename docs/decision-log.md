@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-19 · Preserve volume preferences and reserve space for notification names
+
+Both boards share the same sound control. Append Quiet as NVS value 3 so Mute (0), High (1) and Low (2) keep their meanings. Halve the Low samples again for Quiet, including previews. Older hosts can still use the boolean sound flag.
+
+Keep the Mac and project outside the scrolling notification preview. Use fixed name sizes independent of the body size so long messages cannot push the project off screen. Details retain the full reading area and share the approval scroll timing. Manual input takes priority.
+
 ## 2026-12-19 · Keep the two update checks side by side
 
 The main bell menu always groups the offline firmware comparison with the online package check. The online row changes its title in place when a version is available. About stays beside Help and opens the same public summary as the upgrade notice. The automatic check preference stays in Settings. Both bell buttons present the same menu.

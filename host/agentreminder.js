@@ -567,7 +567,7 @@ class Hub {
             link.info.usbPairVerified = !!link.verifiedKey;
             link.info.ble_paired = msg.ble_paired === true;
             if (msg.voiceRefresh === true) this.voice.refreshUsb(link);
-            if (['muted', 'soft', 'loud'].includes(msg.soundLevel)) {
+            if (['muted', 'quiet', 'soft', 'loud'].includes(msg.soundLevel)) {
               link.info.soundLevel = msg.soundLevel;
               link.info.sound = msg.soundLevel !== 'muted';
             }

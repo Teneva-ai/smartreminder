@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cstdlib>
+#include <cstring>
 
 int main() {
   NotificationCue cue;
@@ -13,7 +14,11 @@ int main() {
   assert(nextSoundLevel(SoundLevel::muted) == SoundLevel::loud);
   assert(savedSoundLevel(2) == SoundLevel::soft);
   assert(nextSoundLevel(SoundLevel::loud) == SoundLevel::soft);
-  assert(nextSoundLevel(SoundLevel::soft) == SoundLevel::muted);
+  assert(nextSoundLevel(SoundLevel::soft) == SoundLevel::quiet);
+  assert(savedSoundLevel(3) == SoundLevel::quiet);
+  assert(std::strcmp(soundLevelName(SoundLevel::quiet), "quiet") == 0);
+  assert(nextSoundLevel(SoundLevel::quiet) == SoundLevel::muted);
+  assert(savedSoundLevel(4) == SoundLevel::muted);
   constexpr size_t lead = 3200, tone = 1920, gap = 3328, trail = 1024;
   constexpr int low = 29490, high = 29500;
   assert(cue.frames == lead + tone * 2 + gap + trail);
@@ -37,18 +42,21 @@ int main() {
   bool previous = false;
   int bursts = 0;
   int16_t stereo[256], muted[256];
-  int16_t soft[256];
+  int16_t soft[256], quiet[256];
   for (size_t start = 0; start < cue.frames; start += 128) {
     const size_t count = cue.frames - start < 128 ? cue.frames - start : 128;
     const bool signal = cue.renderStereo(stereo, start, count, SoundLevel::loud);
     assert(!cue.renderStereo(muted, start, count, SoundLevel::muted));
     assert(cue.renderStereo(soft, start, count, SoundLevel::soft) == signal);
+    assert(cue.renderStereo(quiet, start, count, SoundLevel::quiet) == signal);
     for (size_t i = 0; i < count; ++i) {
       assert(stereo[2*i] == stereo[2*i+1]);
       assert(stereo[2*i] == cue.sample(start + i));
       assert(muted[2*i] == 0 && muted[2*i+1] == 0);
       assert(soft[2*i] == soft[2*i+1]);
       assert(soft[2*i] == stereo[2*i] / 2);
+      assert(quiet[2*i] == quiet[2*i+1]);
+      assert(quiet[2*i] == soft[2*i] / 2);
     }
     if (signal && !previous) {
       assert(start / 128 == (bursts ? lead + tone + gap : lead) / 128);

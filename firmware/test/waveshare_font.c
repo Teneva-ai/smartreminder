@@ -49,13 +49,23 @@ static bool compare(const lv_font_t *ref, const lv_font_t *font, uint32_t code) 
     return code != '\t';
 }
 
+void wave_name_font(lv_font_t *font);
 void wave_font(lv_font_t *text, bool large);
 
 static void check_sizes(void) {
-    lv_font_t text;
+    lv_font_t text, names;
+    wave_name_font(&names);
     for (unsigned pass = 0; pass < 3; ++pass) {
         bool large = pass == 1;
         wave_font(&text, large);
+        for (const uint32_t *c = U"主机项目轻声龟"; *c; ++c) {
+            lv_font_glyph_dsc_t glyph = {.resolved_font = &names};
+            assert(names.get_glyph_dsc(&names, &glyph, *c, 0));
+            assert(glyph.adv_w == 22 && glyph.box_h <= names.line_height);
+            uint8_t data[32 * 28] = {0};
+            lv_draw_buf_t buf = {.data = data, .header.stride = 32};
+            assert(names.get_glyph_bitmap(&glyph, &buf) == &buf);
+        }
         for (const uint32_t *c = U"进入详情可回复"; *c; ++c) {
             lv_font_glyph_dsc_t glyph = {.resolved_font = &text};
             assert(text.get_glyph_dsc(&text, &glyph, *c, 0));

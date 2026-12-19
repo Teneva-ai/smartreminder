@@ -1,5 +1,9 @@
 # Current Sprint
 
+## Device firmware in development · Quiet volume and notification scrolling
+
+AI Passport and Waveshare add Quiet between Low and Mute. Notification previews reserve two scrolling name rows (18 px on Passport, 22 px on Waveshare). Long previews and details scroll automatically, with manual paging and Waveshare touch preserved. The 0.6.15 firmware bundles are unchanged. Physical sound, display and swipe checks are pending.
+
 ## SmartReminder 0.6.15 · Bell menu and USB reconnection
 
 [Build 62](release-0.6.15.md) brings Check device firmware, Check for updates and About to the top level. Separate groups keep active requests, devices, integrations, updates, application controls and Quit in stable positions. Settings keeps the automatic update preference. AI Passport 0.3.57 and Waveshare 0.3.43 handle duplicate USB discovery packets before a proof arrives. The [release checklist](release-checklist.md) covers acceptance and publishing.

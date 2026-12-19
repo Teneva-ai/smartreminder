@@ -45,7 +45,9 @@ public:
     bool signal = false;
     for (size_t i = 0; i < count; ++i) {
       const auto pcm = sample(start + i);
-      const int16_t value = level == SoundLevel::muted ? 0 : level == SoundLevel::soft ? pcm / 2 : pcm;
+      const int16_t value = level == SoundLevel::muted ? 0 :
+                            level == SoundLevel::quiet ? pcm / 4 :
+                            level == SoundLevel::soft ? pcm / 2 : pcm;
       stereo[2 * i] = stereo[2 * i + 1] = value;
       if (value != 0) signal = true;
     }

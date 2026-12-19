@@ -59,6 +59,8 @@ Opening Details marks a card read immediately. Otherwise the card must remain vi
 
 Use **Next** to move through Volume, Font, Layout, Details, Sleep, Language, Wi-Fi, Wi-Fi sync, Status, Bluetooth, Mac and Forget Mac. Press **Adjust** to change a value. Wi-Fi sync and Status have their own actions.
 
+**Development firmware on both boards.** In Settings → Volume, press Adjust to cycle through High → Low → Quiet → Mute. Each audible level plays a preview. Notification previews keep the Mac and project names on separate lines. Long names scroll sideways. Long previews and details scroll automatically. Turning a page or swiping on Waveshare pauses scrolling for 5.5 seconds. The setting survives a restart. Quiet uses half the digital amplitude of Low. Scrolling starts after 2.6 seconds and pauses for 3 seconds at the end before returning to the top.
+
 From Volume, press **Next** ten times to reach **Mac**. With at least two Macs paired, **Switch** selects the next Mac. Press **Next** once more for **Forget Mac**. With a Mac paired, **Review** shows its name and slot number for confirmation. You can decline to keep the pairing.
 
 Passport defaults to 24 px with 21 px available. Waveshare defaults to 35 px with 40 px available. The screen sleeps after 15, 30 (default) or 60 seconds. Pending approvals keep it awake.

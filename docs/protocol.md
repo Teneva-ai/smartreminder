@@ -127,10 +127,11 @@ uses the existing USB enrollment key for both authenticated transports.
 On a paired USB hello, host 0.5.27 reconciles the stored Bluetooth capability
 with the installed firmware. Wi-Fi provisioning preserves this capability.
 
-Passport 0.3.29 includes the current `soundLevel` in `hello` as `loud`,
-`soft` or `muted`. The existing `sound` boolean remains true for both
-audible levels. The device controls the setting locally. A handshake
-reports a snapshot, so a later button press can change the level.
+Passport 0.3.29 introduced `soundLevel` in `hello` as `loud`, `soft` or
+`muted`. Both boards now also support `quiet` below `soft` in development
+firmware. The existing `sound` boolean stays true for all audible levels.
+The device controls the setting locally. A handshake reports a snapshot,
+so a later button press can change the level.
 
 For each dual-radio device the host chooses one route in descending priority order
 of authenticated BLE, authenticated Wi-Fi and enrolled USB. USB remains
