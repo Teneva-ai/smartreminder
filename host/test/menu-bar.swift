@@ -194,7 +194,7 @@ extension MenuBar {
             precondition(alert.buttons.map(\.title) == [label("好", "OK")])
             guard let list = alert.accessoryView as? NSTextField else { fatalError("Missing release highlights") }
             let lines = list.stringValue.components(separatedBy: "\n")
-            precondition(lines.count >= 2 && lines.allSatisfy { $0.hasPrefix("• ") })
+            precondition(lines.count == 4 && lines.allSatisfy { $0.hasPrefix("• ") })
             let separator = installation.language == "en" ? " " : ""
             precondition(lines.map { String($0.dropFirst(2)) }.joined(separator: separator) == notice.informativeText)
             precondition(list.frame.height > 0 && list.frame.width > 0)

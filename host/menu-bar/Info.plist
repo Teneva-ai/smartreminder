@@ -24,7 +24,7 @@
     <dict>
       <key>version</key><string>0.6.16</string>
       <key>zh</key><string>新增比小声更轻的「轻声」档，保留静音。通知预览完整显示电脑名和项目名，长名称可横向滚动。长通知和详情会自动滚动。「关于」逐条列出本版改进。</string>
-      <key>en</key><string>Quiet is softer than Low, and Mute is still available. Mac and project names have separate rows and scroll sideways. Long previews and details scroll automatically.About lists each improvement separately.</string>
+      <key>en</key><string>Quiet is softer than Low, and Mute is still available. Mac and project names have separate rows and scroll sideways. Long previews and details scroll automatically. About lists each improvement separately.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>
@@ -36,7 +36,7 @@
     <dict>
       <key>version</key><string>0.3.44</string>
       <key>zh</key><string>新增比小声更轻的「轻声」档，保留静音。通知预览完整显示电脑名和项目名，长名称可横向滚动。长通知和详情会自动滚动。手动滑动后，自动滚动暂停片刻。</string>
-      <key>en</key><string>Quiet is softer than Low, and Mute is still available. Mac and project names have separate rows and scroll sideways. Long previews and details scroll automatically.Swiping pauses automatic scrolling.</string>
+      <key>en</key><string>Quiet is softer than Low, and Mute is still available. Mac and project names have separate rows and scroll sideways. Long previews and details scroll automatically. Swiping pauses automatic scrolling.</string>
     </dict>
   </dict>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

@@ -43,9 +43,10 @@ struct UpdateCheckTest {
         for board in FirmwareBoard.allCases {
             let en = notes.text(for: board, version: board.version, english: true)
             let zh = notes.text(for: board, version: board.version, english: false)
-            for label in ["Quiet", "Low", "Mute", "project names", "scroll automatically"] {
+            for label in ["Quiet", "Low", "Mute", "project names", "scroll automatically."] {
                 precondition(en?.contains(label) == true)
             }
+            if board == .waveshare { precondition(en?.contains(". Swiping") == true) }
             for label in ["轻声", "小声", "静音", "项目名", "自动滚动"] {
                 precondition(zh?.contains(label) == true)
             }

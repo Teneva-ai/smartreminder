@@ -2,7 +2,7 @@
 
 ## English
 
-Quiet is softer than Low, and Mute is still available. Mac and project names have separate rows and scroll sideways. Long previews and details scroll automatically.About lists each improvement separately.
+Quiet is softer than Low, and Mute is still available. Mac and project names have separate rows and scroll sideways. Long previews and details scroll automatically. About lists each improvement separately.
 
 - **Volume.** In Settings → Volume, press Adjust to cycle through High → Low → Quiet → Mute. The current level survives the upgrade.
 - **Reading.** Mac and project names stay visible below the preview. Long text starts moving after 2.6 seconds. Turn a page or swipe on Waveshare to pause automatic scrolling for 5.5 seconds.
