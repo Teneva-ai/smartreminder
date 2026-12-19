@@ -1,6 +1,8 @@
-# SmartReminder · Waveshare ESP32-S3-Touch-AMOLED-2.16 0.3.43
+# SmartReminder · Waveshare ESP32-S3-Touch-AMOLED-2.16 0.3.44
 
-[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.15.md)
+[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.16.md)
+
+**Notification previews.** The Mac and project names each have a dedicated 22 px row. Long names scroll sideways. Long previews and details start scrolling after 2.6 seconds. Turning a page or swiping the text pauses automatic scrolling for 5.5 seconds. In Settings → Volume, Adjust cycles through High → Low → Quiet → Mute. Quiet halves the digital amplitude of Low. Audible levels play a preview. Restarting or upgrading keeps the selected level.
 
 **Codex permissions.** Reopen ChatGPT after updating the Mac service. With desktop approvals enabled, check the tool or file and network access on the card. Press middle to allow, left to deny or right to hand back to the Mac. Tool consent is for one call. Listed file and network permissions apply only to this turn. You can also tap the corresponding button.
 
@@ -22,7 +24,7 @@
 
 A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
 
-With SmartReminder 0.6.15, connect only the target over USB and use **Bell → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
+With SmartReminder 0.6.16, connect only the target over USB and use **Bell → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
 
 From Home press middle for **Settings**. Press **Next** five times for **Language** and **Adjust** to switch. In Chinese use 设置 → 下一条 → 语言 → 调整. New boards start in English. Previously paired boards keep Chinese on upgrade. Switching affects this board alone and survives a restart.
 
@@ -49,6 +51,8 @@ Choose **Unpair…** on a device row in the bell, check the ID and confirm. This
 
 ## 简体中文
 
+**通知预览**　电脑名和项目名各占一行，字号为 22 像素，长名称横向滚动。长通知和详情显示 2.6 秒后自动滚动，按键翻页或滑动正文后暂停 5.5 秒。在「设置 → 音量」按「调整」，依次切换「大声 → 小声 → 轻声 → 静音」。轻声的数字振幅为小声的一半。有声档会试听，重启或升级后保留档位。
+
 **Codex 权限。** 更新服务后重开 ChatGPT。启用桌面双端审批时，核对卡片上的工具、文件路径和联网请求，短按中键同意、左键拒绝、右键回电脑。工具仅授权一次，列出的文件和联网权限仅本轮有效。也可轻点对应按钮。
 
 **多台电脑。** 用 USB 配对时先核对铃铛和设备上的六位码，再按中键同意。最多保存 4 台电脑的独立配对。在「设置 → 电脑」按「切换」依次选择，循环一轮回到「自动」。手动选择重启后保留。自动模式允许已验证的 USB 切换电脑，空闲时先通过无线认证的电脑接管。蓝牙一次连一台。释放名额时先选中电脑，再到「移除电脑 → 查看」核对确认，Wi-Fi 和加密联机密钥会保留。
@@ -73,11 +77,11 @@ Choose **Unpair…** on a device row in the bell, check the ID and confirm. This
 
 首页中键进设置，按五次「下一条」选到「语言」，中键「调整」切换。英文界面用 Settings → Next → Language → Adjust。新设备默认英文，已配对设备首次升级保留中文。与 Mac 分开保存，重启后保持。
 
-**SmartReminder 0.6.15 搭配微雪 0.3.43。** 升级前只连接目标板，核对编号和版本。0.3.34／0.3.35 右键同意，升级后中键同意、右键回电脑。等待重启后向导确认版本，再发送测试通知。
+**SmartReminder 0.6.16 搭配微雪 0.3.44。** 升级前只连接目标板，核对编号和版本。0.3.34／0.3.35 右键同意，升级后中键同意、右键回电脑。等待重启后向导确认版本，再发送测试通知。
 
-**Waveshare 0.3.43 for SmartReminder 0.6.15.** Press middle to confirm pairing or approve. Press right to hand an approval back to the Mac. Use [Help 05–07](../../../host/help.en.md) for notification history, local Codex voice replies and touch controls.
+**Waveshare 0.3.44 for SmartReminder 0.6.16.** Press middle to confirm pairing or approve. Press right to hand an approval back to the Mac. Use [Help 05–07](../../../host/help.en.md) for notification history, local Codex voice replies and touch controls.
 
-**微雪固件 0.3.43，Mac 服务 0.6.15。** 插入 USB 后服务会核对已有配对，添加电脑时先核对主机名和配对码，再短按中键确认。设备优先使用低功耗蓝牙。Wi-Fi 和蓝牙独立重连。电脑为每块板选择一条本地投递路径，优先蓝牙，其次 Wi-Fi 和 USB。两者都不可用时仍可通过已配对的 USB 接收通知和审批。
+**微雪固件 0.3.44，Mac 服务 0.6.16。** 插入 USB 后服务会核对已有配对，添加电脑时先核对主机名和配对码，再短按中键确认。设备优先使用低功耗蓝牙。Wi-Fi 和蓝牙独立重连。电脑为每块板选择一条本地投递路径，优先蓝牙，其次 Wi-Fi 和 USB。两者都不可用时仍可通过已配对的 USB 接收通知和审批。
 
 电量计检测到电池时在机器名右侧显示剩余百分比。绿色闪电表示电源芯片报告正在充电，充满或停止充电时闪电消失。电量不高于 15% 且没有充电时显示橙色。新版压缩字库并在 PSRAM 中缓存常用字形，保留原字号和字形。
 

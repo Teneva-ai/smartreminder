@@ -1,6 +1,6 @@
 # Troubleshooting and offline help
 
-[SmartReminder home](../README.md) · [简体中文](troubleshooting.zh.md) · [0.6.15 release notes](release-0.6.15.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](troubleshooting.zh.md) · [0.6.16 release notes](release-0.6.16.md) · [Offline help](../host/help.en.md)
 
 Open **Bell → Help** for offline instructions. Search by topic or message, then clear the search to restore all ten topics. The **?** button in Device setup opens the pairing instructions. Help works even when the local service is disconnected.
 
@@ -16,7 +16,7 @@ Open **Bell → Help** for offline instructions. Search by topic or message, the
 
 Connect only one board when flashing. When the Waveshare USB port is missing, hold **BOOT/−** while plugging in USB, then release it. Back up your Passport before its first flash. The flasher checks the existing partition layout and installs esptool when needed. [Waveshare flashing guide](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16/Instructions-For-Use) · [Passport backup and recovery](../firmware/release/folotoy-ai-passport/README.md#安装与恢复)
 
-If the bell cannot reach the local service, choose **Add device…** to see the problem and retry. If the board missed a local test, wake it and reconnect paired USB. In setup, send a test to just that board. A Mac update and a firmware write are separate steps. For this version check **SmartReminder 0.6.15**, **AI Passport 0.3.57** and **Waveshare 0.3.43**.
+If the bell cannot reach the local service, choose **Add device…** to see the problem and retry. If the board missed a local test, wake it and reconnect paired USB. In setup, send a test to just that board. A Mac update and a firmware write are separate steps. For this version check **SmartReminder 0.6.16**, **AI Passport 0.3.58** and **Waveshare 0.3.44**.
 
 ### Switching Macs and signing in from a board
 

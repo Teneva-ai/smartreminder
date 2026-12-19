@@ -10,33 +10,33 @@
   <key>CFBundleDisplayName</key><string>SmartReminder</string>
   <key>CFBundleExecutable</key><string>AgentReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>62</string>
-  <key>CFBundleShortVersionString</key><string>0.6.15</string>
+  <key>CFBundleVersion</key><string>63</string>
+  <key>CFBundleShortVersionString</key><string>0.6.16</string>
   <key>AgentReminderUpdateProtocol</key><string>1</string>
   <key>AgentReminderFirmwareVersions</key>
   <dict>
-    <key>waveshare-amoled-2.16</key><string>0.3.43</string>
-    <key>folotoy-passport</key><string>0.3.57</string>
+    <key>waveshare-amoled-2.16</key><string>0.3.44</string>
+    <key>folotoy-passport</key><string>0.3.58</string>
   </dict>
   <key>SmartReminderChanges</key>
   <dict>
     <key>service</key>
     <dict>
-      <key>version</key><string>0.6.15</string>
-      <key>zh</key><string>在铃铛主菜单里就能检查更新、检查设备固件和查看「关于」。设备重启后，重新连接 Mac 更快。</string>
-      <key>en</key><string>Check for updates, check device firmware and open About from the main bell menu. Devices reconnect to your Mac faster after a restart.</string>
+      <key>version</key><string>0.6.16</string>
+      <key>zh</key><string>新增比小声更轻的「轻声」档，保留静音。通知预览完整显示电脑名和项目名，长名称可横向滚动。长通知和详情会自动滚动。「关于」逐条列出本版改进。</string>
+      <key>en</key><string>Quiet is softer than Low, and Mute is still available. Mac and project names have separate rows and scroll sideways. Long previews and details scroll automatically.About lists each improvement separately.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>
-      <key>version</key><string>0.3.57</string>
-      <key>zh</key><string>重启后 USB 重连更快。USB 配对时核对六位码，可保存 4 台电脑。「设置 → 电脑」可切换电脑或选自动。蓝牙一次连接一台。可在 Teneva Hub 保存加密密钥。「同步网络」先验证，再保存最多 4 个网络。「网络状态」显示「仅连网络」或「服务在线」，断网可「重试」。短按中键同意，按下显示蓝色边框，松手生效。</string>
-      <key>en</key><string>Faster USB reconnection after restart. Compare the USB code to pair up to four Macs. Choose a Mac or Auto in Settings. Bluetooth connects to one at a time. Teneva Hub can store an encrypted key. Wi-Fi sync tests up to four networks. Status shows Wi-Fi only or Linked. Retry when disconnected. Press the middle button briefly to allow. A blue outline appears before release.</string>
+      <key>version</key><string>0.3.58</string>
+      <key>zh</key><string>新增比小声更轻的「轻声」档，保留静音。通知预览完整显示电脑名和项目名，长名称可横向滚动。长通知和详情会自动滚动。</string>
+      <key>en</key><string>Quiet is softer than Low, and Mute is still available. Mac and project names have separate rows and scroll sideways. Long previews and details scroll automatically.</string>
     </dict>
     <key>waveshare-amoled-2.16</key>
     <dict>
-      <key>version</key><string>0.3.43</string>
-      <key>zh</key><string>重启后 USB 重连更快。USB 配对时核对六位码，可保存 4 台电脑。「设置 → 电脑」可切换电脑或选自动。蓝牙一次连接一台。可在 Teneva Hub 保存加密密钥。「同步网络」先验证，再保存最多 4 个网络。「网络状态」显示「仅连网络」或「服务在线」，断网可「重试」。短按中键 PWR 或轻点同意，长按或滑出不提交。</string>
-      <key>en</key><string>Faster USB reconnection after restart. Compare the USB code to pair up to four Macs. Choose a Mac or Auto in Settings. Bluetooth connects to one at a time. Teneva Hub can store an encrypted key. Wi-Fi sync tests up to four networks. Status shows Wi-Fi only or Linked. Retry when disconnected. Briefly press PWR or tap Allow. A long press or a finger that slides off cancels the action.</string>
+      <key>version</key><string>0.3.44</string>
+      <key>zh</key><string>新增比小声更轻的「轻声」档，保留静音。通知预览完整显示电脑名和项目名，长名称可横向滚动。长通知和详情会自动滚动。手动滑动后，自动滚动暂停片刻。</string>
+      <key>en</key><string>Quiet is softer than Low, and Mute is still available. Mac and project names have separate rows and scroll sideways. Long previews and details scroll automatically.Swiping pauses automatic scrolling.</string>
     </dict>
   </dict>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

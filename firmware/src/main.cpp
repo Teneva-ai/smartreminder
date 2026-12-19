@@ -27,13 +27,13 @@ extern "C" esp_err_t __wrap_nvs_flash_init(void) {
 #include "passport_history.h"
 #ifdef AGENTREMINDER_PASSPORT
 static constexpr size_t usbRxBuffer = 4096;
-static constexpr char fwVersion[] = "0.3.57";
+static constexpr char fwVersion[] = "0.3.58";
 #else
 static constexpr size_t usbRxBuffer = 16384;
 #ifdef SR_MICROLINK
 static constexpr char fwVersion[] = "0.3.39";
 #else
-static constexpr char fwVersion[] = "0.3.43";
+static constexpr char fwVersion[] = "0.3.44";
 #endif
 #endif
 

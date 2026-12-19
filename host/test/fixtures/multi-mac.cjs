@@ -33,7 +33,7 @@ bluetooth.startBluetooth = (hub, Link) => {
       challenge = random();
       if (active) keyChallenge ||= random();
       else keyChallenge = null;
-      reply({ t: 'hello', app: 'agentreminder', id, board: model, fw: model === 'folotoy-passport' ? '0.3.57' : '0.3.43',
+      reply({ t: 'hello', app: 'agentreminder', id, board: model, fw: model === 'folotoy-passport' ? '0.3.58' : '0.3.44',
         ble: 1, wifi: 1, wifiSync: 1, wifiVerify: 1, ble_paired: !!board.keys.length,
         usbPairVersion: 1, pairNonce: m.pairNonce, multiMac: 1, macState: state, macChallenge: challenge,
         macCount: board.keys.length, ...(hostKey ? { pairProof: proof(hostKey, m.pairNonce) } : {}),

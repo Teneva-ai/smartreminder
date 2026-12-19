@@ -1,6 +1,8 @@
-# SmartReminder · AI Passport 0.3.57
+# SmartReminder · AI Passport 0.3.58
 
-[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.15.md)
+[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.16.md)
+
+**Notification previews.** The Mac and project names each have a dedicated 18 px row. Long names scroll sideways. Long previews and details start scrolling after 2.6 seconds. Turning a page pauses automatic scrolling for 5.5 seconds.
 
 **Codex permissions.** Reopen ChatGPT after updating the Mac service. With desktop approvals enabled, check the tool or file and network access on the card. Press middle to allow, left to deny or right to hand back to the Mac. Tool consent is for one call. Listed file and network permissions apply only to this turn.
 
@@ -22,7 +24,7 @@
 
 A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
 
-With SmartReminder 0.6.15, connect only the target over USB and use **Bell → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
+With SmartReminder 0.6.16, connect only the target over USB and use **Bell → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
 
 From Home press middle for **Settings**. Press **Next** five times for **Language** and **Adjust** to switch. In Chinese use 设置 → 下一条 → 语言 → 调整. New boards start in English. Previously paired boards keep Chinese on upgrade. Switching affects this board alone and survives a restart.
 
@@ -46,6 +48,8 @@ The ESP32-C3 has 8 MB flash and a 240 × 320 display. Body text defaults to 24 p
 Choose **Unpair…** on a device row in the bell, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose **Continue pairing… → Retry pairing**.
 
 ## 简体中文
+
+**通知预览**　电脑名和项目名各占一行，字号为 18 像素，长名称横向滚动。长通知和详情显示 2.6 秒后自动滚动，按键翻页后暂停 5.5 秒。
 
 **Codex 权限。** 更新服务后重开 ChatGPT。启用桌面双端审批时，核对卡片上的工具、文件路径和联网请求，短按中键同意、左键拒绝、右键回电脑。工具仅授权一次，列出的文件和联网权限仅本轮有效。
 
@@ -71,11 +75,11 @@ Choose **Unpair…** on a device row in the bell, check the ID and confirm. This
 
 首页中键进设置，按五次「下一条」选到「语言」，中键「调整」切换。英文界面用 Settings → Next → Language → Adjust。新设备默认英文，已配对设备首次升级保留中文。与 Mac 分开保存，重启后保持。
 
-[0.3.57 功能变化与升级步骤](../../../docs/release-0.6.15.md) · [Changes and upgrade steps in English](../../../docs/release-0.6.15.md#english)
+[0.3.58 功能变化与升级步骤](../../../docs/release-0.6.16.md) · [Changes and upgrade steps in English](../../../docs/release-0.6.16.md#english)
 
-可同时接入多块板核对版本。刷写时请只保留这一台，通过「铃铛 → 检查设备固件」核对 USB 编号和升级说明。刷写后保持连接，等待同一设备报告 0.3.57。若超时先重插检查，不要立即再次刷写。
+可同时接入多块板核对版本。刷写时请只保留这一台，通过「铃铛 → 检查设备固件」核对 USB 编号和升级说明。刷写后保持连接，等待同一设备报告 0.3.58。若超时先重插检查，不要立即再次刷写。
 
-适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.57 搭配 SmartReminder 0.6.15 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
+适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.58 搭配 SmartReminder 0.6.16 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
 
 设备从 CW2017 读取电量。USB 图标表示接入 USB 主机，单独接充电器时可能不显示。公开固件沿用电量计已有的电芯参数，读数无效时在机器名右侧显示「--%」，USB 接入提示独立显示。请勿仅凭电池容量选择其他电芯参数。
 
@@ -83,7 +87,7 @@ Wi-Fi 和蓝牙独立重连。电脑为每块板选择一条本地投递路径�
 
 无待审批时，默认 30 秒无操作后关闭背光。可在设置中选择 15、30 或 60 秒。短按任一键唤醒，首次短按只唤醒屏幕。新通知和审批会自动点亮屏幕。开机或断开后，蓝牙前 30 秒快速广播，未连接时再降低广播频率。认证完成后，设备向 Mac 请求省电连接参数，实际参数由双方协商。
 
-Firmware 0.3.57 and SmartReminder 0.6.15 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. When the network changes, reconnect USB to review the sync prompt. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. With no pending approval, the backlight turns off after 15, 30 (default) or 60 seconds of inactivity. Tap once to wake the screen.
+Firmware 0.3.58 and SmartReminder 0.6.16 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. When the network changes, reconnect USB to review the sync prompt. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. With no pending approval, the backlight turns off after 15, 30 (default) or 60 seconds of inactivity. Tap once to wake the screen.
 
 The USB symbol indicates host presence. The public build preserves the CW2017 cell profile and hides invalid readings. A blank gauge may need a vendor-confirmed profile before it can report a percentage.
 
@@ -139,11 +143,11 @@ In Details, press middle to prepare a voice reply or see why a gray Reply is una
 
 Show Details defaults to on. When off, the middle key is inactive on the list. A visible summary becomes read after two seconds. Voice indicators and replies are disabled on this device. Approvals and questions still work. Re-enabling Details still requires the Mac to authorize replies. Notifications never create Codex conversations. A confirmed recording goes only to the original conversation. Sending stops if it cannot be resumed.
 
-横竖屏空闲页均在主机名下方固定显示「蓝牙」「USB」「Wi-Fi」。绿色表示已连到服务，灰色表示未连接或已关闭。下一行显示「音量：大声」「音量：小声」或「音量：静音」。横屏通知页也显示音量档位，消息卡片上的主机名和项目名各占一行。
+横竖屏空闲页均在主机名下方固定显示「蓝牙」「USB」「Wi-Fi」。绿色表示已连到服务，灰色表示未连接或已关闭。下一行显示「音量：大声」「音量：小声」「音量：轻声」或「音量：静音」。横屏通知页也显示音量档位，消息卡片上的主机名和项目名各占一行。
 
-收到新审批、问题或通知时，屏幕点亮并显示卡片。默认播放两声短促的「滴滴」，每声 120 毫秒，间隔 208 毫秒。1 秒内连续收到多张卡片只播放一组提示音。在设置页选中「音量」后按「调整」，按「大声 → 小声 → 静音 → 大声」循环切换，每次短按切换一档。切换到有声档时自动试听两声。小声档将相同波形的振幅减半，音高、时长和间隔保持不变。重启后保留档位，升级前打开提示音的设备沿用大声档，静音设备保持静音。
+收到新审批、问题或通知时，屏幕点亮并显示卡片。默认播放两声短促的「滴滴」，每声 120 毫秒，间隔 208 毫秒。1 秒内连续收到多张卡片只播放一组提示音。在设置页选中「音量」后按「调整」，按「大声 → 小声 → 轻声 → 静音 → 大声」循环切换，每次短按切换一档。切换到有声档时自动试听两声。小声档将相同波形的振幅减半，轻声再减半，音高、时长和间隔保持不变。重启后保留档位，升级会保留原档位，包括静音。
 
-In both orientations the idle screen shows Bluetooth, USB and Wi-Fi in one row. Green means connected to the service. Gray means disconnected or switched off. The idle and notification screens show the volume level. By default, incoming cards play two 120 ms beeps separated by 208 ms. Cards arriving within one second share one cue. Adjust Volume in Settings to cycle through Loud, Soft and Mute. Each audible level plays a preview. Soft uses the same two beeps at half the digital amplitude. The setting survives a restart. Upgrades preserve mute and map the previous On setting to Loud.
+In both orientations the idle screen shows Bluetooth, USB and Wi-Fi in one row. Green means connected to the service. Gray means disconnected or switched off. The idle and notification screens show the volume level. By default, incoming cards play two 120 ms beeps separated by 208 ms. Cards arriving within one second share one cue. Adjust Volume in Settings to cycle through High, Low, Quiet and Mute. Each audible level plays a preview. Low halves the digital amplitude of High. Quiet halves it again. The setting survives a restart. Upgrades preserve the selected level, including Mute.
 
 ## 安装与恢复
 

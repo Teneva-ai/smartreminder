@@ -857,7 +857,7 @@ extension MenuBar {
         precondition(boardRows[passportID]!.title.contains("0.3.20 → " + FirmwareBoard.passport.version))
         precondition(firmwareSummary().1.count == 1)
         let local = firmwareSummary()
-        precondition(local.0.informativeText.contains(label("蓝色边框", "blue outline")))
+        precondition(local.0.informativeText.contains(label("轻声", "Quiet")))
         precondition(local.1.count == 1)
         let passportUSB = ["id": passportID, "board": FirmwareBoard.passport.rawValue, "phase": "paired", "fw": "0.3.50"]
         try render([wiredPassport, wave], usb: waveUSB("0.3.35") + [passportUSB])
@@ -865,7 +865,7 @@ extension MenuBar {
         precondition(dual.0.informativeText.contains(label("多台 USB", "Multiple USB")))
         precondition(dual.0.informativeText.contains(FirmwareBoard.waveshare.version))
         precondition(dual.0.informativeText.contains(FirmwareBoard.passport.version))
-        precondition(dual.0.informativeText.contains(label("滑出", "slides off")))
+        precondition(dual.0.informativeText.contains(label("手动滑动", "Swiping")))
         precondition(dual.1.isEmpty)
         precondition(inbox!.boards!.allSatisfy { !canFlash($0, model: $0.model!) })
         try render([wiredPassport, wave], usb: [passportUSB.merging(["fw": "0.3.33"]) { _, next in next }] + waveUSB("0.3.35"))
