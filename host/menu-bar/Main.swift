@@ -1851,7 +1851,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func showAbout() { showVersionSummary(afterUpgrade: false) }
 
     private func showVersionSummary(afterUpgrade: Bool) {
-        showWithFirmwareShortcut(versionSummary(afterUpgrade: afterUpgrade), activate: !afterUpgrade)
+        let alert = versionSummary(afterUpgrade: afterUpgrade)
+        if afterUpgrade { showWithFirmwareShortcut(alert, activate: false) }
+        else { InformationWindow.show(alert) }
     }
 
     private func showWithFirmwareShortcut(_ alert: NSAlert, activate: Bool = true) {
@@ -1864,13 +1866,28 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func versionSummary(afterUpgrade: Bool) -> NSAlert {
         let english = installation.language == "en"
         let alert = NSAlert()
-        alert.messageText = afterUpgrade
-            ? label("SmartReminder \(updates.installed) 新功能", "What’s new in SmartReminder \(updates.installed)")
-            : label("关于 SmartReminder \(updates.installed)", "About SmartReminder \(updates.installed)")
-        alert.informativeText = updates.notes.text(version: updates.installed, english: english)
-            ?? label("可在帮助中查看使用说明。", "See Help for instructions.")
+        let summary = updates.notes.text(version: updates.installed, english: english)
         alert.addButton(withTitle: label("好", "OK"))
-        alert.addButton(withTitle: label("检查设备固件…", "Check device firmware…"))
+        if afterUpgrade {
+            alert.messageText = label("SmartReminder \(updates.installed) 新功能", "What’s new in SmartReminder \(updates.installed)")
+            alert.informativeText = summary ?? label("可在帮助中查看使用说明。", "See Help for instructions.")
+            alert.addButton(withTitle: label("检查设备固件…", "Check device firmware…"))
+        } else {
+            alert.messageText = "SmartReminder \(updates.installed)"
+            alert.informativeText = "teneva.ai"
+            if let summary {
+                // Size the list independently of the narrow, centered alert text.
+                var points: [String] = []
+                summary.enumerateSubstrings(in: summary.startIndex..<summary.endIndex, options: .bySentences) { sentence, _, _, _ in
+                    if let sentence { points.append("• " + sentence.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                }
+                let list = NSTextField(wrappingLabelWithString: points.joined(separator: "\n"))
+                list.alignment = .left
+                list.preferredMaxLayoutWidth = min(600, (NSScreen.main?.visibleFrame.width ?? 800) - 100)
+                list.setFrameSize(list.fittingSize)
+                alert.accessoryView = list
+            }
+        }
         return alert
     }
 

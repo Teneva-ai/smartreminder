@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-19 · Keep About focused on the installed release
+
+About uses the installed public summary, with one bullet per sentence. Keep the firmware shortcut in the post-upgrade notice and the main menu. Opening About no longer offers a firmware action.
+
 ## 2026-12-19 · Preserve volume preferences and reserve space for notification names
 
 Both boards share the same sound control. Append Quiet as NVS value 3 so Mute (0), High (1) and Low (2) keep their meanings. Halve the Low samples again for Quiet, including previews. Older hosts can still use the boolean sound flag.

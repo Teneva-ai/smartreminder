@@ -187,11 +187,24 @@ extension MenuBar {
         redraw()
         let about = versionSummary(afterUpgrade: false)
         let notice = versionSummary(afterUpgrade: true)
-        precondition(about.messageText == label("关于 SmartReminder 1.0.0", "About SmartReminder 1.0.0"))
+        precondition(about.messageText == "SmartReminder 1.0.0" && about.informativeText == "teneva.ai")
         precondition(notice.messageText == label("SmartReminder 1.0.0 新功能", "What’s new in SmartReminder 1.0.0"))
-        precondition(about.informativeText == notice.informativeText)
+        func verifyAbout(_ alert: NSAlert) {
+            precondition(alert.messageText == about.messageText && alert.informativeText == "teneva.ai")
+            precondition(alert.buttons.map(\.title) == [label("好", "OK")])
+            guard let list = alert.accessoryView as? NSTextField else { fatalError("Missing release highlights") }
+            let lines = list.stringValue.components(separatedBy: "\n")
+            precondition(lines.count >= 2 && lines.allSatisfy { $0.hasPrefix("• ") })
+            let separator = installation.language == "en" ? " " : ""
+            precondition(lines.map { String($0.dropFirst(2)) }.joined(separator: separator) == notice.informativeText)
+            precondition(list.frame.height > 0 && list.frame.width > 0)
+            for line in lines {
+                precondition((line as NSString).size(withAttributes: [.font: list.font!]).width <= list.frame.width)
+            }
+        }
+        verifyAbout(about)
         precondition(notice.informativeText == notes.text(version: "1.0.0", english: installation.language == "en"))
-        precondition(about.buttons.last?.title == label("检查设备固件…", "Check device firmware…"))
+        precondition(notice.buttons.last?.title == label("检查设备固件…", "Check device firmware…"))
         precondition(menu.items.contains { $0.title.contains(label("本机服务已就绪", "Local service ready")) })
         // A trust result can arrive before the daemon, or while a menu is open.
         showCodexHookReviewOnInstall = true
@@ -896,7 +909,7 @@ extension MenuBar {
             precondition(summary.messageText == preview.messageText && summary.informativeText == preview.informativeText)
             precondition(summary.buttons.map(\.title) == preview.buttons.map(\.title) && options.count == 2)
             precondition(versionSummary(afterUpgrade: true).informativeText == notice.informativeText)
-            precondition(versionSummary(afterUpgrade: false).informativeText == notice.informativeText)
+            verifyAbout(versionSummary(afterUpgrade: false))
         }
         var noNotes = combined
         noNotes.notes = notes
@@ -955,6 +968,10 @@ extension MenuBar {
         let (localResult, availableActions) = firmwareSummary()
         precondition(availableActions.isEmpty)
         menu.performActionForItem(at: menu.indexOfItem(withTitle: aboutTitle))
+        verifyAbout(InformationWindow.open[0].alert)
+        InformationWindow.open[0].alert.buttons[0].performClick(nil)
+        precondition(InformationWindow.open.isEmpty)
+        showVersionSummary(afterUpgrade: true)
         InformationWindow.open[0].alert.buttons[1].performClick(nil)
         let firmwareDeadline = Date().addingTimeInterval(3)
         while InformationWindow.open.isEmpty && Date() < firmwareDeadline {

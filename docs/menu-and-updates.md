@@ -36,7 +36,7 @@ The bell groups approvals and notifications first, followed by devices, agent in
 | **Settings → Automatically check for updates** | Enabled by default. Checks the Mac service and both firmware packages at first launch and 24 hours after success. Failures retry after one hour. Connecting a supported USB board also refreshes the catalog if the last check was at least an hour ago. Turning this off still allows local comparisons against bundled and cached versions. An ↑ beside the bell indicates an update. No device information is uploaded. |
 | **Settings → Send test notification** | Checks delivery to the menu and local devices. |
 | **Help…** | Search offline instructions for setup, both boards, connectivity, voice replies, upgrades and troubleshooting. |
-| **About** | See the installed version and what changed. A shortcut opens the separate device firmware check. |
+| **About** | See the installed SmartReminder version, teneva.ai and one bullet per improvement. Use **Check device firmware** in the bell menu for device updates. |
 | **Quit menu bar app** | Close the bell. This action appears on its own at the bottom. |
 
 ### Approvals and recent cards

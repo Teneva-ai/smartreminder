@@ -1,5 +1,9 @@
 # Current Sprint
 
+## About in development
+
+About shows the installed version, teneva.ai and the current release highlights as bullets. The bell menu and post-upgrade notice retain the firmware check.
+
 ## Device firmware in development · Quiet volume and notification scrolling
 
 AI Passport and Waveshare add Quiet between Low and Mute. Notification previews reserve two scrolling name rows (18 px on Passport, 22 px on Waveshare). Long previews and details scroll automatically, with manual paging and Waveshare touch preserved. The 0.6.15 firmware bundles are unchanged. Physical sound, display and swipe checks are pending.
