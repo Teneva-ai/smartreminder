@@ -152,7 +152,12 @@ def snapshot(home, env, info, revision, pinned):
         name = f"help.{lang}.md"
         for directory in (app / "host", bundle / "Resources"):
             check((directory / name).read_bytes() == (ROOT / "host" / name).read_bytes(), "Help mismatch")
-        check(run(config["node"], cli, "help", "08", "--lang", lang).startswith(b"08 "), "CLI help")
+        for topic in ("05", "06", "08"):
+            output = run(config["node"], cli, "help", topic, "--lang", lang).decode()
+            check(output.startswith(topic + " "), f"CLI help {lang} {topic}")
+            if topic == "05":
+                terms = ("Scroll speed", "2×", "4×") if lang == "en" else ("滚动速度", "2 倍速", "4 倍速")
+                check(all(term in output for term in terms), f"Missing scroll speeds in {name}")
     for board in info["AgentReminderFirmwareVersions"]:
         run("/bin/bash", app / "flash.sh", "--check", "--board", board)
     # Code signatures and compiler output can encode absolute build paths.

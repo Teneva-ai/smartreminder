@@ -155,6 +155,9 @@ extension MenuBar {
         let topics = views.compactMap { $0 as? NSPopUpButton }.first!
         let page = views.compactMap { $0 as? NSScrollView }.first!.documentView as! NSTextView
         precondition(topics.numberOfItems == 10 && page.string.contains("AgentReminder.app") && !page.isEditable)
+        manual.filter(label("滚动速度", "Scroll speed"))
+        precondition(page.string.hasPrefix("05 · ") && page.string.contains(label("2 倍速", "2×")))
+        precondition(page.string.contains(label("4 倍速", "4×")) && page.string.contains("5.5"))
         manual.filter(label("未听到声音", "no voice is detected"))
         precondition(topics.numberOfItems == 1 && page.string.hasPrefix("06 · "))
         manual.filter("___nomatch___")
@@ -194,7 +197,7 @@ extension MenuBar {
             precondition(alert.buttons.map(\.title) == [label("好", "OK")])
             guard let list = alert.accessoryView as? NSTextField else { fatalError("Missing release highlights") }
             let lines = list.stringValue.components(separatedBy: "\n")
-            precondition(lines.count == 4 && lines.allSatisfy { $0.hasPrefix("• ") })
+            precondition(lines.count == 3 && lines.allSatisfy { $0.hasPrefix("• ") })
             let separator = installation.language == "en" ? " " : ""
             precondition(lines.map { String($0.dropFirst(2)) }.joined(separator: separator) == notice.informativeText)
             precondition(list.frame.height > 0 && list.frame.width > 0)
@@ -857,7 +860,7 @@ extension MenuBar {
         precondition(boardRows[passportID]!.title.contains("0.3.20 → " + FirmwareBoard.passport.version))
         precondition(firmwareSummary().1.count == 1)
         let local = firmwareSummary()
-        precondition(local.0.informativeText.contains(label("轻声", "Quiet")))
+        precondition(local.0.informativeText.contains(label("滚动速度", "Scroll speed")))
         precondition(local.1.count == 1)
         let passportUSB = ["id": passportID, "board": FirmwareBoard.passport.rawValue, "phase": "paired", "fw": "0.3.50"]
         try render([wiredPassport, wave], usb: waveUSB("0.3.35") + [passportUSB])
@@ -907,11 +910,16 @@ extension MenuBar {
         precondition(preview.informativeText == label("新版服务说明", "New service features"))
         precondition(choices.count == 2)
         // Public notices cannot depend on locally connected boards or their aliases.
+        var candidate = combined
+        changes["service"]?["version"] = candidate.version
+        catalog["SmartReminderChanges"] = changes
+        candidate.notes = UpgradeNotes(catalog)
         for boards in [[], [wave], [passport], [wave, passport], [legacy]] {
             try render(boards, usb: boards.isEmpty ? [] : usb)
             let (summary, options) = updateSummary(combined)
             precondition(summary.messageText == preview.messageText && summary.informativeText == preview.informativeText)
             precondition(summary.buttons.map(\.title) == preview.buttons.map(\.title) && options.count == 2)
+            precondition(updateSummary(candidate).0.informativeText == notice.informativeText)
             precondition(versionSummary(afterUpgrade: true).informativeText == notice.informativeText)
             verifyAbout(versionSummary(afterUpgrade: false))
         }

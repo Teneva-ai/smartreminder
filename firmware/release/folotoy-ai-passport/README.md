@@ -1,6 +1,8 @@
-# SmartReminder · AI Passport 0.3.58
+# SmartReminder · AI Passport 0.3.59
 
-[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.16.md)
+[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.17.md)
+
+**Scroll speed.** In Settings, press Next four times from Volume. Press Adjust to choose Slow (default, 2× the 0.6.16 speed) or Fast (4×) for long names and text. The board remembers your choice after a restart.
 
 **Notification previews.** The Mac and project names each have a dedicated 18 px row. Long names scroll sideways. Long previews and details start scrolling after 2.6 seconds. Turning a page pauses automatic scrolling for 5.5 seconds.
 
@@ -10,7 +12,7 @@
 
 **Optional Hub key.** On a signed-in Mac, choose Teneva Hub → Save encrypted key over paired USB. Use a separate passphrase of at least 12 characters. Pair the board with the new Mac, choose Sign in from this board and enter that passphrase. Verify each action on the board. Existing Hub join approvals still apply. Keep a separate backup. Replace the copy after key rotation and erase it before handing over the board.
 
-**On the board**, open Settings and press Next six times from Volume. Use the middle key or tap the matching Waveshare control. For verified networks, use AI Passport 0.3.55 or Waveshare 0.3.41 and SmartReminder 0.6.10 or later.
+**On the board**, open Settings and press Next until Wi-Fi is selected. Use the middle key or tap the matching Waveshare control. For verified networks, use AI Passport 0.3.55 or Waveshare 0.3.41 and SmartReminder 0.6.10 or later.
 
 - **Wi-Fi** switches On or Off independently of Bluetooth and USB. On automatically tries saved 2.4 GHz networks. Off keeps the saved settings. Previous Auto and Always settings both become On. Keeping both radios on can shorten battery life.
 - **Wi-Fi sync** copies the Mac’s network settings over paired Bluetooth or USB. On 5 or 6 GHz, the Mac checks for a compatible 2.4 GHz network with the exact same name. If you see Check Mac, review the preselected network or pick another 2.4 GHz network. When you request sync on the board, macOS may ask once to autofill the current personal network’s password from Keychain. If you decline or no password is available, enter it in the Mac window. Update Mac means the service needs updating.
@@ -24,9 +26,9 @@
 
 A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
 
-With SmartReminder 0.6.16, connect only the target over USB and use **Bell → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
+With SmartReminder 0.6.17, connect only the target over USB and use **Bell → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
 
-From Home press middle for **Settings**. Press **Next** five times for **Language** and **Adjust** to switch. In Chinese use 设置 → 下一条 → 语言 → 调整. New boards start in English. Previously paired boards keep Chinese on upgrade. Switching affects this board alone and survives a restart.
+From Home press middle for **Settings**. Press **Next** until **Language** is selected and **Adjust** to switch. In Chinese use 设置 → 下一条 → 语言 → 调整. New boards start in English. Previously paired boards keep Chinese on upgrade. Switching affects this board alone and survives a restart.
 
 | Screen | Left / top | Middle | Right / bottom |
 | --- | --- | --- | --- |
@@ -37,9 +39,9 @@ From Home press middle for **Settings**. Press **Next** five times for **Languag
 | Approval | Deny | Allow | To Mac |
 | Two choices | First | Second | To Mac |
 
-The first press wakes the display. Opening details or viewing a card for two seconds marks it read. Alerts opens the newest unread of ten. In Settings adjust volume, font, layout, details, screen timeout (15, 30 or 60 seconds) and language. Disabling details hides voice replies. Hold right or bottom to scroll long requests.
+The first press wakes the display. Opening details or viewing a card for two seconds marks it read. Alerts opens the newest unread of ten. In Settings adjust volume, font, layout, details, scroll speed, screen timeout (15, 30 or 60 seconds) and language. Disabling details hides voice replies. Hold right or bottom to scroll long requests.
 
-After Language, **Next** cycles through Wi-Fi, Wi-Fi sync, Status, Bluetooth, Mac and Forget Mac. From Volume, press **Next** ten times for **Mac**. **Switch** appears with two or more paired Macs. Under **Forget Mac**, **Review** shows the selected Mac before you confirm removal.
+After Language, **Next** cycles through Wi-Fi, Wi-Fi sync, Status, Bluetooth, Mac and Forget Mac. Press **Next** until **Mac** is selected. **Switch** appears with two or more paired Macs. Under **Forget Mac**, **Review** shows the selected Mac before you confirm removal.
 
 Enable local Codex voice replies on the Mac. On eligible cards choose Details → Reply. Check the destination, hold the recording control, speak after Recording appears and release to send to the original conversation. The limit is 30 seconds. No new conversation is created. If the result is uncertain, check the Mac before retrying.
 
@@ -49,6 +51,8 @@ Choose **Unpair…** on a device row in the bell, check the ID and confirm. This
 
 ## 简体中文
 
+**滚动速度**　在「设置」中从「音量」按四次「下一条」，再按「调整」切换「慢」（默认，为 0.6.16 的 2 倍速）和「快」（4 倍速）。长名称和正文共用此设置，重启后保留。
+
 **通知预览**　电脑名和项目名各占一行，字号为 18 像素，长名称横向滚动。长通知和详情显示 2.6 秒后自动滚动，按键翻页后暂停 5.5 秒。
 
 **Codex 权限。** 更新服务后重开 ChatGPT。启用桌面双端审批时，核对卡片上的工具、文件路径和联网请求，短按中键同意、左键拒绝、右键回电脑。工具仅授权一次，列出的文件和联网权限仅本轮有效。
@@ -57,7 +61,7 @@ Choose **Unpair…** on a device row in the bell, check the ID and confirm. This
 
 **可选的联机密钥。** 用 USB 接到已配对且已登录的 Mac，从 Teneva Hub 选择保存加密密钥，设置至少 12 个字符的独立口令。新 Mac 配对后，从设备登录并输入该口令。每次操作都要在设备上确认。原有 Hub 加入审批仍生效。请另行备份密钥，更换账户密钥后替换副本，转交设备前删除副本。
 
-**在设备上**从首页进入「设置」，从「音量」开始按六次「下一条」。按中键操作，微雪也可点对应的屏幕按键。验证后保存网络需要 AI Passport 0.3.55 或微雪 0.3.41，搭配 SmartReminder 0.6.10 或更高版本。
+**在设备上**从首页进入「设置」，按「下一条」选到 Wi-Fi。按中键操作，微雪也可点对应的屏幕按键。验证后保存网络需要 AI Passport 0.3.55 或微雪 0.3.41，搭配 SmartReminder 0.6.10 或更高版本。
 
 - **Wi-Fi** 独立开关。开启后在已保存的 2.4 GHz 网络间自动切换，关闭保留配置。旧版「自动」和「常开」升级后均为开启。蓝牙连接和 USB 插拔不改变开关，同时开启两种无线功能可能缩短续航。
 - **同步网络** 通过已配对的蓝牙或 USB 获取 Mac 的网络配置。若 Mac 使用 5 或 6 GHz，会先查找同名且认证方式兼容的 2.4 GHz 网络。看到「查看电脑」时，请核对备用 Wi-Fi 窗口预选的网络，或手动选择其他 2.4 GHz 网络。由设备发起同步时，macOS 可能会请求一次钥匙串授权，自动填入当前个人 Wi-Fi 的密码。若拒绝或没有保存密码，请在 Mac 窗口手动输入。「升级服务」表示需要更新 Mac 服务。
@@ -73,13 +77,13 @@ Choose **Unpair…** on a device row in the bell, check the ID and confirm. This
 
 审批时按下中键会出现蓝框，在同一卡片上短按松手即可同意。长按或换卡会取消这次按压。微雪也可轻点「同意」并原地松开，滑出或混用触屏和实体键不会批准。
 
-首页中键进设置，按五次「下一条」选到「语言」，中键「调整」切换。英文界面用 Settings → Next → Language → Adjust。新设备默认英文，已配对设备首次升级保留中文。与 Mac 分开保存，重启后保持。
+首页中键进设置，按「下一条」选到「语言」，中键「调整」切换。英文界面用 Settings → Next → Language → Adjust。新设备默认英文，已配对设备首次升级保留中文。与 Mac 分开保存，重启后保持。
 
-[0.3.58 功能变化与升级步骤](../../../docs/release-0.6.16.md) · [Changes and upgrade steps in English](../../../docs/release-0.6.16.md#english)
+[0.3.59 功能变化与升级步骤](../../../docs/release-0.6.17.md) · [Changes and upgrade steps in English](../../../docs/release-0.6.17.md#english)
 
-可同时接入多块板核对版本。刷写时请只保留这一台，通过「铃铛 → 检查设备固件」核对 USB 编号和升级说明。刷写后保持连接，等待同一设备报告 0.3.58。若超时先重插检查，不要立即再次刷写。
+可同时接入多块板核对版本。刷写时请只保留这一台，通过「铃铛 → 检查设备固件」核对 USB 编号和升级说明。刷写后保持连接，等待同一设备报告 0.3.59。若超时先重插检查，不要立即再次刷写。
 
-适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.58 搭配 SmartReminder 0.6.16 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
+适用于 FoloToy AI Passport（ESP32-C3，8 MB Flash，240 × 320 屏）。**固件 0.3.59 搭配 SmartReminder 0.6.17 优先使用低功耗蓝牙。** 首次通过 USB 配对，在通行证上按中键确认。升级后重新接入 USB 即可识别原配对。Mac 铃铛菜单会显示每台设备的通知通道，蓝牙授权或开关有问题时可以直接进入系统设置。
 
 设备从 CW2017 读取电量。USB 图标表示接入 USB 主机，单独接充电器时可能不显示。公开固件沿用电量计已有的电芯参数，读数无效时在机器名右侧显示「--%」，USB 接入提示独立显示。请勿仅凭电池容量选择其他电芯参数。
 
@@ -87,7 +91,7 @@ Wi-Fi 和蓝牙独立重连。电脑为每块板选择一条本地投递路径�
 
 无待审批时，默认 30 秒无操作后关闭背光。可在设置中选择 15、30 或 60 秒。短按任一键唤醒，首次短按只唤醒屏幕。新通知和审批会自动点亮屏幕。开机或断开后，蓝牙前 30 秒快速广播，未连接时再降低广播频率。认证完成后，设备向 Mac 请求省电连接参数，实际参数由双方协商。
 
-Firmware 0.3.58 and SmartReminder 0.6.16 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. When the network changes, reconnect USB to review the sync prompt. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. With no pending approval, the backlight turns off after 15, 30 (default) or 60 seconds of inactivity. Tap once to wake the screen.
+Firmware 0.3.59 and SmartReminder 0.6.17 prefer Bluetooth LE, then optional authenticated Wi-Fi, then USB. Reconnect USB once after upgrading. Pairing tries to sync the current 2.4 GHz network. Fill in missing details or choose Skip. When the network changes, reconnect USB to review the sync prompt. The bell menu shows the active connection and backup settings. Bluetooth can be used without Wi-Fi credentials. With no pending approval, the backlight turns off after 15, 30 (default) or 60 seconds of inactivity. Tap once to wake the screen.
 
 The USB symbol indicates host presence. The public build preserves the CW2017 cell profile and hides invalid readings. A blank gauge may need a vendor-confirmed profile before it can report a percentage.
 
@@ -111,7 +115,7 @@ The USB symbol indicates host presence. The public build preserves the CW2017 ce
 | 二选一 | 第一项 | 第二项 | 回电脑 |
 | 仅电脑可回答的问题 | 向上 | 向下 | 回电脑 |
 
-**设置**　从首页按中键进入。右键「下一条」依次选中音量、字体、方向、显示详情、自动熄屏、语言、Wi-Fi、同步网络、网络状态、蓝牙、电脑和移除电脑。中键按屏幕提示操作，左键「返回」。从「音量」按十次「下一条」到「电脑」，配对至少两台 Mac 后会显示「切换」。「移除电脑」的「查看」会先显示选中的电脑，确认后才移除。
+**设置**　从首页按中键进入。右键「下一条」依次选中音量、字体、方向、显示详情、滚动速度、自动熄屏、语言、Wi-Fi、同步网络、网络状态、蓝牙、电脑和移除电脑。中键按屏幕提示操作，左键「返回」。按「下一条」选到「电脑」，配对至少两台 Mac 后会显示「切换」。「移除电脑」的「查看」会先显示选中的电脑，确认后才移除。
 
 **显示详情**　默认开启。关闭后只显示通知卡片，隐藏语音标记和「只读」提示，同时停用设备回复。中键留空。审批、配对和问题不受影响。重新开启详情后，仍需电脑授权才能回复。通知不会创建 Codex 对话。确认发送的语音只追加到原对话，无法恢复原对话时停止发送。
 
@@ -137,7 +141,7 @@ New notifications appear automatically, even from Settings or another card. Duri
 
 Opening Details marks a card read immediately. Otherwise a card must stay visible for two continuous seconds, including automatic previews and cards with Details disabled. A quick skip leaves it unread. Reading keeps the card on screen. A fresh confirmation can continue the original conversation from an older card. The device and matching preview Mac service keep up to ten messages in memory and sync read status on silent replay. Clear notifications on the Mac to remove them.
 
-Only Home offers Settings. Press middle to enter, right to highlight the next item, middle to adjust or left to return. Volume, Font, Orientation, Show Details (显示详情) and Screen Timeout persist across restarts. Select Font to switch between 24 px (default) and 21 px body text. Hold right to scroll a long approval or question.
+Only Home offers Settings. Press middle to enter, right to highlight the next item, middle to adjust or left to return. Volume, Font, Orientation, Show Details (显示详情), Scroll speed and Screen Timeout persist across restarts. Select Font to switch between 24 px (default) and 21 px body text. Hold right to scroll a long approval or question.
 
 In Details, press middle to prepare a voice reply or see why a gray Reply is unavailable. Check the destination computer and conversation. Hold right for up to 30 seconds, then release to send. The paired Mac buffers audio in memory until release. A Record and Stop screen indicates six-second compatibility mode with separate confirmation.
 
