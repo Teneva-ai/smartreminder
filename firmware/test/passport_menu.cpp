@@ -91,6 +91,17 @@ int main() {
     assert(cursor.screen() == M::picker);
     for (unsigned i = 0; i < count; ++i) {
       assert(cursor.index == i && !cursor.custom(count, voice));
+      // Reopen every numbered answer, including the third option on a four-choice card.
+      check(cursor.screen(), K::top, A::closeOptions, "返回");
+      cursor.inDetails = false;
+      check(cursor.screen(), K::bottom, A::page, "翻页");
+      cursor.next(count, voice);  // Even a stray Next cannot change the preview's selection.
+      check(cursor.screen(), K::middle, A::openOptions, "详情");
+      cursor.inDetails = true;
+      assert(cursor.index == i && !cursor.custom(count, voice));
+      check(cursor.screen(), K::middle, A::confirmChoice, "确认");
+      const QuestionCursor incoming;
+      assert(incoming.index == 0 && incoming.screen() == M::questionPreview);
       cursor.next(count, voice);
     }
     if (voice) {
