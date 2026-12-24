@@ -102,6 +102,12 @@ inline const char *customAnswerText() {
   return uiText("Write your own reply", "自行撰写回复");
 }
 
+// A live question is still actionable when this board hides notification
+// details, but its microphone follows the same local opt-out as other replies.
+inline bool questionVoiceAllowed(bool showDetails, bool offered, bool streaming) {
+  return showDetails && offered && streaming;
+}
+
 struct QuestionCursor {
   uint8_t index = 0;
   bool inDetails = false;

@@ -1,8 +1,14 @@
 # SmartReminder product requirements
 
-SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.17 release notes](release-0.6.17.md) describe the update and how to review pending requests.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.18 release notes](release-0.6.18.md) describe the update and how to review pending requests.
 
-## What to verify in 0.6.17
+## What to verify in 0.6.18
+
+A new Codex question can alert while an approval is pending. For a supported single-choice question, Details opens the numbered options without submitting. Check the counter, Next during scrolling, Back and reopening the question on both boards. A separate confirmation submits only to the original question. Keep ordinary approvals and older binary prompts unchanged.
+
+Voice replies are optional. Turning off Show Details on one board hides its voice entry points, including custom answers, without affecting numbered choices or other boards. Verify that an idle chat still open in ChatGPT accepts a reply without starting another conversation. After a successful send, page or return immediately. On an uncertain result check the original chat before retrying.
+
+## Checks carried over from 0.6.17
 
 Both boards start at Slow when upgrading from 0.6.16. Check long Mac names, project names, previews, details and requests at both speeds. Restart each board to check persistence. Short text stays still. Manual paging or swiping pauses automatic reading for 5.5 seconds at either speed.
 

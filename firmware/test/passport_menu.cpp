@@ -82,6 +82,17 @@ int main() {
   check(M::picker, K::middle, A::confirmChoice, "确认");
   check(M::picker, K::bottom, A::nextChoice, "下一条");
   assert(!strcmp(customAnswerText(), "自行撰写回复"));
+  for (bool details : {false, true}) for (bool offered : {false, true}) for (bool stream : {false, true}) {
+    const bool voice = questionVoiceAllowed(details, offered, stream);
+    QuestionCursor q;
+    check(q.screen(), K::middle, A::openOptions, "详情", details);
+    q.inDetails = true;
+    q.next(2, voice);
+    assert(q.index == 1);
+    q.next(2, voice);
+    if (details && offered && stream) assert(q.custom(2, voice));
+    else assert(q.index == 0 && !q.custom(2, voice));
+  }
   for (unsigned count : {2U, 4U, 16U}) for (bool voice : {true, false}) {
     QuestionCursor cursor;
     assert(cursor.screen() == M::questionPreview);

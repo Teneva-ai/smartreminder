@@ -23,9 +23,11 @@ function hook(agent, event, data) {
 (async () => {
   const results = [];
   for (const [agent, expected] of [['codex', 'deny'], ['claude', 'allow']]) {
-    console.log(`请按设备${expected === 'allow' ? '最右侧物理键（同意）' : '最左侧物理键（拒绝）'}：${agent} 测试卡片。`);
+    // Follow the displayed action across orientations and legacy button layouts.
+    const action = expected === 'allow' ? '同意 / Allow' : '拒绝 / Deny';
+    console.log(`${agent} 测试卡片。请按屏幕上标有「${action}」的按键。`);
     const stdout = await hook(agent, 'permission', { session_id: sessionId, conversation_title: conversation, cwd: process.cwd(), tool_name: '固件与实体按键验证',
-      tool_input: { command: '设备连接 → 审批消息 → 实体按键 → 回传结果', description: `${agent}：请按${expected === 'allow' ? '屏幕提示的「同意」键' : '左键拒绝'}。检查汉字：审批、拒绝、终端、任务完成。仅测试，不执行命令。` } });
+      tool_input: { command: '设备连接 → 审批消息 → 实体按键 → 回传结果', description: `${agent} 测试卡片。请按「${action}」键。检查汉字：审批、拒绝、终端、任务完成。仅测试，不执行命令。` } });
     const decision = stdout ? JSON.parse(stdout).hookSpecificOutput.decision.behavior : 'fallback';
     results.push({ agent, expected, decision, passed: decision === expected, at: new Date().toISOString() });
     console.log('Hook 返回:', stdout || '(交回终端)');

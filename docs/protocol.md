@@ -220,7 +220,8 @@ strings) on an approval with `interaction: true`. The board returns a
 `decision` with `decision: "choice"`, the card ID and a zero-based `index`.
 The final custom voice action is local UI only. It uses the existing streamed
 voice protocol with the pending card ID when the Mac advertises voice on that
-card. Resolution removes all copies. Voice never grants a command approval.
+card and the board allows voice with Show Details. Disabling Show Details
+on that board still permits a numbered choice. Resolution removes all copies. Voice never grants a command approval.
 An older board receives the numbered question as text or its existing two
 choices. Ordinary approvals keep the existing button mapping.
 

@@ -864,7 +864,7 @@ extension MenuBar {
         precondition(boardRows[passportID]!.title.contains("0.3.20 → " + FirmwareBoard.passport.version))
         precondition(firmwareSummary().1.count == 1)
         let local = firmwareSummary()
-        precondition(local.0.informativeText.contains(label("滚动速度", "Scroll speed")))
+        precondition(local.0.informativeText.contains(label("自行撰写回复", "Write your own reply")))
         precondition(local.1.count == 1)
         let passportUSB = ["id": passportID, "board": FirmwareBoard.passport.rawValue, "phase": "paired", "fw": "0.3.50"]
         try render([wiredPassport, wave], usb: waveUSB("0.3.35") + [passportUSB])

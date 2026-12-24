@@ -159,13 +159,22 @@ function inputRequest(message) {
       request = questionCard(params.questions, typeof questionId === 'string' && !!questionId, { allowOptionalOther: true });
       const q = request.question;
       const labels = Array.isArray(q?.options) ? q.options.map(option => option?.label) : [];
+      // Keep descriptions with the option in Details. Only the unmodified label
+      // is a valid RPC answer. Legacy clients still get the numbered summary.
+      const options = labels.map((label, i) => {
+        const description = q.options[i]?.description;
+        return typeof label === 'string' && typeof description === 'string' && description.trim()
+          ? label + '\n' + description : label;
+      });
       if (params.questions?.length === 1 && typeof questionId === 'string' && questionId &&
           typeof q?.question === 'string' && q.question.trim() && !q.isSecret && !q.multiSelect &&
-          selectable(labels) && Buffer.byteLength(q.question) <= 2000) {
+          selectable(labels) && fitsPicker(q.question, options)) {
         // This synchronous RPC accepts answer strings only. Keep native binary decisions
         // available to older firmware and the Mac menu.
-        request.card.questionOptions = labels;
-        request.card.question = q.options.some(option => option.description) ? request.card.reason : q.question;
+        request.card.questionOptions = options;
+        request.card.question = q.question;
+      }
+      if (request.card.questionOptions || request.choices) {
         respond = (decision, index) => ({ answers: {
           [questionId]: { answers: [labels[index ?? (decision === 'allow' ? 1 : 0)]] },
         } });
@@ -222,6 +231,11 @@ function selectable(options) {
   return Array.isArray(options) && options.length >= 2 && options.length <= 16 &&
     options.every(label => typeof label === 'string' && label.trim() && !label.includes('\0')) &&
     new Set(options).size === options.length && Buffer.byteLength(JSON.stringify(options)) <= 3000;
+}
+
+function fitsPicker(title, options) {
+  return !title.includes('\0') && Buffer.byteLength(title) <= 2000 && selectable(options) &&
+    Buffer.byteLength(JSON.stringify([title, options])) <= 6000;
 }
 
 class ApprovalBridge {
@@ -320,7 +334,7 @@ class ApprovalBridge {
     if (this.questionItems.size > 256) this.questionItems.delete(this.questionItems.values().next().value);
     if (item.delivery === 'async' && typeof turnId === 'string' && turnId && threadId &&
         typeof item.id === 'string' && questions.length === item.questions.length &&
-        questions.every(q => !q.isSecret && !q.multiSelect && selectable(q.options) && Buffer.byteLength(q.title) <= 2000)) {
+        questions.every(q => !q.isSecret && !q.multiSelect && fitsPicker(q.title, q.options))) {
       this.trace('async-question', { count: questions.length });
       await Promise.all(questions.map((_, index) => this.askQuestion(threadId, turnId, item, index)));
       return;

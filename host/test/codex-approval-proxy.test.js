@@ -513,6 +513,28 @@ test('native picker answers the original string-only RPC with the exact label', 
   assert.deepEqual(JSON.parse(server[0]), { id: 14, result: { answers: { choice: { answers: ['C'] } } } });
 });
 
+test('descriptions appear only with their option in Details and never become the answer', async () => {
+  const { bridge, device, server } = fixture();
+  const options = [{ label: 'A', description: 'First' }, { label: 'B', description: 'Second' }, { label: 'C' }];
+  bridge.fromServer(questionRequest([], { options }));
+  assert.equal(device[0].card.question, '选择目标');
+  assert.deepEqual(device[0].card.questionOptions, ['A\nFirst', 'B\nSecond', 'C']);
+  assert.match(device[0].card.reason, /2\. B · Second/);
+  device[0].resolve({ index: 1 });
+  await nextTick();
+  assert.deepEqual(JSON.parse(server[0]).result.answers.choice.answers, ['B']);
+});
+
+test('a binary prompt too large for the picker still accepts the original legacy decision', async () => {
+  const { bridge, device, server } = fixture();
+  bridge.fromServer(questionRequest(['A', 'B'], { question: '选择'.repeat(500) }));
+  assert.equal(device[0].card.questionOptions, undefined);
+  assert.deepEqual(device[0].card.choices, ['A', 'B']);
+  device[0].resolve({ decision: 'allow' });
+  await nextTick();
+  assert.deepEqual(JSON.parse(server[0]).result.answers.choice.answers, ['B']);
+});
+
 test('voice is attached to the exact asynchronous question only when enabled', async () => {
   const config = path.join(testHome, 'config.json');
   try {

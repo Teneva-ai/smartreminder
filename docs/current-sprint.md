@@ -1,6 +1,10 @@
 # Current Sprint
 
-## Unreleased · Codex Desktop questions
+## SmartReminder 0.6.18 · Release candidate
+
+[Build 65](release-0.6.18.md) bundles AI Passport 0.3.64 and Waveshare 0.3.48. The board’s Show Details setting also controls voice input for live questions. Numbered answers remain available on both models. The tests below describe development builds. Release acceptance is recorded separately in the PR.
+
+### Codex Desktop questions
 
 The bridge reports when the desktop app needs a restart. On both boards, Middle opens Details for live single-choice questions. Right cycles through options and Middle confirms. Back restores the question without submitting. Asynchronous questions can take a voice reply on the original turn. Older boards retain their two-choice controls for synchronous requests.
 
@@ -14,7 +18,7 @@ Local application-only updates from Passport 0.3.62 to 0.3.63 and Waveshare 0.3.
 
 The Passport test returned the second option after opening Details. On Waveshare the first answer reported a reset after Back. A follow-up with distinct colors returned the requested third option, blue. All three replies reached the original turn and the pending queue cleared. The device logs do not identify every key press, so the first reset remains unexplained. Menu tests cover reopening each numbered option with and without voice, including paging in preview. A local check of the UI handlers retained 3/5 after Back and started the next question at 1/5.
 
-## Unreleased · Voice reply controls
+### Voice reply controls
 
 Passport and Waveshare now return to Details on a confirmed send. The three-second receipt no longer blocks input or pending cards. Incomplete uploads and failures retain their safeguards.
 
@@ -22,7 +26,7 @@ Both hardware builds, 17 native test programs, both Wi-Fi profile tests, layout 
 
 A subsequent physical Passport recording added exactly one audio turn to the original test conversation. USB logs showed the transition from uploading to idle after 617 ms and the Details render log 20 ms later, without an intervening result screen. The previous firmware spent 3,000 ms on that screen. The subsequent summary coincided with an incoming completion, so the log cannot establish the physical Back key latency.
 
-## Unreleased · Voice replies in open Codex chats
+### Voice replies in open Codex chats
 
 The desktop bridge can submit a local reply when ChatGPT holds the original idle thread open. Reopen ChatGPT after installing the bridge. No firmware change is required.
 

@@ -920,3 +920,7 @@ settings. Show one numbered answer at a time with fixed key hints. Back returns
 to the question without handing it off or losing the selection. Only a separate
 confirmation in Details can submit an index or open voice input. Ordinary
 approvals and legacy two-button questions keep their existing actions.
+
+Keep the device’s existing Show Details preference as a local voice opt-out.
+A host offer alone cannot enable voice for a question on a board that hides
+notification details. Numbered answers remain available without a microphone.

@@ -30,7 +30,7 @@ struct UpdateCheckTest {
         let current = local["CFBundleShortVersionString"] as! String
         for english in [true, false] {
             guard let summary = notes.text(version: current, english: english) else { fatalError("Missing release summary") }
-            for feature in [english ? "Slow" : "慢", english ? "Fast" : "快", english ? "2×" : "2 倍", english ? "4×" : "4 倍", english ? "scroll" : "滚动"] {
+            for feature in ["Codex", english ? "approval" : "审批", english ? "Details" : "详情", english ? "original chat" : "原会话", english ? "Voice" : "语音"] {
                 precondition(summary.contains(feature))
             }
             for deviceDetail in ["USB", "Passport", "Waveshare", "微雪", "PWR"] + Array(bundled.values) {
@@ -38,16 +38,16 @@ struct UpdateCheckTest {
             }
         }
         precondition(notes.text(version: "9.9.9", english: true) == nil)
-        precondition(notes.text(for: .passport, version: "0.3.59", english: true)?.contains("Scroll speed") == true)
-        precondition(notes.text(for: .waveshare, version: "0.3.59", english: true) == nil)
+        precondition(notes.text(for: .passport, version: "0.3.64", english: true)?.contains("Open Details") == true)
+        precondition(notes.text(for: .waveshare, version: "0.3.64", english: true) == nil)
         for board in FirmwareBoard.allCases {
             let en = notes.text(for: board, version: board.version, english: true)
             let zh = notes.text(for: board, version: board.version, english: false)
-            for label in ["Scroll speed", "Slow", "Fast", "2×", "4×", "project names", "5.5 seconds"] {
+            for label in ["Details", "numbered option", "Next", "Confirm", "Back", "Write your own reply"] {
                 precondition(en?.contains(label) == true)
             }
-            if board == .waveshare { precondition(en?.contains(". Swiping") == true) }
-            for label in ["滚动速度", "慢", "快", "2 倍速", "4 倍速", "项目名", "5.5 秒"] {
+            if board == .waveshare { precondition(en?.contains("on-screen buttons") == true) }
+            for label in ["详情", "序号", "下一条", "确认", "返回", "自行撰写回复"] {
                 precondition(zh?.contains(label) == true)
             }
         }
@@ -58,12 +58,12 @@ struct UpdateCheckTest {
         precondition(installed.takeUpgradeNotice(from: "0.6.2", running: current))
         precondition(!load(current).takeUpgradeNotice(from: "0.6.2", running: current))
         let pending = FirmwareVerification(id: "1234", model: .passport, previous: "0.3.33", deadline: start + 45)
-        func usb(_ id: String = "1234", _ model: FirmwareBoard = .passport, _ fw: String = "0.3.59",
+        func usb(_ id: String = "1234", _ model: FirmwareBoard = .passport, _ fw: String = "0.3.64",
                  _ phase: String = "paired") -> SetupDevice {
             SetupDevice(id: id, board: model.rawValue, fw: fw, phase: phase)
         }
         for other in [[], [usb("4321")], [usb("1234", .waveshare)], [usb("1234", .passport, "0.3.33")],
-                      [usb("1234", .passport, "0.3.59", "confirm")], [usb(), usb("2222", .waveshare)]] {
+                      [usb("1234", .passport, "0.3.64", "confirm")], [usb(), usb("2222", .waveshare)]] {
             precondition(pending.result(devices: other, now: start) == .waiting)
             precondition(pending.result(devices: other, now: start + 46) == .timedOut)
         }
@@ -206,7 +206,10 @@ struct UpdateCheckTest {
         precondition(board(nil, "0.3.56") == FirmwareBoard.passport.version)
         precondition(board(nil, "0.3.57") == FirmwareBoard.passport.version)
         precondition(board(nil, "0.3.58") == FirmwareBoard.passport.version)
-        precondition(board(nil, "0.3.59") == nil)
+        for patch in 59...63 {
+            precondition(board(nil, "0.3.\(patch)") == FirmwareBoard.passport.version)
+        }
+        precondition(board(nil, "0.3.64") == nil)
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.33", route: "usb") == FirmwareBoard.waveshare.version)
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.35") == FirmwareBoard.waveshare.version)
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.36") == FirmwareBoard.waveshare.version)
@@ -218,7 +221,10 @@ struct UpdateCheckTest {
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.42") == FirmwareBoard.waveshare.version)
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.43") == FirmwareBoard.waveshare.version)
         precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.44") == FirmwareBoard.waveshare.version)
-        precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.45") == nil)
+        for patch in 45...47 {
+            precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.\(patch)") == FirmwareBoard.waveshare.version)
+        }
+        precondition(board(FirmwareBoard.waveshare.rawValue, "0.3.48") == nil)
         precondition(board(nil, "0.3.32", route: "offline") == nil)
         precondition(board(nil, "0.3.32", stale: true) == nil)
         precondition(board("unknown", "0.1.0") == nil && board(nil, nil) == nil)

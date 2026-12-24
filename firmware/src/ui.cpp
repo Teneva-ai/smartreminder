@@ -1630,6 +1630,8 @@ void ui_add_approval(const Item &it, bool audible) {
   }
   if (passportScreen == PassportMenu::settings) openScreen(PassportMenu::home);
   approvals.push_back(it);
+  if (!it.options.empty())
+    approvals.back().voiceReply = questionVoiceAllowed(showDetails, it.voiceReply, it.voiceStream);
   wake(); dirty = true;
   if (audible) notification_sound_notify();
 }

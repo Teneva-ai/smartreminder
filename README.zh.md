@@ -1,6 +1,6 @@
 # SmartReminder
 
-[English](README.md) · **简体中文** · [0.6.17 版本说明](docs/release-0.6.17.md) · [许可证](LICENSE)
+[English](README.md) · **简体中文** · [0.6.18 版本说明](docs/release-0.6.18.md) · [许可证](LICENSE)
 
 **在 Mac 菜单栏跟进编程助手的工作。** 铃铛按电脑、项目和会话整理通知。你可以直接查看已完成的任务、审批命令或回答二选一问题。单机使用无需硬件，也无需注册 Teneva 账户。
 
@@ -16,11 +16,11 @@
 
 ### 从仓库或发布包安装
 
-SmartReminder **0.6.17** 在两款设备上新增「设置 → 滚动速度」。长名称和正文可选「慢」（默认，为 0.6.16 的 2 倍速）或「快」（4 倍速）。[音量与滚动](docs/hardware-and-buttons.zh.md#设置)
+SmartReminder **0.6.18** 支持在设备上回答 Codex 选择题。按中键进入详情，右键切换选项，中键确认。更新后请重新打开 ChatGPT。[操作说明](docs/hardware-and-buttons.zh.md#设备按键)
 
 SmartReminder 可在多台已配对的 Mac 间切换，保留常用 Wi-Fi，还能在设备上确认 Codex 权限。点开铃铛即可选择「检查设备固件」「检查更新」和「关于」。仅新注册联机账户需验证邮箱。
 
-在项目根目录打开终端，或从 [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases) 下载 `SmartReminder-0.6.17-<摘要>.tar`，解压后进入该目录。同一版本的 `AgentReminder` 包内容相同，供旧版更新器使用。只需安装一份。先检查环境，再运行安装命令。
+在项目根目录打开终端，或从 [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases) 下载 `SmartReminder-0.6.18-<摘要>.tar`，解压后进入该目录。同一版本的 `AgentReminder` 包内容相同，供旧版更新器使用。只需安装一份。先检查环境，再运行安装命令。
 
 ```bash
 bash install.sh --check-env --lang zh
@@ -70,10 +70,10 @@ CLI 会先运行审批 hook，再显示终端提示。[核对 Hooks 信任、自
 
 用 USB 数据线接入一台设备，点「添加设备…」，核对型号、电脑名称和六位配对码后在设备上确认。首次刷写前请备份原固件。已有设备请先升级 Mac 服务，再点「铃铛 → 检查设备固件」。升级 Mac 服务不会自动刷写设备。
 
-| 设备 | 0.6.17 配套固件 | 操作方式 |
+| 设备 | 0.6.18 配套固件 | 操作方式 |
 | --- | --- | --- |
-| [FoloToy AI Passport](firmware/release/folotoy-ai-passport/README.md) | 0.3.59 | 三个实体键，正文默认 24 像素 |
-| [微雪 ESP32-S3-Touch-AMOLED-2.16](firmware/release/waveshare-amoled-2.16/README.md) | 0.3.45 | 三个实体键和触屏，正文默认 35 像素 |
+| [FoloToy AI Passport](firmware/release/folotoy-ai-passport/README.md) | 0.3.64 | 三个实体键，正文默认 24 像素 |
+| [微雪 ESP32-S3-Touch-AMOLED-2.16](firmware/release/waveshare-amoled-2.16/README.md) | 0.3.48 | 三个实体键和触屏，正文默认 35 像素 |
 
 - **通知与审批**　打开「通知」可查看最近 10 条消息，优先显示最新未读。审批时核对请求，在当前固件上短按中键同意。[按键对照表](docs/hardware-and-buttons.zh.md#设备按键)
 - **切换电脑**　在每台 Mac 上用 USB 配对一次，设备可记住 4 台，蓝牙一次连接一台。在设备「设置 → 电脑」切换或选「自动」。家里和办公室的 Wi-Fi 各同步一次即可。[添加和移除电脑](docs/hardware-and-buttons.zh.md#配对设备)
