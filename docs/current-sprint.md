@@ -10,6 +10,8 @@ Passport and Waveshare now return to Details on a confirmed send. The three-seco
 
 Both hardware builds, 17 native test programs, both Wi-Fi profile tests, layout and font checks passed. In the key simulation, Passport accepted deliberate taps at 360 ms and Waveshare touch at 220 ms. These are test input timings, not measured device latencies. A local Passport test image changed only the version label to 0.3.60 in a separate staging copy. A guarded application-only write from 0.3.59 passed hash verification and the board reconnected over USB, BLE and Wi-Fi with its original pairing and fonts. The release bundles remain unchanged. Waveshare stayed on 0.3.45. This was not a bell-menu release acceptance run.
 
+A subsequent physical Passport recording added exactly one audio turn to the original test conversation. USB logs showed the transition from uploading to idle after 617 ms and the Details render log 20 ms later, without an intervening result screen. The previous firmware spent 3,000 ms on that screen. The subsequent summary coincided with an incoming completion, so the log cannot establish the physical Back key latency.
+
 ## SmartReminder 0.6.17 · Scroll speed
 
 [Build 64](release-0.6.17.md) bundles AI Passport 0.3.59 and Waveshare 0.3.45. Both boards share a Scroll speed setting after Details. Slow (default) moves at twice the 0.6.16 rate and Fast at four times that rate. The choice applies to long names and automatic reading, survives a restart and needs no Mac protocol change.
