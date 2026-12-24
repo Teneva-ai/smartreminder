@@ -3,10 +3,10 @@
 #include "passport_keys.h"
 #include <stddef.h>
 
-enum class PassportMenu { home, cards, settings, approval, choices, picker, question };
+enum class PassportMenu { home, cards, settings, approval, choices, questionPreview, picker, question };
 enum class MenuAction {
   none, settings, notifications, adjust, nextSetting, cycle, detail, back,
-  deny, allow, confirmChoice, nextChoice, handoff, up, down
+  deny, allow, openOptions, closeOptions, page, confirmChoice, nextChoice, handoff, up, down
 };
 
 enum class PassportSetting { volume, font, orientation, details, scrollSpeed, screenTimeout, language, wifiMode, wifiSync, wifiJoin, bluetooth, mac, forget, count };
@@ -61,7 +61,8 @@ inline MenuControl menuControl(PassportMenu screen, PassportKey key, size_t coun
       case M::cards:
       case M::settings: return {A::back, uiText("Back", "返回")};
       case M::approval: return {A::deny, uiText("Deny", "拒绝")};
-      case M::picker: return {A::handoff, uiText("To Mac", "回电脑")};
+      case M::questionPreview: return {A::handoff, uiText("To Mac", "回电脑")};
+      case M::picker: return {A::closeOptions, uiText("Back", "返回")};
       case M::choices: return {A::deny, uiText("First", "第一项")};
       case M::question: return {A::up, uiText("Up", "向上")};
     }
@@ -73,6 +74,7 @@ inline MenuControl menuControl(PassportMenu screen, PassportKey key, size_t coun
         return {A::none, ""};
       case M::settings: return {A::adjust, uiText("Adjust", "调整")};
       case M::approval: return {A::allow, uiText("Allow", "同意")};
+      case M::questionPreview: return {A::openOptions, uiText("Details", "详情")};
       case M::picker: return {A::confirmChoice, uiText("Confirm", "确认")};
       case M::choices: return {A::allow, uiText("Second", "第二项")};
       case M::question: return {A::down, uiText("Down", "向下")};
@@ -82,6 +84,7 @@ inline MenuControl menuControl(PassportMenu screen, PassportKey key, size_t coun
       case M::home: return {count ? A::notifications : A::none, uiText("Alerts", "通知")};
       case M::cards: return {count > 1 ? A::cycle : A::none, uiText("Next", "下一条")};
       case M::settings: return {A::nextSetting, uiText("Next", "下一条")};
+      case M::questionPreview: return {A::page, uiText("Page", "翻页")};
       case M::picker: return {A::nextChoice, uiText("Next", "下一条")};
       case M::approval:
       case M::choices:
@@ -101,6 +104,16 @@ inline const char *customAnswerText() {
 
 struct QuestionCursor {
   uint8_t index = 0;
-  bool custom(size_t count, bool voice) const { return voice && index == count; }
-  void next(size_t count, bool voice) { index = nextCard(index, count + (voice ? 1 : 0)); }
+  bool inDetails = false;
+  PassportMenu screen() const { return inDetails ? PassportMenu::picker : PassportMenu::questionPreview; }
+  bool custom(size_t count, bool voice) const { return inDetails && voice && index == count; }
+  void next(size_t count, bool voice) {
+    if (inDetails) index = nextCard(index, count + (voice ? 1 : 0));
+  }
 };
+
+inline const char *questionHint(bool landscape, bool custom) {
+  if (custom) return uiText("Middle for voice", "中键进入语音");
+  return landscape ? uiText("Right to change", "右键切换 中键确认")
+                   : uiText("Bottom to change", "下键切换 中键确认");
+}

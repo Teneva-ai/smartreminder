@@ -66,7 +66,7 @@ static void check_sizes(void) {
             lv_draw_buf_t buf = {.data = data, .header.stride = 32};
             assert(names.get_glyph_bitmap(&glyph, &buf) == &buf);
         }
-        for (const uint32_t *c = U"进入详情可回复"; *c; ++c) {
+        for (const uint32_t *c = U"进入详情可回复中键作答翻页上下右切换确认语音选项自行撰写"; *c; ++c) {
             lv_font_glyph_dsc_t glyph = {.resolved_font = &text};
             assert(text.get_glyph_dsc(&text, &glyph, *c, 0));
             assert(glyph.adv_w == (large ? 40 : 35));

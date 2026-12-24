@@ -74,7 +74,7 @@ static std::vector<String> dismissedNotes;
 static lv_obj_t *content;
 static lv_obj_t *approvalCountLabel;
 static lv_obj_t *approvalMiddleCue;
-static lv_obj_t *pickerNumber, *pickerLabel;
+static lv_obj_t *pickerNumber, *pickerLabel, *pickerHint;
 static bool middleHighlighted;
 static String displayedApprovalId;
 static bool dirty = true;
@@ -123,7 +123,7 @@ static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
 #ifdef AGENTREMINDER_PASSPORT
   // A scrolling frame has many strips. A tap can fit between two ui_loop calls.
   const uint32_t now = millis();
-  if (pickerLabel && pickerInput.due(now)) pickerInput.sample(controls, lcd.readKeyMillivolts(), now);
+  if (pickerHint && pickerInput.due(now)) pickerInput.sample(controls, lcd.readKeyMillivolts(), now);
 #endif
   lv_display_flush_ready(d);
 }
@@ -461,15 +461,16 @@ static bool currentUnread() {
   return selectedNote < notes.size() && notes[selectedNote].unread;
 }
 
-static void menuCues(PassportMenu menu) {
+static void menuCues(PassportMenu menu, bool canPage = true) {
   for (const auto key : {PassportKey::top, PassportKey::middle, PassportKey::bottom}) {
     const auto control = menuControl(menu, key, notes.size(), showDetails);
-    if (!*control.caption) continue;
+    if (!*control.caption || (control.action == MenuAction::page && !canPage)) continue;
     using A = MenuAction;
     const uint32_t color = menu == PassportMenu::choices && control.action != A::handoff ? 0x365578 :
       control.action == A::deny ? 0x873329 :
-      control.action == A::allow ? 0x216343 :
-      control.action == A::detail || control.action == A::notifications ? 0x365578 : 0x363636;
+      control.action == A::allow || control.action == A::confirmChoice ? 0x216343 :
+      control.action == A::detail || control.action == A::openOptions ||
+      control.action == A::nextChoice || control.action == A::notifications ? 0x365578 : 0x363636;
     if (control.action == A::adjust &&
         ((selectedSetting == PassportSetting::mac && Macs::list().count < 2) ||
          (selectedSetting == PassportSetting::forget && !Macs::paired()))) continue;
@@ -695,15 +696,47 @@ static lv_obj_t *cardScrollArea(lv_obj_t *parent, int rowGap) {
 
 static PassportMenu approvalMenu(const Item &it) {
   if (!it.interaction) return PassportMenu::approval;
-  if (!it.options.empty()) return PassportMenu::picker;
+  if (!it.options.empty()) return it.selection.screen();
   return hasChoices(it) ? PassportMenu::choices : PassportMenu::question;
 }
 
 static void showSelection(const Item &it) {
   const unsigned count = it.options.size(), index = it.selection.index;
-  lv_label_set_text_fmt(pickerNumber, "%u/%u", index + 1, count + unsigned(it.voiceReply));
-  lv_label_set_text(pickerLabel, it.selection.custom(count, it.voiceReply) ?
-                    customAnswerText() : it.options[index].c_str());
+  const bool custom = it.selection.custom(count, it.voiceReply);
+  lv_label_set_text_fmt(pickerNumber, uiText("Pick %u/%u", "选项 %u/%u"), index + 1, count + unsigned(it.voiceReply));
+  lv_label_set_text(pickerLabel, custom ? customAnswerText() : it.options[index].c_str());
+  lv_label_set_text(pickerHint, questionHint(ui_landscape(), custom));
+  // Every option starts at its first line, even after scrolling a longer one.
+  lv_obj_scroll_to_y(readingArea, 0, LV_ANIM_OFF);
+  readingScroll.start(millis());
+}
+
+static void buildQuestionDetails(lv_obj_t *body, const Item &it) {
+  auto *row = horizontalRow(body);
+  pickerNumber = metaLabel(row, "", lv_color_hex(0x79D6AE));
+  lv_obj_set_style_text_font(pickerNumber, &passportHintFont, 0);
+  lv_obj_set_width(pickerNumber, LV_SIZE_CONTENT);
+  approvalCountLabel = metaLabel(row, "", lv_color_hex(0xC5C5C5));
+  lv_obj_set_style_text_font(approvalCountLabel, &passportHintFont, 0);
+  lv_obj_set_width(approvalCountLabel, 0);
+  lv_obj_set_flex_grow(approvalCountLabel, 1);
+  lv_obj_set_style_text_align(approvalCountLabel, LV_TEXT_ALIGN_RIGHT, 0);
+  updateApprovalCount();
+
+  // Keep a one-line reminder of the question above the full, wrapping answer.
+  auto *prompt = metaLabel(body, it.reason.length() ? it.reason : it.title, lv_color_hex(0xFFD369));
+  lv_obj_set_style_text_font(prompt, &passportHintFont, 0);
+  lv_obj_set_height(prompt, passportHintFont.line_height);
+  lv_label_set_long_mode(prompt, LV_LABEL_LONG_DOT);
+  readingArea = cardScrollArea(body, 0);
+  lv_obj_set_style_bg_color(readingArea, lv_color_hex(0x102D26), 0);
+  lv_obj_set_style_bg_opa(readingArea, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(readingArea, 6, 0);
+  lv_obj_set_style_pad_all(readingArea, compactScreen ? 6 : 10, 0);
+  pickerLabel = label(readingArea, "", lv_color_white());
+  pickerHint = hintLabel(body, "");
+  showSelection(it);
+  menuCues(PassportMenu::picker);
 }
 
 static void buildApproval() {
@@ -711,30 +744,24 @@ static void buildApproval() {
   Serial.printf("{\"t\":\"log\",\"msg\":\"render approval %s\"}\n", it.id.c_str());
   lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
   auto *body = cardBody();
+  const auto menu = approvalMenu(it);
+  if (menu == PassportMenu::picker) {
+    buildQuestionDetails(body, it);
+    return;
+  }
   approvalCountLabel = timedMetadata(body, "", it.receivedTime, lv_color_hex(0xC5C5C5));
   updateApprovalCount();
-
-  if (!it.options.empty()) {
-    auto *row = horizontalRow(body);
-    pickerNumber = metaLabel(row, "", lv_color_hex(0x79D6AE));
-    lv_obj_set_width(pickerNumber, LV_SIZE_CONTENT);
-    lv_obj_set_style_text_font(pickerNumber, &lv_font_montserrat_16, 0);
-    pickerLabel = metaLabel(row, "", lv_color_hex(0x79D6AE));
-    lv_obj_set_width(pickerLabel, 0);
-    lv_obj_set_flex_grow(pickerLabel, 1);
-    scrollLabel(pickerLabel);
-    showSelection(it);
-  }
   auto *summary = cardScrollArea(body, compactScreen ? 6 : 16);
   readingArea = summary;
-
   label(summary, it.reason.length() ? it.reason : it.title, lv_color_hex(0xFFD369));
-  for (size_t i = 0; i < it.options.size(); ++i)
-    label(summary, String(unsigned(i + 1)) + ". " + it.options[i],
-          lv_color_hex(i == it.selection.index ? 0x79D6AE : 0xFFFFFF));
-  if (!it.options.empty() && it.voiceReply)
-    label(summary, String(unsigned(it.options.size() + 1)) + ". " + customAnswerText(),
-          lv_color_hex(it.selection.index == it.options.size() ? 0x79D6AE : 0xFFFFFF));
+  if (menu == PassportMenu::questionPreview) {
+    if (it.conversation.length()) metaLabel(summary, it.conversation, lv_color_hex(0xD2D2D2));
+    cardMetadata(summary, it);
+    pickerHint = hintLabel(body, uiText("Middle for options", "中键进详情作答"));
+    lv_obj_update_layout(summary);
+    menuCues(menu, lv_obj_get_scroll_bottom(summary) > 0);
+    return;
+  }
   if (it.interaction && hasChoices(it)) {
     const String first = "1. " + it.leftChoice;
     const String second = "2. " + it.rightChoice;
@@ -743,10 +770,9 @@ static void buildApproval() {
     }
   }
   if (it.conversation.length()) label(summary, it.conversation, lv_color_white());
-  if (it.options.empty()) cardMetadata(body, it);
-  else cardMetadata(summary, it);
+  cardMetadata(body, it);
 
-  menuCues(approvalMenu(it));
+  menuCues(menu);
   lv_obj_update_layout(summary);
   if (lv_obj_get_scroll_bottom(summary) > 0)
     hintLabel(body, scrollHold(ui_landscape()).caption);
@@ -1105,7 +1131,7 @@ static void rebuild(bool force = false) {
     return;
   }
   approvalCountLabel = approvalMiddleCue = nullptr;
-  pickerNumber = pickerLabel = nullptr;
+  pickerNumber = pickerLabel = pickerHint = nullptr;
 #ifdef AGENTREMINDER_PASSPORT
   pickerInput.reset();
 #endif
@@ -1468,7 +1494,7 @@ static void pollKeys(uint32_t now) {
   const bool talk = talkControl() && (!streamActive || !talkReleased);
 #ifdef AGENTREMINDER_PASSPORT
   const int mv = lcd.readKeyMillivolts();
-  const auto event = pickerLabel ? pickerInput.take(controls, mv, now) : controls.poll(mv, now, talk, approval);
+  const auto event = pickerHint ? pickerInput.take(controls, mv, now) : controls.poll(mv, now, talk, approval);
 #else
   const auto event = controls.poll(digitalRead(BUTTON_DENY_PIN) == LOW, lcd.pollPowerKey(),
                                     digitalRead(BUTTON_ALLOW_PIN) == LOW, now, talk, approval);
@@ -1516,16 +1542,20 @@ static void pollKeys(uint32_t now) {
     case MenuAction::back: openScreen(PassportMenu::home); break;
     case MenuAction::cycle: browseCard(nextCard(selectedNote, notes.size())); break;
     case MenuAction::detail: markRead(); toggleDetail(); break;
+    case MenuAction::page:
+      scrollReading(-std::max<int>(54, lv_obj_get_height(readingArea) - 32), now, true);
+      break;
+    case MenuAction::openOptions:
+    case MenuAction::closeOptions:
+      approvals.front().selection.inDetails = menu == PassportMenu::questionPreview;
+      displayedApprovalId = "";
+      dirty = true;
+      break;
     case MenuAction::nextChoice: {
       Item &question = approvals.front();
-      // Keep the existing controls armed and the question at its reading position.
-      // The first child is the prompt, followed by the numbered options.
-      const unsigned previous = question.selection.index;
+      // Keep the controls armed during redraws, including long, scrolling answers.
       question.selection.next(question.options.size(), question.voiceReply);
       showSelection(question);
-      lv_obj_set_style_text_color(lv_obj_get_child(readingArea, previous + 1), lv_color_white(), 0);
-      lv_obj_set_style_text_color(lv_obj_get_child(readingArea, question.selection.index + 1), lv_color_hex(0x79D6AE), 0);
-      readingScroll.manual(now);
       break;
     }
     case MenuAction::confirmChoice: {

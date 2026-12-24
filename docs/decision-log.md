@@ -911,3 +911,12 @@ asynchronous question uses the original writer and a turn/steer precondition
 for its exact turn. Voice uses the same route with an audio input and the
 question identity. Never start, resume or fork a thread to deliver a question
 answer. On cancellation or a changed turn, leave the conversation on the Mac.
+
+## 2026-12-24 — Separate question preview from answer confirmation
+
+Opening a live question must never submit the first option. Keep the preview
+and current selection on the pending card, independent of notification history
+settings. Show one numbered answer at a time with fixed key hints. Back returns
+to the question without handing it off or losing the selection. Only a separate
+confirmation in Details can submit an index or open voice input. Ordinary
+approvals and legacy two-button questions keep their existing actions.

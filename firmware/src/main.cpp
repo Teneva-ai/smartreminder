@@ -272,7 +272,7 @@ void sendDecision(const Item &it, const char *decision) {
   JsonDocument d;
   d["t"] = "decision"; d["id"] = it.id; d["decision"] = decision;
   if (!strcmp(decision, "choice")) {
-    if (it.selection.index >= it.options.size()) return;
+    if (!it.selection.inDetails || it.selection.index >= it.options.size()) return;
     d["index"] = it.selection.index;
   }
   if (it.setup == SetupAction::pair) {

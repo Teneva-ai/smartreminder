@@ -41,10 +41,11 @@ On both devices, top, middle and bottom correspond to left, middle and right in 
 | Details | Back | Reply or explanation | Page |
 | Settings | Back | Adjust, Sync or Retry when available | Next |
 | Approval | Deny | Allow | To Mac, hold to scroll |
-| Question | To Mac | Confirm | Next, hold to scroll |
+| Question preview | To Mac | Details | Page through long questions |
+| Question details | Back to question | Confirm or open voice reply | Next, hold to scroll |
 | Card labeled First and Second | First | Second | To Mac |
 
-When a question shows Confirm, press right to cycle through answers, middle to confirm or left to return to the Mac. For questions asked while Codex keeps working, enable voice replies and select Write your own reply. Press middle, hold right to speak and release to send to the original conversation. A pending approval stays in front. For older firmware or read-only prompts, answer in the original conversation.
+Read the question, then press the middle button (Details) to see the options without submitting. Details shows one numbered option at a time. Press right (bottom in portrait) to cycle and middle to confirm. Press left to reread the question, then left again to answer on the Mac. For questions asked while Codex keeps working, enable voice replies and select Write your own reply. Press middle, hold right to speak and release to send to the original conversation. A pending approval stays in front. For older firmware or read-only prompts, answer in the original conversation.
 
 **Check the request before approving.** A blue outline shows which action you pressed. Release the middle button promptly on the same card to approve. A long press or a card change cancels the press. **To Mac** leaves the decision with the original agent. On Waveshare, briefly tap and release inside **Allow**. Sliding off the button or combining touch and a key cancels the tap.
 

@@ -80,7 +80,7 @@ Details. Left returns, middle opens Reply and right (Page) turns the page. In Se
 
 Approvals. Left denies, middle approves and right returns to the Mac. For a card marked First and Second, left selects the first option and middle the second. Follow the labels on screen.
 
-When a question shows Confirm, press right to cycle through answers, middle to confirm or left to return to the Mac. For questions asked while Codex keeps working, enable voice replies and select Write your own reply. Press middle, hold right to speak and release to send to the original conversation. A pending approval stays in front. For older firmware or read-only prompts, answer in the original conversation.
+Read the question, then press the middle button (Details) to see the options without submitting. Details shows one numbered option at a time. Press right (bottom in portrait) to cycle and middle to confirm. Press left to reread the question, then left again to answer on the Mac. For questions asked while Codex keeps working, enable voice replies and select Write your own reply. Press middle, hold right to speak and release to send to the original conversation. A pending approval stays in front. For older firmware or read-only prompts, answer in the original conversation.
 
 ## 06 · Codex voice replies and recording problems
 

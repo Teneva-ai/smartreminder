@@ -2,11 +2,13 @@
 
 ## Unreleased · Codex Desktop questions
 
-The bridge reports when the desktop app needs a restart. Both boards use Right to select and Middle to confirm a live single-choice question. Asynchronous questions can take a voice reply on the original turn. Older boards retain their two-choice controls for synchronous requests.
+The bridge reports when the desktop app needs a restart. On both boards, Middle opens Details for live single-choice questions. Right cycles through options and Middle confirms. Back restores the question without submitting. Asynchronous questions can take a voice reply on the original turn. Older boards retain their two-choice controls for synchronous requests.
 
 Local verification covered both hardware builds, button and font checks, the bilingual menu and 192 host tests. A running pre-update desktop bridge missed two questions. A temporary forwarder for the current conversation restored both alerts. The new local service and Passport test application 0.3.61 were installed. A test approval and a four-option question coexisted, with two audible cues reported over USB. A physical selection of the second answer reached a local test App Server with the expected question, thread and turn IDs. This first test used an isolated App Server.
 
 The follow-up builds keep the option number fixed and update the selection without rebuilding the card or disarming the controls. Passport also samples the buttons during display flushes. All 17 native C++ checks passed, including two quick presses during a redraw, a held scroll and cancellation on card replacement. Application-only test builds for Passport 0.3.62 and Waveshare 0.3.46 verified and reconnected over USB and Bluetooth with their original pairings. Both advertise the picker. The first long-option test timed out. After ChatGPT restarted with the updated bridge, a live four-option question reached Passport. The user confirmed that pressing Right during scrolling and then Middle selected the second answer. The original Codex turn received that answer, the bridge reported success and both the daemon and menu queues cleared. The live check covered Passport button input only. The release bundles remain unchanged.
+
+The preview and Details flow compiled for Passport 0.3.63 and Waveshare 0.3.47 as local test builds. All 17 native test programs passed. Simulated Passport key and Waveshare touch input required a second deliberate tap to confirm. Both font checks and the bilingual package check passed. The earlier physical test covered the previous interface. The new screens still need physical verification.
 
 ## Unreleased · Voice reply controls
 
