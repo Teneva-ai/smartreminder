@@ -12,6 +12,29 @@ static void arm(PassportKeys &keys, uint32_t now) {
 }
 
 int main() {
+  // Two consecutive short taps, including one entirely during a long scroll frame.
+  PassportKeys picker;
+  PickerInput input;
+  arm(picker, 0);
+  for (uint32_t t = 160; t < 510; t += 10) {
+    const bool down = (t < 240) || (t >= 330 && t < 410);
+    input.sample(picker, down ? 595 : 2500, t);
+    if (t == 310 || t == 490) {
+      const auto result = input.take(picker, 2500, t);
+      assert(result.key == PassportKey::bottom && !result.held);
+    }
+  }
+  assert(input.take(picker, 2500, 520).key == PassportKey::released);
+  for (uint32_t t = 550; t <= 750; t += 10) input.sample(picker, t < 660 ? 300 : 2500, t);
+  input.reset();
+  picker.reset();
+  assert(input.take(picker, 2500, 760).key == PassportKey::released);
+  arm(picker, 800);
+  for (uint32_t t = 950; t <= 1550; t += 10) input.sample(picker, 595, t);
+  assert(input.take(picker, 595, 1560).held);
+  assert(input.take(picker, 2500, 1570).key == PassportKey::released);
+  assert(input.take(picker, 2500, 1660).key == PassportKey::released);
+
   PassportKeys keys;
   quiet(keys, 300, 0);
   quiet(keys, 300, 1000);

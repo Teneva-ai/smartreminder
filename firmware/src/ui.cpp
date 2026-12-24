@@ -46,6 +46,7 @@ static WaveInput controls;
 static constexpr int passportCueGap = 8;
 #ifdef AGENTREMINDER_PASSPORT
 static PassportKeys controls;
+static PickerInput pickerInput;
 #endif
 static PassportMenu passportScreen = PassportMenu::home;
 static String pendingNoteId;
@@ -73,6 +74,7 @@ static std::vector<String> dismissedNotes;
 static lv_obj_t *content;
 static lv_obj_t *approvalCountLabel;
 static lv_obj_t *approvalMiddleCue;
+static lv_obj_t *pickerNumber, *pickerLabel;
 static bool middleHighlighted;
 static String displayedApprovalId;
 static bool dirty = true;
@@ -118,6 +120,11 @@ static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
 #endif
   lcd.draw(area.x1, area.y1, lv_area_get_width(&area), lv_area_get_height(&area),
            reinterpret_cast<uint16_t *>(px));
+#ifdef AGENTREMINDER_PASSPORT
+  // A scrolling frame has many strips. A tap can fit between two ui_loop calls.
+  const uint32_t now = millis();
+  if (pickerLabel && pickerInput.due(now)) pickerInput.sample(controls, lcd.readKeyMillivolts(), now);
+#endif
   lv_display_flush_ready(d);
 }
 
@@ -692,6 +699,13 @@ static PassportMenu approvalMenu(const Item &it) {
   return hasChoices(it) ? PassportMenu::choices : PassportMenu::question;
 }
 
+static void showSelection(const Item &it) {
+  const unsigned count = it.options.size(), index = it.selection.index;
+  lv_label_set_text_fmt(pickerNumber, "%u/%u", index + 1, count + unsigned(it.voiceReply));
+  lv_label_set_text(pickerLabel, it.selection.custom(count, it.voiceReply) ?
+                    customAnswerText() : it.options[index].c_str());
+}
+
 static void buildApproval() {
   const Item &it = approvals.front();
   Serial.printf("{\"t\":\"log\",\"msg\":\"render approval %s\"}\n", it.id.c_str());
@@ -701,12 +715,15 @@ static void buildApproval() {
   updateApprovalCount();
 
   if (!it.options.empty()) {
-    const auto count = it.options.size();
-    const unsigned index = it.selection.index;
-    const String option = it.selection.custom(count, it.voiceReply) ? String(customAnswerText()) : it.options[index];
-    const String number = String(index + 1) + "/" + String(unsigned(count + it.voiceReply)) + "  ";
-    auto *selected = metaLabel(body, number + option, lv_color_hex(0x79D6AE));
-    scrollLabel(selected);
+    auto *row = horizontalRow(body);
+    pickerNumber = metaLabel(row, "", lv_color_hex(0x79D6AE));
+    lv_obj_set_width(pickerNumber, LV_SIZE_CONTENT);
+    lv_obj_set_style_text_font(pickerNumber, &lv_font_montserrat_16, 0);
+    pickerLabel = metaLabel(row, "", lv_color_hex(0x79D6AE));
+    lv_obj_set_width(pickerLabel, 0);
+    lv_obj_set_flex_grow(pickerLabel, 1);
+    scrollLabel(pickerLabel);
+    showSelection(it);
   }
   auto *summary = cardScrollArea(body, compactScreen ? 6 : 16);
   readingArea = summary;
@@ -1088,6 +1105,10 @@ static void rebuild(bool force = false) {
     return;
   }
   approvalCountLabel = approvalMiddleCue = nullptr;
+  pickerNumber = pickerLabel = nullptr;
+#ifdef AGENTREMINDER_PASSPORT
+  pickerInput.reset();
+#endif
   middleHighlighted = false;
   readingArea = nullptr;
   if (!streamActive || replyMode != ReplyMode::recording) controls.reset();
@@ -1446,7 +1467,8 @@ static void pollKeys(uint32_t now) {
   if (approval && displayedApprovalId != approvals.front().id) { controls.reset(); return; }
   const bool talk = talkControl() && (!streamActive || !talkReleased);
 #ifdef AGENTREMINDER_PASSPORT
-  const auto event = controls.poll(lcd.readKeyMillivolts(), now, talk, approval);
+  const int mv = lcd.readKeyMillivolts();
+  const auto event = pickerLabel ? pickerInput.take(controls, mv, now) : controls.poll(mv, now, talk, approval);
 #else
   const auto event = controls.poll(digitalRead(BUTTON_DENY_PIN) == LOW, lcd.pollPowerKey(),
                                     digitalRead(BUTTON_ALLOW_PIN) == LOW, now, talk, approval);
@@ -1496,9 +1518,14 @@ static void pollKeys(uint32_t now) {
     case MenuAction::detail: markRead(); toggleDetail(); break;
     case MenuAction::nextChoice: {
       Item &question = approvals.front();
+      // Keep the existing controls armed and the question at its reading position.
+      // The first child is the prompt, followed by the numbered options.
+      const unsigned previous = question.selection.index;
       question.selection.next(question.options.size(), question.voiceReply);
-      displayedApprovalId = "";
-      dirty = true;
+      showSelection(question);
+      lv_obj_set_style_text_color(lv_obj_get_child(readingArea, previous + 1), lv_color_white(), 0);
+      lv_obj_set_style_text_color(lv_obj_get_child(readingArea, question.selection.index + 1), lv_color_hex(0x79D6AE), 0);
+      readingScroll.manual(now);
       break;
     }
     case MenuAction::confirmChoice: {
