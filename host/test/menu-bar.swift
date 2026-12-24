@@ -872,7 +872,11 @@ extension MenuBar {
         precondition(dual.0.informativeText.contains(label("多台 USB", "Multiple USB")))
         precondition(dual.0.informativeText.contains(FirmwareBoard.waveshare.version))
         precondition(dual.0.informativeText.contains(FirmwareBoard.passport.version))
-        precondition(dual.0.informativeText.contains(label("手动滑动", "Swiping")))
+        for model in FirmwareBoard.allCases {
+            guard let changes = notes.text(for: model, version: model.version, english: installation.language == "en")
+            else { fatalError("Missing board-specific upgrade notes") }
+            precondition(dual.0.informativeText.contains(changes))
+        }
         precondition(dual.1.isEmpty)
         precondition(inbox!.boards!.allSatisfy { !canFlash($0, model: $0.model!) })
         try render([wiredPassport, wave], usb: [passportUSB.merging(["fw": "0.3.33"]) { _, next in next }] + waveUSB("0.3.35"))
