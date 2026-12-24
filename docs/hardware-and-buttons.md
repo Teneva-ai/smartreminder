@@ -108,4 +108,6 @@ Enterprise setup reuses the current Mac’s authenticated PEAP/MSCHAPv2 session 
 3. To cancel before recording, press left. To record, hold right (bottom in portrait). Speak after **Recording** appears and watch the green level meter. **Release to send**. Capture stops at 30 seconds, so release promptly when full. On Waveshare, hold the on-screen control and release in place to send or slide off to cancel.
 4. The board streams audio to the paired Mac’s memory. Releasing submits a read-only turn at the end of the original conversation. The audio can remain in its history. Read cards and earlier cards among the last ten can still be eligible. If Codex is busy or delivery is interrupted, [check the original conversation](troubleshooting.md#voice-replies) before retrying.
 
+In the development firmware, **Sent to original chat** appears in Details for three seconds. You can use Back, Reply and Page immediately. If a new card is waiting, it can appear right away.
+
 Older builds may present **Record** and **Stop** for clips up to six seconds. Press middle to send or choose **Cancel** at confirmation. [Recording and conversation history](passport-voice.md)

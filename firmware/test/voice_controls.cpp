@@ -1,5 +1,6 @@
 #include <initializer_list>
 #include "../src/voice_controls.h"
+#include "../src/wave_input.h"
 #include <cassert>
 #include <cstring>
 
@@ -34,6 +35,35 @@ int main() {
   check(M::result, K::bottom, A::none, "");
   for (auto key : {K::top, K::middle, K::bottom})
     check(M::uploading, key, A::none, "");
+  // The sent hint is still visible when the first deliberate tap arrives.
+  const auto sent = voiceReceiptMode(true, true);
+  assert(sent == M::idle);
+  assert(voiceReceiptMode(false, true) == M::result);
+  assert(voiceReceiptMode(true, false) == M::result);
+  assert(voiceReceiptMode(false, false) == M::result);
+  assert(voiceControl(sent, K::middle, false).action == A::explain);
+  for (auto key : {K::top, K::middle, K::bottom}) {
+    const auto expected = key == K::top ? A::back : key == K::middle ? A::enter : A::page;
+    PassportKeys passport;
+    passport.reset();
+    assert(passport.poll(595, 0).key == K::released);
+    assert(passport.poll(2500, 10).key == K::released);
+    assert(passport.poll(2500, 130).key == K::released);
+    int mv = key == K::top ? 0 : key == K::middle ? 300 : 595;
+    passport.poll(mv, 150);
+    passport.poll(mv, 200);
+    passport.poll(2500, 240);
+    const auto tap = passport.poll(2500, 360);
+    assert(!tap.held && tap.talk == TalkGesture::none);
+    assert(voiceControl(sent, tap.key, true).action == expected);
+    WaveInput wave;
+    wave.reset();
+    wave.poll(false, 0, false, 0, false);
+    wave.touch(WaveInput::center(key), 50, 150);
+    wave.releaseTouch(220);
+    const auto touch = wave.poll(false, 0, false, 220, false);
+    assert(voiceControl(sent, touch.key, true).action == expected);
+  }
   uiEnglish() = true;
   check(M::idle, K::middle, A::enter, "Reply");
   check(M::prepare, K::top, A::cancel, "Cancel");

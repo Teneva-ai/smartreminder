@@ -779,6 +779,7 @@ static void uploadPart() {
   const unsigned size = std::min(1024U, voiceLength() - offset);
   const bool final = offset + size == voiceLength();
   replyUntil = millis() + (final ? 80000 : 10000);
+  finalSent = final;
   sendVoice(replyLink, replyId, replySeq, voiceData() + offset, size, final);
 }
 
@@ -807,14 +808,21 @@ void ui_voice_result(uint8_t ch, const String &id, unsigned seq, const String &s
     if (!partPending) return;
     partPending = false;
     if (status == "next" && !finalSent) { ++replySeq; return; }
-    const bool unexpected = status == "next" || (status == "sent" && !finalSent);
-    setReply(ReplyMode::result, unexpected ? uiText("Check on Mac", "请在电脑核对") : voiceMessage(status), status == "sent" ? 3000 : 5000);
-    return;
+  } else {
+    if (replyMode != ReplyMode::uploading) return;
+    if (status == "next" && !finalSent) { ++replySeq; uploadPart(); return; }
   }
-  if (replyMode != ReplyMode::uploading) return;
-  if (status == "next") { ++replySeq; uploadPart(); return; }
-  if (status == "sent" && canReply() && !notes[selectedNote].voiceSessions) notes[selectedNote].voiceReply = false;
-  setReply(ReplyMode::result, voiceMessage(status), status == "sent" ? 3000 : 5000);
+  const auto mode = voiceReceiptMode(finalSent, status == "sent");
+  if (mode == ReplyMode::idle) {
+    if (canReply() && !notes[selectedNote].voiceSessions) notes[selectedNote].voiceReply = false;
+    wake();
+    // Release the audio transport now. Render the receipt on the original detail
+    // page without a second screen transition or a second key reset on expiry.
+    setReply(mode, voiceMessage(status), 3000);
+  } else {
+    const bool unexpected = status == "next" || status == "sent";
+    setReply(mode, voiceMessage(unexpected ? String("unknown") : status), 5000);
+  }
 }
 
 static void confirmReply(bool send) {
@@ -1293,12 +1301,12 @@ static void adjustSetting(uint32_t now) {
   dirty = true;
 }
 
-static void showDetailHint(const char *text, uint32_t now) {
+static void showDetailHint(const char *text, uint32_t now, uint32_t duration = 3500) {
   if (!detailHint) return;
   lv_obj_remove_flag(detailHint, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text(detailHint, text);
   lv_obj_set_style_text_color(detailHint, lv_color_hex(0xFFD369), 0);
-  detailHintUntil = now + 3500;
+  detailHintUntil = now + duration;
 }
 
 static void markRead() {
@@ -1483,6 +1491,11 @@ void ui_loop() {
     }
   }
   if (dirty) rebuild();
+  if (replyMode == ReplyMode::idle && replyText.length()) {
+    if (approvals.empty() && inDetail() && detailId == replyId && int32_t(replyUntil - now) > 0)
+      showDetailHint(replyText.c_str(), now, replyUntil - now);
+    replyText = "";
+  }
   if (dimAt && int32_t(now - dimAt) >= 0 && approvals.empty() &&
       replyMode != ReplyMode::uploading && replyMode != ReplyMode::recording) {
     if (replyMode == ReplyMode::idle && !atHome()) openScreen(PassportMenu::home);

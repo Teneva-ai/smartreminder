@@ -70,6 +70,8 @@ int main(void) {
         assert(measure(&PACKED_FONT, U"按住下键说话") <= 178);
         assert(measure(&hint, U"录音中断，已取消") <= 162);
         assert(measure(&hint, U"跨电脑回复未开启") <= 162);
+        assert(measure(&hint, U"已发到原会话") <= 178);
+        assert(measure(&hint, U"Sent to original chat") <= 178);
         assert(measure(&hint, U"会话忙，请稍后") <= 162);
         assert(measure(&hint, U"长按右键滚动") == 108);
     }
