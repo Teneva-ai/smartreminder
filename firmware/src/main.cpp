@@ -271,6 +271,10 @@ void sendDecision(const Item &it, const char *decision) {
   }
   JsonDocument d;
   d["t"] = "decision"; d["id"] = it.id; d["decision"] = decision;
+  if (!strcmp(decision, "choice")) {
+    if (it.selection.index >= it.options.size()) return;
+    d["index"] = it.selection.index;
+  }
   if (it.setup == SetupAction::pair) {
     if (!pairingId.length() || it.id != pairingId || it.channels != CH_USB) return;
     if (allow) {
@@ -400,6 +404,7 @@ static void handle(const String &line, uint8_t ch) {
     r["link"] = ch == CH_USB ? "usb" : ch == CH_BLE ? "ble" : "wifi";
     r["ble"] = 1; r["ble_paired"] = Macs::paired();
     r["interaction"] = true;
+    r["questionPicker"] = 1;
     r["notificationDismissals"] = true;
     r["font_ok"] = ui_font_ok();
     r["sound"] = notification_sound_enabled();
@@ -472,6 +477,19 @@ static void handle(const String &line, uint8_t ch) {
     if (it.interaction) {
       it.leftChoice = m["choices"][0] | "";
       it.rightChoice = m["choices"][1] | "";
+      const auto options = m["questionOptions"].as<JsonArrayConst>();
+      if (!strcmp(t, "approval") && it.agent == "codex" && it.id.length() == 36 &&
+          (historyLinks & ch) && options.size() >= 2 && options.size() <= 16) {
+        for (JsonVariantConst option : options) {
+          const char *value = option | "";
+          if (!*value) { it.options.clear(); break; }
+          it.options.emplace_back(value);
+        }
+        if (!it.options.empty()) it.leftChoice = it.rightChoice = "";
+        it.voiceSessions = sessionLinks & ch;
+        it.voiceStream = it.voiceSessions && (m["voiceStream"] | 0U) == 1;
+        it.voiceReply = it.voiceStream && it.voiceReply;
+      }
     }
     it.timeoutMs = constrain(m["timeout"] | static_cast<int>(DEFAULT_APPROVAL_SECONDS), 1, 3600) * 1000UL;
     if (pairing) {

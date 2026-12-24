@@ -501,3 +501,48 @@ test(model + ' live speech remains local until release, clears on abort, rejects
   assert.equal(calls.length, 2);
   assert.throws(() => wav(Buffer.alloc(32000), 'ima4'), /silent/);
 });
+
+test('both paired models answer a live question once, independently of an approval', async t => {
+  for (const mode of ['voice', 'option', 'disabled', 'legacy']) {
+    const { hub, sent, link, calls } = setup(t);
+    hub.cfg.codexVoiceReplies = mode !== 'disabled';
+    const features = { interaction: true, notificationHistory: 10, notificationHistoryById: true,
+      voiceSessions: 1, voiceStream: 1, questionPicker: 1 };
+    Object.assign(link.info, features);
+    const id = 'FFEEDDCCBBAA';
+    hub.cfg.pairedDevices.push({ id, key: '2'.repeat(64) });
+    const copies = [];
+    const wave = new Link('ble', id, line => copies.push(JSON.parse(line)), () => {}, hub);
+    wave.pairedDeviceId = id;
+    hub.add(wave);
+    hub.onMessage(wave, { t: 'hello', app: 'agentreminder', id, board: 'waveshare-amoled-2.16', ...features });
+    if (mode === 'legacy') delete wave.info.questionPicker;
+    t.after(() => wave.close());
+    const approval = hub.requestApproval({ agent: 'codex', title: 'approve' }, 2000);
+    const q = { options: ['A', 'B', 'C', 'D'], voice: true, title: 'Choose' };
+    const card = hub.requestApproval({ agent: 'codex', interaction: true, sessionId: randomUUID(),
+      reason: 'Choose\n1. A\n2. B\n3. C\n4. D' }, 2000, null, null, null, q);
+    assert.deepEqual(sent.at(-1).questionOptions, q.options);
+    assert.equal(!!sent.at(-1).voiceReply, mode !== 'disabled');
+    assert.equal(!!copies.at(-1).questionOptions, mode !== 'legacy');
+    const select = (device, index) => hub.onMessage(device, { t: 'decision', id: card.id, decision: 'choice', index });
+    select(link, 4);
+    select(link, -1);
+    if (mode === 'legacy') select(wave, 0);
+    assert(hub.pending.has(card.id));
+    if (mode === 'voice') {
+      for (let seq = 0; seq < 2; ++seq) hub.onMessage(wave, { t: 'voice', id: card.id, seq,
+        attempt: 'a'.repeat(32), codec: 'ima4', data: Buffer.alloc(1024, 50).toString('base64'), final: seq === 1 });
+      assert.match((await card.promise).audio, /^UklGR/);
+    } else {
+      select(link, 3);
+      select(wave, 1);
+      assert.deepEqual(await card.promise, { index: 3 });
+    }
+    assert.equal(sent.at(-1).t, 'resolved');
+    assert.equal(copies.at(-1).t, 'resolved');
+    assert(hub.pending.has(approval.id));
+    assert.deepEqual(calls, []);
+    hub.cancel(approval.id, 'end');
+  }
+});

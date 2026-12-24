@@ -78,9 +78,9 @@ Notifications. Left returns, middle opens details and right advances. Opening de
 
 Details. Left returns, middle opens Reply and right (Page) turns the page. In Settings, left returns, middle adjusts and right selects the next item. Set volume, font (Passport defaults to 24 px with 21 available, Waveshare to 35 px with 40 available), orientation (Layout), Show Details (Details), Scroll speed and screen timeout (Sleep) (15, 30 or 60 seconds). Turning off details hides replies. Choose Language with Next, then press Adjust to switch immediately. Each board saves its own choice. Paired boards keep Chinese on the first upgrade. New boards start in English. The Mac setting is independent. Messages retain their original text.
 
-Approvals. Left denies, middle approves and right returns to the Mac. For a two-choice question, left selects the first option and middle the second. Follow the labels on screen.
+Approvals. Left denies, middle approves and right returns to the Mac. For a card marked First and Second, left selects the first option and middle the second. Follow the labels on screen.
 
-When Codex keeps working while it asks a question, the bell and device show an “Answer in Codex” notification. Reply in the original conversation. If an approval is pending, the device keeps it on screen and shows the notification afterward.
+When a question shows Confirm, press right to cycle through answers, middle to confirm or left to return to the Mac. For questions asked while Codex keeps working, enable voice replies and select Write your own reply. Press middle, hold right to speak and release to send to the original conversation. A pending approval stays in front. For older firmware or read-only prompts, answer in the original conversation.
 
 ## 06 · Codex voice replies and recording problems
 

@@ -688,6 +688,7 @@ static lv_obj_t *cardScrollArea(lv_obj_t *parent, int rowGap) {
 
 static PassportMenu approvalMenu(const Item &it) {
   if (!it.interaction) return PassportMenu::approval;
+  if (!it.options.empty()) return PassportMenu::picker;
   return hasChoices(it) ? PassportMenu::choices : PassportMenu::question;
 }
 
@@ -699,10 +700,24 @@ static void buildApproval() {
   approvalCountLabel = timedMetadata(body, "", it.receivedTime, lv_color_hex(0xC5C5C5));
   updateApprovalCount();
 
+  if (!it.options.empty()) {
+    const auto count = it.options.size();
+    const unsigned index = it.selection.index;
+    const String option = it.selection.custom(count, it.voiceReply) ? String(customAnswerText()) : it.options[index];
+    const String number = String(index + 1) + "/" + String(unsigned(count + it.voiceReply)) + "  ";
+    auto *selected = metaLabel(body, number + option, lv_color_hex(0x79D6AE));
+    scrollLabel(selected);
+  }
   auto *summary = cardScrollArea(body, compactScreen ? 6 : 16);
   readingArea = summary;
 
   label(summary, it.reason.length() ? it.reason : it.title, lv_color_hex(0xFFD369));
+  for (size_t i = 0; i < it.options.size(); ++i)
+    label(summary, String(unsigned(i + 1)) + ". " + it.options[i],
+          lv_color_hex(i == it.selection.index ? 0x79D6AE : 0xFFFFFF));
+  if (!it.options.empty() && it.voiceReply)
+    label(summary, String(unsigned(it.options.size() + 1)) + ". " + customAnswerText(),
+          lv_color_hex(it.selection.index == it.options.size() ? 0x79D6AE : 0xFFFFFF));
   if (it.interaction && hasChoices(it)) {
     const String first = "1. " + it.leftChoice;
     const String second = "2. " + it.rightChoice;
@@ -711,7 +726,8 @@ static void buildApproval() {
     }
   }
   if (it.conversation.length()) label(summary, it.conversation, lv_color_white());
-  cardMetadata(body, it);
+  if (it.options.empty()) cardMetadata(body, it);
+  else cardMetadata(summary, it);
 
   menuCues(approvalMenu(it));
   lv_obj_update_layout(summary);
@@ -729,13 +745,25 @@ static uint32_t partDeadline;
 static lv_obj_t *voiceClock, *voiceHeading;
 static unsigned shownSeconds;
 
+// Never look up a question by the underlying notification selection.
+static const Item *replyTarget() {
+  if (!approvals.empty()) {
+    const auto &item = approvals.front();
+    return !item.options.empty() && item.selection.custom(item.options.size(), item.voiceReply) &&
+      item.id == replyId ? &item : nullptr;
+  }
+  return inDetail() && selectedNote < notes.size() && notes[selectedNote].id == detailId
+    ? &notes[selectedNote] : nullptr;
+}
+
 static bool talkControl() {
-  return streamActive || (replyMode == ReplyMode::prepare && selectedNote < notes.size() && notes[selectedNote].voiceStream);
+  const Item *target = replyTarget();
+  return streamActive || (replyMode == ReplyMode::prepare && target && target->voiceStream);
 }
 
 static bool canReply() {
-  return approvals.empty() && inDetail() && selectedNote < notes.size() &&
-         notes[selectedNote].id == detailId && notes[selectedNote].voiceReply;
+  const Item *target = replyTarget();
+  return target && target->voiceReply;
 }
 
 static void setReply(ReplyMode mode, String text = "", uint32_t duration = 20000) {
@@ -744,6 +772,7 @@ static void setReply(ReplyMode mode, String text = "", uint32_t duration = 20000
     streamActive = false;
     controls.reset();
   }
+  if (!approvals.empty()) displayedApprovalId = "";
   replyMode = mode;
   if (mode == ReplyMode::result || mode == ReplyMode::review) wake();
   if (mode == ReplyMode::review) reviewSince = millis();
@@ -760,9 +789,10 @@ static void beginReply() {
   if (!canReply() || !dimAt) return;
   if (replyMode != ReplyMode::prepare && replyMode != ReplyMode::review) return;
   if (replyMode == ReplyMode::review) voiceDiscard();
-  replyId = detailId;
-  replyLink = notes[selectedNote].channels;
-  const bool stream = notes[selectedNote].voiceStream;
+  const auto &target = *replyTarget();
+  replyId = target.id;
+  replyLink = target.channels;
+  const bool stream = target.voiceStream;
   if (!voiceStart(stream)) { setReply(ReplyMode::result, uiText("Mic unavailable", "录音不可用"), 3000); return; }
   if (stream) {
     streamActive = true;
@@ -814,7 +844,7 @@ void ui_voice_result(uint8_t ch, const String &id, unsigned seq, const String &s
   }
   const auto mode = voiceReceiptMode(finalSent, status == "sent");
   if (mode == ReplyMode::idle) {
-    if (canReply() && !notes[selectedNote].voiceSessions) notes[selectedNote].voiceReply = false;
+    if (approvals.empty() && canReply() && !notes[selectedNote].voiceSessions) notes[selectedNote].voiceReply = false;
     wake();
     // Release the audio transport now. Render the receipt on the original detail
     // page without a second screen transition or a second key reset on expiry.
@@ -883,7 +913,11 @@ static void pollReply(uint32_t now) {
     if (voiceReady()) voiceDiscard();
     return;
   }
-  if ((!canReply() && replyMode != ReplyMode::result) || !approvals.empty() || replyId != detailId) { setReply(ReplyMode::idle); return; }
+  const Item *target = replyTarget();
+  if (!target || target->id != replyId || (!target->voiceReply && replyMode != ReplyMode::result)) {
+    setReply(ReplyMode::idle);
+    return;
+  }
   if (streamActive) { pollSpeech(now); return; }
   if (replyMode == ReplyMode::recording) {
     if (inputMeter) lv_bar_set_value(inputMeter, voiceLevel(), LV_ANIM_OFF);
@@ -978,10 +1012,11 @@ static void buildDetail(const Item &note) {
   Serial.printf("{\"t\":\"log\",\"msg\":\"detail reply %u\"}\n", unsigned(canReply()));
   timedMetadata(pane, !note.voiceReply ? uiText("Read only", "只读") : uiText("Details", "详情"), note.receivedTime, lv_color_hex(0xB5B5B5));
   readingArea = cardScrollArea(pane, compactScreen ? 6 : 12);
-  label(readingArea, note.title, lv_color_hex(0xFFD369));
+  // A read-only input preview and its detail must not start with the same handoff banner.
+  if (!note.interaction || !note.reason.length()) label(readingArea, note.title, lv_color_hex(0xFFD369));
   if (note.detail.length() && note.detail != note.title) label(readingArea, note.detail, lv_color_white());
   if (note.reason.length() && note.reason != note.detail && note.reason != note.title)
-    label(readingArea, note.reason, lv_color_white());
+    label(readingArea, note.reason, lv_color_hex(note.interaction ? 0xFFD369 : 0xFFFFFF));
   if (note.conversation.length()) label(readingArea, note.conversation, lv_color_hex(0xD2D2D2));
   metaLabel(readingArea, note.agent, lv_color_hex(0xB5B5B5));
   cardMetadata(readingArea, note);
@@ -1034,7 +1069,7 @@ static void buildNotes() {
   label(card, note.title, lv_color_white());
   if (note.interaction && note.reason.length()) label(card, note.reason, lv_color_white());
   if (note.conversation.length()) label(card, note.conversation, lv_color_hex(0xD2D2D2));
-  if (note.interaction) metaLabel(card, uiText("Continue on Mac", "请在电脑上继续"), lv_color_hex(0xC5C5C5));
+  if (note.interaction && !showDetails) metaLabel(card, uiText("Continue on Mac", "请在电脑上继续"), lv_color_hex(0xC5C5C5));
   // Reserve both name rows outside the variable-height notification text.
   cardMetadata(pane, note);
 }
@@ -1082,7 +1117,8 @@ static void rebuild(bool force = false) {
   } else {
     lv_obj_remove_flag(content, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_scroll_to_y(content, 0, LV_ANIM_OFF);
-    buildApproval();
+    if (replyMode != ReplyMode::idle && replyTarget()) buildReply(approvals.front());
+    else buildApproval();
   }
   dirty = false;
 }
@@ -1362,7 +1398,7 @@ static void handleDetailKey(const PassportKeyEvent &event, uint32_t now) {
     return;
   }
   if (event.held || event.talk != TalkGesture::none) return;
-  const Item &note = notes[selectedNote];
+  const Item &note = *replyTarget();
   switch (voiceControl(replyMode, event.key, canReply()).action) {
     case VoiceAction::explain:
       showDetailHint(note.voiceOffline ? uiText("Disconnected", "连接已断开") :
@@ -1427,6 +1463,10 @@ static void pollKeys(uint32_t now) {
   wake();
   if (wasDark) { controls.reset(); return; }
 
+  if (approval && replyMode != ReplyMode::idle && replyTarget()) {
+    handleDetailKey(event, now);
+    return;
+  }
   if (approvals.empty() && inDetail()) {
     if (selectedNote < notes.size() && notes[selectedNote].id == detailId)
       handleDetailKey(event, now);
@@ -1454,6 +1494,22 @@ static void pollKeys(uint32_t now) {
     case MenuAction::back: openScreen(PassportMenu::home); break;
     case MenuAction::cycle: browseCard(nextCard(selectedNote, notes.size())); break;
     case MenuAction::detail: markRead(); toggleDetail(); break;
+    case MenuAction::nextChoice: {
+      Item &question = approvals.front();
+      question.selection.next(question.options.size(), question.voiceReply);
+      displayedApprovalId = "";
+      dirty = true;
+      break;
+    }
+    case MenuAction::confirmChoice: {
+      const Item &question = approvals.front();
+      if (question.selection.custom(question.options.size(), question.voiceReply)) {
+        replyId = question.id;
+        replyLink = question.channels;
+        setReply(ReplyMode::prepare);
+      } else decide("choice");
+      break;
+    }
     case MenuAction::deny: decide("deny"); break;
     case MenuAction::allow: decide("allow"); break;
     case MenuAction::handoff: decide("skip"); break;
@@ -1509,7 +1565,10 @@ void ui_loop() {
 
 void ui_add_approval(const Item &it, bool audible) {
   for (auto &a : approvals) if (a.id == it.id) {
-    if (a.setup == SetupAction::none && it.setup == SetupAction::none) a.channels |= it.channels;
+    if (a.setup == SetupAction::none && it.setup == SetupAction::none) {
+      if (!a.options.empty()) a.channels = it.channels; // uploads use exactly one preferred link
+      else a.channels |= it.channels;
+    }
     return;
   }
   if (passportScreen == PassportMenu::settings) openScreen(PassportMenu::home);

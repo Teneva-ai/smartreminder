@@ -1,5 +1,7 @@
 #pragma once
 #include <Arduino.h>
+#include <vector>
+#include "passport_menu.h"
 
 // Channel bitmask: which link(s) an item came from, so the decision goes back the same way.
 enum : uint8_t { CH_USB = 1, CH_WIFI = 2, CH_BLE = 4, CH_TAILNET = 8, CH_LOCAL = 16 };
@@ -10,6 +12,8 @@ enum class SetupAction : uint8_t { none, pair, hubKey, forget, legacyUsb };
 struct Item {
   SetupAction setup = SetupAction::none;
   String id, agent, sessionId, conversation, reason, detail, title, host, project, receivedTime, leftChoice, rightChoice;
+  std::vector<String> options;
+  QuestionCursor selection;
   bool voiceReply = false, voiceOffline = false, completed = false, interaction = false;
   bool unread = true, history = false, voiceSessions = false, voiceRemote = false;
   String voiceReason;

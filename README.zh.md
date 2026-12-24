@@ -59,7 +59,7 @@ repo=Teneva-ai/smartreminder
 | 编程助手 | 安装后要做什么 |
 | --- | --- |
 | Codex CLI 和桌面端 | 在「设置 → 钩子 → 用户配置」或 `/hooks` 中核对 `Stop` 和 `PermissionRequest`，只信任你认可的命令。 |
-| Codex 桌面双端审批 | 从「本地 Agent 接入 → Codex 双端审批（桌面端）」启用并重启所选应用。开启自动审核时，先由 Codex 判断。更新后重开 ChatGPT，可在设备同意单次工具调用或本轮联网、文件访问。在窗口、铃铛或获授权的设备上处理一次，其余提示随即消失。 如果 Codex 提问后仍在继续工作，铃铛和设备会收到「请在 Codex 中回答」的通知。请回到原会话作答。若有审批待处理，设备会保留审批画面，处理完再显示通知。 |
+| Codex 桌面双端审批 | 从「本地 Agent 接入 → Codex 双端审批（桌面端）」启用并重启所选应用。开启自动审核时，先由 Codex 判断。更新后重开 ChatGPT，可在设备同意单次工具调用或本轮联网、文件访问。在窗口、铃铛或获授权的设备上处理一次，其余提示随即消失。选择题显示「确认」时，右键循环切换选项，中键确认，左键回电脑。若 Codex 提问后继续工作，开启语音回复后还可选「自行撰写回复」，按中键进入语音界面，按住右键说话，松开发送到原会话。待处理审批会保留在前面。旧固件或只读提示请在原会话回答。 |
 | Claude Code CLI | 开启新的 `claude` 会话。支持 `AskUserQuestion`，从 2.1.76 开始还支持 `Elicitation`。 |
 | dsh | 参照 [Cordis 示例](integrations/dsh/cordis.patch.yml) 配置 Claude Code hooks 桥接，指向 `~/.agentreminder/dsh-hooks.json` 的绝对路径。 |
 | WorkBuddy（macOS） | 重开 WorkBuddy。铃铛显示完成通知和审批提醒，命令仍需回到 WorkBuddy 确认。 |

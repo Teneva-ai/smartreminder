@@ -67,6 +67,22 @@ int main() {
   check(M::approval, K::top, A::deny, "拒绝");
   check(M::approval, K::middle, A::allow, "同意");
   check(M::approval, K::bottom, A::handoff, "回电脑");
+  check(M::picker, K::top, A::handoff, "回电脑");
+  check(M::picker, K::middle, A::confirmChoice, "确认");
+  check(M::picker, K::bottom, A::nextChoice, "下一条");
+  assert(!strcmp(customAnswerText(), "自行撰写回复"));
+  for (unsigned count : {2U, 4U, 16U}) for (bool voice : {true, false}) {
+    QuestionCursor cursor;
+    for (unsigned i = 0; i < count; ++i) {
+      assert(cursor.index == i && !cursor.custom(count, voice));
+      cursor.next(count, voice);
+    }
+    if (voice) {
+      assert(cursor.custom(count, true));
+      cursor.next(count, true);
+    }
+    assert(!cursor.index);
+  }
   check(M::choices, K::top, A::deny, "第一项");
   check(M::choices, K::middle, A::allow, "第二项");
   check(M::choices, K::bottom, A::handoff, "回电脑");

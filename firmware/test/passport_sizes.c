@@ -46,6 +46,8 @@ int main(void) {
         assert(measure(&hint, U"同步网络查看电脑") + 14 <= 178);
         assert(measure(&PACKED_FONT, U"重试") == 48);
         assert(measure(&PACKED_FONT, U"下一条") == 72);
+        assert(measure(&PACKED_FONT, U"确认") == 48);
+        assert(measure(&hint, U"自行撰写回复") <= 162);
         assert(measure(&PACKED_FONT, U"下一页") == 72);
         // Portrait leaves 178 px, including two 5 px insets and a 4 px gap.
         assert(measure(&PACKED_FONT, U"语言中文") <= 164);

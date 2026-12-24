@@ -408,6 +408,37 @@ class Hub {
     });
   }
   broadcast(obj) { for (const l of this.readyLinks()) l.send(obj); }
+  canChoose(link) {
+    return link.info.questionPicker === 1 && this.supportsHistory(link);
+  }
+  canSpeak(link, pending) {
+    return pending?.question?.voice === true && this.cfg.codexVoiceReplies === true &&
+      this.canChoose(link) && this.voice.sessions(link) && link.info.voiceStream === 1 &&
+      this.requestLinks(pending.payload).includes(link);
+  }
+  sendRequest(link, pending, timeout = pending.payload.timeout) {
+    const { payload, question } = pending;
+    if (!question || !this.canChoose(link)) return link.send({ ...payload, timeout });
+    // Legacy devices see the numbered list. Only the authenticated picker gets indices.
+    const voice = this.canSpeak(link, pending);
+    link.send({ ...payload, timeout, reason: question.title, questionOptions: question.options,
+      ...(voice ? { voiceReply: true, voiceStream: 1 } : {}) });
+  }
+  answerQuestion(pending, link, answer) {
+    const { id } = pending.payload;
+    if (this.pending.get(id) !== pending || !pending.question || !this.canChoose(link) ||
+        !this.requestLinks(pending.payload).includes(link) || pending.deadline <= Date.now()) return false;
+    if (answer.audio ? !this.canSpeak(link, pending) :
+        !Number.isInteger(answer.index) || answer.index < 0 || answer.index >= pending.question.options.length) return false;
+    this.pending.delete(id);
+    clearTimeout(pending.timer);
+    for (const device of this.readyLinks()) {
+      if (device.voice?.note === pending.payload) this.voice.clear(device);
+      device.send({ t: 'resolved', id, decision: 'answered' });
+    }
+    pending.resolve(answer);
+    return true;
+  }
   requestLinks(payload) { return this.readyLinks().filter(link => !payload.interaction || link.info.interaction === true); }
 
   heartbeat(now = Date.now()) {
@@ -457,7 +488,7 @@ class Hub {
         const timeout = Math.ceil((pending.deadline - Date.now()) / 1000);
         if (pending.target || timeout <= 0) continue;
         for (const fallback of this.requestLinks(pending.payload)) {
-          if (fallback.info.id === link.info.id) fallback.send({ ...pending.payload, timeout });
+          if (fallback.info.id === link.info.id) this.sendRequest(fallback, pending, timeout);
         }
       }
     }
@@ -560,6 +591,7 @@ class Hub {
             link.info.bluetooth_enabled = msg.bluetooth_enabled;
             link.info.voiceSessions = msg.voiceSessions;
             link.info.voiceStream = msg.voiceStream;
+            link.info.questionPicker = msg.questionPicker;
             if (msg.board === link.info.board && validFirmwareVersion(msg.fw)) link.info.fw = msg.fw;
             else delete link.info.fw;
           }
@@ -587,7 +619,7 @@ class Hub {
           for (const p of this.pending.values()) {
             const timeout = Math.ceil((p.deadline - Date.now()) / 1000);
             if (timeout > 0 && !p.target && this.requestLinks(p.payload).includes(link)) {
-              link.send({ ...p.payload, timeout });
+              this.sendRequest(link, p, timeout);
             }
           }
           if (!link.closed && (link.kind === 'ble' || link.kind === 'wifi' || this.supportsHistory(link))) this.replayNotifications(link);
@@ -598,6 +630,10 @@ class Hub {
       case 'voice': this.voice.receive(link, msg); break;
       case 'decision': {
         const pending = this.pending.get(msg.id);
+        if (msg.decision === 'choice') {
+          if (pending) this.answerQuestion(pending, link, { index: msg.index });
+          break;
+        }
         if (link.ready && pending && (pending.target ? pending.target === link : this.requestLinks(pending.payload).includes(link)) &&
             (!pending.payload.interaction || interactionChoices(pending.payload) || msg.decision === 'skip') &&
             ['allow', 'deny', 'skip'].includes(msg.decision))
@@ -655,7 +691,7 @@ class Hub {
   }
 
   /** Ask connected devices and the menu bar. A null decision lets the agent ask normally. */
-  requestApproval(info, timeoutMs, target = null, enrollmentKey = null, card = null) {
+  requestApproval(info, timeoutMs, target = null, enrollmentKey = null, card = null, question = null) {
     const payload = card ? { ...card, timeout: Math.max(1, Math.ceil(timeoutMs / 1000)) } : this.approvalCard(info, timeoutMs);
     const { id } = payload;
     const links = target ? [target] : this.requestLinks(info);
@@ -665,13 +701,14 @@ class Hub {
     }
     const promise = new Promise(resolve => {
       const timer = setTimeout(() => this.resolve(id, null, 'timeout'), timeoutMs);
-      this.pending.set(id, { payload, resolve, timer, target, enrollmentKey, mirrored: Boolean(card), deadline: Date.now() + timeoutMs });
+      const pending = { payload, resolve, timer, target, enrollmentKey, question, mirrored: Boolean(card), deadline: Date.now() + timeoutMs };
+      this.pending.set(id, pending);
       if (enrollmentKey) {
         const multi = target.info.multiMac === 1;
         if (multi) target.pairCode = pairing.pairCode(enrollmentKey, target.info.id, id);
         target.send({ ...payload, t: 'ble-pair', key: enrollmentKey, ...(multi ? { multiMac: 1 } : {}) });
       }
-      else for (const link of links) link.send(payload);
+      else for (const link of links) this.sendRequest(link, pending);
       log('approval ->', id, info.agent, info.title);
     });
     return { id, promise };
@@ -1479,8 +1516,23 @@ function runDaemon() {
         if (info.agent !== 'codex' && !integrationAllowed(cfg, info.agent)) {
           return reply(200, { decision: null, reason: 'agent-disabled' });
         }
-        if (mesh) return reply(200, await mesh.approval(info, timeoutMs, res));
-        const { id, promise } = hub.requestApproval(info, timeoutMs);
+        let question;
+        if (info.questionOptions !== undefined) {
+          if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
+          const { questionOptions: options, question: title, questionVoice: voice } = info;
+          if (!info.interaction || info.agent !== 'codex' || (voice && !info.sessionId) || typeof title !== 'string' ||
+              !Array.isArray(options) || options.length < 2 || options.length > 16 ||
+              !options.every(label => typeof label === 'string' && label.trim()) || (voice && info.choices) ||
+              Buffer.byteLength(JSON.stringify([title, options])) > 6000)
+            return reply(400, { error: 'invalid-question' });
+          question = { options, title, voice };
+          delete info.questionOptions;
+          delete info.question;
+          delete info.questionVoice;
+        }
+        // Recordings can return only to the authenticated local Desktop bridge.
+        if (mesh && !question?.voice) return reply(200, await mesh.approval(info, timeoutMs, res, question));
+        const { id, promise } = hub.requestApproval(info, timeoutMs, null, null, null, question);
         // If the hook process dies (agent cancelled / user hit Esc), clear the card on the device.
         res.on('close', () => { if (!res.writableEnded) hub.cancel(id, 'hook-gone'); });
         return reply(200, await promise);

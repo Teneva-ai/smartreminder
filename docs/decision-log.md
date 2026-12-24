@@ -901,3 +901,13 @@ Keep tsnet self-contained in the Mac installer. Verify both architectures agains
 ## 2026-12-24 — Keep replies in their original conversations
 
 All replies must target the exact original conversation. Never create, fork or substitute a conversation for a reply. When a separate Codex process cannot resume a completed thread because Desktop owns it, use the local desktop bridge only after confirming the original thread, model, idle state and last turn. Fail closed when ownership or readiness cannot be confirmed. Never resend after a possible submission.
+
+## 2026-12-24 — Bind live question answers to their originating turn
+
+Only a local paired board advertising the picker can submit an option index.
+Resolve the index against the labels held by the originating bridge. Keep desktop
+approval IDs separate. A synchronous tool request accepts strings. A live
+asynchronous question uses the original writer and a turn/steer precondition
+for its exact turn. Voice uses the same route with an audio input and the
+question identity. Never start, resume or fork a thread to deliver a question
+answer. On cancellation or a changed turn, leave the conversation on the Mac.

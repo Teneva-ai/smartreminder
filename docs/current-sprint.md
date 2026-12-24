@@ -2,7 +2,9 @@
 
 ## Unreleased · Codex Desktop questions
 
-The desktop bridge now forwards asynchronous questions as input notifications while keeping approvals independent. Answer these questions in Codex. The existing two-choice request flow still supports device replies.
+The bridge reports when the desktop app needs a restart. Both boards use Right to select and Middle to confirm a live single-choice question. Asynchronous questions can take a voice reply on the original turn. Older boards retain their two-choice controls for synchronous requests.
+
+Local verification covered both hardware builds, button and font checks, the bilingual menu and 192 host tests. A running pre-update desktop bridge missed two questions. A temporary forwarder for the current conversation restored both alerts. The new local service and Passport test application 0.3.61 were installed. A test approval and a four-option question coexisted, with two audible cues reported over USB. Reopening ChatGPT is still required to load the new writer. This test did not submit an answer to a live Codex turn.
 
 ## Unreleased · Voice reply controls
 

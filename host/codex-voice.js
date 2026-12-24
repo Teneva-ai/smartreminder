@@ -239,7 +239,9 @@ class VoiceReplies extends VoiceHistory {
     if (typeof id !== 'string' || !uuid.test(id) || !Number.isInteger(seq) || seq < 0 || seq >= (codec === 'ima4' ? 118 : 64) ||
         (sessions && !validAttempt(attempt))) return;
     if (codec !== undefined && !(codec === 'ima4' && sessions && link.info.voiceStream === 1)) return fail();
-    const note = this.eligible(link, id);
+    const question = this.hub.pending.get(id);
+    const note = question ? (this.hub.canSpeak(link, question) && codec === 'ima4' ? question.payload : null)
+      : this.eligible(link, id);
     if (!note) return fail(sessions ? this.reason(link, this.hub.deviceMessages.get(id)) || 'expired' : 'invalid');
     const route = this.routes.get(note);
     if (codec === 'ima4' && route && !route.stream) return fail('peer-unavailable');
@@ -266,6 +268,11 @@ class VoiceReplies extends VoiceHistory {
     let audio;
     try { audio = wav(raw, codec); } catch { return reply('silent'); }
     if (sessions && !this.reserve(attempt)) return reply('unknown');
+    if (question) {
+      // The originating bridge owns the question and its turn. Never resume it as a completion.
+      if (!this.hub.answerQuestion(question, link, { audio: audio.toString('base64') })) reply('expired');
+      return;
+    }
     if (route) {
       this.mesh.send(route, id, attempt, raw, () => this.eligible(link, id) === note, codec)
         .then(reply, () => reply('unknown'));
