@@ -59,7 +59,7 @@ The installer detects supported agents. Use **Local agent integrations** in the 
 | Agent | After installation |
 | --- | --- |
 | Codex CLI and Desktop | Review the `Stop` and `PermissionRequest` hooks in **Settings → Hooks → User config** or `/hooks`. Trust only commands you recognize. |
-| Codex Desktop approvals | Enable **Local agent integrations → Codex Desktop approvals** and restart the selected app. Codex runs automatic review first when enabled. Reopen ChatGPT after updating. Authorize a tool once or allow listed file and network access for this turn. A decision in the window, bell or an authorized board clears the other prompts. |
+| Codex Desktop approvals | Enable **Local agent integrations → Codex Desktop approvals** and restart the selected app. Codex runs automatic review first when enabled. Reopen ChatGPT after updating. Authorize a tool once or allow listed file and network access for this turn. A decision in the window, bell or an authorized board clears the other prompts. When Codex keeps working while it asks a question, the bell and device show an “Answer in Codex” notification. Reply in the original conversation. If an approval is pending, the device keeps it on screen and shows the notification afterward. |
 | Claude Code CLI | Start a new `claude` session. Supports `AskUserQuestion` and, from 2.1.76, `Elicitation`. |
 | dsh | Configure the Claude Code hooks bridge with the [Cordis example](integrations/dsh/cordis.patch.yml) and the absolute path to `~/.agentreminder/dsh-hooks.json`. |
 | WorkBuddy on macOS | Reopen WorkBuddy. The bell shows completions and approval reminders. Confirm commands in WorkBuddy. |

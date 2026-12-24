@@ -134,6 +134,10 @@ extension MenuBar {
             let expected = connected ? label("已连接", "Connected") : label("已配置，未连接", "Configured, disconnected")
             precondition(row.title.hasSuffix(expected))
         }
+        codexDockStatus = CodexDockStatus(dockOverrideActive: true, bridgeRunning: true, bridgeNeedsRestart: true, shim: "/fixture")
+        let staleRow = NSMenuItem()
+        updateAgentMenuItem(staleRow, agent: .codexDesktop)
+        precondition(staleRow.title.hasSuffix(label("重启 ChatGPT 以应用更新", "Restart ChatGPT to apply update")))
         codexDockStatus = nil
         let original = installation.language
         try FileManager.default.createDirectory(at: installation.languageFile.deletingLastPathComponent(), withIntermediateDirectories: true)

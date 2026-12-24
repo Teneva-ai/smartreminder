@@ -80,6 +80,8 @@ Details. Left returns, middle opens Reply and right (Page) turns the page. In Se
 
 Approvals. Left denies, middle approves and right returns to the Mac. For a two-choice question, left selects the first option and middle the second. Follow the labels on screen.
 
+When Codex keeps working while it asks a question, the bell and device show an “Answer in Codex” notification. Reply in the original conversation. If an approval is pending, the device keeps it on screen and shows the notification afterward.
+
 ## 06 · Codex voice replies and recording problems
 
 1. You need AI Passport 0.3.50+ or Waveshare 0.3.36+, an audio-capable model and the Codex runtime bundled with ChatGPT on this Mac. Enable Show Details on the device and Settings → Codex voice replies (preview) on the Mac. Voice is off by default.

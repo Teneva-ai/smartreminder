@@ -115,4 +115,7 @@ test('a saved Dock override alone or a stale process marker cannot report a conn
   assert.equal(JSON.parse(run('status')).bridgeRunning, false);
   fs.writeFileSync(marker, '201');
   assert.equal(JSON.parse(run('status')).bridgeRunning, true);
+  assert(!JSON.parse(run('status')).bridgeNeedsRestart);
+  fs.utimesSync(marker, 1, 1);
+  assert.equal(JSON.parse(run('status')).bridgeNeedsRestart, true);
 });

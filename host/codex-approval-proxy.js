@@ -214,6 +214,7 @@ class ApprovalBridge {
     this.trace = trace;
     this.pending = new Map();
     this.answered = new Set();
+    this.questionItems = new Set();
   }
 
   rememberAnswer(id) {
@@ -227,11 +228,41 @@ class ApprovalBridge {
     this.pending.delete(id);
   }
 
+  async remindQuestions({ threadId, item } = {}) {
+    // Async questions arrive as messages without an RPC to answer or cancel.
+    if (item?.type !== 'agentMessage' || !item.id || typeof threadId !== 'string' ||
+        !Array.isArray(item.questions)) return;
+    const questions = item.questions.filter(q => typeof q?.title === 'string' && q.title.trim());
+    if (!questions.length) return;
+    const key = JSON.stringify([threadId, item.id]);
+    if (this.questionItems.has(key)) return;
+    this.questionItems.add(key);
+    if (this.questionItems.size > 256) this.questionItems.delete(this.questionItems.values().next().value);
+    try {
+      if (!(await ensureDaemon())) throw new Error('daemon unavailable');
+      const { card } = questionCard(questions.map(q => ({
+        question: q.title, isSecret: q.isSecret,
+        options: Array.isArray(q.options) ? q.options.map(label => ({ label })) : [],
+      })), false);
+      const info = { agent: 'codex', ...describeSession({ thread_id: threadId }, 'codex'),
+        kind: 'input', title: localize('Answer in Codex', '请在 Codex 中回答'), reason: card.reason };
+      await call('POST', '/notify', { background: true, info }, 3000);
+      this.trace('async-question', { count: questions.length });
+    } catch (error) {
+      this.questionItems.delete(key);
+      this.trace('async-question-error', { code: error.code || error.name });
+    }
+  }
+
   fromServer(line) {
     // Codex's original approval is sent immediately, even if the device is offline.
     this.toDesktop(line);
     const message = parse(line);
     if (!message) return;
+    if (message.method === 'item/completed') {
+      if (message.params?.item?.questions) void this.remindQuestions(message.params);
+      return;
+    }
     if (message.method === 'serverRequest/resolved') {
       this.rememberAnswer(message.params?.requestId);
       this.stopMirroring(message.params?.requestId);

@@ -102,6 +102,20 @@ function questionRequest(options, extra = {}) {
   }] } });
 }
 
+test('a binary question can be answered while an approval in the same thread is pending', async () => {
+  const { bridge, server, device } = fixture();
+  bridge.fromServer(request());
+  bridge.fromServer(questionRequest(['A', 'B']));
+  assert.equal(device[0].card.sessionId, device[1].card.sessionId);
+  device[1].resolve({ decision: 'deny' });
+  await nextTick();
+  assert.deepEqual(JSON.parse(server[0]), { id: 14, result: { answers: { choice: { answers: ['A'] } } } });
+  assert.equal(device[0].signal.aborted, false);
+  device[0].resolve({ decision: 'allow' });
+  await nextTick();
+  assert.equal(server[1], response(7, 'accept'));
+});
+
 test('binary questions with the optional Other choice send exact labels in the native Codex answer', async () => {
   const { bridge, server, device } = fixture();
   bridge.fromServer(questionRequest(['第一项', '第二项'], { isOther: true }));
