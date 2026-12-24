@@ -8,6 +8,8 @@ const path = require('node:path');
 const readline = require('node:readline');
 const { localize, call, ensureDaemon, loadConfig, describeSession, questionCard, formCard } = require('./agentreminder');
 
+const { desktopBridge } = require('./voice-desktop');
+
 const approvalTypes = {
   'item/commandExecution/requestApproval': () => localize('Run command', '执行命令'),
   'item/fileChange/requestApproval': () => localize('Change files', '修改文件'),
@@ -255,9 +257,11 @@ class ApprovalBridge {
   }
 
   fromServer(line) {
+    const message = parse(line);
+    if (this.voice?.response(message)) return;
+    this.voice?.observe(message);
     // Codex's original approval is sent immediately, even if the device is offline.
     this.toDesktop(line);
-    const message = parse(line);
     if (!message) return;
     if (message.method === 'item/completed') {
       if (message.params?.item?.questions) void this.remindQuestions(message.params);
@@ -317,6 +321,7 @@ class ApprovalBridge {
 
   fromDesktop(line) {
     const message = parse(line);
+    this.voice?.observe(message);
     if (message && !message.method && (Object.hasOwn(message, 'result') || Object.hasOwn(message, 'error'))) {
       if (this.answered.has(message.id)) return;
       if (this.pending.has(message.id)) {
@@ -375,6 +380,8 @@ function run(args) {
     askDevice,
     trace: report,
   });
+  bridge.voice = desktopBridge(state, bridge.toServer, () => loadConfig().codexVoiceReplies === true, report);
+  child.once('close', () => bridge.voice.close());
   const desktop = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   const server = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
   desktop.on('line', line => bridge.fromDesktop(line));

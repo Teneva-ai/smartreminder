@@ -90,7 +90,7 @@ When Codex keeps working while it asks a question, the bell and device show an �
 
 Press middle on a gray Reply to see why it is unavailable. Test notifications, remote messages and older cards with no trusted destination are read-only. Try a fresh local Codex completion.
 
-If no voice is detected, speak a full sentence near the microphone and watch the level meter. Short or silent clips are discarded. A busy thread may still be open for writing in another Codex process. Wait for the task to finish or continue in the original window. If resuming fails, check the original conversation, model and voice setting. Check the conversation before resending after an uncertain result.
+If no voice is detected, speak a full sentence near the microphone and watch the level meter. Short or silent clips are discarded. If ChatGPT keeps the original chat open, enable Local agent integrations → Codex Desktop approvals and reopen ChatGPT after updating. SmartReminder can then reply through the open chat once it is idle. It never creates a new chat or switches models. If the chat stays busy, wait for the task to finish or continue in its original window. If resuming fails, check the original conversation, model and voice setting. Check the conversation before resending after an uncertain result.
 
 ## 07 · Waveshare 2.16-inch touch and buttons
 

@@ -95,13 +95,19 @@ test('voice resumes only the original thread, with no fallback to creating or fo
   const { submit } = require('../codex-voice');
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'voice-rpc-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const previous = process.env.AGENTREMINDER_HOME;
+  process.env.AGENTREMINDER_HOME = root;
+  t.after(() => {
+    if (previous === undefined) delete process.env.AGENTREMINDER_HOME;
+    else process.env.AGENTREMINDER_HOME = previous;
+  });
   const threadId = randomUUID();
   const audio = wav(Buffer.alloc(3000, 77));
   const steps = ['initialize', 'initialized', 'thread/read', 'model/list', 'thread/resume', 'turn/start'];
   const cases = [
     ['ok', null, 6], ['busy', /busy/, 3], ['unsupported', /unsupported/, 4],
     ['missing', /missing/, 3], ['wrongRead', /missing/, 3],
-    ['activeWriter', /busy/, 5],
+    ['activeWriter', /busy/, 5], ['desktopWriter', null, 5],
     ['resumeFailed', /rejected/, 5], ['wrongResume', /missing/, 5], ['changed', /changed/, 5],
     ['interrupted', /disconnected/, 6]
   ];
@@ -127,7 +133,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     return emit({id,result:{thread}});
   }
   if (method === 'thread/resume') {
-    if (mode === 'activeWriter') return emit({id,error:{code:-32600,message:'thread '+threadId+' already has an active writer'}});
+    if (mode === 'activeWriter' || mode === 'desktopWriter') return emit({id,error:{code:-32600,message:'thread '+threadId+' already has an active writer'}});
     check.equal(params.sandbox,'read-only');
     if (mode === 'resumeFailed') return emit({id,error:{message:'unavailable'}});
     if (mode === 'wrongResume') thread.id = require('node:crypto').randomUUID();
@@ -144,12 +150,28 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   emit({method:'turn/completed',params:{threadId,turn:{id:'reply',status:'completed'}}});
 });
 `, { mode: 0o700 });
-    const ack = [];
+    const ack = [], desktopCalls = [];
+    let owner;
+    if (mode === 'desktopWriter') {
+      owner = require('../voice-desktop').desktopBridge(root, line => {
+        const { id, method, params } = JSON.parse(line);
+        desktopCalls.push({ method, params });
+        const thread = { id: threadId, model: 'audio-test', status: { type: 'idle' }, canAcceptDirectInput: true,
+          turns: [{ id: 'original', status: 'completed' }] };
+        owner.response({ id, result: method === 'thread/read' ? { thread } : { turn: { id: 'reply' } } });
+      }, () => true, () => {});
+      t.after(() => owner.close());
+    }
     const send = submit(threadId, audio, () => true, turn => ack.push(turn), binary);
     if (error) await assert.rejects(send, error);
     else await send;
     assert.deepEqual(fs.readFileSync(trace, 'utf8').trim().split('\n'), steps.slice(0, count), mode);
-    assert.deepEqual(ack, mode === 'ok' ? ['reply'] : []);
+    assert.deepEqual(ack, mode === 'ok' || owner ? ['reply'] : []);
+    if (owner) {
+      assert.deepEqual(desktopCalls.map(c => c.method), ['thread/read', 'turn/start']);
+      assert(desktopCalls.every(c => c.params.threadId === threadId));
+      assert.equal(desktopCalls[1].params.input[0].url, 'data:audio/wav;base64,' + audio.toString('base64'));
+    }
   }
 });
 

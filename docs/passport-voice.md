@@ -6,6 +6,8 @@
 
 ## Send a reply
 
+If ChatGPT keeps the original chat open, enable **Local agent integrations → Codex Desktop approvals** and reopen ChatGPT after updating. SmartReminder can then reply through the open chat once it is idle. It never creates a new chat or switches models.
+
 On the paired Mac, enable **Settings → Codex voice replies (preview)**. Voice is off by default. Use the Codex runtime bundled with ChatGPT and a model with audio input. Enable Details on the board. A local Codex completion card can show **Reply in details**. Choose Details → Reply and check the computer and conversation before recording. Opening the reply screen leaves the microphone off.
 
 Hold right in landscape or bottom in portrait and speak after **Recording** appears. Release to send. On Waveshare you can also hold the touch control and slide off it to cancel. Cancel before recording if the destination is wrong. Device and Mac language choices are independent.

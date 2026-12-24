@@ -25,7 +25,7 @@
 ## Repository map
 
 - `host/agentreminder.js` runs the CLI and daemon. Keep this path for installed hooks.
-- `host/codex-voice.js` submits confirmed replies. `host/voice-history.js` manages the bounded reply records and `host/tailnet.js` routes peer requests.
+- `host/codex-voice.js` submits confirmed replies. `host/voice-desktop.js` handles idle original threads still owned by the desktop bridge. `host/voice-history.js` manages the bounded reply records and `host/tailnet.js` routes peer requests.
 - `host/menu-bar/` contains the macOS app and update checker. `PortableKey.swift` encrypts the optional Hub copy. `host/device-pairing.js` handles USB proofs and transfer consent.
 - `firmware/src/mac_pairing.cpp`, `radio_session.cpp` and `portable_key.cpp` implement shared enrollment, radio sessions and opaque key storage for both models.
 - `install.sh` stages the host and app. `host/tools/release-package.py` builds the archive.

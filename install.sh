@@ -530,9 +530,9 @@ for file in "${files[@]}"; do
   cp "$source_dir/$file" "$stage/$file"
 done
 # Fetch runtime modules only when the selected revision uses them.
-for module in tailnet workbuddy codex-hooks codex-voice voice-history wifi device-pairing; do
+for module in tailnet workbuddy codex-hooks codex-voice voice-history voice-desktop wifi device-pairing; do
   if grep -Fq "require('./$module')" "$stage/host/agentreminder.js" ||
-     { [[ "$module" == voice-history && -f "$stage/host/codex-voice.js" ]] &&
+     { [[ ( "$module" == voice-history || "$module" == voice-desktop ) && -f "$stage/host/codex-voice.js" ]] &&
        grep -Fq "require('./$module')" "$stage/host/codex-voice.js"; }; then
     file="host/$module.js"
     cp "$source_dir/$file" "$stage/$file"

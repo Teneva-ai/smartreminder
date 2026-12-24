@@ -58,7 +58,7 @@ const installedFiles = [
     .map(file => 'AgentReminder.app/Contents/Resources/' + file),
   'host/agentreminder.js', 'host/device-pairing.js', 'host/tailnet.js', 'host/smart-mesh', 'host/workbuddy.js',
   'host/bluetooth.js', 'host/wifi.js', 'host/bluetooth/agentreminder-bluetooth',
-  'host/codex-hooks.js', 'host/codex-voice.js', 'host/voice-history.js', 'host/codex-approval-proxy.js', 'host/codex-approval-cli', 'host/open-codex.sh', 'host/configure-codex-dock.js',
+  'host/codex-hooks.js', 'host/codex-voice.js', 'host/voice-history.js', 'host/voice-desktop.js', 'host/codex-approval-proxy.js', 'host/codex-approval-cli', 'host/open-codex.sh', 'host/configure-codex-dock.js',
   'host/tools/hardware-check.js', 'integrations/dsh/cordis.patch.yml', 'flash.sh',
   ...['bootloader.bin', 'partitions.bin', 'boot_app0.bin', 'firmware.bin', 'SHA256SUMS', 'THIRD-PARTY-NOTICES.txt']
     .map(file => `firmware/release/waveshare-amoled-2.16/${file}`),
