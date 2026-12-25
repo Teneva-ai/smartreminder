@@ -1,6 +1,10 @@
-# SmartReminder · Waveshare ESP32-S3-Touch-AMOLED-2.16 0.3.45
+# SmartReminder · Waveshare ESP32-S3-Touch-AMOLED-2.16 0.3.48
 
-[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.17.md)
+[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.18.md)
+
+**Codex questions.** Read the question, then press the middle button (Details) to see the options without submitting. Details shows one numbered option at a time. Press right (bottom in portrait) to cycle and middle to confirm. Press left to reread the question, then left again to answer on the Mac. The number stays visible while the answer scrolls. A pending approval stays in front.
+
+For a live Codex question, open Details and select **Write your own reply** when offered. Press middle to open the voice screen. Hold right (bottom in portrait) to speak and release to reply in the original turn. To disable voice on one board, turn off **Show Details** on that board. This also hides notification details. You can still choose a numbered answer.
 
 **Scroll speed.** In Settings, press Next four times from Volume. Press Adjust to choose Slow (default, 2× the 0.6.16 speed) or Fast (4×) for long names and text. The board remembers your choice after a restart.
 
@@ -26,7 +30,7 @@
 
 A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
 
-With SmartReminder 0.6.17, connect only the target over USB and use **Bell → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
+With SmartReminder 0.6.18, connect only the target over USB and use **Bell → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
 
 From Home press middle for **Settings**. Press **Next** until **Language** is selected and **Adjust** to switch. In Chinese use 设置 → 下一条 → 语言 → 调整. New boards start in English. Previously paired boards keep Chinese on upgrade. Switching affects this board alone and survives a restart.
 
@@ -37,9 +41,11 @@ From Home press middle for **Settings**. Press **Next** until **Language** is se
 | Details | Back | Reply or explanation | Page |
 | Settings | Back | Adjust | Next |
 | Approval | Deny | Allow | To Mac |
-| Two choices | First | Second | To Mac |
+| Question preview | To Mac | Details | Page when needed |
+| Question details | Back | Confirm or open voice | Next, hold to scroll |
+| Card labeled First and Second | First | Second | To Mac |
 
-The first press wakes the display. Opening details or viewing a card for two seconds marks it read. Alerts opens the newest unread of ten. In Settings adjust volume, font, layout, details, scroll speed, screen timeout (15, 30 or 60 seconds) and language. Disabling details hides voice replies. Hold right or bottom to scroll long requests.
+The first press wakes the display. Opening details or viewing a card for two seconds marks it read. Alerts opens the newest unread of ten. In Settings adjust volume, font, layout, details, scroll speed, screen timeout (15, 30 or 60 seconds) and language. Disabling details hides voice replies on this board. Hold right or bottom to scroll long requests.
 
 After Language, **Next** cycles through Wi-Fi, Wi-Fi sync, Status, Bluetooth, Mac and Forget Mac. Press **Next** until **Mac** is selected. **Switch** appears with two or more paired Macs. Under **Forget Mac**, **Review** shows the selected Mac before you confirm removal.
 
@@ -52,6 +58,10 @@ Bluetooth LE is preferred. Wi-Fi and Bluetooth reconnect independently. Paired U
 Choose **Unpair…** on a device row in the bell, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose **Continue pairing… → Retry pairing**.
 
 ## 简体中文
+
+**Codex 选择题**　收到选择题后，先看题目，按中键「详情」查看选项。这一步不会提交。详情页一次显示一个选项和序号，右键（竖屏下键）切换，中键确认。左键返回题目，再按左键可回电脑作答。文字滚动时序号仍然可见。等待中的审批会保留在前面。
+
+Codex 提问后若继续工作，可在题目详情选「自行撰写回复」（如有），按中键进入语音界面。按住右键（竖屏下键）说话，松开发送到原会话的当前轮次。只想在某台设备上停用语音时，在该设备关闭「显示详情」。这也会隐藏通知详情，但仍可选择编号选项。
 
 **滚动速度**　在「设置」中从「音量」按四次「下一条」，再按「调整」切换「慢」（默认，为 0.6.16 的 2 倍速）和「快」（4 倍速）。长名称和正文共用此设置，重启后保留。
 
@@ -81,11 +91,11 @@ Choose **Unpair…** on a device row in the bell, check the ID and confirm. This
 
 首页中键进设置，按「下一条」选到「语言」，中键「调整」切换。英文界面用 Settings → Next → Language → Adjust。新设备默认英文，已配对设备首次升级保留中文。与 Mac 分开保存，重启后保持。
 
-**SmartReminder 0.6.17 搭配微雪 0.3.45。** 升级前只连接目标板，核对编号和版本。0.3.34／0.3.35 右键同意，升级后中键同意、右键回电脑。等待重启后向导确认版本，再发送测试通知。
+**SmartReminder 0.6.18 搭配微雪 0.3.48。** 升级前只连接目标板，核对编号和版本。0.3.34／0.3.35 右键同意，升级后中键同意、右键回电脑。等待重启后向导确认版本，再发送测试通知。
 
-**Waveshare 0.3.45 for SmartReminder 0.6.17.** Press middle to confirm pairing or approve. Press right to hand an approval back to the Mac. Use [Help 05–07](../../../host/help.en.md) for notification history, local Codex voice replies and touch controls.
+**Waveshare 0.3.48 for SmartReminder 0.6.18.** Press middle to confirm pairing or approve. Press right to hand an approval back to the Mac. Use [Help 05–07](../../../host/help.en.md) for notification history, local Codex voice replies and touch controls.
 
-**微雪固件 0.3.45，Mac 服务 0.6.17。** 插入 USB 后服务会核对已有配对，添加电脑时先核对主机名和配对码，再短按中键确认。设备优先使用低功耗蓝牙。Wi-Fi 和蓝牙独立重连。电脑为每块板选择一条本地投递路径，优先蓝牙，其次 Wi-Fi 和 USB。两者都不可用时仍可通过已配对的 USB 接收通知和审批。
+**微雪固件 0.3.48，Mac 服务 0.6.18。** 插入 USB 后服务会核对已有配对，添加电脑时先核对主机名和配对码，再短按中键确认。设备优先使用低功耗蓝牙。Wi-Fi 和蓝牙独立重连。电脑为每块板选择一条本地投递路径，优先蓝牙，其次 Wi-Fi 和 USB。两者都不可用时仍可通过已配对的 USB 接收通知和审批。
 
 电量计检测到电池时在机器名右侧显示剩余百分比。绿色闪电表示电源芯片报告正在充电，充满或停止充电时闪电消失。电量不高于 15% 且没有充电时显示橙色。新版压缩字库并在 PSRAM 中缓存常用字形，保留原字号和字形。
 

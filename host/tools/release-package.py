@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FILES = """
 install.sh flash.sh uninstall.sh integrations/dsh/cordis.patch.yml
 host/help.zh.md host/help.en.md host/agentreminder.js host/bluetooth.js host/bluetooth/agentreminder-bluetooth
-host/codex-approval-cli host/codex-approval-proxy.js host/codex-hooks.js host/codex-voice.js host/voice-history.js
+host/codex-approval-cli host/codex-approval-proxy.js host/codex-hooks.js host/codex-voice.js host/voice-history.js host/voice-desktop.js
 host/configure-codex-dock.js host/open-codex.sh host/tools/hardware-check.js
 host/tsnet/darwin-arm64.gz host/tsnet/darwin-amd64.gz
 host/device-pairing.js host/tailnet.js host/uninstall.js host/wifi.js host/workbuddy.js

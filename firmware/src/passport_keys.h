@@ -42,7 +42,7 @@ public:
   }
 
   PassportKeyEvent poll(int millivolts, uint32_t now, bool pushToTalk = false,
-                        bool approval = false) {
+                        bool approval = false, bool picker = false) {
     const PassportKey key = decode(millivolts);
     if (key == PassportKey::invalid || (talking && !pushToTalk)) {
       const bool cancel = talking;
@@ -79,7 +79,8 @@ public:
       // Bound a tap by the first release sample, excluding release debounce.
       const bool confirm = approval && active == PassportKey::middle;
       if (confirm && changedAt - pressedAt >= 500) held = true;
-      if (stableFor >= (confirm ? 55u : 120u)) {
+      const bool next = picker && active == PassportKey::bottom && !pushToTalk;
+      if (stableFor >= (confirm || next ? 55u : 120u)) {
         const PassportKey released = active;
         active = PassportKey::released;
         if (confirm) armed = false; // Keep the full 120 ms quiet period before another press.
@@ -100,5 +101,26 @@ public:
       return event;
     }
     return {};
+  }
+};
+
+// Keep sampling through a long LVGL redraw. Only the main loop may dispatch a key.
+// Drop the saved release on a card change, never apply it to another question.
+class PickerInput {
+  PassportKeyEvent pending;
+  uint32_t last = 0;
+public:
+  void reset() { pending = {}; }
+  bool due(uint32_t now) const { return pending.key == PassportKey::released && now - last >= 8; }
+  void sample(PassportKeys &keys, int mv, uint32_t now) {
+    if (!due(now)) return;
+    last = now;
+    pending = keys.poll(mv, now, false, true, true);
+  }
+  PassportKeyEvent take(PassportKeys &keys, int mv, uint32_t now) {
+    if (pending.key == PassportKey::released) return keys.poll(mv, now, false, true, true);
+    const auto event = pending;
+    reset();
+    return event;
   }
 };

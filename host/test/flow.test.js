@@ -121,7 +121,12 @@ if (process.env.AGENTREMINDER_CODEX_DUAL_APPROVAL !== '1') process.exit(3);
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const message = JSON.parse(line);
   if (message.method === 'fixture/trigger') {
-    send({ id: message.params.requestId, method: 'item/commandExecution/requestApproval', params: { reason: '双端测试' } });
+    send({ id: message.params.requestId, method: 'item/commandExecution/requestApproval', params: { threadId: 'local', reason: '双端测试' } });
+  } else if (message.method === 'fixture/async-question') {
+    send({ method: 'item/completed', params: { threadId: 'local', turnId: 'turn', item: {
+      type: 'agentMessage', delivery: 'async', id: message.params.id, text: '',
+      questions: [{ title: '部署到哪里？', options: ['预览', '正式', '本地'] }, { title: '备注？', options: null }],
+    } } });
   } else if (message.method === 'fixture/trigger-access') {
     send({ id: message.params.requestId, method: 'mcpServer/elicitation/request', params: {
       serverName: 'fixture', threadId: 'local', mode: 'form', message: 'Allow app access?',
@@ -158,9 +163,26 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   const [visibleApproval] = (await inbox()).approvals;
   assert.equal(visibleApproval.id, card.id);
   assert.equal(visibleApproval.detail, '双端测试');
+  const askAsync = id => send({ method: 'fixture/async-question', params: { id } });
+  const questions = () => received.slice(before).filter(m => m.t === 'notify' && m.kind === 'input');
+  askAsync('a');
+  askAsync('a');
+  await until(() => questions().length > 0);
+  assert.equal(questions()[0].sessionId, 'local');
+  assert.match(questions()[0].reason, /部署到哪里？.*1. 预览.*3. 本地.*备注？/s);
+  assert.equal(questions()[0].choices, undefined);
+  const concurrent = await inbox();
+  assert.deepEqual(concurrent.approvals.map(a => a.id), [card.id]);
+  assert(concurrent.notifications.some(n => n.id === questions()[0].id && n.unread));
   send({ id: 100, result: { decision: 'decline' } });
   await until(() => received.some(m => m.t === 'cancel' && m.id === card.id));
   assert.equal((await inbox()).approvals.length, 0);
+
+  askAsync('b');
+  await until(() => questions().some(m => m.id !== questions()[0].id));
+  assert.equal(questions().length, 2);
+  assert.equal(desktop.filter(m => m.method === 'item/completed').length, 3);
+  assert.deepEqual(desktop.filter(m => m.method === 'fixture/received').map(m => m.params.requestId), [100]);
 
   decision = 'allow';
   send({ method: 'fixture/trigger', params: { requestId: 101 } });
@@ -263,7 +285,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     body: JSON.stringify({ id, decision }),
   });
   assert.equal((await menuInbox()).canResolveApprovals, true);
-  assert.equal((await menuInbox()).serviceVersion, '0.6.17');
+  assert.equal((await menuInbox()).serviceVersion, '0.6.18');
   const setVoice = (enabled, headers, peers) => fetch(new URL('/codex-voice', menuURL), {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify({ enabled, peers }),

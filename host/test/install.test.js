@@ -241,6 +241,7 @@ test('installer stages firmware, and its uninstaller removes only managed files 
   const app = path.join(state, 'app');
   assert(fs.existsSync(path.join(app, 'host/codex-voice.js')));
   assert(fs.existsSync(path.join(app, 'host/voice-history.js')));
+  assert(fs.existsSync(path.join(app, 'host/voice-desktop.js')));
   assert(fs.existsSync(path.join(app, 'host/device-pairing.js')));
   const firmware = path.join(app, 'firmware/release/waveshare-amoled-2.16/firmware.bin');
   assert(fs.statSync(firmware).size > 1_000_000);
@@ -710,7 +711,7 @@ test('package checkout rejects unsupported Tailnet setup and a stale release dig
   const build = () => run('python3', ['host/tools/release-package.py', '--update'], { cwd: checkout, env });
   const guide = path.join(checkout, 'host/help.en.md');
   const manual = fs.readFileSync(guide, 'utf8');
-  fs.writeFileSync(guide, manual.replace('SmartReminder 0.6.17', 'SmartReminder 0.6.2'));
+  fs.writeFileSync(guide, manual.replace('SmartReminder 0.6.18', 'SmartReminder 0.6.2'));
   await assert.rejects(build(), /Stale help versions/);
   fs.writeFileSync(guide, manual.replace('## 02 ·', '## 99 ·'));
   await assert.rejects(build(), /misplaced topic/);

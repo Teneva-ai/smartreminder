@@ -90,7 +90,7 @@ function firstDecision(requests) {
     let remaining = requests.length;
     for (const request of requests) {
       request.then(result => {
-        if (result.decision || result.action === 'skip' || --remaining === 0) resolve(result);
+        if (result.decision || Number.isInteger(result.index) || result.action === 'skip' || --remaining === 0) resolve(result);
       });
     }
   });
@@ -525,7 +525,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
       ++dismissalVersion;
       void syncDismissals();
     },
-    async approval(info, timeoutMs, res) {
+    async approval(info, timeoutMs, res, localQuestion = null) {
       const card = hub.approvalCard(info, timeoutMs);
       const controller = new AbortController();
       const { signal } = controller;
@@ -542,7 +542,7 @@ function createMesh(config, hub, log, discover = discoverPeers) {
       });
       outgoing.set(card.id, { card, handoff });
       try {
-        const local = hub.requestApproval(info, timeoutMs, null, null, card).promise;
+        const local = hub.requestApproval(info, timeoutMs, null, null, card, localQuestion).promise;
         // Local approvals stay available during outages. Recheck revocation before accepting a reply.
         async function policy() {
           if (!config.approvers) return bridge ? new Set() : null;
@@ -561,6 +561,8 @@ function createMesh(config, hub, log, discover = discoverPeers) {
           return { decision: result.action === 'skip' ? null : result.decision, action: result.action, reason: `tailnet:${peer.address}` };
         });
         const result = await Promise.race([firstDecision([local, ...remote]), handedOff]);
+        // Peer responses above never forward indices. Only a local paired picker has this route.
+        if (localQuestion && Number.isInteger(result.index)) return { index: result.index };
         return { decision: result.decision, reason: result.reason };
       } finally {
         cancel('settled');

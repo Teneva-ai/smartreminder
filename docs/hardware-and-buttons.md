@@ -1,10 +1,10 @@
 # Pair a board, use the buttons and reply by voice
 
-[SmartReminder home](../README.md) · [简体中文](hardware-and-buttons.zh.md) · [0.6.17 release notes](release-0.6.17.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](hardware-and-buttons.zh.md) · [0.6.18 release notes](release-0.6.18.md) · [Offline help](../host/help.en.md)
 
 [Pairing](#pairing) · [Buttons](#board-controls) · [Wireless connections](#wi-fi-and-bluetooth) · [Voice replies](#codex-voice-replies)
 
-Use SmartReminder **0.6.17** with [AI Passport **0.3.59**](../firmware/release/folotoy-ai-passport/README.md) or [Waveshare ESP32-S3-Touch-AMOLED-2.16 **0.3.45**](../firmware/release/waveshare-amoled-2.16/README.md). For paired devices, [update the Mac first](menu-and-updates.md#update-or-uninstall), then check each board through the bell.
+Use SmartReminder **0.6.18** with [AI Passport **0.3.64**](../firmware/release/folotoy-ai-passport/README.md) or [Waveshare ESP32-S3-Touch-AMOLED-2.16 **0.3.48**](../firmware/release/waveshare-amoled-2.16/README.md). For paired devices, [update the Mac first](menu-and-updates.md#update-or-uninstall), then check each board through the bell.
 
 ## Pairing
 
@@ -16,11 +16,11 @@ Use SmartReminder **0.6.17** with [AI Passport **0.3.59**](../firmware/release/f
 
 **Pairing includes optional backup Wi-Fi.** When you confirm a pairing or start one manually, the service tries to sync the current 2.4 GHz network. If you need to choose a network or fill in missing details, one window opens. Choose Skip to use Bluetooth alone.
 
-**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.45, Passport 0.3.59 and host 0.6.17. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
+**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.48, Passport 0.3.64 and host 0.6.18. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
 Both boards display battery status to the right of the computer name. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. When a reading is unavailable, Passport shows “--%” and retains its USB indicator. Waveshare hides the battery.
 
-**Add another Mac.** Use SmartReminder 0.6.17 with AI Passport 0.3.59 or Waveshare 0.3.45. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
+**Add another Mac.** Use SmartReminder 0.6.18 with AI Passport 0.3.64 or Waveshare 0.3.48. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
 
 **Switch computers.** On the board, use Settings → Mac → Switch. The header shows the Mac name. The number identifies its slot even for duplicate names. Each press selects the next Mac, then returns to Auto after one pass. Manual selection survives restart. In Auto, a verified USB connection can select a Mac. With no active link, the first authenticated Bluetooth or Wi-Fi connection selects one. Finish approvals, replies and network tests before switching. Both radios serve the same Mac. Bluetooth connects to one Mac at a time and can be off during USB pairing. A Mac can still use multiple boards.
 
@@ -41,7 +41,11 @@ On both devices, top, middle and bottom correspond to left, middle and right in 
 | Details | Back | Reply or explanation | Page |
 | Settings | Back | Adjust, Sync or Retry when available | Next |
 | Approval | Deny | Allow | To Mac, hold to scroll |
-| Two choices | First | Second | To Mac |
+| Question preview | To Mac | Details | Page through long questions |
+| Question details | Back to question | Confirm or open voice reply | Next, hold to scroll |
+| Card labeled First and Second | First | Second | To Mac |
+
+Read the question, then press the middle button (Details) to see the options without submitting. Details shows one option at a time. Its number stays visible as the text scrolls. Returning to the same question keeps your choice. Press right (bottom in portrait) to cycle and middle to confirm. Press left to reread the question, then left again to answer on the Mac. For questions asked while Codex keeps working, enable voice replies and select Write your own reply. Press middle, hold right to speak and release to send to the original conversation. A pending approval stays in front. For older firmware or read-only prompts, answer in the original conversation.
 
 **Check the request before approving.** A blue outline shows which action you pressed. Release the middle button promptly on the same card to approve. A long press or a card change cancels the press. **To Mac** leaves the decision with the original agent. On Waveshare, briefly tap and release inside **Allow**. Sliding off the button or combining touch and a key cancels the tap.
 
@@ -67,7 +71,7 @@ From Volume, press **Next** until **Mac** is selected. With at least two Macs pa
 
 Passport defaults to 24 px with 21 px available. Waveshare defaults to 35 px with 40 px available. The screen sleeps after 15, 30 (default) or 60 seconds. Pending approvals keep it awake.
 
-Show Details defaults to on. Turning it off hides voice indicators and disables replies on this device. Approvals still work. Turning it back on still requires Mac authorization. Tap a gray Reply to see why it is unavailable.
+Show Details defaults to on. Turning it off hides voice indicators and disables replies on this device. Approvals and numbered answers still work. Turning it back on still requires Mac authorization. Tap a gray Reply to see why it is unavailable.
 
 Each board remembers its own language. On Home press **Settings** (middle), then **Next** until **Language** is selected, then **Adjust** (middle) to switch. In Chinese use **设置 → 下一条 → 语言 → 调整**. Waveshare also accepts touch. New boards start in English. Previously paired boards keep Chinese on first upgrade. Notification content stays in its original language.
 
@@ -107,5 +111,7 @@ Enterprise setup reuses the current Mac’s authenticated PEAP/MSCHAPv2 session 
 2. Find a local Codex completion marked **Reply in details**. Press middle for **Details**, then middle for **Reply**. Verify the computer and conversation. A gray Reply explains why a card is read-only. Test cards, remote notifications and cards without a trusted destination cannot take a voice reply.
 3. To cancel before recording, press left. To record, hold right (bottom in portrait). Speak after **Recording** appears and watch the green level meter. **Release to send**. Capture stops at 30 seconds, so release promptly when full. On Waveshare, hold the on-screen control and release in place to send or slide off to cancel.
 4. The board streams audio to the paired Mac’s memory. Releasing submits a read-only turn at the end of the original conversation. The audio can remain in its history. Read cards and earlier cards among the last ten can still be eligible. If Codex is busy or delivery is interrupted, [check the original conversation](troubleshooting.md#voice-replies) before retrying.
+
+In the development firmware, **Sent to original chat** appears in Details for three seconds. You can use Back, Reply and Page immediately. If a new card is waiting, it can appear right away.
 
 Older builds may present **Record** and **Stop** for clips up to six seconds. Press middle to send or choose **Cancel** at confirmation. [Recording and conversation history](passport-voice.md)

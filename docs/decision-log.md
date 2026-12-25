@@ -897,3 +897,30 @@ A highlighted middle control indicates a press only. Require a short release on 
 Compare the release artifact with the checkout in isolated homes before staging a draft. Require Python with venv at firmware write time. Keep installation and offline image verification independent of Python. Preserve revision-pinned repairs and publish identical firmware bytes by SHA-256 for installations without Git metadata. Only the signed app’s own manifest can authorize repaired files. Client updates keep their existing signatures and downgrade checks.
 
 Keep tsnet self-contained in the Mac installer. Verify both architectures against the pinned SDK and exercise the installed helper with a loopback proxy that rejects the Hub connection. Report the failing host and a short fault category. Keep raw helper output, credentials and signed download URLs out of user messages. Only show session handoff failures when enrollment is confirmed.
+
+## 2026-12-24 — Keep replies in their original conversations
+
+All replies must target the exact original conversation. Never create, fork or substitute a conversation for a reply. When a separate Codex process cannot resume a completed thread because Desktop owns it, use the local desktop bridge only after confirming the original thread, model, idle state and last turn. Fail closed when ownership or readiness cannot be confirmed. Never resend after a possible submission.
+
+## 2026-12-24 — Bind live question answers to their originating turn
+
+Only a local paired board advertising the picker can submit an option index.
+Resolve the index against the labels held by the originating bridge. Keep desktop
+approval IDs separate. A synchronous tool request accepts strings. A live
+asynchronous question uses the original writer and a turn/steer precondition
+for its exact turn. Voice uses the same route with an audio input and the
+question identity. Never start, resume or fork a thread to deliver a question
+answer. On cancellation or a changed turn, leave the conversation on the Mac.
+
+## 2026-12-24 — Separate question preview from answer confirmation
+
+Opening a live question must never submit the first option. Keep the preview
+and current selection on the pending card, independent of notification history
+settings. Show one numbered answer at a time with fixed key hints. Back returns
+to the question without handing it off or losing the selection. Only a separate
+confirmation in Details can submit an index or open voice input. Ordinary
+approvals and legacy two-button questions keep their existing actions.
+
+Keep the device’s existing Show Details preference as a local voice opt-out.
+A host offer alone cannot enable voice for a question on a board that hides
+notification details. Numbered answers remain available without a microphone.

@@ -401,6 +401,7 @@ private struct TestResult: Decodable { let delivered: Int }
 private struct CodexDockStatus: Decodable {
     let dockOverrideActive: Bool
     let bridgeRunning: Bool?
+    var bridgeNeedsRestart: Bool? = nil
     let shim: String
 }
 
@@ -3020,7 +3021,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         var status = agent == .codex ? codexHookSummary() : integrationStatusLabel(state)
         if agent == .codexDesktop, let dock = codexDockStatus {
-            if dock.bridgeRunning == true {
+            if dock.dockOverrideActive && dock.bridgeNeedsRestart == true {
+                status = label("重启 ChatGPT 以应用更新", "Restart ChatGPT to apply update")
+            } else if dock.bridgeRunning == true {
                 status = dock.dockOverrideActive ? label("已连接", "Connected") : label("重启后停用", "Disable on restart")
             } else if dock.dockOverrideActive {
                 status = dock.bridgeRunning == false ? label("已配置，未连接", "Configured, disconnected")

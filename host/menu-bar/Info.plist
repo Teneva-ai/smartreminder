@@ -10,33 +10,33 @@
   <key>CFBundleDisplayName</key><string>SmartReminder</string>
   <key>CFBundleExecutable</key><string>AgentReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>64</string>
-  <key>CFBundleShortVersionString</key><string>0.6.17</string>
+  <key>CFBundleVersion</key><string>65</string>
+  <key>CFBundleShortVersionString</key><string>0.6.18</string>
   <key>AgentReminderUpdateProtocol</key><string>1</string>
   <key>AgentReminderFirmwareVersions</key>
   <dict>
-    <key>waveshare-amoled-2.16</key><string>0.3.45</string>
-    <key>folotoy-passport</key><string>0.3.59</string>
+    <key>waveshare-amoled-2.16</key><string>0.3.48</string>
+    <key>folotoy-passport</key><string>0.3.64</string>
   </dict>
   <key>SmartReminderChanges</key>
   <dict>
     <key>service</key>
     <dict>
-      <key>version</key><string>0.6.17</string>
-      <key>zh</key><string>可在「设置」中调整长名称和正文的滚动速度。默认「慢」为原速的 2 倍，「快」为 4 倍。每台设备单独保存选择。</string>
-      <key>en</key><string>Choose a scroll speed for long names and messages in Settings. Slow (default) runs at 2× the previous speed and Fast at 4×. Each device remembers its choice.</string>
+      <key>version</key><string>0.6.18</string>
+      <key>zh</key><string>等待审批时，新的 Codex 问题也会提醒。进入详情后再选择和确认答案。语音回复留在原会话，发送后按键更快恢复响应。</string>
+      <key>en</key><string>Codex questions now alert you even while an approval is pending. Open Details to choose an answer before confirming. Voice replies stay in the original chat and controls respond sooner after sending.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>
-      <key>version</key><string>0.3.59</string>
-      <key>zh</key><string>在「设置 → 滚动速度」选择「慢」（默认，2 倍速）或「快」（4 倍速）。电脑名、项目名、通知预览和详情共用此设置，重启后保留。按键翻页后，自动滚动暂停 5.5 秒。</string>
-      <key>en</key><string>In Settings → Scroll speed, choose Slow (default, 2×) or Fast (4×). Mac and project names, previews and details use the same speed. The setting survives a restart. Turning a page pauses automatic scrolling for 5.5 seconds.</string>
+      <key>version</key><string>0.3.64</string>
+      <key>zh</key><string>进入详情，每次查看一个带序号的选项。按「下一条」切换，按「确认」作答，按「返回」重看题目。开启语音回复后，可在支持的题目中选「自行撰写回复」。</string>
+      <key>en</key><string>Open Details to see one numbered option at a time. Press Next to switch and Confirm to answer. Back returns to the question. With voice replies on, choose Write your own reply when available.</string>
     </dict>
     <key>waveshare-amoled-2.16</key>
     <dict>
-      <key>version</key><string>0.3.45</string>
-      <key>zh</key><string>在「设置 → 滚动速度」选择「慢」（默认，2 倍速）或「快」（4 倍速）。电脑名、项目名、通知预览和详情共用此设置，重启后保留。手动滑动或按键翻页后，自动滚动暂停 5.5 秒。</string>
-      <key>en</key><string>In Settings → Scroll speed, choose Slow (default, 2×) or Fast (4×). Mac and project names, previews and details use the same speed. The setting survives a restart. Swiping or turning a page pauses automatic scrolling for 5.5 seconds.</string>
+      <key>version</key><string>0.3.48</string>
+      <key>zh</key><string>进入详情，每次查看一个带序号的选项。按「下一条」切换，按「确认」作答，按「返回」重看题目。开启语音回复后，可在支持的题目中选「自行撰写回复」。也可轻点屏幕按键。</string>
+      <key>en</key><string>Open Details to see one numbered option at a time. Press Next to switch and Confirm to answer. Back returns to the question. With voice replies on, choose Write your own reply when available. You can also tap the on-screen buttons.</string>
     </dict>
   </dict>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

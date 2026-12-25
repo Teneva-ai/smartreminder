@@ -1,6 +1,6 @@
 # The bell menu, updates and multiple Macs
 
-[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.17 release notes](release-0.6.17.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.18 release notes](release-0.6.18.md) · [Offline help](../host/help.en.md)
 
 [Bell menu](#use-the-bell-menu) · [Agents](#agent-setup) · [Updates](#update-or-uninstall) · [Teneva Hub](#multiple-computers-and-devices) · [Command line](#linux-ssh-and-command-line)
 
@@ -94,9 +94,9 @@ With automatic review, Codex decides first. Only a supported request that still 
 
 | Component | What you get | What to do |
 | --- | --- | --- |
-| Mac service 0.6.17 | Firmware with adjustable scroll speed | Choose Check device firmware after updating the Mac. |
-| AI Passport 0.3.59 | Slow and Fast for long names and messages | In Settings → Scroll speed, press Adjust. |
-| Waveshare 0.3.45 | The same two speeds with touch scrolling | Press or tap Adjust. Swipe the text to pause automatic scrolling. |
+| Mac service 0.6.18 | New question alerts during pending approvals and voice replies in the original chat | Reopen ChatGPT and choose Check device firmware. |
+| AI Passport 0.3.64 | Numbered answers in Details, with a fixed counter during scrolling | Press middle for Details, right to switch, middle to confirm. |
+| Waveshare 0.3.48 | Answers by touch or physical buttons | Tap Details, Next and Confirm. |
 
 Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched.
 

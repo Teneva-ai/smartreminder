@@ -102,6 +102,20 @@ function questionRequest(options, extra = {}) {
   }] } });
 }
 
+test('a binary question can be answered while an approval in the same thread is pending', async () => {
+  const { bridge, server, device } = fixture();
+  bridge.fromServer(request());
+  bridge.fromServer(questionRequest(['A', 'B']));
+  assert.equal(device[0].card.sessionId, device[1].card.sessionId);
+  device[1].resolve({ decision: 'deny' });
+  await nextTick();
+  assert.deepEqual(JSON.parse(server[0]), { id: 14, result: { answers: { choice: { answers: ['A'] } } } });
+  assert.equal(device[0].signal.aborted, false);
+  device[0].resolve({ decision: 'allow' });
+  await nextTick();
+  assert.equal(server[1], response(7, 'accept'));
+});
+
 test('binary questions with the optional Other choice send exact labels in the native Codex answer', async () => {
   const { bridge, server, device } = fixture();
   bridge.fromServer(questionRequest(['第一项', '第二项'], { isOther: true }));
@@ -438,4 +452,105 @@ test('a fresh server request can reuse a resolved ID, an unrelated RPC response 
   device[1].resolve({ decision: 'deny' });
   await nextTick();
   assert.deepEqual(server, [response(7, 'decline')]);
+});
+
+function asyncChoice(options = ['甲', '乙', '丙', '丁']) {
+  return JSON.stringify({ method: 'item/completed', params: { threadId: 'thread', turnId: 'active',
+    item: { type: 'agentMessage', delivery: 'async', id: 'call_test',
+      questions: [{ title: '哪一项？', options }] } } });
+}
+
+test('question picker steers only the question turn and suppresses the private RPC response', async () => {
+  const { bridge, desktop, device, server } = fixture();
+  bridge.fromServer(request());
+  bridge.fromServer(asyncChoice());
+  bridge.fromServer(asyncChoice());
+  assert.equal(device.length, 2);
+  assert.deepEqual(device[1].card.questionOptions, ['甲', '乙', '丙', '丁']);
+  device[1].resolve({ index: 2 });
+  await nextTick();
+  assert.equal(server.length, 1);
+  const { id, method, params } = JSON.parse(server[0]);
+  assert.equal(method, 'turn/steer');
+  assert.equal(params.threadId, 'thread');
+  assert.equal(params.expectedTurnId, 'active');
+  assert.deepEqual(JSON.parse(params.input[0].text.split('\n')[1]), [{
+    questionItemId: JSON.stringify(['request_user_input_async', 'call_test', 0]), question: '哪一项？', answer: '丙',
+  }]);
+  bridge.fromServer(JSON.stringify({ id, result: { turnId: 'active' } }));
+  assert.equal(desktop.length, 3);
+  assert(!device[0].signal.aborted);
+  bridge.close();
+});
+
+test('desktop answer, turn end, skip and invalid indices cannot send a late reply', async () => {
+  for (const change of ['answer', 'end', 'skip', -1, 4, 1.5, '1']) {
+    const { bridge, device, server } = fixture();
+    bridge.fromServer(asyncChoice());
+    if (change === 'answer') {
+      const text = '<send_user_message_question_reply>\n' +
+        JSON.stringify([{ questionItemId: JSON.stringify(['request_user_input_async', 'call_test', 0]) }]) +
+        '\n</send_user_message_question_reply>';
+      bridge.fromDesktop(JSON.stringify({ method: 'turn/steer', params: {
+        threadId: 'thread', input: [{ type: 'text', text }] } }));
+      assert(device[0].signal.aborted);
+    }
+    if (change === 'end') {
+      bridge.fromServer(JSON.stringify({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'active' } } }));
+      assert(device[0].signal.aborted);
+    }
+    device[0].resolve(change === 'skip' ? { decision: null } : { index: ['answer', 'end'].includes(change) ? 0 : change });
+    await nextTick();
+    assert.equal(server.length, change === 'answer' ? 1 : 0);
+  }
+});
+
+test('native picker answers the original string-only RPC with the exact label', async () => {
+  const { bridge, device, server } = fixture();
+  bridge.fromServer(questionRequest(['A', 'B', 'C'], { isOther: true }));
+  device[0].resolve({ index: 2 });
+  await nextTick();
+  assert.deepEqual(JSON.parse(server[0]), { id: 14, result: { answers: { choice: { answers: ['C'] } } } });
+});
+
+test('descriptions appear only with their option in Details and never become the answer', async () => {
+  const { bridge, device, server } = fixture();
+  const options = [{ label: 'A', description: 'First' }, { label: 'B', description: 'Second' }, { label: 'C' }];
+  bridge.fromServer(questionRequest([], { options }));
+  assert.equal(device[0].card.question, '选择目标');
+  assert.deepEqual(device[0].card.questionOptions, ['A\nFirst', 'B\nSecond', 'C']);
+  assert.match(device[0].card.reason, /2\. B · Second/);
+  device[0].resolve({ index: 1 });
+  await nextTick();
+  assert.deepEqual(JSON.parse(server[0]).result.answers.choice.answers, ['B']);
+});
+
+test('a binary prompt too large for the picker still accepts the original legacy decision', async () => {
+  const { bridge, device, server } = fixture();
+  bridge.fromServer(questionRequest(['A', 'B'], { question: '选择'.repeat(500) }));
+  assert.equal(device[0].card.questionOptions, undefined);
+  assert.deepEqual(device[0].card.choices, ['A', 'B']);
+  device[0].resolve({ decision: 'allow' });
+  await nextTick();
+  assert.deepEqual(JSON.parse(server[0]).result.answers.choice.answers, ['B']);
+});
+
+test('voice is attached to the exact asynchronous question only when enabled', async () => {
+  const config = path.join(testHome, 'config.json');
+  try {
+    for (const enabled of [false, true]) {
+      fs.writeFileSync(config, JSON.stringify({ codexVoiceReplies: enabled }));
+      const { bridge, device, server } = fixture();
+      bridge.fromServer(asyncChoice());
+      device[0].resolve({ audio: 'UklGRgAAAAAX' });
+      await nextTick();
+      if (!enabled) { assert.deepEqual(server, []); continue; }
+      const { method, params } = JSON.parse(server[0]);
+      assert.equal(method, 'turn/steer');
+      assert.equal(params.threadId, 'thread');
+      assert.equal(params.expectedTurnId, 'active');
+      assert.match(params.input[0].text, /call_test/);
+      assert.equal(params.input[1].type, 'audio');
+    }
+  } finally { fs.rmSync(config, { force: true }); }
 });

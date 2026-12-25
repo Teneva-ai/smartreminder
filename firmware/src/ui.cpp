@@ -46,6 +46,7 @@ static WaveInput controls;
 static constexpr int passportCueGap = 8;
 #ifdef AGENTREMINDER_PASSPORT
 static PassportKeys controls;
+static PickerInput pickerInput;
 #endif
 static PassportMenu passportScreen = PassportMenu::home;
 static String pendingNoteId;
@@ -73,6 +74,7 @@ static std::vector<String> dismissedNotes;
 static lv_obj_t *content;
 static lv_obj_t *approvalCountLabel;
 static lv_obj_t *approvalMiddleCue;
+static lv_obj_t *pickerNumber, *pickerLabel, *pickerHint;
 static bool middleHighlighted;
 static String displayedApprovalId;
 static bool dirty = true;
@@ -118,6 +120,11 @@ static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
 #endif
   lcd.draw(area.x1, area.y1, lv_area_get_width(&area), lv_area_get_height(&area),
            reinterpret_cast<uint16_t *>(px));
+#ifdef AGENTREMINDER_PASSPORT
+  // A scrolling frame has many strips. A tap can fit between two ui_loop calls.
+  const uint32_t now = millis();
+  if (pickerHint && pickerInput.due(now)) pickerInput.sample(controls, lcd.readKeyMillivolts(), now);
+#endif
   lv_display_flush_ready(d);
 }
 
@@ -454,15 +461,16 @@ static bool currentUnread() {
   return selectedNote < notes.size() && notes[selectedNote].unread;
 }
 
-static void menuCues(PassportMenu menu) {
+static void menuCues(PassportMenu menu, bool canPage = true) {
   for (const auto key : {PassportKey::top, PassportKey::middle, PassportKey::bottom}) {
     const auto control = menuControl(menu, key, notes.size(), showDetails);
-    if (!*control.caption) continue;
+    if (!*control.caption || (control.action == MenuAction::page && !canPage)) continue;
     using A = MenuAction;
     const uint32_t color = menu == PassportMenu::choices && control.action != A::handoff ? 0x365578 :
       control.action == A::deny ? 0x873329 :
-      control.action == A::allow ? 0x216343 :
-      control.action == A::detail || control.action == A::notifications ? 0x365578 : 0x363636;
+      control.action == A::allow || control.action == A::confirmChoice ? 0x216343 :
+      control.action == A::detail || control.action == A::openOptions ||
+      control.action == A::nextChoice || control.action == A::notifications ? 0x365578 : 0x363636;
     if (control.action == A::adjust &&
         ((selectedSetting == PassportSetting::mac && Macs::list().count < 2) ||
          (selectedSetting == PassportSetting::forget && !Macs::paired()))) continue;
@@ -688,7 +696,47 @@ static lv_obj_t *cardScrollArea(lv_obj_t *parent, int rowGap) {
 
 static PassportMenu approvalMenu(const Item &it) {
   if (!it.interaction) return PassportMenu::approval;
+  if (!it.options.empty()) return it.selection.screen();
   return hasChoices(it) ? PassportMenu::choices : PassportMenu::question;
+}
+
+static void showSelection(const Item &it) {
+  const unsigned count = it.options.size(), index = it.selection.index;
+  const bool custom = it.selection.custom(count, it.voiceReply);
+  lv_label_set_text_fmt(pickerNumber, uiText("Pick %u/%u", "选项 %u/%u"), index + 1, count + unsigned(it.voiceReply));
+  lv_label_set_text(pickerLabel, custom ? customAnswerText() : it.options[index].c_str());
+  lv_label_set_text(pickerHint, questionHint(ui_landscape(), custom));
+  // Every option starts at its first line, even after scrolling a longer one.
+  lv_obj_scroll_to_y(readingArea, 0, LV_ANIM_OFF);
+  readingScroll.start(millis());
+}
+
+static void buildQuestionDetails(lv_obj_t *body, const Item &it) {
+  auto *row = horizontalRow(body);
+  pickerNumber = metaLabel(row, "", lv_color_hex(0x79D6AE));
+  lv_obj_set_style_text_font(pickerNumber, &passportHintFont, 0);
+  lv_obj_set_width(pickerNumber, LV_SIZE_CONTENT);
+  approvalCountLabel = metaLabel(row, "", lv_color_hex(0xC5C5C5));
+  lv_obj_set_style_text_font(approvalCountLabel, &passportHintFont, 0);
+  lv_obj_set_width(approvalCountLabel, 0);
+  lv_obj_set_flex_grow(approvalCountLabel, 1);
+  lv_obj_set_style_text_align(approvalCountLabel, LV_TEXT_ALIGN_RIGHT, 0);
+  updateApprovalCount();
+
+  // Keep a one-line reminder of the question above the full, wrapping answer.
+  auto *prompt = metaLabel(body, it.reason.length() ? it.reason : it.title, lv_color_hex(0xFFD369));
+  lv_obj_set_style_text_font(prompt, &passportHintFont, 0);
+  lv_obj_set_height(prompt, passportHintFont.line_height);
+  lv_label_set_long_mode(prompt, LV_LABEL_LONG_DOT);
+  readingArea = cardScrollArea(body, 0);
+  lv_obj_set_style_bg_color(readingArea, lv_color_hex(0x102D26), 0);
+  lv_obj_set_style_bg_opa(readingArea, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(readingArea, 6, 0);
+  lv_obj_set_style_pad_all(readingArea, compactScreen ? 6 : 10, 0);
+  pickerLabel = label(readingArea, "", lv_color_white());
+  pickerHint = hintLabel(body, "");
+  showSelection(it);
+  menuCues(PassportMenu::picker);
 }
 
 static void buildApproval() {
@@ -696,13 +744,24 @@ static void buildApproval() {
   Serial.printf("{\"t\":\"log\",\"msg\":\"render approval %s\"}\n", it.id.c_str());
   lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
   auto *body = cardBody();
+  const auto menu = approvalMenu(it);
+  if (menu == PassportMenu::picker) {
+    buildQuestionDetails(body, it);
+    return;
+  }
   approvalCountLabel = timedMetadata(body, "", it.receivedTime, lv_color_hex(0xC5C5C5));
   updateApprovalCount();
-
   auto *summary = cardScrollArea(body, compactScreen ? 6 : 16);
   readingArea = summary;
-
   label(summary, it.reason.length() ? it.reason : it.title, lv_color_hex(0xFFD369));
+  if (menu == PassportMenu::questionPreview) {
+    if (it.conversation.length()) metaLabel(summary, it.conversation, lv_color_hex(0xD2D2D2));
+    cardMetadata(summary, it);
+    pickerHint = hintLabel(body, uiText("Middle for options", "中键进详情作答"));
+    lv_obj_update_layout(summary);
+    menuCues(menu, lv_obj_get_scroll_bottom(summary) > 0);
+    return;
+  }
   if (it.interaction && hasChoices(it)) {
     const String first = "1. " + it.leftChoice;
     const String second = "2. " + it.rightChoice;
@@ -713,7 +772,7 @@ static void buildApproval() {
   if (it.conversation.length()) label(summary, it.conversation, lv_color_white());
   cardMetadata(body, it);
 
-  menuCues(approvalMenu(it));
+  menuCues(menu);
   lv_obj_update_layout(summary);
   if (lv_obj_get_scroll_bottom(summary) > 0)
     hintLabel(body, scrollHold(ui_landscape()).caption);
@@ -729,13 +788,25 @@ static uint32_t partDeadline;
 static lv_obj_t *voiceClock, *voiceHeading;
 static unsigned shownSeconds;
 
+// Never look up a question by the underlying notification selection.
+static const Item *replyTarget() {
+  if (!approvals.empty()) {
+    const auto &item = approvals.front();
+    return !item.options.empty() && item.selection.custom(item.options.size(), item.voiceReply) &&
+      item.id == replyId ? &item : nullptr;
+  }
+  return inDetail() && selectedNote < notes.size() && notes[selectedNote].id == detailId
+    ? &notes[selectedNote] : nullptr;
+}
+
 static bool talkControl() {
-  return streamActive || (replyMode == ReplyMode::prepare && selectedNote < notes.size() && notes[selectedNote].voiceStream);
+  const Item *target = replyTarget();
+  return streamActive || (replyMode == ReplyMode::prepare && target && target->voiceStream);
 }
 
 static bool canReply() {
-  return approvals.empty() && inDetail() && selectedNote < notes.size() &&
-         notes[selectedNote].id == detailId && notes[selectedNote].voiceReply;
+  const Item *target = replyTarget();
+  return target && target->voiceReply;
 }
 
 static void setReply(ReplyMode mode, String text = "", uint32_t duration = 20000) {
@@ -744,6 +815,7 @@ static void setReply(ReplyMode mode, String text = "", uint32_t duration = 20000
     streamActive = false;
     controls.reset();
   }
+  if (!approvals.empty()) displayedApprovalId = "";
   replyMode = mode;
   if (mode == ReplyMode::result || mode == ReplyMode::review) wake();
   if (mode == ReplyMode::review) reviewSince = millis();
@@ -760,9 +832,10 @@ static void beginReply() {
   if (!canReply() || !dimAt) return;
   if (replyMode != ReplyMode::prepare && replyMode != ReplyMode::review) return;
   if (replyMode == ReplyMode::review) voiceDiscard();
-  replyId = detailId;
-  replyLink = notes[selectedNote].channels;
-  const bool stream = notes[selectedNote].voiceStream;
+  const auto &target = *replyTarget();
+  replyId = target.id;
+  replyLink = target.channels;
+  const bool stream = target.voiceStream;
   if (!voiceStart(stream)) { setReply(ReplyMode::result, uiText("Mic unavailable", "录音不可用"), 3000); return; }
   if (stream) {
     streamActive = true;
@@ -779,6 +852,7 @@ static void uploadPart() {
   const unsigned size = std::min(1024U, voiceLength() - offset);
   const bool final = offset + size == voiceLength();
   replyUntil = millis() + (final ? 80000 : 10000);
+  finalSent = final;
   sendVoice(replyLink, replyId, replySeq, voiceData() + offset, size, final);
 }
 
@@ -807,14 +881,21 @@ void ui_voice_result(uint8_t ch, const String &id, unsigned seq, const String &s
     if (!partPending) return;
     partPending = false;
     if (status == "next" && !finalSent) { ++replySeq; return; }
-    const bool unexpected = status == "next" || (status == "sent" && !finalSent);
-    setReply(ReplyMode::result, unexpected ? uiText("Check on Mac", "请在电脑核对") : voiceMessage(status), status == "sent" ? 3000 : 5000);
-    return;
+  } else {
+    if (replyMode != ReplyMode::uploading) return;
+    if (status == "next" && !finalSent) { ++replySeq; uploadPart(); return; }
   }
-  if (replyMode != ReplyMode::uploading) return;
-  if (status == "next") { ++replySeq; uploadPart(); return; }
-  if (status == "sent" && canReply() && !notes[selectedNote].voiceSessions) notes[selectedNote].voiceReply = false;
-  setReply(ReplyMode::result, voiceMessage(status), status == "sent" ? 3000 : 5000);
+  const auto mode = voiceReceiptMode(finalSent, status == "sent");
+  if (mode == ReplyMode::idle) {
+    if (approvals.empty() && canReply() && !notes[selectedNote].voiceSessions) notes[selectedNote].voiceReply = false;
+    wake();
+    // Release the audio transport now. Render the receipt on the original detail
+    // page without a second screen transition or a second key reset on expiry.
+    setReply(mode, voiceMessage(status), 3000);
+  } else {
+    const bool unexpected = status == "next" || status == "sent";
+    setReply(mode, voiceMessage(unexpected ? String("unknown") : status), 5000);
+  }
 }
 
 static void confirmReply(bool send) {
@@ -875,7 +956,11 @@ static void pollReply(uint32_t now) {
     if (voiceReady()) voiceDiscard();
     return;
   }
-  if ((!canReply() && replyMode != ReplyMode::result) || !approvals.empty() || replyId != detailId) { setReply(ReplyMode::idle); return; }
+  const Item *target = replyTarget();
+  if (!target || target->id != replyId || (!target->voiceReply && replyMode != ReplyMode::result)) {
+    setReply(ReplyMode::idle);
+    return;
+  }
   if (streamActive) { pollSpeech(now); return; }
   if (replyMode == ReplyMode::recording) {
     if (inputMeter) lv_bar_set_value(inputMeter, voiceLevel(), LV_ANIM_OFF);
@@ -970,10 +1055,11 @@ static void buildDetail(const Item &note) {
   Serial.printf("{\"t\":\"log\",\"msg\":\"detail reply %u\"}\n", unsigned(canReply()));
   timedMetadata(pane, !note.voiceReply ? uiText("Read only", "只读") : uiText("Details", "详情"), note.receivedTime, lv_color_hex(0xB5B5B5));
   readingArea = cardScrollArea(pane, compactScreen ? 6 : 12);
-  label(readingArea, note.title, lv_color_hex(0xFFD369));
+  // A read-only input preview and its detail must not start with the same handoff banner.
+  if (!note.interaction || !note.reason.length()) label(readingArea, note.title, lv_color_hex(0xFFD369));
   if (note.detail.length() && note.detail != note.title) label(readingArea, note.detail, lv_color_white());
   if (note.reason.length() && note.reason != note.detail && note.reason != note.title)
-    label(readingArea, note.reason, lv_color_white());
+    label(readingArea, note.reason, lv_color_hex(note.interaction ? 0xFFD369 : 0xFFFFFF));
   if (note.conversation.length()) label(readingArea, note.conversation, lv_color_hex(0xD2D2D2));
   metaLabel(readingArea, note.agent, lv_color_hex(0xB5B5B5));
   cardMetadata(readingArea, note);
@@ -1026,7 +1112,7 @@ static void buildNotes() {
   label(card, note.title, lv_color_white());
   if (note.interaction && note.reason.length()) label(card, note.reason, lv_color_white());
   if (note.conversation.length()) label(card, note.conversation, lv_color_hex(0xD2D2D2));
-  if (note.interaction) metaLabel(card, uiText("Continue on Mac", "请在电脑上继续"), lv_color_hex(0xC5C5C5));
+  if (note.interaction && !showDetails) metaLabel(card, uiText("Continue on Mac", "请在电脑上继续"), lv_color_hex(0xC5C5C5));
   // Reserve both name rows outside the variable-height notification text.
   cardMetadata(pane, note);
 }
@@ -1045,6 +1131,10 @@ static void rebuild(bool force = false) {
     return;
   }
   approvalCountLabel = approvalMiddleCue = nullptr;
+  pickerNumber = pickerLabel = pickerHint = nullptr;
+#ifdef AGENTREMINDER_PASSPORT
+  pickerInput.reset();
+#endif
   middleHighlighted = false;
   readingArea = nullptr;
   if (!streamActive || replyMode != ReplyMode::recording) controls.reset();
@@ -1074,7 +1164,8 @@ static void rebuild(bool force = false) {
   } else {
     lv_obj_remove_flag(content, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_scroll_to_y(content, 0, LV_ANIM_OFF);
-    buildApproval();
+    if (replyMode != ReplyMode::idle && replyTarget()) buildReply(approvals.front());
+    else buildApproval();
   }
   dirty = false;
 }
@@ -1293,12 +1384,12 @@ static void adjustSetting(uint32_t now) {
   dirty = true;
 }
 
-static void showDetailHint(const char *text, uint32_t now) {
+static void showDetailHint(const char *text, uint32_t now, uint32_t duration = 3500) {
   if (!detailHint) return;
   lv_obj_remove_flag(detailHint, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text(detailHint, text);
   lv_obj_set_style_text_color(detailHint, lv_color_hex(0xFFD369), 0);
-  detailHintUntil = now + 3500;
+  detailHintUntil = now + duration;
 }
 
 static void markRead() {
@@ -1354,7 +1445,7 @@ static void handleDetailKey(const PassportKeyEvent &event, uint32_t now) {
     return;
   }
   if (event.held || event.talk != TalkGesture::none) return;
-  const Item &note = notes[selectedNote];
+  const Item &note = *replyTarget();
   switch (voiceControl(replyMode, event.key, canReply()).action) {
     case VoiceAction::explain:
       showDetailHint(note.voiceOffline ? uiText("Disconnected", "连接已断开") :
@@ -1402,7 +1493,8 @@ static void pollKeys(uint32_t now) {
   if (approval && displayedApprovalId != approvals.front().id) { controls.reset(); return; }
   const bool talk = talkControl() && (!streamActive || !talkReleased);
 #ifdef AGENTREMINDER_PASSPORT
-  const auto event = controls.poll(lcd.readKeyMillivolts(), now, talk, approval);
+  const int mv = lcd.readKeyMillivolts();
+  const auto event = pickerHint ? pickerInput.take(controls, mv, now) : controls.poll(mv, now, talk, approval);
 #else
   const auto event = controls.poll(digitalRead(BUTTON_DENY_PIN) == LOW, lcd.pollPowerKey(),
                                     digitalRead(BUTTON_ALLOW_PIN) == LOW, now, talk, approval);
@@ -1419,6 +1511,10 @@ static void pollKeys(uint32_t now) {
   wake();
   if (wasDark) { controls.reset(); return; }
 
+  if (approval && replyMode != ReplyMode::idle && replyTarget()) {
+    handleDetailKey(event, now);
+    return;
+  }
   if (approvals.empty() && inDetail()) {
     if (selectedNote < notes.size() && notes[selectedNote].id == detailId)
       handleDetailKey(event, now);
@@ -1446,6 +1542,31 @@ static void pollKeys(uint32_t now) {
     case MenuAction::back: openScreen(PassportMenu::home); break;
     case MenuAction::cycle: browseCard(nextCard(selectedNote, notes.size())); break;
     case MenuAction::detail: markRead(); toggleDetail(); break;
+    case MenuAction::page:
+      scrollReading(-std::max<int>(54, lv_obj_get_height(readingArea) - 32), now, true);
+      break;
+    case MenuAction::openOptions:
+    case MenuAction::closeOptions:
+      approvals.front().selection.inDetails = menu == PassportMenu::questionPreview;
+      displayedApprovalId = "";
+      dirty = true;
+      break;
+    case MenuAction::nextChoice: {
+      Item &question = approvals.front();
+      // Keep the controls armed during redraws, including long, scrolling answers.
+      question.selection.next(question.options.size(), question.voiceReply);
+      showSelection(question);
+      break;
+    }
+    case MenuAction::confirmChoice: {
+      const Item &question = approvals.front();
+      if (question.selection.custom(question.options.size(), question.voiceReply)) {
+        replyId = question.id;
+        replyLink = question.channels;
+        setReply(ReplyMode::prepare);
+      } else decide("choice");
+      break;
+    }
     case MenuAction::deny: decide("deny"); break;
     case MenuAction::allow: decide("allow"); break;
     case MenuAction::handoff: decide("skip"); break;
@@ -1483,6 +1604,11 @@ void ui_loop() {
     }
   }
   if (dirty) rebuild();
+  if (replyMode == ReplyMode::idle && replyText.length()) {
+    if (approvals.empty() && inDetail() && detailId == replyId && int32_t(replyUntil - now) > 0)
+      showDetailHint(replyText.c_str(), now, replyUntil - now);
+    replyText = "";
+  }
   if (dimAt && int32_t(now - dimAt) >= 0 && approvals.empty() &&
       replyMode != ReplyMode::uploading && replyMode != ReplyMode::recording) {
     if (replyMode == ReplyMode::idle && !atHome()) openScreen(PassportMenu::home);
@@ -1496,11 +1622,16 @@ void ui_loop() {
 
 void ui_add_approval(const Item &it, bool audible) {
   for (auto &a : approvals) if (a.id == it.id) {
-    if (a.setup == SetupAction::none && it.setup == SetupAction::none) a.channels |= it.channels;
+    if (a.setup == SetupAction::none && it.setup == SetupAction::none) {
+      if (!a.options.empty()) a.channels = it.channels; // uploads use exactly one preferred link
+      else a.channels |= it.channels;
+    }
     return;
   }
   if (passportScreen == PassportMenu::settings) openScreen(PassportMenu::home);
   approvals.push_back(it);
+  if (!it.options.empty())
+    approvals.back().voiceReply = questionVoiceAllowed(showDetails, it.voiceReply, it.voiceStream);
   wake(); dirty = true;
   if (audible) notification_sound_notify();
 }

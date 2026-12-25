@@ -1,5 +1,37 @@
 # Current Sprint
 
+## SmartReminder 0.6.18 · Release candidate
+
+[Build 65](release-0.6.18.md) bundles AI Passport 0.3.64 and Waveshare 0.3.48. The board’s Show Details setting also controls voice input for live questions. Numbered answers remain available on both models. The tests below describe development builds. Release acceptance is recorded separately in the PR.
+
+### Codex Desktop questions
+
+The bridge reports when the desktop app needs a restart. On both boards, Middle opens Details for live single-choice questions. Right cycles through options and Middle confirms. Back restores the question without submitting. Asynchronous questions can take a voice reply on the original turn. Older boards retain their two-choice controls for synchronous requests.
+
+Local verification covered both hardware builds, button and font checks, the bilingual menu and 192 host tests. A running pre-update desktop bridge missed two questions. A temporary forwarder for the current conversation restored both alerts. The new local service and Passport test application 0.3.61 were installed. A test approval and a four-option question coexisted, with two audible cues reported over USB. A physical selection of the second answer reached a local test App Server with the expected question, thread and turn IDs. This first test used an isolated App Server.
+
+The follow-up builds keep the option number fixed and update the selection without rebuilding the card or disarming the controls. Passport also samples the buttons during display flushes. All 17 native C++ checks passed, including two quick presses during a redraw, a held scroll and cancellation on card replacement. Application-only test builds for Passport 0.3.62 and Waveshare 0.3.46 verified and reconnected over USB and Bluetooth with their original pairings. Both advertise the picker. The first long-option test timed out. After ChatGPT restarted with the updated bridge, a live four-option question reached Passport. The user confirmed that pressing Right during scrolling and then Middle selected the second answer. The original Codex turn received that answer, the bridge reported success and both the daemon and menu queues cleared. The live check covered Passport button input only. The release bundles remain unchanged.
+
+The preview and Details flow compiled for Passport 0.3.63 and Waveshare 0.3.47 as local test builds. All 17 native test programs passed. Simulated Passport key and Waveshare touch input required a second deliberate tap to confirm. Both font checks and the bilingual package check passed.
+
+Local application-only updates from Passport 0.3.62 to 0.3.63 and Waveshare 0.3.46 to 0.3.47 passed flash hash checks. Both reconnected over USB and Bluetooth with the original pairings and reported healthy fonts. These were direct test installs. Bell-menu release verification remains separate.
+
+The Passport test returned the second option after opening Details. On Waveshare the first answer reported a reset after Back. A follow-up with distinct colors returned the requested third option, blue. All three replies reached the original turn and the pending queue cleared. The device logs do not identify every key press, so the first reset remains unexplained. Menu tests cover reopening each numbered option with and without voice, including paging in preview. A local check of the UI handlers retained 3/5 after Back and started the next question at 1/5.
+
+### Voice reply controls
+
+Passport and Waveshare now return to Details on a confirmed send. The three-second receipt no longer blocks input or pending cards. Incomplete uploads and failures retain their safeguards.
+
+Both hardware builds, 17 native test programs, both Wi-Fi profile tests, layout and font checks passed. In the key simulation, Passport accepted deliberate taps at 360 ms and Waveshare touch at 220 ms. These are test input timings, not measured device latencies. A local Passport test image changed only the version label to 0.3.60 in a separate staging copy. A guarded application-only write from 0.3.59 passed hash verification and the board reconnected over USB, BLE and Wi-Fi with its original pairing and fonts. The release bundles remain unchanged. Waveshare stayed on 0.3.45. This was not a bell-menu release acceptance run.
+
+A subsequent physical Passport recording added exactly one audio turn to the original test conversation. USB logs showed the transition from uploading to idle after 617 ms and the Details render log 20 ms later, without an intervening result screen. The previous firmware spent 3,000 ms on that screen. The subsequent summary coincided with an incoming completion, so the log cannot establish the physical Back key latency.
+
+### Voice replies in open Codex chats
+
+The desktop bridge can submit a local reply when ChatGPT holds the original idle thread open. Reopen ChatGPT after installing the bridge. No firmware change is required.
+
+On this Mac a second Codex App Server failed to resume an idle test chat because the first still held its writer. The installed bridge then accepted one 10,400-byte compressed recording from a physical board. The original chat gained exactly one audio turn and completed it. Both models were connected, with one physical recording tested. The running ChatGPT window was left open. The test used a separate instance of the installed bridge. All 87 targeted tests passed.
+
 ## SmartReminder 0.6.17 · Scroll speed
 
 [Build 64](release-0.6.17.md) bundles AI Passport 0.3.59 and Waveshare 0.3.45. Both boards share a Scroll speed setting after Details. Slow (default) moves at twice the 0.6.16 rate and Fast at four times that rate. The choice applies to long names and automatic reading, survives a restart and needs no Mac protocol change.

@@ -3,6 +3,12 @@
 #include "passport_keys.h"
 
 enum class ReplyMode { idle, prepare, recording, review, uploading, result };
+// Only an acknowledged final block may unlock the normal detail controls.
+// Errors and uncertain sends keep their dedicated message and Back action.
+inline ReplyMode voiceReceiptMode(bool finalBlock, bool sent) {
+  return finalBlock && sent ? ReplyMode::idle : ReplyMode::result;
+}
+
 enum class VoiceAction { none, enter, explain, page, back, record, stop, redo, send, cancel };
 
 struct VoiceControl {

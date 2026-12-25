@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const fs = require('node:fs');
 const { VoiceHistory, completion, validAttempt } = require('./voice-history');
+const { submitDesktop } = require('./voice-desktop');
 const desktop = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -53,10 +54,11 @@ function wav(samples, codec) {
 // Keep the app-server alive through completion. Never retry an ambiguous turn/start.
 function submit(threadId, audio, valid, accepted, binary = desktop, authorize) {
   if (!uuid.test(threadId)) return Promise.reject(new Error('thread'));
+  let handoff;
   return new Promise((resolve, reject) => {
     const child = spawn(binary, ['app-server'], { cwd: require('node:os').homedir(), stdio: ['pipe','pipe','ignore'] });
     const lines = createInterface({ input: child.stdout });
-    let timer, closed = false, turnId, model, lastTurn;
+    let timer, closed = false, turnId, model, original;
     function finish(reason) {
       if (closed) return;
       closed = true;
@@ -86,7 +88,12 @@ function submit(threadId, audio, valid, accepted, binary = desktop, authorize) {
         if (id == null) return;
         if (error) {
           // A completed thread can still be held open by another Codex process.
-          if (id === 4 && /already has an active writer/i.test(error.message)) return finish('busy');
+          if (id === 4 && /already has an active writer/i.test(error.message)) {
+            // Only a definitive pre-submit conflict permits a local handoff.
+            if (authorize) return finish('busy');
+            handoff = { threadId, model, lastTurn: original.id, audio, valid: () => valid(original), accepted };
+            return finish();
+          }
           if ((id === 2 || id === 4) && /not found|missing|does not exist|no rollout/i.test(error.message)) return finish('missing');
           return finish('rejected');
         }
@@ -102,10 +109,10 @@ function submit(threadId, audio, valid, accepted, binary = desktop, authorize) {
           if (!valid(last)) return finish('changed');
           if (id === 2) {
             model = t.model;
-            lastTurn = last.id;
+            original = last;
             rpc(3, 'model/list', {});
           } else {
-            if (last.id !== lastTurn || result.model !== model) return finish('changed');
+            if (last.id !== original.id || result.model !== model) return finish('changed');
             if (authorize && !(await authorize())) return finish('denied');
             if (closed || !valid(last)) return finish('changed');
             rpc(5, 'turn/start', { threadId, model, input: [
@@ -126,7 +133,7 @@ function submit(threadId, audio, valid, accepted, binary = desktop, authorize) {
       } catch { finish('protocol'); }
     });
     rpc(1, 'initialize', { clientInfo: { name: 'smartreminder_voice', version: '1' } });
-  });
+  }).then(() => handoff ? submitDesktop(handoff) : undefined);
 }
 
 class VoiceReplies extends VoiceHistory {
@@ -198,6 +205,7 @@ class VoiceReplies extends VoiceHistory {
       if (sent) return;
       const status = ['busy', 'changed', 'missing', 'unsupported', 'denied', 'unavailable'].includes(error.message)
         ? error.message : 'unknown';
+      this.log?.('Codex voice reply failed', status);
       reply(status);
     };
     try {
@@ -231,7 +239,9 @@ class VoiceReplies extends VoiceHistory {
     if (typeof id !== 'string' || !uuid.test(id) || !Number.isInteger(seq) || seq < 0 || seq >= (codec === 'ima4' ? 118 : 64) ||
         (sessions && !validAttempt(attempt))) return;
     if (codec !== undefined && !(codec === 'ima4' && sessions && link.info.voiceStream === 1)) return fail();
-    const note = this.eligible(link, id);
+    const question = this.hub.pending.get(id);
+    const note = question ? (this.hub.canSpeak(link, question) && codec === 'ima4' ? question.payload : null)
+      : this.eligible(link, id);
     if (!note) return fail(sessions ? this.reason(link, this.hub.deviceMessages.get(id)) || 'expired' : 'invalid');
     const route = this.routes.get(note);
     if (codec === 'ima4' && route && !route.stream) return fail('peer-unavailable');
@@ -258,6 +268,11 @@ class VoiceReplies extends VoiceHistory {
     let audio;
     try { audio = wav(raw, codec); } catch { return reply('silent'); }
     if (sessions && !this.reserve(attempt)) return reply('unknown');
+    if (question) {
+      // The originating bridge owns the question and its turn. Never resume it as a completion.
+      if (!this.hub.answerQuestion(question, link, { audio: audio.toString('base64') })) reply('expired');
+      return;
+    }
     if (route) {
       this.mesh.send(route, id, attempt, raw, () => this.eligible(link, id) === note, codec)
         .then(reply, () => reply('unknown'));

@@ -212,7 +212,18 @@ The host supplies a UTC clock anchor over USB. The device retains its latest kno
 The default approval deadline is 300 seconds from receipt. The device displays the oldest approval and the total pending count. Each request keeps its own deadline while queued.
 
 - `POST /interaction {timeoutSec, info}` is the human-input counterpart to `/approval`. This endpoint dispatches an `approval` wire message with `interaction:true` only to firmware that advertises `interaction:true` in its handshake. Older firmware receives an informational notification.
-- An interaction with `choices:[left,right]` maps `deny` and `allow` to the left and right option. `skip` hands control back to the computer without an answer. An interaction without choices accepts only `skip`. The Codex bridge cancels a mirrored interaction when the desktop or App Server resolves it.
+- An interaction with `choices:[left,right]` maps `deny` and `allow` to the left and right option. `skip` hands control back to the computer without an answer. An interaction without either `choices` or `questionOptions` accepts only `skip`. The Codex bridge cancels a mirrored interaction when the desktop or App Server resolves it.
+
+Both paired models can advertise `questionPicker: 1` with history support.
+A local authenticated interaction can send `questionOptions` (2–16 distinct
+strings) on an approval with `interaction: true`. The board returns a
+`decision` with `decision: "choice"`, the card ID and a zero-based `index`.
+The final custom voice action is local UI only. It uses the existing streamed
+voice protocol with the pending card ID when the Mac advertises voice on that
+card and the board allows voice with Show Details. Disabling Show Details
+on that board still permits a numbered choice. Resolution removes all copies. Voice never grants a command approval.
+An older board receives the numbered question as text or its existing two
+choices. Ordinary approvals keep the existing button mapping.
 
 The optional Codex desktop launcher mirrors native command and file approvals
 through the App Server stdio proxy. It sends the request to the desktop before

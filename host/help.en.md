@@ -1,4 +1,4 @@
-# SmartReminder 0.6.17 · AI Passport 0.3.59 · Waveshare 0.3.45
+# SmartReminder 0.6.18 · AI Passport 0.3.64 · Waveshare 0.3.48
 
 ## 01 · First install and local use
 
@@ -16,7 +16,7 @@
 
 Choose Unpair… on a device row in the bell, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose Continue pairing… → Retry pairing.
 
-**Add another Mac.** Use SmartReminder 0.6.17 with AI Passport 0.3.59 or Waveshare 0.3.45. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
+**Add another Mac.** Use SmartReminder 0.6.18 with AI Passport 0.3.64 or Waveshare 0.3.48. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
 
 **Switch computers.** On the board, use Settings → Mac → Switch. The header shows the Mac name. The number identifies its slot even for duplicate names. Each press selects the next Mac, then returns to Auto after one pass. Manual selection survives restart. In Auto, a verified USB connection can select a Mac. With no active link, the first authenticated Bluetooth or Wi-Fi connection selects one. Finish approvals, replies and network tests before switching. Both radios serve the same Mac. Bluetooth connects to one Mac at a time and can be off during USB pairing. A Mac can still use multiple boards.
 
@@ -64,7 +64,7 @@ With automatic review, Codex decides first. Only a supported request that still 
 
 ## 05 · Controls and notification history on both boards
 
-On AI Passport 0.3.59 and Waveshare 0.3.45, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
+On AI Passport 0.3.64 and Waveshare 0.3.48, left, middle and right in landscape correspond to top, middle and bottom in portrait. The first press wakes a dark screen.
 
 Battery status appears to the right of the computer name. A green bolt on Waveshare means charging. Passport shows a USB icon when connected to a USB host and “--%” when the battery reading is unavailable.
 
@@ -78,7 +78,9 @@ Notifications. Left returns, middle opens details and right advances. Opening de
 
 Details. Left returns, middle opens Reply and right (Page) turns the page. In Settings, left returns, middle adjusts and right selects the next item. Set volume, font (Passport defaults to 24 px with 21 available, Waveshare to 35 px with 40 available), orientation (Layout), Show Details (Details), Scroll speed and screen timeout (Sleep) (15, 30 or 60 seconds). Turning off details hides replies. Choose Language with Next, then press Adjust to switch immediately. Each board saves its own choice. Paired boards keep Chinese on the first upgrade. New boards start in English. The Mac setting is independent. Messages retain their original text.
 
-Approvals. Left denies, middle approves and right returns to the Mac. For a two-choice question, left selects the first option and middle the second. Follow the labels on screen.
+Approvals. Left denies, middle approves and right returns to the Mac. For a card marked First and Second, left selects the first option and middle the second. Follow the labels on screen.
+
+Read the question, then press the middle button (Details) to see the options without submitting. Details shows one numbered option at a time. Press right (bottom in portrait) to cycle and middle to confirm. Press left to reread the question, then left again to answer on the Mac. For questions asked while Codex keeps working, enable voice replies and select Write your own reply. Press middle, hold right to speak and release to send to the original conversation. A pending approval stays in front. For older firmware or read-only prompts, answer in the original conversation.
 
 ## 06 · Codex voice replies and recording problems
 
@@ -86,9 +88,11 @@ Approvals. Left denies, middle approves and right returns to the Mac. For a two-
 2. When you see “进入详情可回复” (open details to reply), press middle to open the local Codex completion, press middle again for Reply and verify the destination. Left cancels before recording. Hold right, or bottom in portrait. Speak once recording starts. Release to send. Capture stops at 30 seconds. Release promptly when full. Later speech will be lost.
 3. Audio is appended to the original conversation and may stay in its history. The turn runs read-only. No new thread is created. If the older Record and Stop controls appear, follow the confirmation prompt.
 
+For a live Codex question, open Details and select **Write your own reply** when offered. Press middle to open the voice screen. Hold right (bottom in portrait) to speak and release to reply in the original turn. To disable voice on one board, turn off **Show Details** on that board. This also hides notification details. You can still choose a numbered answer. After sending a voice reply to a completion, you can turn the page or go back as soon as the receipt appears.
+
 Press middle on a gray Reply to see why it is unavailable. Test notifications, remote messages and older cards with no trusted destination are read-only. Try a fresh local Codex completion.
 
-If no voice is detected, speak a full sentence near the microphone and watch the level meter. Short or silent clips are discarded. A busy thread may still be open for writing in another Codex process. Wait for the task to finish or continue in the original window. If resuming fails, check the original conversation, model and voice setting. Check the conversation before resending after an uncertain result.
+If no voice is detected, speak a full sentence near the microphone and watch the level meter. Short or silent clips are discarded. If ChatGPT keeps the original chat open, enable Local agent integrations → Codex Desktop approvals and reopen ChatGPT after updating. SmartReminder can then reply through the open chat once it is idle. It never creates a new chat or switches models. If the chat stays busy, wait for the task to finish or continue in its original window. If resuming fails, check the original conversation, model and voice setting. Check the conversation before resending after an uncertain result.
 
 ## 07 · Waveshare 2.16-inch touch and buttons
 
@@ -100,7 +104,7 @@ Before upgrading, note the change from 0.3.34 and 0.3.35. The middle button now 
 
 ## 08 · Service updates and device firmware
 
-Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.17-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
+Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched. For manual installation, choose `SmartReminder-0.6.18-<hash>.tar`. The identically hashed AgentReminder file supports older updaters. Install only one copy.
 
 With the installer on disk, run bash install.sh --check-env to check prerequisites without installing. If a download fails, check the exact domain shown in the alert or terminal, including any GitHub download host, then retry. A checksum failure requires a fresh verified download. Old GitHub updaters and the signed updates.teneva.ai feed use different hosts.
 

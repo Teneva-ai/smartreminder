@@ -602,3 +602,23 @@ test('remote approval requires permission at delivery and decision time, while n
   a.decide('deny');
   assert.equal((await pending).decision, 'deny');
 });
+
+test('a local paired picker returns the exact native answer index when the mesh is enabled', async t => {
+  const id = '112233445566';
+  const hub = new Hub({ pairedDevices: [{ id, key: '1'.repeat(64) }] });
+  const sent = [];
+  const link = new Link('ble', id, line => sent.push(JSON.parse(line)), () => {}, hub);
+  link.pairedDeviceId = id;
+  hub.add(link);
+  hub.onMessage(link, { t: 'hello', id, app: 'agentreminder', board: 'folotoy-passport',
+    interaction: true, notificationHistory: 10, questionPicker: 1 });
+  const mesh = createMesh({ listen, port: 0, key, peers: [] }, hub, () => {});
+  t.after(() => { link.close(); return mesh.close(); });
+  await once(mesh.start(), 'listening');
+  const q = { title: 'Choose', options: ['A','B','C'] };
+  const pending = mesh.approval({ agent: 'codex', interaction: true }, 2000, new EventEmitter(), q);
+  assert.deepEqual(sent.at(-1).questionOptions, q.options);
+  hub.onMessage(link, { t: 'decision', id: sent.at(-1).id, decision: 'choice', index: 0 });
+  assert.deepEqual(await pending, { index: 0 });
+  assert.equal(hub.pending.size, 0);
+});

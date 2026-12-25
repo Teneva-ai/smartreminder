@@ -2,9 +2,13 @@
 
 [简体中文](passport-voice.zh.md) · [Device controls](hardware-and-buttons.md#board-controls) · [Offline help](../host/help.en.md)
 
-[SmartReminder 0.6.17](release-0.6.17.md) includes AI Passport 0.3.59 and Waveshare 0.3.45. Update the Mac first. Choose **Check device firmware** from the bell menu. Verify one board at a time and keep it connected until the bell confirms the version.
+[SmartReminder 0.6.18](release-0.6.18.md) includes AI Passport 0.3.64 and Waveshare 0.3.48. Update the Mac first. Choose **Check device firmware** from the bell menu. Verify one board at a time and keep it connected until the bell confirms the version.
 
 ## Send a reply
+
+For a live Codex question, open Details and select **Write your own reply** when offered. Press middle to open the voice screen. Hold right (bottom in portrait) to speak and release to reply in the original turn. To disable voice on one board, turn off **Show Details** on that board. This also hides notification details. You can still choose a numbered answer. After sending a voice reply to a completion, you can turn the page or go back as soon as the receipt appears.
+
+If ChatGPT keeps the original chat open, enable **Local agent integrations → Codex Desktop approvals** and reopen ChatGPT after updating. SmartReminder can then reply through the open chat once it is idle. It never creates a new chat or switches models.
 
 On the paired Mac, enable **Settings → Codex voice replies (preview)**. Voice is off by default. Use the Codex runtime bundled with ChatGPT and a model with audio input. Enable Details on the board. A local Codex completion card can show **Reply in details**. Choose Details → Reply and check the computer and conversation before recording. Opening the reply screen leaves the microphone off.
 

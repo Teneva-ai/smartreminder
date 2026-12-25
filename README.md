@@ -1,6 +1,6 @@
 # SmartReminder
 
-**English** · [简体中文](README.zh.md) · [0.6.17 release notes](docs/release-0.6.17.md) · [License](LICENSE)
+**English** · [简体中文](README.zh.md) · [0.6.18 release notes](docs/release-0.6.18.md) · [License](LICENSE)
 
 **Follow your coding agents from the Mac menu bar.** The bell groups notifications by Mac, project and conversation. You can review a command, answer a two-choice question or read a completed task without leaving your current project. You can use the bell by itself without signing in.
 
@@ -16,11 +16,11 @@ You need **macOS 13 or later**, **Node.js 18 or later** and **Xcode Command Line
 
 ### Install from a checkout or release
 
-SmartReminder **0.6.17** adds **Settings → Scroll speed** on both boards. Choose Slow (default, 2× the 0.6.16 speed) or Fast (4×) for long names and messages. [Volume and scrolling](docs/hardware-and-buttons.md#settings)
+SmartReminder **0.6.18** lets you answer Codex questions on either board. Press middle for Details, right to change the option and middle to confirm. Reopen ChatGPT after updating. [Button guide](docs/hardware-and-buttons.md#board-controls)
 
 SmartReminder lets you switch between paired Macs, keep your saved Wi-Fi networks and review Codex requests on the device. Open the bell menu for **Check device firmware**, **Check for updates** and **About**. Only new Hub accounts need email verification.
 
-Open Terminal in the repository or extract `SmartReminder-0.6.17-<hash>.tar` from [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases) and open its folder. The `AgentReminder` archive is identical and exists for older updaters. Use one copy. Check prerequisites first, then install.
+Open Terminal in the repository or extract `SmartReminder-0.6.18-<hash>.tar` from [GitHub Releases](https://github.com/Teneva-ai/smartreminder/releases) and open its folder. The `AgentReminder` archive is identical and exists for older updaters. Use one copy. Check prerequisites first, then install.
 
 ```bash
 bash install.sh --check-env
@@ -59,7 +59,7 @@ The installer detects supported agents. Use **Local agent integrations** in the 
 | Agent | After installation |
 | --- | --- |
 | Codex CLI and Desktop | Review the `Stop` and `PermissionRequest` hooks in **Settings → Hooks → User config** or `/hooks`. Trust only commands you recognize. |
-| Codex Desktop approvals | Enable **Local agent integrations → Codex Desktop approvals** and restart the selected app. Codex runs automatic review first when enabled. Reopen ChatGPT after updating. Authorize a tool once or allow listed file and network access for this turn. A decision in the window, bell or an authorized board clears the other prompts. |
+| Codex Desktop approvals | Enable **Local agent integrations → Codex Desktop approvals** and restart the selected app. Codex runs automatic review first when enabled. Reopen ChatGPT after updating. Authorize a tool once or allow listed file and network access for this turn. A decision in the window, bell or an authorized board clears the other prompts. Read the question, then press the middle button (Details) to see the options without submitting. Details shows one numbered option at a time. Press right (bottom in portrait) to cycle and middle to confirm. Press left to reread the question, then left again to answer on the Mac. For questions asked while Codex keeps working, enable voice replies and select Write your own reply. Press middle, hold right to speak and release to send to the original conversation. A pending approval stays in front. For older firmware or read-only prompts, answer in the original conversation. |
 | Claude Code CLI | Start a new `claude` session. Supports `AskUserQuestion` and, from 2.1.76, `Elicitation`. |
 | dsh | Configure the Claude Code hooks bridge with the [Cordis example](integrations/dsh/cordis.patch.yml) and the absolute path to `~/.agentreminder/dsh-hooks.json`. |
 | WorkBuddy on macOS | Reopen WorkBuddy. The bell shows completions and approval reminders. Confirm commands in WorkBuddy. |
@@ -70,16 +70,16 @@ For CLI approvals, the hook runs before the terminal prompt. [Check hook trust, 
 
 Connect one board with a USB data cable. Choose **Add device…**, verify the model, Mac name and six-digit code, then confirm on the board. Back up the original firmware before a first flash. For an existing device, update the Mac first, then use **Bell → Check device firmware**. Installing the Mac service leaves the board firmware untouched.
 
-| Device | Firmware for 0.6.17 | Controls |
+| Device | Firmware for 0.6.18 | Controls |
 | --- | --- | --- |
-| [FoloToy AI Passport](firmware/release/folotoy-ai-passport/README.md) | 0.3.59 | Three buttons, 24 px text by default |
-| [Waveshare ESP32-S3-Touch-AMOLED-2.16](firmware/release/waveshare-amoled-2.16/README.md) | 0.3.45 | Three buttons and touch, 35 px text by default |
+| [FoloToy AI Passport](firmware/release/folotoy-ai-passport/README.md) | 0.3.64 | Three buttons, 24 px text by default |
+| [Waveshare ESP32-S3-Touch-AMOLED-2.16](firmware/release/waveshare-amoled-2.16/README.md) | 0.3.48 | Three buttons and touch, 35 px text by default |
 
 - **Notifications and approvals.** Open **Alerts** for the latest ten messages, starting with the newest unread one. To approve a request, check the action and briefly press the middle button on current firmware. [Button map](docs/hardware-and-buttons.md#board-controls)
 - **Switch Macs.** Pair once by USB on each Mac. The board remembers four Macs and connects to one at a time over Bluetooth. Use Settings → Mac to switch or select Auto. Sync Wi-Fi once each at home and at work. [Add or forget a Mac](docs/hardware-and-buttons.md#pairing)
 - **Carry your Hub key.** On a signed-in Mac, use Teneva Hub to save an encrypted copy on the board with a separate passphrase. Connect to the new Mac over USB, compare codes, pair, then sign in from the guide. Join approvals still apply. [Save, sign in and erase](docs/menu-and-updates.md#multiple-computers-and-devices)
 - **Wi-Fi and Bluetooth.** Bluetooth takes priority. Both radios have independent switches. The board tests each network before saving it and switches automatically among up to four saved 2.4 GHz networks. On a new network, reconnect USB and choose **Sync** or **Skip** if prompted. [Sync and check the connection](docs/hardware-and-buttons.md#wi-fi-and-bluetooth)
-- **Voice replies (preview).** Enable **Settings → Codex voice replies (preview)**, open **Details → Reply**, hold right to record for up to 30 seconds and release to send to the original conversation. This requires an audio-capable model and is off by default. [Voice guide](docs/passport-voice.md)
+- **Voice replies (preview).** Enable **Settings → Codex voice replies (preview)**, open **Details → Reply**, hold right to record for up to 30 seconds and release to send to the original conversation. This requires an audio-capable model and is off by default. If ChatGPT keeps the original chat open, enable **Local agent integrations → Codex Desktop approvals** and reopen ChatGPT after updating. SmartReminder can then reply through the open chat once it is idle. It never creates a new chat or switches models. [Voice guide](docs/passport-voice.md)
 
 ## Guides
 
