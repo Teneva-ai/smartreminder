@@ -8,9 +8,9 @@ Works with a nearby Mac over Bluetooth LE or USB, with optional Wi-Fi connectivi
 
 **macOS 13+ | ESP32-S3 | Apache-2.0**
 
-![PocketChime illustrative walkthrough](docs/assets/demo.gif)
+[**Install on Mac (no hardware needed)**](#quick-start) | [Supported hardware](#supported-hardware) | [Latest release](https://github.com/Teneva-ai/smartreminder/releases/latest) | [简体中文](README.zh.md)
 
-[Quick start](#quick-start) | [Supported hardware](#supported-hardware) | [Releases](https://github.com/Teneva-ai/smartreminder/releases) | [简体中文](README.zh.md)
+![PocketChime illustrative walkthrough](docs/assets/demo.gif)
 
 ## Your agents work. You get on with your day.
 

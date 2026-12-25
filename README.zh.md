@@ -8,9 +8,9 @@ PocketChime 是一款面向 Claude Code 和 OpenAI Codex 的开源 ESP32 随身�
 
 **macOS 13+ | ESP32-S3 | Apache-2.0 开源协议**
 
-![PocketChime 演示动图](docs/assets/demo.gif)
+[**在 Mac 上安装（无需硬件）**](#快速开始) | [支持的硬件](#支持的硬件) | [最新版本](https://github.com/Teneva-ai/smartreminder/releases/latest) | [English](README.md)
 
-[快速开始](#快速开始) | [支持的硬件](#支持的硬件) | [版本下载](https://github.com/Teneva-ai/smartreminder/releases) | [English](README.md)
+![PocketChime 演示动图](docs/assets/demo.gif)
 
 ## 让 AI 干活，你去过自己的生活
 
