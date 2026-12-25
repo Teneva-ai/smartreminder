@@ -24,6 +24,7 @@ install_hooks=true
 refresh_codex_hooks=false
 init_tailnet=false
 autostart=true
+systemd=false
 flash=false
 check_env=false
 board=
@@ -40,8 +41,8 @@ agents=()
 auto_workbuddy=false
 say() { if [[ "$lang" == en ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
 usage() {
-  say '用法：bash install.sh [--check-env] [--agent codex|claude|dsh|workbuddy] [--ref REF] [--flash [--board waveshare-amoled-2.16|folotoy-passport] [--port DEVICE] [--baud RATE]] [--menu-bar|--no-menu-bar] [--skip-hooks] [--refresh-codex-hooks] [--no-pair] [--init-tailnet] [--no-autostart] [--lang zh|en]' \
-      'Usage: bash install.sh [--check-env] [--agent codex|claude|dsh|workbuddy] [--ref REF] [--flash [--board waveshare-amoled-2.16|folotoy-passport] [--port DEVICE] [--baud RATE]] [--menu-bar|--no-menu-bar] [--skip-hooks] [--refresh-codex-hooks] [--no-pair] [--init-tailnet] [--no-autostart] [--lang zh|en]'
+  say '用法：bash install.sh [--check-env] [--agent codex|claude|dsh|workbuddy] [--ref REF] [--flash [--board waveshare-amoled-2.16|folotoy-passport] [--port DEVICE] [--baud RATE]] [--menu-bar|--no-menu-bar] [--skip-hooks] [--refresh-codex-hooks] [--no-pair] [--init-tailnet] [--no-autostart|--systemd] [--lang zh|en]' \
+      'Usage: bash install.sh [--check-env] [--agent codex|claude|dsh|workbuddy] [--ref REF] [--flash [--board waveshare-amoled-2.16|folotoy-passport] [--port DEVICE] [--baud RATE]] [--menu-bar|--no-menu-bar] [--skip-hooks] [--refresh-codex-hooks] [--no-pair] [--init-tailnet] [--no-autostart|--systemd] [--lang zh|en]'
 }
 while (( $# )); do
   case "$1" in
@@ -73,6 +74,7 @@ while (( $# )); do
     --refresh-codex-hooks) refresh_codex_hooks=true; shift;;
     --no-pair) pair=false; shift;;
     --init-tailnet) init_tailnet=true; shift;;
+    --systemd) systemd=true; shift;;
     --no-autostart) autostart=false; shift;;
     -h|--help) usage; exit 0;;
     *) usage >&2; exit 2;;
@@ -106,6 +108,19 @@ if ! "$use_checkout" || [[ ! -f "$source_dir/host/agentreminder.js" || "$source_
   download=true
   require_tool curl
   require_tool tar
+fi
+if "$systemd"; then
+  if [[ "$platform" != Linux || "$autostart" != true || "$install_dir" != "$HOME/.agentreminder/app" ]]; then
+    say '--systemd 仅支持 Linux 默认安装目录，不能与 --no-autostart 同用。' \
+        '--systemd needs the default Linux installation directory and conflicts with --no-autostart.' >&2
+    exit 2
+  fi
+  require_tool systemctl
+  systemctl --user show-environment >/dev/null || {
+    say '无法连接用户级 systemd。请登录后重试，或去掉 --systemd。' \
+        'No systemd user session. Sign in and retry or omit --systemd.' >&2
+    exit 1
+  }
 fi
 if "$menu_bar"; then
   if [[ "$platform" != Darwin ]] || (( $(sw_vers -productVersion | cut -d. -f1) < 13 )) ||
@@ -187,6 +202,9 @@ cleanup() {
   local status=$? file
   trap - EXIT
   if (( status != 0 )); then
+    if "$systemd" && [[ -f "$stage/service.json" ]]; then
+      node "$install_dir/host/linux-service.js" restore "$stage/service.json" || echo 'Check smartreminder.service after rollback.' >&2
+    fi
     for file in "${replaced[@]+"${replaced[@]}"}"; do
       if [[ -e "$stage/previous/$file" || -L "$stage/previous/$file" ]]; then
         mv -f "$stage/previous/$file" "$install_dir/$file"
@@ -522,6 +540,13 @@ NODE
   cmp -s "${BASH_SOURCE[0]}" "$source_dir/install.sh" || { echo 'Installer mismatch.' >&2; exit 1; }
   grep -Fxq "const VERSION = '$version';" "$source_dir/host/agentreminder.js" || exit 1
 fi
+if [[ "$platform" == Linux && -f "$source_dir/host/linux-service.js" ]]; then
+  files+=(host/linux-service.js)
+  node --check "$source_dir/host/linux-service.js"
+elif "$systemd"; then
+  say '所选版本不支持 --systemd。' 'This revision does not support --systemd.' >&2
+  exit 2
+fi
 if grep -Fq 'function showHelp(' "$source_dir/host/agentreminder.js"; then
   files+=(host/help.zh.md host/help.en.md)
 fi
@@ -557,7 +582,7 @@ if "$install_hooks"; then
   if (( ${#agents[@]} == 0 )); then
     say '未找到 agent。安装 agent 后可用 --agent 选项配置 hooks。' \
         'No agent detected. After installing one, rerun with the --agent option to configure hooks.' >&2
-    if ! "$menu_bar"; then exit 1; fi
+    if ! "$menu_bar" && [[ "$platform" != Linux ]]; then exit 1; fi
   fi
 fi
 if "$menu_bar"; then
@@ -796,6 +821,11 @@ run_host() {
     node "$host" "$@"
   fi
 }
+
+if "$systemd"; then
+  node "$install_dir/host/linux-service.js" install "$stage/service.json"
+  say '已启用用户服务 smartreminder.service。' 'Enabled smartreminder.service for this user.'
+fi
 
 supports_codex_hook_status=false
 if grep -Fq "case 'codex-hook-status':" "$host"; then supports_codex_hook_status=true; fi

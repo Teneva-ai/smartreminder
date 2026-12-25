@@ -6,9 +6,9 @@ PocketChime is an open-source ESP32 companion for Claude Code and OpenAI Codex. 
 
 Works with a nearby Mac over Bluetooth LE or USB, with optional Wi-Fi connectivity. A standalone macOS menu bar app is included.
 
-**macOS 13+ | ESP32-S3 | Apache-2.0**
+**macOS 13+ | Linux | ESP32-S3 | Apache-2.0**
 
-[**Install on Mac (no hardware needed)**](#quick-start) | [Supported hardware](#supported-hardware) | [Latest release](https://github.com/Teneva-ai/smartreminder/releases/latest) | [简体中文](README.zh.md)
+[**Install on Mac (no hardware needed)**](#quick-start) | [Linux service](#linux) | [Supported hardware](#supported-hardware) | [Latest release](https://github.com/Teneva-ai/smartreminder/releases/latest) | [简体中文](README.zh.md)
 
 ![PocketChime illustrative walkthrough](docs/assets/demo.gif)
 
@@ -52,6 +52,8 @@ Both support Bluetooth LE, Wi-Fi, and USB. Firmware flashing and pairing are man
 Other ESP32-S3 boards require a compatible firmware port.
 
 ## Quick start
+
+These steps are for Mac. For a headless host, see [Linux](#linux).
 
 Requires macOS 13+, Node.js 18+, and Xcode Command Line Tools. Flashing firmware also requires Python 3.
 
@@ -97,6 +99,25 @@ PocketChime also works without an ESP32. The Mac app provides a unified inbox fo
 
 Choose **Set up later** during installation. You can pair a board whenever you want.
 
+## Linux
+
+From the repository root, install as the user who runs your agents. Targets include Ubuntu 22.04 and 24.04, Debian 12, Rocky Linux 9 and compatible distributions on x86-64 and ARM64. Use Bash, Node.js 18 or newer and standard command-line utilities. Prefer a maintained Node.js LTS release.
+
+```bash
+bash install.sh --check-env --systemd
+bash install.sh --systemd --no-pair
+host="$HOME/.agentreminder/app/host/agentreminder.js"
+node "$host" status
+node "$host" inbox
+```
+
+- Setup configures hooks for detected agents. Select one with `--agent codex` or `--agent claude`, or defer with `--skip-hooks`. Reopen the session and review and trust the hooks in Codex using `/hooks`. Finish a task and check `inbox`. When no device is available, approve in the original terminal.
+- `--systemd` uses the default directory and your systemd user session. It starts the service now and at login. Check `systemctl --user status smartreminder`. For boot startup and continued operation after logout, ask the administrator to enable lingering for your user. To upgrade, rerun setup and use `systemctl --user restart smartreminder` after pending work finishes. Restarting clears in-memory notifications.
+- **Without a systemd user session**, omit `--systemd` from both commands and run `node "$host" daemon` in the foreground or under another supervisor. Use `start` and `stop` for a detached process. Finish pending work and stop that process before switching to systemd.
+- For either board, check for `stty` and read/write access to `/dev/ttyACM*` (often the `dialout` group). Connect one board with firmware installed. Run `node "$host" pair`, compare the name and pairing code, confirm on the board, then run `node "$host" test`. A saved Wi-Fi network can work if the host resolves the board’s .local name or can reach its remembered address. The menu bar, Bluetooth, automatic Wi-Fi password lookup and embedded Hub sign-in require a Mac.
+- The default service listens on `127.0.0.1:47321`. Other local users may have access to notifications. Use a trusted host and keep this port private. If the board stays with your Mac, [SSH forwarding](docs/protocol.md) is still available. Leave the forwarded port free of local services.
+- Check `node "$host" log` for diagnostics. Run `bash ~/.agentreminder/app/uninstall.sh` to uninstall while keeping settings, pairings and logs.
+
 ## Supported agent integrations
 
 | Agent | Supported interaction |
@@ -112,7 +133,7 @@ Choose **Set up later** during installation. You can pair a board whenever you w
 | --- | --- |
 | Nearby Mac, no Wi-Fi | Bluetooth LE or USB |
 | Configured local network | Wi-Fi |
-| Remote Linux or GPU server | SSH forwarding |
+| Linux host | Native USB or Wi-Fi service, or SSH forwarding to a Mac with a board |
 | Multiple Macs | Optional Teneva Hub |
 
 Local notifications and approvals do not require a Teneva account. The device-to-Mac link can work without internet access, but your coding agent still needs the connectivity required by its own AI service. Remote approvals are disabled by default and require explicit authorization.

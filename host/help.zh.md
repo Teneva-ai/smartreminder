@@ -145,6 +145,8 @@ Mac 安装包的 smart-mesh 已内置 tsnet，无需 Go、Tailscale 应用、命
 
 ## 10 · 命令行与卸载
 
+Linux 需要 Bash 和 Node.js 18 或更高版本。用 `bash install.sh --no-pair --systemd` 安装用户服务。没有 systemd 用户会话时去掉 `--systemd`，再用 `node ~/.agentreminder/app/host/agentreminder.js daemon` 在前台运行。在另一终端把 `daemon` 换成 `status`、`inbox`、`pair` 或 `test`。设备可用 USB 或配对后的 Wi-Fi。铃铛、蓝牙和自动读取 Wi-Fi 凭据需要 macOS。
+
 查看单个主题可运行 node ~/.agentreminder/app/host/agentreminder.js help 06。
 
 默认路径下，在终端运行 node ~/.agentreminder/app/host/agentreminder.js help 查看帮助。将 help 换成 version、status 或 log 可查看版本、服务状态或日志。分享日志前请删去敏感内容。

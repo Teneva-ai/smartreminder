@@ -56,7 +56,7 @@ const installedFiles = [
   'language', 'device-guide-shown', 'host/help.zh.md', 'host/help.en.md',
   ...['help.zh.md', 'help.en.md', 'waveshare-amoled-2.16.sha256', 'folotoy-ai-passport.sha256', 'en.lproj/InfoPlist.strings', 'zh-Hans.lproj/InfoPlist.strings']
     .map(file => 'AgentReminder.app/Contents/Resources/' + file),
-  'host/agentreminder.js', 'host/device-pairing.js', 'host/tailnet.js', 'host/smart-mesh', 'host/workbuddy.js',
+  'host/agentreminder.js', 'host/linux-service.js', 'host/device-pairing.js', 'host/tailnet.js', 'host/smart-mesh', 'host/workbuddy.js',
   'host/bluetooth.js', 'host/wifi.js', 'host/bluetooth/agentreminder-bluetooth',
   'host/codex-hooks.js', 'host/codex-voice.js', 'host/voice-history.js', 'host/voice-desktop.js', 'host/codex-approval-proxy.js', 'host/codex-approval-cli', 'host/open-codex.sh', 'host/configure-codex-dock.js',
   'host/tools/hardware-check.js', 'integrations/dsh/cordis.patch.yml', 'flash.sh',
@@ -134,6 +134,7 @@ async function main() {
 
   checkInstalledDirectories();
   const edits = Object.entries(hookSettings).map(([agent, file]) => hookEdits(agent, file)).filter(Boolean);
+  if (process.platform === 'linux') require('./linux-service').remove(HOME_DIR);
   if (!customInstallation && uninstallIfInstalled()) say('已撤销 AgentReminder 的 Dock 启动配置。', 'Removed the AgentReminder Dock configuration.');
   for (const edit of edits) writeHooks(edit);
   if (await stopLocalDaemon()) say('已停止本机 AgentReminder 服务。', 'Stopped the local AgentReminder daemon.');

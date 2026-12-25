@@ -125,7 +125,7 @@ function helloFor(link) {
   return hello;
 }
 
-function ensureHome() { fs.mkdirSync(HOME_DIR, { recursive: true }); }
+function ensureHome() { fs.mkdirSync(HOME_DIR, { recursive: true, mode: 0o700 }); }
 
 function firmwareUpdateActive() {
   let pid;
@@ -1746,7 +1746,7 @@ function spawnDaemon() {
 async function ensureDaemon() {
   try { await call('GET', '/status', null, 800); return true; } catch (_) { /* start it */ }
   if (firmwareUpdateActive()) return false;
-  spawnDaemon();
+  if (process.platform !== 'linux' || !require('./linux-service').start(HOME_DIR)) spawnDaemon();
   // Give the paired board time to reconnect on the first request after startup.
   const hasBluetoothPairing = [...registeredDevices(loadConfig()).values()].some(device => device.key);
   for (let i = 0; i < 25; i++) {
@@ -2320,6 +2320,11 @@ async function main() {
       console.log(stopped ? 'stopped' : 'local daemon not running');
       return;
     }
+    case 'inbox': {
+      const { unread, notifications, approvals } = await call('GET', '/inbox', null, 2000);
+      console.log(JSON.stringify({ unread, notifications, approvals }, null, 2));
+      return;
+    }
     case 'status': try { console.log(JSON.stringify(await call('GET', '/status', null, 1000), null, 2)); } catch (_) { console.log('daemon not running'); } return;
     case 'test': {
       await ensureDaemon();
@@ -2366,6 +2371,7 @@ async function main() {
       console.log(serviceLanguage() === 'en' ? `agentreminder ${VERSION}
   help [01-10] [--lang en|zh]       Offline help
   start | stop | status | log      Manage the local service
+  inbox                             List recent notifications and pending approvals
   pair                              Confirm USB pairing on the device
   test                              Send a test notification and approval
   wifi <SSID> <password>            Set up Wi-Fi over USB
@@ -2373,6 +2379,7 @@ async function main() {
   hook --agent <a> --event <e>      Called by the agent` : `agentreminder ${VERSION}
   help [01-10] [--lang zh|en]       操作指南 / Offline help
   start | stop | status | log      守护进程
+  inbox                             查看近期通知和待审批事项
   pair                              通过 USB 配对，需在设备上确认
   test                              向设备发测试通知和审批
   wifi <SSID> <密码>                通过 USB 给设备配 Wi-Fi

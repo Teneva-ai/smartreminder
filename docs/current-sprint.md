@@ -1,5 +1,9 @@
 # Current Sprint
 
+## Linux host · Development
+
+The headless installer supports optional user systemd supervision. The CLI can read the inbox. Run `bash host/tools/verify.sh linux` on Linux. Pending acceptance includes the Linux CI matrix, a user service restart and a physical USB and Wi-Fi check with each board. No change to the published version or firmware.
+
 ## SmartReminder 0.6.18 · Release candidate
 
 [Build 65](release-0.6.18.md) bundles AI Passport 0.3.64 and Waveshare 0.3.48. The board’s Show Details setting also controls voice input for live questions. Numbered answers remain available on both models. The tests below describe development builds. Release acceptance is recorded separately in the PR.
