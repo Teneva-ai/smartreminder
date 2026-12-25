@@ -44,8 +44,8 @@ Your coding agents continue running on their original host. The ESP32 is the not
 
 | Board | Firmware | Controls |
 | --- | --- | --- |
-| Waveshare ESP32-S3-Touch-AMOLED-2.16 | v0.3.45 | Touchscreen, physical buttons, microphone |
-| FoloToy AI Passport | v0.3.59 | Physical buttons, microphone, speaker |
+| Waveshare ESP32-S3-Touch-AMOLED-2.16 | v0.3.48 | Touchscreen, physical buttons, microphone |
+| FoloToy AI Passport | v0.3.64 | Physical buttons, microphone, speaker |
 
 Both support Bluetooth LE, Wi-Fi, and USB. Firmware flashing and pairing are managed through the Mac app, so you do not need to set up PlatformIO for these supported boards.
 
@@ -63,6 +63,19 @@ cd smartreminder
 bash install.sh --check-env --lang en
 bash install.sh --lang en
 ```
+
+<details>
+<summary>Or install directly without cloning</summary>
+
+```bash
+repo=Teneva-ai/smartreminder
+{ revision="$(curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/main")" || { echo "Download failed for api.github.com" >&2; false; }; } &&
+[[ $revision =~ ^[a-f0-9]{40}$ ]] &&
+{ curl -q -fsSL --max-redirs 0 "https://raw.githubusercontent.com/$repo/$revision/install.sh" -o smartreminder-install.sh || { echo "Download failed for raw.githubusercontent.com" >&2; false; }; } &&
+  bash smartreminder-install.sh --ref "$revision"
+```
+
+</details>
 
 ### 2. Connect your agent
 
@@ -107,7 +120,7 @@ Local notifications and approvals do not require a Teneva account. The device-to
 ## Documentation
 
 - [Latest release](https://github.com/Teneva-ai/smartreminder/releases)
-- [Release notes v0.6.17](docs/release-0.6.17.md)
+- [Release notes v0.6.18](docs/release-0.6.18.md)
 - [Hardware and controls](docs/hardware-and-buttons.md)
 - [Menu bar and updates](docs/menu-and-updates.md)
 - [SSH and protocol](docs/protocol.md)

@@ -44,8 +44,8 @@ AI 编程助手仍在原来的主机上运行。ESP32 是独立的通知和交�
 
 | 开发板 | 固件版本 | 交互方式 |
 | --- | --- | --- |
-| 微雪 Waveshare ESP32-S3-Touch-AMOLED-2.16 | v0.3.45 | 触摸屏、实体按键、麦克风 |
-| FoloToy AI Passport | v0.3.59 | 实体按键、麦克风、扬声器 |
+| 微雪 Waveshare ESP32-S3-Touch-AMOLED-2.16 | v0.3.48 | 触摸屏、实体按键、麦克风 |
+| FoloToy AI Passport | v0.3.64 | 实体按键、麦克风、扬声器 |
 
 两款设备均支持 BLE、Wi-Fi 和 USB。固件刷写和设备配对可通过 Mac 应用完成，无需为这些已支持的开发板单独搭建 PlatformIO 开发环境。
 
@@ -63,6 +63,19 @@ cd smartreminder
 bash install.sh --check-env --lang zh
 bash install.sh --lang zh
 ```
+
+<details>
+<summary>或免克隆直接安装</summary>
+
+```bash
+repo=Teneva-ai/smartreminder
+{ revision="$(curl -q -fsSL --max-redirs 0 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/main")" || { echo "下载失败，请检查域名 api.github.com" >&2; false; }; } &&
+[[ $revision =~ ^[a-f0-9]{40}$ ]] &&
+{ curl -q -fsSL --max-redirs 0 "https://raw.githubusercontent.com/$repo/$revision/install.sh" -o smartreminder-install.sh || { echo "下载失败，请检查域名 raw.githubusercontent.com" >&2; false; }; } &&
+  bash smartreminder-install.sh --ref "$revision" --lang zh
+```
+
+</details>
 
 ### 2. 接入 AI 编程助手
 
@@ -114,7 +127,7 @@ Mac 菜单栏应用将多个 Agent 的通知及支持的权限请求汇总到一
 ## 文档
 
 - [最新版本下载](https://github.com/Teneva-ai/smartreminder/releases)
-- [v0.6.17 更新日志](docs/release-0.6.17.md)
+- [v0.6.18 更新日志](docs/release-0.6.18.md)
 - [硬件配置与按键说明](docs/hardware-and-buttons.zh.md)
 - [菜单栏、更新及多机设置](docs/menu-and-updates.zh.md)
 - [SSH 与通信协议](docs/protocol.md)
