@@ -20,4 +20,4 @@ body:
     id: workflow
     attributes:
       label: Desired workflow
-      description: What actions do you want on PocketChime (completion alerts, approve/deny, two-choice questions, voice reply)?
+      description: What actions do you want on SmartReminder (completion alerts, approve/deny, two-choice questions, voice reply)?

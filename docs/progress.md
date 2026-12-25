@@ -1,4 +1,4 @@
-# AgentReminder progress — 2026-11-25
+# SmartReminder progress — 2026-11-25
 
 ## Implemented and verified
 

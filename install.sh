@@ -866,8 +866,8 @@ if "$install_hooks"; then
             'Codex hooks are installed, but the terminal command could not start. Check that codex --version works.' >&2
       fi
       if ! "$supports_codex_hook_status"; then
-        say '在 Codex CLI 重新打开会话，输入 /hooks，审核并信任 AgentReminder 的 PermissionRequest 和 Stop。' \
-            'Open a new Codex CLI session. In /hooks, review and trust the AgentReminder PermissionRequest and Stop hooks.'
+        say '在 Codex CLI 重新打开会话，输入 /hooks，审核并信任 SmartReminder 的 PermissionRequest 和 Stop。' \
+            'Open a new Codex CLI session. In /hooks, review and trust the SmartReminder PermissionRequest and Stop hooks.'
       fi
     elif [[ "$agent" == claude ]]; then
       say 'Claude Code hooks 已配置。重新打开 Claude Code 会话即可使用。' \

@@ -1,8 +1,8 @@
-# PocketChime
+# SmartReminder
 
 **把你的 AI 编程助手装进口袋。**
 
-PocketChime 是一款面向 Claude Code 和 OpenAI Codex 的开源 ESP32 随身设备。接收任务通知、查看权限请求、通过实体按键批准或拒绝操作，并向支持的会话发送语音回复。
+SmartReminder 是一款面向 Claude Code 和 OpenAI Codex 的开源 ESP32 随身设备。接收任务通知、查看权限请求、通过实体按键批准或拒绝操作，并向支持的会话发送语音回复。
 
 设备可通过低功耗蓝牙（BLE）或 USB 与附近的 Mac 直接连接，也支持 Wi-Fi。同时提供可独立使用的 macOS 菜单栏应用。
 
@@ -10,15 +10,15 @@ PocketChime 是一款面向 Claude Code 和 OpenAI Codex 的开源 ESP32 随身�
 
 [**在 Mac 上安装（无需硬件）**](#快速开始) | [支持的硬件](#支持的硬件) | [最新版本](https://github.com/Teneva-ai/smartreminder/releases/latest) | [English](README.md)
 
-![PocketChime 演示动图](docs/assets/demo.gif)
+![SmartReminder 演示动图](docs/assets/demo.gif)
 
 ## 让 AI 干活，你去过自己的生活
 
 去游个泳，健个身，吃顿饭，或者泡杯茶。
 
-把 PocketChime 放在桌上、挂在墙上，或者揣进口袋。路过时看一眼，就知道哪些任务已经完成、哪些 Agent 正在等待你的决定。不必切回编程窗口，也能查看并处理请求。
+把 SmartReminder 放在桌上、挂在墙上，或者揣进口袋。路过时看一眼，就知道哪些任务已经完成、哪些 Agent 正在等待你的决定。不必切回编程窗口，也能查看并处理请求。
 
-## PocketChime 能做什么
+## SmartReminder 能做什么
 
 - **接收通知：** 按 Mac、项目和会话查看任务完成通知、权限请求以及支持的交互问题。
 - **实体按键审批：** 在设备上阅读请求，通过实体按键批准或拒绝操作。
@@ -36,7 +36,7 @@ Codex       ─┼── Mac 主机应用 ── BLE / USB / Wi-Fi ── ESP32
                        └── macOS 菜单栏
 ```
 
-PocketChime 接收已接入的 AI 编程助手发出的事件，并将其显示在 Mac 菜单栏和配对设备上。用户对支持的请求作出回应后，结果会回传至原始 Agent 会话。
+SmartReminder 接收已接入的 AI 编程助手发出的事件，并将其显示在 Mac 菜单栏和配对设备上。用户对支持的请求作出回应后，结果会回传至原始 Agent 会话。
 
 AI 编程助手仍在原来的主机上运行。ESP32 是独立的通知和交互终端，不负责运行 AI 模型。
 
@@ -84,6 +84,8 @@ repo=Teneva-ai/smartreminder
 - Codex 桌面端：启用本地桌面审批集成并重启应用。
 - Claude Code CLI：完成配置后，开启一个新的会话。
 
+如果你单独安装过 Claude Code 或 Codex 插件，新插件的 ID 为 `smartreminder`。启用新插件前请先停用旧插件，以免重复收到通知。通过 Mac 应用安装的现有 hooks 可以保留。
+
 ### 3. 配对 ESP32 设备
 
 通过 USB 连接支持的开发板，在 Mac 菜单栏选择「添加设备」，按照指引完成固件刷写及配对。首次刷写前，请备份设备的原始固件。
@@ -96,7 +98,7 @@ repo=Teneva-ai/smartreminder
 
 ## 没有硬件？直接使用 Mac 菜单栏
 
-即使没有 ESP32 开发板，PocketChime 也能独立运行。
+即使没有 ESP32 开发板，SmartReminder 也能独立运行。
 
 Mac 菜单栏应用将多个 Agent 的通知及支持的权限请求汇总到一个入口，方便在不同窗口之间工作时统一处理。
 
@@ -137,8 +139,8 @@ Mac 菜单栏应用将多个 Agent 的通知及支持的权限请求汇总到一
 
 欢迎提交新的 Agent 集成、ESP32-S3 开发板移植和问题反馈。
 
-如果你也做了一个自己的 PocketChime，欢迎分享你的使用场景和设备配置。
+如果你也做了一个自己的 SmartReminder，欢迎分享你的使用场景和设备配置。
 
 ## 开源协议
 
-[Apache-2.0](LICENSE)。由 Teneva 开发，原名 SmartReminder。
+[Apache-2.0](LICENSE)。由 Teneva 开发。

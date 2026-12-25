@@ -7,7 +7,7 @@ import zlib
 root = Path(__file__).resolve().parents[1]
 board = sys.argv[1] if len(sys.argv) > 1 else 'folotoy-passport'
 font, size = {'folotoy-passport': ('passport', 21703), 'esp32s3': ('meta', 4233)}[board]
-source = (root / f"src/fonts/agentreminder_{font}_24.c").read_text()
+source = (root / f"src/fonts/smartreminder_{font}_24.c").read_text()
 packed = (root / f".pio/build/{board}/generated/{font}_font.inc").read_text()
 source_bits = source.split("glyph_bitmap[] = {")[1].split("};")[0]
 bitmap = bytes(int(x, 16) for x in re.findall(r"0x([a-f0-9]+)", source_bits, re.I))
@@ -50,7 +50,7 @@ assert max(widths) <= (320 - 2 * 8 - 2 * 8) // 3
 print(board, "connection row fits both orientations", widths)
 if board == 'esp32s3':
     # fontMeta falls back to Waveshare's 35 px CJK font for full-width punctuation.
-    fallback = (root / 'src/fonts/agentreminder_cjk_35.c').read_text()
+    fallback = (root / 'src/fonts/smartreminder_cjk_35.c').read_text()
     assert 'U+FF1A ' in fallback
     advances[ord('：')] = 35
     assert 'U+FF1F ' in fallback

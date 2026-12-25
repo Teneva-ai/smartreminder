@@ -35,12 +35,12 @@ typedef struct {
 
 #ifdef AGENTREMINDER_PASSPORT
 #include "passport_font.inc"
-#define PACKED_FONT agentreminder_passport_24
+#define PACKED_FONT smartreminder_passport_24
 #define CACHE_BYTES MAX_BLOCK_BYTES
 #else
 #include "meta_font.inc"
 #include "body_font.inc"
-#define PACKED_FONT agentreminder_meta_24
+#define PACKED_FONT smartreminder_meta_24
 #define CACHE_BYTES (MAX_BLOCK_BYTES > BODY_MAX_BLOCK_BYTES ? MAX_BLOCK_BYTES : BODY_MAX_BLOCK_BYTES)
 static const PackedFont body = {
     body_glyphs, body_offsets, body_compressed, sizeof(body_glyphs) / sizeof(*body_glyphs),
@@ -217,7 +217,7 @@ const lv_font_t PACKED_FONT = {
 };
 
 #ifndef AGENTREMINDER_PASSPORT
-const lv_font_t agentreminder_cjk_35 = {
+const lv_font_t smartreminder_cjk_35 = {
     .get_glyph_dsc = describe, .get_glyph_bitmap = bitmap, .dsc = &body,
     .line_height = 67, .base_line = 20, .underline_position = -4, .underline_thickness = 2
 };
@@ -245,7 +245,7 @@ void wave_name_font(lv_font_t *font) {
     static PackedFont names;
     names = body;
     names.px = 22;
-    *font = agentreminder_cjk_35;
+    *font = smartreminder_cjk_35;
     font->dsc = &names;
     font->line_height = 28;
     font->base_line = 6;
@@ -255,7 +255,7 @@ void wave_font(lv_font_t *text, bool large) {
     static PackedFont resized;
     resized = body;
     resized.px = large ? 40 : 35;
-    *text = agentreminder_cjk_35;
+    *text = smartreminder_cjk_35;
     text->dsc = &resized;
     text->line_height = large ? 51 : 45;
     text->base_line = large ? 11 : 10;

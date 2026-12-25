@@ -6,7 +6,7 @@ app="${AGENTREMINDER_CODEX_APP:-/Applications/ChatGPT.app}"
 cli="${AGENTREMINDER_CODEX_REAL_CLI:-"$app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"}"
 node_bin="$(command -v node || true)"
 if [[ -z "$node_bin" || ! -x "$cli" || ! -x "$root/codex-approval-cli" ]]; then
-  echo '需要 Node.js、Codex 桌面版和可执行的 AgentReminder 转接脚本。' >&2
+  echo '需要 Node.js、Codex 桌面版和可执行的 SmartReminder 转接脚本。' >&2
   exit 1
 fi
 if pgrep -x "$(basename "$app" .app)" >/dev/null; then

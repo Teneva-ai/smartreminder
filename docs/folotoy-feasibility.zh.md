@@ -2,9 +2,9 @@
 
 [English](folotoy-feasibility.md)
 
-已确认目标是运行社区玩法的 AI Passport。AgentReminder 以独立社区玩法构建，沿用电脑端服务。安装镜像和按键说明见 [AI Passport 固件目录](../firmware/release/folotoy-ai-passport/README.md)。
+已确认目标是运行社区玩法的 AI Passport。SmartReminder 以独立社区玩法构建，沿用电脑端服务。安装镜像和按键说明见 [AI Passport 固件目录](../firmware/release/folotoy-ai-passport/README.md)。
 
-| 入口 | 已确认的能力 | 对 AgentReminder 的影响 |
+| 入口 | 已确认的能力 | 对 SmartReminder 的影响 |
 | --- | --- | --- |
 | AI Passport 原厂固件 | 微信小程序可经本地蓝牙同步身份资料和全屏图片。 | 可以先用合成测试卡验证显示。尚未找到公开的自动更新接口、后台唤醒接口或按键回传接口。 |
 | AI Passport 社区玩法 | 官方从 USB 安装合并固件并覆盖当前内容。无线玩法安装器也需要先刷入安装器固件。 | 可参考现有 Codex Buddy 的做法评估硬件能力。原厂固件不变时无法走此安装流程。 |
