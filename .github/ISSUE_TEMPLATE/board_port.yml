@@ -1,0 +1,28 @@
+name: ESP32-S3 board port
+description: Propose or request support for a new ESP32-S3 hardware board
+labels: ["hardware", "enhancement"]
+body:
+  - type: input
+    id: board_name
+    attributes:
+      label: Board model & link
+      placeholder: "e.g. LilyGO T-Display-S3 / M5Stack Cardputer"
+    validations:
+      required: true
+  - type: textarea
+    id: specs
+    attributes:
+      label: Hardware specs
+      description: MCU variant, display driver/resolution, physical buttons/touch, microphone/speaker, and battery/USB details.
+    validations:
+      required: true
+  - type: dropdown
+    id: contribution
+    attributes:
+      label: Are you willing to test or submit a PR?
+      options:
+        - Yes, I have the board and want to submit a PR
+        - Yes, I have the board and can test firmware builds
+        - No, just requesting support
+    validations:
+      required: true
