@@ -1,0 +1,57 @@
+name: Bug report
+description: Report a bug in the Mac app, agent hooks, or ESP32 firmware
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Briefly describe the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: input
+    id: host_version
+    attributes:
+      label: PocketChime & macOS version
+      placeholder: "e.g. v0.6.18 on macOS 15.3 (Apple Silicon)"
+    validations:
+      required: true
+  - type: dropdown
+    id: hardware
+    attributes:
+      label: Hardware board
+      options:
+        - No hardware (macOS menu bar only)
+        - Waveshare ESP32-S3-Touch-AMOLED-2.16
+        - FoloToy AI Passport
+        - Other ESP32-S3 board
+    validations:
+      required: true
+  - type: input
+    id: firmware_version
+    attributes:
+      label: Firmware version (if using hardware)
+      placeholder: "e.g. v0.3.48 / v0.3.64"
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Connection type
+      options:
+        - Bluetooth LE (BLE)
+        - USB
+        - Wi-Fi
+        - SSH forwarding
+        - Teneva Hub (multi-Mac)
+        - N/A (menu bar only)
+  - type: input
+    id: agent
+    attributes:
+      label: AI coding agent
+      placeholder: "e.g. Claude Code CLI, Codex Desktop, Codex CLI, DeepSeek dsh, WorkBuddy"
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce & logs
+      description: Include steps to reproduce and any relevant logs (please redact Wi-Fi passwords or private paths).
+    validations:
+      required: true

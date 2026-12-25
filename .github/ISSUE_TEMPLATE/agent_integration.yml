@@ -1,0 +1,23 @@
+name: New AI agent integration
+description: Request or propose integration with another AI coding agent
+labels: ["integration", "enhancement"]
+body:
+  - type: input
+    id: agent_name
+    attributes:
+      label: Agent name
+      placeholder: "e.g. OpenCode, Aider, Cursor CLI, Gemini CLI"
+    validations:
+      required: true
+  - type: textarea
+    id: hooks
+    attributes:
+      label: How does this agent expose notifications or approval hooks?
+      description: Mention CLI hooks, MCP, webhooks, JSON events, or desktop APIs if known.
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Desired workflow
+      description: What actions do you want on PocketChime (completion alerts, approve/deny, two-choice questions, voice reply)?
