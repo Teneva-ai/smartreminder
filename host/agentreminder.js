@@ -8,7 +8,7 @@
  * Device transports:
  *   USB  : /dev/cu.usbmodem* (macOS) or /dev/ttyACM* (Linux), newline-delimited JSON
  *   BLE  : authenticated macOS connection to a board enrolled over USB
- *   Wi-Fi: TCP client to <host>:47322 (default agentreminder.local), newline-delimited JSON
+ *   Wi-Fi: authenticated TCP connection to the paired device on port 47322
  * See docs/protocol.md.
  */
 'use strict';
@@ -2029,7 +2029,7 @@ async function runHook(argv) {
       const timeoutSec = cfg.approvalTimeoutSec;
       const r = await call('POST', '/approval', { timeoutSec, info: { agent, ...session, title, detail, reason } }, (timeoutSec + 10) * 1000);
       if (!r.decision) return;                         // no device / timeout / "use terminal": normal flow
-      const msg = r.decision === 'deny' ? 'Denied from AgentReminder' : 'Approved from AgentReminder';
+      const msg = r.decision === 'deny' ? 'Denied from SmartReminder' : 'Approved from SmartReminder';
       if (event === 'permission') {
         out({ hookSpecificOutput: { hookEventName: 'PermissionRequest',
           decision: r.decision === 'allow' ? { behavior: 'allow' } : { behavior: 'deny', message: msg } } });
@@ -2185,8 +2185,8 @@ function reportCodexInstall(changed, report) {
   }
   const events = changed.join(', ');
   report(english
-    ? `Codex hooks configured or changed (${events}). In desktop Settings → Hooks or CLI /hooks, review and trust the AgentReminder PermissionRequest and Stop hooks marked for review.`
-    : `Codex hooks 已配置或变更（${events}）。请在桌面端「设置 → Hooks」或 CLI /hooks 审核并信任待审核的 AgentReminder hooks。`);
+    ? `Codex hooks configured or changed (${events}). In desktop Settings → Hooks or CLI /hooks, review and trust the SmartReminder PermissionRequest and Stop hooks marked for review.`
+    : `Codex hooks 已配置或变更（${events}）。请在桌面端「设置 → Hooks」或 CLI /hooks 审核并信任待审核的 SmartReminder hooks。`);
 }
 
 function integrationHasHooks(agent) {
@@ -2265,7 +2265,7 @@ function install(target, report = console.log, claudeExecutable) {
     }, target);
     report(serviceLanguage() === 'en' ? `Saved ${f}. See the README for client setup and restart instructions.` : `已写入 ${f}。请重开 WorkBuddy。`);
   } else {
-    report(localize('Usage', '用法') + ': agentreminder install codex|dsh|claude|workbuddy');
+    report(localize('Usage', '用法') + `: node ${shellQuote(__filename)} install codex|dsh|claude|workbuddy`);
   }
 }
 
@@ -2323,15 +2323,17 @@ async function main() {
     case 'status': try { console.log(JSON.stringify(await call('GET', '/status', null, 1000), null, 2)); } catch (_) { console.log('daemon not running'); } return;
     case 'test': {
       await ensureDaemon();
-      await call('POST', '/notify', { background: true, info: { agent: 'test', project: 'agentreminder', kind: 'done', title: localize('Test notification', '测试通知'), detail: 'Hello from SmartReminder' } }, 3000);
+      await call('POST', '/notify', { background: true, info: { agent: 'test', project: 'SmartReminder', kind: 'done', title: localize('Test notification', '测试通知'), detail: 'Hello from SmartReminder' } }, 3000);
       console.log(localize("Test sent. Allow or deny the test request on the device.", '已发送测试通知；现在发一个测试审批，请在设备上点 同意/拒绝 …'));
-      const r = await call('POST', '/approval', { timeoutSec: 60, info: { agent: 'test', project: 'agentreminder', title: 'Bash', detail: 'rm -rf ./build && npm run build' } }, 70000);
+      const r = await call('POST', '/approval', { timeoutSec: 60, info: { agent: 'test', project: 'SmartReminder', title: 'Bash', detail: 'rm -rf ./build && npm run build' } }, 70000);
       console.log(localize("Result", '结果:'), r.decision || `${localize("None", "无")} (${r.reason})`);
       return;
     }
     case 'wifi': {
       const [ssid, pass] = rest;
-      if (!ssid) return console.log(localize("Connect USB and run agentreminder wifi <SSID> <password>", '用法: agentreminder wifi <SSID> <密码>   （设备需先用 USB 连着）'));
+      if (!ssid) return console.log(localize(
+        `Connect USB and run node ${shellQuote(__filename)} wifi <SSID> <password>`,
+        `先通过 USB 连接设备，再运行 node ${shellQuote(__filename)} wifi <SSID> <密码>`));
       await ensureDaemon();
       const r = await call('POST', '/raw', { t: 'wifi', ssid, pass: pass || '' }, 30000);
       console.log(r.delivered ? localize("Wi-Fi sent. The device will reconnect.", '已发送 Wi-Fi 配置，设备会自动重连。') : `${localize("Wi-Fi setup failed. ", "Wi-Fi 配置失败：")}${r.error || localize("Connect USB and pair first.", '请先连接 USB 并配对。')}`);
@@ -2363,14 +2365,14 @@ async function main() {
     case 'log': process.stdout.write(fs.existsSync(LOG_PATH) ? fs.readFileSync(LOG_PATH, 'utf8').split('\n').slice(-60).join('\n') + '\n' : ''); return;
     case '-v': case 'version': console.log(VERSION); return;
     default:
-      console.log(serviceLanguage() === 'en' ? `agentreminder ${VERSION}
+      console.log(serviceLanguage() === 'en' ? `SmartReminder ${VERSION}
   help [01-10] [--lang en|zh]       Offline help
   start | stop | status | log      Manage the local service
   pair                              Confirm USB pairing on the device
   test                              Send a test notification and approval
   wifi <SSID> <password>            Set up Wi-Fi over USB
   install codex|dsh|claude|workbuddy Configure hooks
-  hook --agent <a> --event <e>      Called by the agent` : `agentreminder ${VERSION}
+  hook --agent <a> --event <e>      Called by the agent` : `SmartReminder ${VERSION}
   help [01-10] [--lang zh|en]       操作指南 / Offline help
   start | stop | status | log      守护进程
   pair                              通过 USB 配对，需在设备上确认

@@ -110,7 +110,7 @@ void start() {
   }
   events = xQueueCreate(queueDepth, sizeof(Event));
   if (!events) return;
-  BLEDevice::init("AgentReminder");
+  BLEDevice::init("SmartReminder");
   if (esp_bluedroid_get_status() != ESP_BLUEDROID_STATUS_ENABLED) {
     vQueueDelete(events);
     events = nullptr;

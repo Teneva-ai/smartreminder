@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 24 px
  * Bpp: 1
- * Opts: --size 24 --bpp 1 --format lvgl --font /private/tmp/agentreminder-font/NotoSansSC-Regular.otf -r 0x20-0xFF,0x2000-0x206F,0x2190-0x21FF,0x3000-0x30FF,0x4E00-0x9FFF,0xFF00-0xFFEF --no-kerning --lv-font-name agentreminder_passport_24 -o firmware/src/fonts/agentreminder_passport_24.c
+ * Opts: --size 24 --bpp 1 --format lvgl --font /private/tmp/smartreminder-font/NotoSansSC-Regular.otf -r 0x20-0xFF,0x2000-0x206F,0x2190-0x21FF,0x3000-0x30FF,0x4E00-0x9FFF,0xFF00-0xFFEF --no-kerning --lv-font-name smartreminder_passport_24 -o firmware/src/fonts/smartreminder_passport_24.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE
@@ -10,11 +10,11 @@
 #include "lvgl/lvgl.h"
 #endif
 
-#ifndef AGENTREMINDER_PASSPORT_24
-#define AGENTREMINDER_PASSPORT_24 1
+#ifndef SMARTREMINDER_PASSPORT_24
+#define SMARTREMINDER_PASSPORT_24 1
 #endif
 
-#if AGENTREMINDER_PASSPORT_24
+#if SMARTREMINDER_PASSPORT_24
 
 /*-----------------
  *    BITMAPS
@@ -234575,9 +234575,9 @@ static lv_font_fmt_txt_dsc_t font_dsc = {
 
 /*Initialize a public general font descriptor*/
 #if LVGL_VERSION_MAJOR >= 8
-const lv_font_t agentreminder_passport_24 = {
+const lv_font_t smartreminder_passport_24 = {
 #else
-lv_font_t agentreminder_passport_24 = {
+lv_font_t smartreminder_passport_24 = {
 #endif
     .get_glyph_dsc = lv_font_get_glyph_dsc_fmt_txt,    /*Function pointer to get glyph's data*/
     .get_glyph_bitmap = lv_font_get_bitmap_fmt_txt,    /*Function pointer to get glyph's bitmap*/
@@ -234598,8 +234598,8 @@ lv_font_t agentreminder_passport_24 = {
 };
 
 #if (LV_FONT_FMT_TXT_LARGE == 0)
-#  error "Too large font or glyphs in AGENTREMINDER_PASSPORT_24. Enable LV_FONT_FMT_TXT_LARGE in lv_conf.h")
+#  error "Too large font or glyphs in SMARTREMINDER_PASSPORT_24. Enable LV_FONT_FMT_TXT_LARGE in lv_conf.h")
 #endif
 
 
-#endif /*#if AGENTREMINDER_PASSPORT_24*/
+#endif /*#if SMARTREMINDER_PASSPORT_24*/

@@ -1,7 +1,7 @@
 {
-  "name": "agentreminder",
+  "name": "smartreminder",
   "version": "0.4.3",
-  "description": "Show agent approval requests and task-complete messages on an ESP32-S3 touch device; approve or deny from the device.",
+  "description": "SmartReminder shows Claude Code permission requests and task notifications on your Mac and paired devices.",
   "author": { "name": "mars" },
   "license": "MIT",
   "keywords": ["esp32", "hooks", "approval", "notification"]

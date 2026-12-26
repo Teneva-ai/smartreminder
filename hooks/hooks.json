@@ -1,5 +1,5 @@
 {
-  "description": "AgentReminder: forward approvals / completion to the ESP32-S3 device",
+  "description": "SmartReminder: forward approvals / completion to the ESP32-S3 device",
   "hooks": {
     "PermissionRequest": [
       { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/host/agentreminder.js\" hook --agent claude --event permission", "timeout": 330 } ] }

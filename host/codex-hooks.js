@@ -107,7 +107,7 @@ function listHooks(binary, codexHome) {
       }
     });
     send({ id: 1, method: 'initialize', params: {
-      clientInfo: { name: 'agentreminder', version: '1' }, capabilities: { experimentalApi: true },
+      clientInfo: { name: 'smartreminder', version: '1' }, capabilities: { experimentalApi: true },
     } });
   });
 }

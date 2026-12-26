@@ -1,11 +1,11 @@
 {
-  "name": "agentreminder",
+  "name": "smartreminder",
   "owner": { "name": "mars" },
   "plugins": [
     {
-      "name": "agentreminder",
+      "name": "smartreminder",
       "source": "./",
-      "description": "ESP32-S3 approval & completion notifier for Claude Code"
+      "description": "SmartReminder brings Claude Code approvals and completion alerts to your Mac and paired devices."
     }
   ]
 }

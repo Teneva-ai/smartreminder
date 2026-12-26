@@ -414,7 +414,7 @@ test('PEAP provisioning requires a CA, a server certificate pin and compatible f
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'agentreminder-eap-ca-'));
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   execFileSync('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(folder, 'key.pem'),
-    '-out', path.join(folder, 'ca.pem'), '-days', '1', '-subj', '/CN=AgentReminder Test CA', '-addext', 'basicConstraints=critical,CA:TRUE'], { stdio: 'ignore' });
+    '-out', path.join(folder, 'ca.pem'), '-days', '1', '-subj', '/CN=SmartReminder Test CA', '-addext', 'basicConstraints=critical,CA:TRUE'], { stdio: 'ignore' });
   const credentials = { ssid: 'enterprise test', auth: 'wpa2-enterprise', unixTime: Math.floor(Date.now() / 1000),
     eap: { method: 'peap-mschapv2', identity: 'test-user', username: 'test-user', password: 'test-secret',
       caPem: fs.readFileSync(path.join(folder, 'ca.pem'), 'utf8'), serverSha256: 'a'.repeat(64) } };

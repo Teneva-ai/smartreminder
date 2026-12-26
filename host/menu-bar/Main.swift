@@ -2105,7 +2105,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         installingUpdate = true
         redraw()
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("agentreminder-app-update-" + UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("smartreminder-app-update-" + UUID().uuidString, isDirectory: true)
         defer {
             try? FileManager.default.removeItem(at: directory)
             installingUpdate = false
@@ -2159,7 +2159,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 result=$?
                 if [ "$result" -eq 0 ]; then rm -rf -- "${script%/*}"; fi
                 exit "$result"
-                """, "agentreminder-update", script.path] + release.arguments + [
+                """, "smartreminder-update", script.path] + release.arguments + [
                 "--skip-hooks", "--no-pair", "--no-autostart", "--lang", installation.language]
             process.environment = environment
             process.standardOutput = output
@@ -3730,7 +3730,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if target.offersLegacyUpgrade { arguments.append("--legacy-passport") }
         }
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("agentreminder-update-" + UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("smartreminder-update-" + UUID().uuidString, isDirectory: true)
         let process = Process()
         let update = FirmwareUpdate(migrationID: target?.offersLegacyUpgrade == true ? target?.id : nil,
                                     targetID: target?.id, previous: target?.onlineFirmware,
@@ -4207,7 +4207,7 @@ private final class WifiNetworkProbe: NSObject, CLLocationManagerDelegate {
 }
 
 @main
-private struct AgentReminderApp {
+private struct SmartReminderApp {
     @MainActor static func main() {
         let app = NSApplication.shared
         let options = wifiProbeOptions(Array(CommandLine.arguments.dropFirst()))

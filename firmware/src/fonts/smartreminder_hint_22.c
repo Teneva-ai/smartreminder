@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 22 px
  * Bpp: 2
- * Opts: --size 22 --bpp 2 --format lvgl --font NotoSansSC-Regular.otf --symbols 单击任务可清除 --no-kerning --lv-font-name agentreminder_hint_22 -o firmware/src/fonts/agentreminder_hint_22.c
+ * Opts: --size 22 --bpp 2 --format lvgl --font NotoSansSC-Regular.otf --symbols 单击任务可清除 --no-kerning --lv-font-name smartreminder_hint_22 -o firmware/src/fonts/smartreminder_hint_22.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE
@@ -10,11 +10,11 @@
 #include "lvgl/lvgl.h"
 #endif
 
-#ifndef AGENTREMINDER_HINT_22
-#define AGENTREMINDER_HINT_22 1
+#ifndef SMARTREMINDER_HINT_22
+#define SMARTREMINDER_HINT_22 1
 #endif
 
-#if AGENTREMINDER_HINT_22
+#if SMARTREMINDER_HINT_22
 
 /*-----------------
  *    BITMAPS
@@ -179,9 +179,9 @@ static lv_font_fmt_txt_dsc_t font_dsc = {
 
 /*Initialize a public general font descriptor*/
 #if LVGL_VERSION_MAJOR >= 8
-const lv_font_t agentreminder_hint_22 = {
+const lv_font_t smartreminder_hint_22 = {
 #else
-lv_font_t agentreminder_hint_22 = {
+lv_font_t smartreminder_hint_22 = {
 #endif
     .get_glyph_dsc = lv_font_get_glyph_dsc_fmt_txt,    /*Function pointer to get glyph's data*/
     .get_glyph_bitmap = lv_font_get_bitmap_fmt_txt,    /*Function pointer to get glyph's bitmap*/
@@ -203,4 +203,4 @@ lv_font_t agentreminder_hint_22 = {
 
 
 
-#endif /*#if AGENTREMINDER_HINT_22*/
+#endif /*#if SMARTREMINDER_HINT_22*/
