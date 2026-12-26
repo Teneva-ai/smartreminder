@@ -59,7 +59,7 @@
 
 安装器会自动检测 Codex CLI、Claude Code CLI、dsh 和 WorkBuddy，并合并所需 hooks。CLI 装在自定义位置时，从能运行对应命令的终端执行安装。如果命令只在别名里可用，可以先把实际可执行文件所在目录加到 `PATH`，或用 `--agent codex`、`--agent claude`、`--agent dsh` 显式写入 hooks。安装器会记住找到的 Claude 可执行文件，菜单服务登录后也能用它检查版本。
 
-Codex CLI 默认使用 `~/.codex/hooks.json`，Claude Code 默认使用 `~/.claude/settings.json`。自定义路径时，只设置需要的环境变量。[从 GitHub 直接安装](../README.zh.md#从仓库或发布包安装)时，用下面的命令替换下载命令的最后一行。
+Codex CLI 默认使用 `~/.codex/hooks.json`，Claude Code 默认使用 `~/.claude/settings.json`。自定义路径时，只设置需要的环境变量。在[快速开始](../README.zh.md#快速开始)中展开「或免克隆直接安装」，用下面的命令替换最后一行。
 
 ```bash
 CODEX_HOME="$HOME/自定义目录/codex" \

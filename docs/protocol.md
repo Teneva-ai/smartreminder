@@ -1,4 +1,4 @@
-# AgentReminder protocol
+# SmartReminder protocol
 
 Every application message is one JSON object per line (NDJSON, UTF-8, `\n`). USB, Bluetooth and Wi-Fi share the card protocol.
 

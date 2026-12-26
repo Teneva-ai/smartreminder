@@ -177,7 +177,7 @@ This works with the existing firmware and keeps setup independent of the firmwar
 - Status: Accepted
 
 Codex's desktop launcher mirrors the App Server's native command and file
-requests over USB. The first decision wins. The pre-prompt AgentReminder
+requests over USB. The first decision wins. The pre-prompt SmartReminder
 permission hook yields inside this launch mode so the native prompt can open.
 
 ### ADR-0003: Version the firmware and host together
@@ -209,7 +209,7 @@ still display cards from an older daemon that sends no formatted timestamp.
 - Date: 2026-11-25
 - Status: Accepted on the FoloToy branch
 
-Use the same AgentReminder host and authenticated USB-enrolled Bluetooth link
+Use the same SmartReminder host and authenticated USB-enrolled Bluetooth link
 for both boards. Build the Passport application for ESP32-C3 and package it
 as a community-play image. Also provide an application-only image for devices
 with a compatible factory partition, so an installation can keep the existing
@@ -250,7 +250,7 @@ locally and sends them directly to authenticated Tailnet peers. The initiating
 host keeps a bounded retry history, so clearing one card leaves its newer
 conversation replacement visible.
 
-### ADR-0008: Show AgentReminder in the macOS menu bar
+### ADR-0008: Show SmartReminder in the macOS menu bar
 
 - Date: 2026-11-26
 - Status: Accepted
@@ -293,8 +293,8 @@ The Bluetooth handshake reuses the daemon's grouped inbox for reconnect
 delivery. Replay keeps each notification ID and respects the firmware's
 20-card capacity. Each send checks the inbox again for reads or dismissals.
 
-The AgentReminder login item also restores opt-in Codex Dock configuration.
-Launch migrates the older AgentReminder-owned Codex LaunchAgent, which
+The SmartReminder login item also restores opt-in Codex Dock configuration.
+Launch migrates the older SmartReminder-owned Codex LaunchAgent, which
 macOS displayed as `sh`, into the menu app's startup.
 
 ### ADR-0009: Share the ES8311 notification player across boards
@@ -325,7 +325,7 @@ when the controls move to the right edge.
 
 WorkBuddy Desktop forwards task completion through its `Stop` hook.
 WorkBuddy 5.11.3 emits a command safety audit event when its native approval
-appears. The existing AgentReminder daemon reads that event from the live
+appears. The existing SmartReminder daemon reads that event from the live
 spool or daily audit file and sends a notification. It deduplicates both
 sources and omits shell commands and arguments. The user makes the approval
 decision in WorkBuddy. One menu switch controls both WorkBuddy paths.
@@ -576,7 +576,7 @@ PlatformIO build for a confirmed cell-specific setup.
 Use a per-installation marker so the guide opens once on an unpaired
 Mac and stays accessible from the bell. Check the native USB inventory
 only while the guide is open. Both models share an Espressif USB ID.
-Prefer an AgentReminder handshake and leave model selection to the user
+Prefer a SmartReminder handshake and leave model selection to the user
 if it does not arrive. Require a separate confirmation before flashing.
 
 Use bundled firmware first. Copy both release manifests into the signed
@@ -928,3 +928,7 @@ approvals and legacy two-button questions keep their existing actions.
 Keep the device’s existing Show Details preference as a local voice opt-out.
 A host offer alone cannot enable voice for a question on a board that hides
 notification details. Numbered answers remain available without a microphone.
+
+## 2026-12-25 — SmartReminder product and plugin names
+
+Use SmartReminder for the product and `smartreminder` for the Claude Code marketplace and both plugin IDs. Existing installations can keep their hook commands. When switching plugin IDs, avoid enabling two copies of the same hooks. Keep the Dock ownership marker readable by older installers. The Bluetooth display name can change because the Mac discovers boards by service UUID. The [migration contract](smartreminder-migration.md#compatibility-contract) still applies to installed paths, pairing and update identifiers.

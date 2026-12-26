@@ -22,8 +22,8 @@ compile() {
     cc -std=c11 -O1 -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE \
         -Iinclude -I"$lvgl" -I"$tmp" -I.pio/build/esp32s3/generated "$@"
 }
-compile -Dagentreminder_cjk_35=reference_body -c src/fonts/agentreminder_cjk_35.c -o "$tmp/body.o"
-compile -Dagentreminder_meta_24=reference_meta -c src/fonts/agentreminder_meta_24.c -o "$tmp/meta.o"
+compile -Dsmartreminder_cjk_35=reference_body -c src/fonts/smartreminder_cjk_35.c -o "$tmp/body.o"
+compile -Dsmartreminder_meta_24=reference_meta -c src/fonts/smartreminder_meta_24.c -o "$tmp/meta.o"
 compile test/waveshare_font.c src/passport_font.c "$lvgl/src/font/lv_font_fmt_txt.c" \
     "$tmp/body.o" "$tmp/meta.o" -lz -o "$tmp/compare"
 "$tmp/compare"

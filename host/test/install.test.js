@@ -25,6 +25,30 @@ function fixture(t) {
   return { home, state, codex, env };
 }
 
+test('SmartReminder plugin names, hook prompts and CLI help agree', async t => {
+  const read = file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
+  for (const file of ['README.md', 'README.zh.md', 'README.en.md']) {
+    assert.match(fs.readFileSync(path.join(root, file), 'utf8'), /^# SmartReminder\n/);
+  }
+  const market = read('.claude-plugin/marketplace.json');
+  for (const item of [market, market.plugins[0], read('.claude-plugin/plugin.json'), read('.codex-plugin/plugin.json')]) {
+    assert.equal(item.name, 'smartreminder');
+    if (item !== market) assert.match(item.description, /SmartReminder/);
+  }
+  assert.match(read('hooks/hooks.json').description, /SmartReminder/);
+  const permission = read('hooks/codex.json').hooks.PermissionRequest[0].hooks[0];
+  assert.match(permission.statusMessage, /SmartReminder/);
+  assert.match(permission.command, /host\/agentreminder\.js/);
+
+  const { env } = fixture(t);
+  const cli = await run(process.execPath, ['host/agentreminder.js'], { cwd: root, env });
+  assert.match(cli.stdout, /^SmartReminder /);
+  for (const lang of ['en', 'zh']) {
+    const help = await run('bash', ['uninstall.sh', '--lang', lang, '--help'], { cwd: root, env });
+    assert.match(help.stdout, /SmartReminder/);
+  }
+});
+
 async function listen(server) {
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   return server.address().port;
@@ -274,7 +298,7 @@ test('installer stages firmware, and its uninstaller removes only managed files 
   assert.equal(Number(fs.readFileSync(pidFile)), daemon.pid);
 
   const removal = await run('bash', [path.join(app, 'uninstall.sh'), '--lang', 'en'], { env });
-  assert.match(removal.stdout, /Stopped the local AgentReminder daemon/);
+  assert.match(removal.stdout, /Stopped the local SmartReminder daemon/);
   assert.equal(await exited, 0);
   assert.deepEqual(JSON.parse(fs.readFileSync(hookFile)), { hooks: { PermissionRequest: [{ hooks: [unrelated] }] }, foo: 'keep' });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, '.claude/settings.json'))), { hooks: {} });
@@ -384,7 +408,7 @@ test('installing the runtime without hooks preserves the existing hook files', a
   fs.writeFileSync(configPath, existing);
   const { stdout } = await run('bash', ['install.sh', '--no-menu-bar', '--skip-hooks', '--no-pair', '--agent', 'codex', '--lang', 'en'],
     { cwd: root, env });
-  assert.doesNotMatch(stdout, /AgentReminder PermissionRequest and Stop|codex --version/);
+  assert.doesNotMatch(stdout, /SmartReminder PermissionRequest and Stop|codex --version/);
   assert.equal(fs.readFileSync(configPath, 'utf8'), existing);
   assert(fs.existsSync(path.join(state, 'app', 'host', 'agentreminder.js')));
   assert(!fs.existsSync(path.join(state, 'dsh-hooks.json')));
@@ -406,7 +430,7 @@ test('installer detects CLI binaries on custom paths and remembers their setting
   const { stdout, stderr } = await run('bash', ['install.sh', '--no-menu-bar', '--no-pair', '--lang', 'en'],
     { cwd: root, env });
   assert.match(stderr, /terminal command could not start/);
-  assert.match(stdout, /review and trust the AgentReminder PermissionRequest and Stop hooks/);
+  assert.match(stdout, /review and trust the SmartReminder PermissionRequest and Stop hooks/);
   assert.match(stdout, /Open a new Claude Code session/);
   assert(JSON.parse(fs.readFileSync(path.join(codex, 'hooks.json'))).hooks.PermissionRequest);
   assert(JSON.parse(fs.readFileSync(path.join(claude, 'settings.json'))).hooks.Elicitation);

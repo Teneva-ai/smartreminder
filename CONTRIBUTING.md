@@ -1,6 +1,6 @@
-# Contributing to PocketChime
+# Contributing to SmartReminder
 
-Thanks for your interest in contributing to **PocketChime** (by Teneva). Contributions of all kinds are welcome — new ESP32-S3 board ports, AI coding agent integrations, macOS companion improvements, bug fixes, and documentation updates.
+Thanks for your interest in contributing to **SmartReminder** (by Teneva). Contributions of all kinds are welcome — new ESP32-S3 board ports, AI coding agent integrations, macOS companion improvements, bug fixes, and documentation updates.
 
 ## Good places to contribute
 
@@ -36,4 +36,4 @@ bash host/tools/verify.sh firmware
 
 ## License
 
-By contributing to PocketChime, you agree that your contributions will be licensed under the [Apache-2.0 License](LICENSE).
+By contributing to SmartReminder, you agree that your contributions will be licensed under the [Apache-2.0 License](LICENSE).

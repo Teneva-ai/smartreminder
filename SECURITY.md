@@ -1,6 +1,6 @@
 # Security Policy
 
-PocketChime handles live tool-execution approvals for AI coding agents, local wireless pairings, and optional multi-Mac sync keys. We take security reports seriously.
+SmartReminder handles live tool-execution approvals for AI coding agents, local wireless pairings, and optional multi-Mac sync keys. We take security reports seriously.
 
 ## Supported versions
 
@@ -21,7 +21,7 @@ We aim to acknowledge reports within 3 business days and coordinate a fix before
 
 ## Security model highlights
 
-For context when evaluating or auditing PocketChime:
+For context when evaluating or auditing SmartReminder:
 - **Local-first by default**: local notifications, approvals, and Codex voice replies do not require a Teneva account or internet access on the device-to-Mac link.
 - **Explicit approval boundaries**: waking the screen or viewing a card never triggers an approval. Remote approvals over multi-Mac sync are disabled by default and require explicit per-Mac authorization.
 - **Per-Mac isolated keys & verified updates**: each paired Mac derives separate directional keys; updates verify origin, Ed25519 signatures, and chunked SHA-256 digests and never auto-flash hardware.

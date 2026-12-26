@@ -12,7 +12,7 @@ body:
   - type: input
     id: host_version
     attributes:
-      label: PocketChime & macOS version
+      label: SmartReminder & macOS version
       placeholder: "e.g. v0.6.18 on macOS 15.3 (Apple Silicon)"
     validations:
       required: true

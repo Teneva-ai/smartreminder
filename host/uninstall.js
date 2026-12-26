@@ -49,7 +49,7 @@ function writeHooks({ target, mode, settings, removed }) {
     fs.writeFileSync(temp, JSON.stringify(settings, null, 2) + '\n', { mode, flag: 'wx' });
     fs.renameSync(temp, target);
   } finally { fs.rmSync(temp, { force: true }); }
-  say(`已移除 ${removed} 个 AgentReminder hooks · ${target}`, `Removed ${removed} AgentReminder hooks from ${target}`);
+  say(`已移除 ${removed} 个 SmartReminder hooks · ${target}`, `Removed ${removed} SmartReminder hooks from ${target}`);
 }
 
 const installedFiles = [
@@ -127,22 +127,22 @@ async function main() {
   }
   if (args.length) {
     if (args.length !== 1 || !['-h', '--help'].includes(args[0])) process.exitCode = 2;
-    say('用法：bash uninstall.sh [--lang zh|en]\n卸载这台电脑上的 AgentReminder，保留配对记录和日志。',
-      'Usage: bash uninstall.sh [--lang zh|en]\nRemove AgentReminder from this computer and retain pairing data and logs.');
+    say('用法：bash uninstall.sh [--lang zh|en]\n卸载这台电脑上的 SmartReminder，保留配对记录和日志。',
+      'Usage: bash uninstall.sh [--lang zh|en]\nRemove SmartReminder from this computer and retain pairing data and logs.');
     return;
   }
 
   checkInstalledDirectories();
   const edits = Object.entries(hookSettings).map(([agent, file]) => hookEdits(agent, file)).filter(Boolean);
   if (process.platform === 'linux') require('./linux-service').remove(HOME_DIR);
-  if (!customInstallation && uninstallIfInstalled()) say('已撤销 AgentReminder 的 Dock 启动配置。', 'Removed the AgentReminder Dock configuration.');
+  if (!customInstallation && uninstallIfInstalled()) say('已撤销 SmartReminder 的 Dock 启动配置。', 'Removed the SmartReminder Dock configuration.');
   for (const edit of edits) writeHooks(edit);
-  if (await stopLocalDaemon()) say('已停止本机 AgentReminder 服务。', 'Stopped the local AgentReminder daemon.');
+  if (await stopLocalDaemon()) say('已停止本机 SmartReminder 服务。', 'Stopped the local SmartReminder daemon.');
   fs.rmSync(path.join(HOME_DIR, 'codex-voice-history.json'), { force: true });
   fs.rmSync(path.join(HOME_DIR, 'menu-setup.token'), { force: true });
   removeRuntime();
-  say('AgentReminder 主机服务已卸载。配对记录和日志已保留，请重开正在运行的 agent。',
-    'AgentReminder host software was removed. Pairing data and logs were retained. Restart any running agent apps.');
+  say('SmartReminder 主机服务已卸载。配对记录和日志已保留，请重开正在运行的 agent。',
+    'SmartReminder host software was removed. Pairing data and logs were retained. Restart any running agent apps.');
 }
 
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

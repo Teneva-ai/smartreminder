@@ -8,8 +8,8 @@
 
 LV_FONT_DECLARE(reference_body);
 LV_FONT_DECLARE(reference_meta);
-LV_FONT_DECLARE(agentreminder_cjk_35);
-LV_FONT_DECLARE(agentreminder_meta_24);
+LV_FONT_DECLARE(smartreminder_cjk_35);
+LV_FONT_DECLARE(smartreminder_meta_24);
 
 // Minimal services needed by LVGL's standalone lv_font_fmt_txt.c decoder.
 lv_global_t lv_global;
@@ -80,8 +80,8 @@ static void check_sizes(void) {
                 ink += data[i];
             }
             assert(ink);
-            compare(&reference_meta, &agentreminder_meta_24, *c);
-            compare(&reference_body, &agentreminder_cjk_35, *c);
+            compare(&reference_meta, &smartreminder_meta_24, *c);
+            compare(&reference_body, &smartreminder_cjk_35, *c);
         }
     }
 }
@@ -91,12 +91,12 @@ int main(void) {
     unsigned body = 0, meta = 0;
     // Alternate fonts to exercise the shared cache, including block zero.
     for (uint32_t code = 0; code <= 0xffff; ++code) {
-        body += compare(&reference_body, &agentreminder_cjk_35, code);
-        meta += compare(&reference_meta, &agentreminder_meta_24, code);
+        body += compare(&reference_body, &smartreminder_cjk_35, code);
+        meta += compare(&reference_meta, &smartreminder_meta_24, code);
         // Repeat recent glyphs with the two fonts interleaved.
         if (code >= 4) {
-            compare(&reference_body, &agentreminder_cjk_35, code - 4);
-            compare(&reference_meta, &agentreminder_meta_24, code - 4);
+            compare(&reference_body, &smartreminder_cjk_35, code - 4);
+            compare(&reference_meta, &smartreminder_meta_24, code - 4);
         }
     }
     printf("%u body and %u metadata code points matched LVGL metrics and pixels\n", body, meta);

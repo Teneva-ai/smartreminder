@@ -89,7 +89,7 @@ struct Connection {
 static Connection connections[] = {{CH_BLE, "BT", false, {}}, {CH_USB, "USB", false, {}}, {CH_WIFI, "Wi-Fi", false, {}}};
 
 #ifdef AGENTREMINDER_PASSPORT
-LV_FONT_DECLARE(agentreminder_passport_24);
+LV_FONT_DECLARE(smartreminder_passport_24);
 extern "C" void passport_fonts(lv_font_t *text, lv_font_t *hint, bool large);
 static lv_font_t passportHostFont, passportHintFont;
 static bool largeFont = true;
@@ -98,7 +98,7 @@ extern "C" void wave_name_font(lv_font_t *font);
 extern "C" void wave_font(lv_font_t *text, bool large);
 static bool largeFont = false;
 static lv_font_t passportHintFont;
-LV_FONT_DECLARE(agentreminder_meta_24);
+LV_FONT_DECLARE(smartreminder_meta_24);
 #endif
 static lv_font_t fontCn, fontMeta, nameFont;
 static bool fontReady = false;
@@ -439,7 +439,7 @@ static void configureFonts() {
   wave_name_font(&nameFont);
   nameFont.fallback = &lv_font_montserrat_16;
   fontCn.fallback = &lv_font_montserrat_28;
-  passportHintFont = agentreminder_meta_24;
+  passportHintFont = smartreminder_meta_24;
   passportHintFont.fallback = FONT;
   passportHintFont.line_height = 32;
 #endif
@@ -1203,7 +1203,7 @@ void ui_init() {
   lv_tick_set_cb([]() -> uint32_t { return millis(); });
 #ifdef AGENTREMINDER_PASSPORT
   configureFonts();
-  fontMeta = agentreminder_passport_24;
+  fontMeta = smartreminder_passport_24;
   fontMeta.fallback = &lv_font_montserrat_16;
   fontMeta.base_line = 7;
   fontMeta.line_height = 27;
@@ -1212,7 +1212,7 @@ void ui_init() {
   passportHostFont.line_height = 36;
 #else
   configureFonts();
-  fontMeta = agentreminder_meta_24;
+  fontMeta = smartreminder_meta_24;
   fontMeta.fallback = FONT;
   fontMeta.line_height = 36;
 #endif

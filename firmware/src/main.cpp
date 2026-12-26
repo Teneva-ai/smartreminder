@@ -1,5 +1,5 @@
 #include "board_tailnet.h"
-// AgentReminder firmware: USB CDC, BLE, and optional Wi-Fi transport for the same cards.
+// SmartReminder firmware: USB CDC, BLE, and optional Wi-Fi transport for the same cards.
 #include "ui_language.h"
 #include <Arduino.h>
 #include <ArduinoJson.h>

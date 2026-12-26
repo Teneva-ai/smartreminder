@@ -2,9 +2,17 @@
 
 ## Linux host · Development
 
-The headless installer supports optional user systemd supervision. The CLI can read the inbox. Run `bash host/tools/verify.sh linux` on Linux. Pending acceptance includes the Linux CI matrix, a user service restart and a physical USB and Wi-Fi check with each board. No change to the published version or firmware.
+[PR #21](https://github.com/Teneva-ai/smartreminder/pull/21) adds optional systemd user services and a read-only CLI inbox. [CI on 131df5e](https://github.com/Teneva-ai/smartreminder/actions/runs/51869197142) passed on Ubuntu x64 and ARM64, including stopping and starting the service. Debian 12 and Rocky Linux 9 passed the headless container tests. Run `bash host/tools/verify.sh linux` on Linux. Physical USB and Wi-Fi checks on both boards are pending. Released versions are unchanged.
 
-## SmartReminder 0.6.18 · Release candidate
+[PR #21](https://github.com/Teneva-ai/smartreminder/pull/21) 增加了可选的 systemd 用户服务和只读命令行收件箱。提交 131df5e 已通过 Ubuntu x64 和 ARM64 测试，包括服务停止和启动。Debian 12 和 Rocky Linux 9 的无桌面容器测试也已通过。在 Linux 上运行 `bash host/tools/verify.sh linux` 可复测。两款设备的 USB 和 Wi-Fi 真机验证仍待完成。已发布版本保持不变。
+
+## SmartReminder naming
+
+[PR #22](https://github.com/Teneva-ai/smartreminder/pull/22) uses SmartReminder in the guides, demo, setup and agent prompts. The standalone Claude Code and Codex plugins use `smartreminder`. Disable the previous standalone plugin before enabling its replacement. Existing app-managed hooks, pairing records and update paths stay in place.
+
+[PR #22](https://github.com/Teneva-ai/smartreminder/pull/22) 统一了使用说明、演示、安装和接入提示中的 SmartReminder 名称。独立安装的 Claude Code 和 Codex 插件使用 `smartreminder`。启用新插件前请先停用旧插件。应用管理的 hooks、已有配对和更新路径保持不变。
+
+## SmartReminder 0.6.18 · [Released](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.18)
 
 [Build 65](release-0.6.18.md) bundles AI Passport 0.3.64 and Waveshare 0.3.48. The board’s Show Details setting also controls voice input for live questions. Numbered answers remain available on both models. The tests below describe development builds. Release acceptance is recorded separately in the PR.
 
@@ -485,8 +493,8 @@ completion, and a command safety audit event produces a reminder to confirm
 in WorkBuddy. The menu switch controls both paths independently of other agents.
 WorkBuddy 5.11.3 on macOS delivered both cards to a physical AI Passport.
 
-The AgentReminder login item now restores Codex Dock configuration and
-removes the legacy AgentReminder-owned shell LaunchAgent during migration.
+The SmartReminder login item now restores Codex Dock configuration and
+removes the legacy shell LaunchAgent managed by the app during migration.
 The migration and restoration of the GUI environment were verified on the Mac.
 
 The menu notification list retains the latest entry and receipt time per host,
