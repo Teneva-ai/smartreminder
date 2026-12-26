@@ -1,6 +1,12 @@
 # Current Sprint
 
-## SmartReminder 0.6.18 · Release candidate
+## SmartReminder naming
+
+[PR #22](https://github.com/Teneva-ai/smartreminder/pull/22) uses SmartReminder in the guides, demo, setup and agent prompts. The standalone Claude Code and Codex plugins use `smartreminder`. Disable the previous standalone plugin before enabling its replacement. Existing app-managed hooks, pairing records and update paths stay in place.
+
+[PR #22](https://github.com/Teneva-ai/smartreminder/pull/22) 统一了使用说明、演示、安装和接入提示中的 SmartReminder 名称。独立安装的 Claude Code 和 Codex 插件使用 `smartreminder`。启用新插件前请先停用旧插件。应用管理的 hooks、已有配对和更新路径保持不变。
+
+## SmartReminder 0.6.18 · [Released](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.18)
 
 [Build 65](release-0.6.18.md) bundles AI Passport 0.3.64 and Waveshare 0.3.48. The board’s Show Details setting also controls voice input for live questions. Numbered answers remain available on both models. The tests below describe development builds. Release acceptance is recorded separately in the PR.
 

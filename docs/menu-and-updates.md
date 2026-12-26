@@ -59,7 +59,7 @@ Press **Control–Command–Q** to lock the screen while keeping the menu and ag
 
 The installer detects Codex CLI, Claude Code CLI, dsh, and WorkBuddy and merges the required hooks. For a CLI installed in a custom location, run the installer from a terminal that can run the command. If you use an alias, add the executable's directory to `PATH`, or use `--agent codex`, `--agent claude`, or `--agent dsh` to write the hooks explicitly. The installer remembers the Claude executable it finds so the menu bar service can check its version after login.
 
-Codex CLI defaults to `~/.codex/hooks.json` and Claude Code to `~/.claude/settings.json`. For custom paths, set only the variables you need. When [installing directly from GitHub](../README.md#install-from-a-checkout-or-release), replace the final line of the download command with the following command.
+Codex CLI defaults to `~/.codex/hooks.json` and Claude Code to `~/.claude/settings.json`. For custom paths, set only the variables you need. In [Quick start](../README.md#quick-start), expand **Or install directly without cloning** and replace the last line with the command below.
 
 ```bash
 CODEX_HOME="$HOME/custom settings/codex" \
