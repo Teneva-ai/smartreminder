@@ -24,6 +24,11 @@ case "${1:-}" in
     done
     bash host/test/migration.sh
     ;;
+  linux)
+    [[ "$(uname -s)" == Linux ]] || { echo 'Run the Linux suite on Linux.' >&2; exit 1; }
+    bash install.sh --check-env --no-pair
+    node --test --test-concurrency=2 host/test/{linux-service,smartreminder,flow,bluetooth,device-pairing,passport-pairing,codex-hooks,wifi,wifi-setup,workbuddy}.test.js
+    ;;
   firmware)
     for file in firmware/test/*.cpp; do
       "${CXX:-c++}" -std=c++17 -O2 "$file" -o "$work/test"
@@ -53,5 +58,5 @@ case "${1:-}" in
     done
     python3 host/tools/release-assets.py "${2:-dist/candidate}"
     ;;
-  *) echo "Usage: bash host/tools/verify.sh mac|firmware|package|installs [output]" >&2; exit 2;;
+  *) echo "Usage: bash host/tools/verify.sh mac|linux|firmware|package|installs [output]" >&2; exit 2;;
 esac

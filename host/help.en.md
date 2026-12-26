@@ -145,6 +145,8 @@ Save the account key before signing out of the last Mac. If exposed, have the ma
 
 ## 10 · Command line and uninstall
 
+On Linux, use Bash and Node.js 18 or newer. Run `bash install.sh --no-pair --systemd` for a user service. Without a systemd user session, omit `--systemd` and run `node ~/.agentreminder/app/host/agentreminder.js daemon` in the foreground. Replace `daemon` with `status`, `inbox`, `pair` or `test` in another terminal. Use USB or paired Wi-Fi. The bell, Bluetooth and automatic Wi-Fi credential lookup require macOS.
+
 For one topic, run node ~/.agentreminder/app/host/agentreminder.js help 06 --lang en.
 
 For a default installation, run node ~/.agentreminder/app/host/agentreminder.js help --lang en in Terminal. Replace help --lang en with version, status or log to check the version, service or recent logs. Redact sensitive data before sharing diagnostics.

@@ -6,9 +6,9 @@ SmartReminder 是一款面向 Claude Code 和 OpenAI Codex 的开源 ESP32 随�
 
 设备可通过低功耗蓝牙（BLE）或 USB 与附近的 Mac 直接连接，也支持 Wi-Fi。同时提供可独立使用的 macOS 菜单栏应用。
 
-**macOS 13+ | ESP32-S3 | Apache-2.0 开源协议**
+**macOS 13+ | Linux | ESP32-S3 | Apache-2.0 开源协议**
 
-[**在 Mac 上安装（无需硬件）**](#快速开始) | [支持的硬件](#支持的硬件) | [最新版本](https://github.com/Teneva-ai/smartreminder/releases/latest) | [English](README.md)
+[**在 Mac 上安装（无需硬件）**](#快速开始) | [Linux 服务](#linux) | [支持的硬件](#支持的硬件) | [最新版本](https://github.com/Teneva-ai/smartreminder/releases/latest) | [English](README.md)
 
 ![SmartReminder 演示动图](docs/assets/demo.gif)
 
@@ -52,6 +52,8 @@ AI 编程助手仍在原来的主机上运行。ESP32 是独立的通知和交�
 其他 ESP32-S3 开发板需要进行相应的固件移植。
 
 ## 快速开始
+
+以下步骤适用于 Mac。[Linux 安装说明](#linux)见下文。
 
 需要 macOS 13+、Node.js 18+ 和 Xcode Command Line Tools。如需刷写固件，还需要 Python 3。
 
@@ -104,6 +106,25 @@ Mac 菜单栏应用将多个 Agent 的通知及支持的权限请求汇总到一
 
 安装时选择「稍后设置」即可开始使用，之后随时添加硬件设备。
 
+## Linux
+
+在运行 Agent 的 Linux 主机上，用普通用户从本仓库根目录安装。目标系统包括 Ubuntu 22.04 和 24.04、Debian 12、Rocky Linux 9 及兼容发行版，支持 x86-64 和 ARM64。需要 Bash、Node.js 18 或更高版本和常用命令行工具。建议使用仍在维护的 Node.js LTS。
+
+```bash
+bash install.sh --check-env --systemd
+bash install.sh --systemd --no-pair --lang zh
+host="$HOME/.agentreminder/app/host/agentreminder.js"
+node "$host" status
+node "$host" inbox
+```
+
+- 安装器会为检测到的 Agent 配置 hooks。可用 `--agent codex` 或 `--agent claude` 指定，也可用 `--skip-hooks` 暂不配置。重新打开会话，在 Codex 的 `/hooks` 中审核并信任相关 hooks。完成一次任务后，用 `inbox` 查看通知。没有可用设备时在原终端审批。
+- `--systemd` 使用默认目录和当前用户的 systemd 会话，立即启动服务，并在登录时自启。用 `systemctl --user status smartreminder` 查看状态。若需开机启动、退出登录后继续运行，可请管理员为该用户启用 linger。升级时重新运行安装命令，处理完待办后执行 `systemctl --user restart smartreminder`。重启会清空内存中的通知。
+- **没有 systemd 用户会话**时，两条安装命令都去掉 `--systemd`，再执行 `node "$host" daemon` 在前台运行。可交给其他进程管理器。手动后台运行用 `start` 和 `stop`。从手动运行切换到 systemd 前，先结束待办并停止原进程。
+- 两款设备均可通过 USB 配对。检查 `stty` 及当前用户对 `/dev/ttyACM*` 的读写权限（常见权限组为 `dialout`）。接入一台已有固件的设备，运行 `node "$host" pair`，核对设备名和配对码后在设备上确认，再运行 `node "$host" test`。可使用设备已保存的 Wi-Fi，主机需能解析设备的 .local 名称或访问已记录的地址。菜单栏、蓝牙、自动读取 Wi-Fi 密码和内置 Hub 登录仍需 Mac。
+- 服务默认监听 `127.0.0.1:47321`，本机其他用户也可能访问通知。仅在可信主机上使用，不要公开该端口。设备留在 Mac 时可沿用 [SSH 转发](docs/protocol.md)，转发端口不要再启动 Linux 服务。
+- 用 `node "$host" log` 排查故障。用 `bash ~/.agentreminder/app/uninstall.sh` 卸载，保留配置、配对和日志。
+
 ## 支持的 AI 编程助手
 
 | Agent | 支持的功能 |
@@ -119,7 +140,7 @@ Mac 菜单栏应用将多个 Agent 的通知及支持的权限请求汇总到一
 | --- | --- |
 | Mac 在附近，没有 Wi-Fi | 蓝牙 BLE 或 USB |
 | 配置好的局域网 | Wi-Fi |
-| 远程 Linux 或 GPU 服务器 | SSH 转发 |
+| Linux 主机 | 本机服务通过 USB 或 Wi-Fi 连接设备，设备在 Mac 上时可用 SSH 转发 |
 | 多台 Mac | 可选 Teneva Hub |
 
 本地通知和审批无需注册 Teneva 账号。设备与 Mac 之间的直接连接无需依赖互联网，但 AI 编程助手仍需满足自身模型服务的网络要求。

@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-25 · Run the same host under a Linux user manager
+
+Keep the existing Node daemon, loopback API and hook paths. Make systemd supervision opt-in so SSH forwarding, containers and manually supervised installations keep their current port ownership. Only manage the marked user unit for the default state directory. Use the installed Node path and compare the responding PID with the service manager before accepting activation. Leave the macOS bridge, menu and Keychain components on macOS.
+
 ## 2026-12-19 · Store one automatic scroll speed per board
 
 Store Fast in the board’s `ar/fastScroll` preference. An absent value means Slow. Scale horizontal motion and its duration limits together so even the longest names take half or a quarter of the 0.6.16 time. Scale vertical travel by the same factor. Keep the reading pauses, manual page size and touch gestures independent of speed.

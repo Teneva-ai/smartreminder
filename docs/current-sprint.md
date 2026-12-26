@@ -1,5 +1,11 @@
 # Current Sprint
 
+## Linux host · Development
+
+[PR #21](https://github.com/Teneva-ai/smartreminder/pull/21) adds optional systemd user services and a read-only CLI inbox. [CI on 131df5e](https://github.com/Teneva-ai/smartreminder/actions/runs/51869197142) passed on Ubuntu x64 and ARM64, including stopping and starting the service. Debian 12 and Rocky Linux 9 passed the headless container tests. Run `bash host/tools/verify.sh linux` on Linux. Physical USB and Wi-Fi checks on both boards are pending. Released versions are unchanged.
+
+[PR #21](https://github.com/Teneva-ai/smartreminder/pull/21) 增加了可选的 systemd 用户服务和只读命令行收件箱。提交 131df5e 已通过 Ubuntu x64 和 ARM64 测试，包括服务停止和启动。Debian 12 和 Rocky Linux 9 的无桌面容器测试也已通过。在 Linux 上运行 `bash host/tools/verify.sh linux` 可复测。两款设备的 USB 和 Wi-Fi 真机验证仍待完成。已发布版本保持不变。
+
 ## SmartReminder naming
 
 [PR #22](https://github.com/Teneva-ai/smartreminder/pull/22) uses SmartReminder in the guides, demo, setup and agent prompts. The standalone Claude Code and Codex plugins use `smartreminder`. Disable the previous standalone plugin before enabling its replacement. Existing app-managed hooks, pairing records and update paths stay in place.

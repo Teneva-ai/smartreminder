@@ -33,6 +33,48 @@ jobs:
           node-version: 22
       - run: bash host/tools/verify.sh mac
 
+  linux:
+    name: Linux host (${{ matrix.runner }}, Node ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, node: 18 }
+          - { runner: ubuntu-24.04, node: 22 }
+          - { runner: ubuntu-24.04-arm, node: 24 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: bash host/tools/verify.sh linux
+      - name: Install and exercise a real systemd user service
+        run: |
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          sudo systemctl start "user@$(id -u).service"
+          bash install.sh --skip-hooks --no-pair --systemd
+          host="$HOME/.agentreminder/app/host/agentreminder.js"
+          systemctl --user is-enabled smartreminder.service
+          systemctl --user is-active smartreminder.service
+          systemctl --user stop smartreminder.service
+          node "$host" start
+          systemctl --user is-active smartreminder.service
+          echo '{"last_assistant_message":"Linux smoke"}' | node "$host" hook --agent claude --event stop
+          node "$host" inbox | grep -F 'Linux smoke'
+          bash "$HOME/.agentreminder/app/uninstall.sh"
+          test ! -e "$HOME/.config/systemd/user/smartreminder.service"
+      - name: Test the headless installer without systemd on Debian and RHEL-compatible Linux
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          for image in debian:12 rockylinux:9; do
+            docker run --rm -v "$PWD:/src:ro" -w /src -v "$(command -v node):/usr/local/bin/node:ro" \
+              "$image" bash -ec 'node --test host/test/linux-service.test.js'
+          done
+
   firmware:
     name: Both ESP32 builds, controls and fonts
     runs-on: ubuntu-24.04
@@ -84,7 +126,7 @@ jobs:
   draft:
     name: Stage a verified draft on main
     if: github.event_name == 'workflow_dispatch' && inputs.draft_version != ''
-    needs: [mac, firmware, package, installs]
+    needs: [mac, linux, firmware, package, installs]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: smartreminder-draft
