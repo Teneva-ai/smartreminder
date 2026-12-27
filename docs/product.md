@@ -2,6 +2,10 @@
 
 SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.18 release notes](release-0.6.18.md) describe the update and how to review pending requests.
 
+## Antigravity integration
+
+Receive questions, review reminders, errors, prolonged waits and task results while working in the app, CLI or IDE. Verify a silent fast tool, two parallel calls and cancellation. With optional command review on, test approval, denial and return to the original client on both boards. Keep questions read-only. See [setup and limits](menu-and-updates.md#antigravity).
+
 ## What to verify in 0.6.18
 
 A new Codex question can alert while an approval is pending. For a supported single-choice question, Details opens the numbered options without submitting. Check the counter, Next during scrolling, Back and reopening the question on both boards. A separate confirmation submits only to the original question. Keep ordinary approvals and older binary prompts unchanged.

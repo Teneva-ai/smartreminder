@@ -12,6 +12,16 @@ The Mac bell opens [one Codex window](menu-and-updates.md#codex) from Settings o
 
 Mac 铃铛的「设置」和「本地 Agent 接入」都可以打开[同一个 Codex 窗口](menu-and-updates.zh.md#codex)。任务通知与命令行审批、桌面端同步、设备语音回复分别设置。检查信任状态时会显示处理步骤，桌面端可直接重连。现有偏好、Hooks 定义和两款固件包保持不变。
 
+## Antigravity · Development
+
+The development branch adds native app, IDE and CLI hooks, reminders and optional command review. Isolated hooks, delayed reminders and simulated cards on both models passed. In Antigravity App 2.43.1 the local inbox received completion previews from `transcript_full.jsonl`, plain-text questions and a native question with options. Answering in Antigravity resumed the original conversation. Approving, denying and returning a command to Antigravity all worked through the Mac inbox API.
+
+Test cards changed to read while Waveshare was the only board online. AI Passport was offline. Screen and physical button checks on both models, plus live CLI and IDE checks, remain pending. Released versions are unchanged.
+
+开发分支已加入 Antigravity 应用、IDE 和 CLI 的原生 hooks、等待提醒及可选命令审批。隔离环境下的 hooks、延迟提醒与双机型模拟卡片测试已通过。Antigravity 应用 2.43.1 真实会话的完成通知、文字提问和带选项的原生问题已送达本机收件箱。完成通知可显示 `transcript_full.jsonl` 中的回答正文。在 Antigravity 作答后，原会话继续运行。通过 Mac 收件箱接口同意、拒绝和交回命令均已验证。
+
+仅微雪在线时，测试卡片从未读变为已读。AI Passport 当时离线。两款真机的屏幕和实体按键、CLI 和 IDE 真实会话仍待验证。已发布版本不变。
+
 ## Linux host · Development
 
 [PR #21](https://github.com/Teneva-ai/smartreminder/pull/21) adds optional systemd user services and a read-only CLI inbox. [CI on 131df5e](https://github.com/Teneva-ai/smartreminder/actions/runs/51869197142) passed on Ubuntu x64 and ARM64, including stopping and starting the service. Debian 12 and Rocky Linux 9 passed the headless container tests. Run `bash host/tools/verify.sh linux` on Linux. Physical USB and Wi-Fi checks on both boards are pending. Released versions are unchanged.

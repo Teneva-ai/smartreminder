@@ -169,6 +169,7 @@ def snapshot(home, env, info, revision, pinned):
                 terms = (("Settings → Codex", "Check hook trust", "Reconnect", "Launch at login", "Login Items & Extensions")
                          if lang == "en" else ("设置 → Codex", "检查信任状态", "重新连接", "登录时启动", "登录项与扩展"))
                 check(all(term in output for term in terms), f"Missing Codex settings in {name}")
+                check("Antigravity" in output, f"Missing Antigravity setup in {name}")
             if topic == "05":
                 terms = ("Scroll speed", "2×", "4×") if lang == "en" else ("滚动速度", "2 倍速", "4 倍速")
                 check(all(term in output for term in terms), f"Missing scroll speeds in {name}")
@@ -240,8 +241,8 @@ esac''')
         # Exercise a fresh user's default install whenever the host has no global agents.
         # Otherwise avoid engaging integrations outside the test home.
         search = env["PATH"] + ":/opt/homebrew/bin:/usr/local/bin"
-        if (any(shutil.which(tool, path=search) for tool in ("codex", "claude", "dsh"))
-                or Path("/Applications/ChatGPT.app").exists() or Path("/Applications/WorkBuddy.app").exists()):
+        if (any(shutil.which(tool, path=search) for tool in ("codex", "claude", "dsh", "agy", "antigravity"))
+                or Path("/Applications/Antigravity.app").exists() or Path("/Applications/ChatGPT.app").exists() or Path("/Applications/WorkBuddy.app").exists()):
             command.append("--skip-hooks")
         subprocess.run([*command, "--check-env"], cwd=home, env=env, check=True)
         check(not (home / ".agentreminder").exists(), "Preflight wrote application state")

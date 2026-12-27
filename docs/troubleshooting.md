@@ -46,6 +46,7 @@ If the bell cannot reach the local service, choose **Add device…** to see the 
 
 - If a test arrives but tasks do not, check **Local agent integrations** and reopen the agent. For Codex, use **Settings → Codex → Check hook trust…**. [Review hooks and reconnect the desktop app](menu-and-updates.md#codex).
 - Codex may handle an action automatically. Desktop sync must be connected for simultaneous prompts. In the CLI, hand the request back to see the native prompt. WorkBuddy confirms its own commands.
+- **Antigravity** shows native prompts in the original client. Check the `smartreminder` entry in `~/.gemini/config/hooks.json`, reopen the client and check CLI `/hooks` if applicable. For actionable command cards, enable [Review commands before execution](menu-and-updates.md#antigravity). Long waits can trigger reminders even during normal work.
 - For a second Mac, check **Teneva Hub → Account devices** on both Macs and the grant on the originating Mac. After a Keychain failure choose **Retry account access**. Keep your account and data folder in place. [Hub setup and connection checks](menu-and-updates.md#multiple-computers-and-devices)
 
 ## Registration email

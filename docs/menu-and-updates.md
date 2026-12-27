@@ -25,7 +25,7 @@ The bell groups approvals and notifications first, followed by devices, agent in
 | **Device → Pair device and sync Wi-Fi…** | Appears when this device is detected over USB. Pair again or sync its backup network. |
 | **Device → Backup Wi-Fi settings…** | Review the selected network, the saved count and the service link. The item can also read **Wi-Fi settings…**. [Sync over paired Bluetooth or USB](hardware-and-buttons.md#wi-fi-and-bluetooth). |
 | **Device → Update firmware…** | Connecting USB automatically shows the firmware version reported over USB, even when notifications use Bluetooth. The device row shows “installed → available” for updates. Reconnect USB if the version is unknown. On a paired pre-Wi-Fi AI Passport (0.3.0–0.3.21) without USB verification, select **Upgrade legacy firmware…**. Enable Bluetooth, leave just this board connected by USB and confirm the upgrade in the guide. Only the application partition is written. Confirm pairing after restart if prompted. Other unverified devices cannot update directly. Connect only that device over USB and confirm before flashing. You can reinstall the same version. Downgrades are disabled. Keep USB connected during the update. |
-| **Local agent integrations** | Manage Codex, Claude Code CLI, dsh and WorkBuddy on this Mac. **Codex…** opens the same window as **Settings → Codex…**. |
+| **Local agent integrations** | Manage Codex, Claude Code CLI, dsh, WorkBuddy and Antigravity on this Mac. **Codex…** opens the same window as **Settings → Codex…**. |
 | **Teneva Hub** | Register or sign in for multi-Mac sync, view online nodes, copy the account key or sign out. |
 | **Check device firmware…** | Compare devices with the firmware on this Mac without an online catalog request. More than one board can be checked. Flash only one at a time. |
 | **Check for updates…** | Check online for Mac and firmware packages. When available, the version number or **Firmware update available…** appears in this same row. Review the summary before installation. Installing a package reopens the bell and keeps pairings and network settings. Flashing a board requires separate confirmation. |
@@ -57,7 +57,7 @@ Press **Control–Command–Q** to lock the screen while keeping the menu and ag
 
 ## Agent setup
 
-The installer detects Codex CLI, Claude Code CLI, dsh, and WorkBuddy and merges the required hooks. For a CLI installed in a custom location, run the installer from a terminal that can run the command. If you use an alias, add the executable's directory to `PATH`, or use `--agent codex`, `--agent claude`, or `--agent dsh` to write the hooks explicitly. The installer remembers the Claude executable it finds so the menu bar service can check its version after login.
+The installer detects Codex CLI, Claude Code CLI, dsh, Antigravity, and WorkBuddy and merges the required hooks. For a CLI installed in a custom location, run the installer from a terminal that can run the command. If you use an alias, add the executable's directory to `PATH`, or use `--agent codex`, `--agent claude`, or `--agent dsh` to write the hooks explicitly. The installer remembers the Claude executable it finds so the menu bar service can check its version after login.
 
 Codex CLI defaults to `~/.codex/hooks.json` and Claude Code to `~/.claude/settings.json`. For custom paths, set only the variables you need. In [Quick start](../README.md#quick-start), expand **Or install directly without cloning** and replace the last line with the command below.
 
@@ -97,7 +97,17 @@ After relocating WorkBuddy, open it once and enable it from **Local agent integr
 | --- | --- |
 | Claude Code CLI | Start a new `claude` session. SmartReminder supports `AskUserQuestion` and, on version 2.1.76 or later, `Elicitation`. |
 | dsh | Install the Claude Code hooks bridge in your profile, merge the Cordis example, and set `configPath` to the absolute path of `~/.agentreminder/dsh-hooks.json`. [Cordis configuration](../integrations/dsh/cordis.patch.yml) |
+| [Antigravity](#antigravity) | Reopen the app, CLI or IDE for reminders. Enable command review separately. |
 | WorkBuddy (macOS) | Reopen WorkBuddy. Task completions are forwarded automatically. When a command triggers WorkBuddy's local security approval, the device prompts you to return to WorkBuddy to confirm. Approval reminders appear under **Notifications**. |
+
+### Antigravity
+
+Enable **Local agent integrations → Antigravity** or run `node ~/.agentreminder/app/host/agentreminder.js install antigravity`, then reopen the client. The installer also accepts `--agent antigravity`. The app, CLI and IDE share the `smartreminder` entry in `~/.gemini/config/hooks.json`. If alerts are missing, check that it is loaded in CLI `/hooks` or the client’s Hooks settings. Disabling the integration clears pending timers and keeps the configuration.
+
+- Alerts cover completions, ongoing background work, questions and options, review requests, tool failures, sign-in, permissions, quotas and execution limits. Canceling a turn sends no completion. Answer questions, review files and handle native prompts in the original conversation.
+- [Antigravity hooks](https://antigravity.google/docs/hooks/) do not signal when a native approval dialog appears. A tool still outstanding about 15 seconds beyond its expected wait may trigger a reminder. A gap of about two minutes during a model call or 30 seconds after it also triggers a reminder. Long tasks can still be progressing. Prompts outside the hook lifecycle can go undetected.
+- **Review commands before execution** is off by default. Enable it in the same menu to pause short, fully displayable single-line `run_command` calls, even those that would normally proceed immediately. Check the directory, command and sandbox warning. Press middle to allow once, left to deny or right to return to Antigravity. Timeouts, no available reviewer, long commands and detected sensitive fields leave the native policy in control. Explicit permission rules still apply. Without the menu, set `"antigravityApprovals": true` in `~/.agentreminder/config.json` and restart the service. Command review needs a local service.
+- Alerts can include questions, options and a short preview of the latest visible response in this conversation. Approval cards also show the directory and command. These can be sensitive. Check paired devices and forwarding settings before enabling.
 
 ### Test a real request
 

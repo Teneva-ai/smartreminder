@@ -27,6 +27,7 @@ const pairing = require('./device-pairing');
 const wifi = require('./wifi');
 const tailnet = require('./tailnet');
 const workbuddy = require('./workbuddy');
+const antigravity = require('./antigravity');
 const voice = require('./codex-voice');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
@@ -50,7 +51,7 @@ function localize(english, chinese) {
 
 const CONFIG_PATH = path.join(HOME_DIR, 'config.json');
 const LOG_PATH = path.join(HOME_DIR, 'daemon.log');
-const INTEGRATION_AGENTS = ['codex', 'claude', 'dsh', 'workbuddy'];
+const INTEGRATION_AGENTS = ['codex', 'claude', 'dsh', 'workbuddy', 'antigravity'];
 const AGENT_CONFIG_ENV = { codex: 'CODEX_HOME', claude: 'CLAUDE_CONFIG_DIR' };
 const WORKBUDDY_DIR = path.join(os.homedir(), '.workbuddy');
 const INBOX_HANDOFF_PATH = path.join(HOME_DIR, 'inbox-upgrade.json');
@@ -1111,6 +1112,8 @@ function runDaemon() {
     cfg.pairedDevices = saved.pairedDevices;
   });
   const notify = async info => mesh ? await mesh.notify(info) : hub.notify(info);
+  const gravityMonitor = antigravity.createMonitor(info =>
+    notify(info).catch(() => log('Antigravity notification failed')));
   const workbuddyApprovals = workbuddy.createApprovalMonitor(path.join(WORKBUDDY_DIR, 'audit-log'), notify, log, Date.now, localize);
   const sleepPrevention = createSleepPrevention();
   const authorizedSetup = req => {
@@ -1317,6 +1320,7 @@ function runDaemon() {
             setupDevices: hub.usbSetupStatus(pairingBusy?.selected, prompted) } : {}),
           canInitializeTailnet: !!setupToken, tailnetConfigured: !!mesh, tailnetListening: network?.listening ?? false,
           canManageIntegrations: !!setupToken,
+          antigravityApprovals: setupToken ? cfg.antigravityApprovals === true : undefined,
           codexVoiceReplies: setupToken && voice.available() ? cfg.codexVoiceReplies === true : undefined,
           canManageSleepPrevention: !!setupToken && sleepPrevention.supported,
           sleepPrevention: sleepPrevention.status(),
@@ -1398,12 +1402,24 @@ function runDaemon() {
         }
         const config = readSavedConfig();
         const installedHooks = enabled && !integrationHasHooks(agent);
-        if (installedHooks) install(agent, () => {});
+        if (installedHooks) install(agent, () => {}, undefined, true);
         const agentIntegrations = { ...config.agentIntegrations, [agent]: enabled };
         writePrivateFile(CONFIG_PATH, JSON.stringify({ ...config, agentIntegrations }, null, 2) + '\n');
         cfg.agentIntegrations = agentIntegrations;
+        if (agent === 'antigravity' && !enabled) gravityMonitor.clear();
         if (agent === 'workbuddy') workbuddyApprovals.setEnabled(enabled);
         return reply(200, { status: integrationStatus(cfg, agent), ...(installedHooks ? { installedHooks } : {}) });
+      }
+      if (req.url === '/antigravity/approvals') {
+        if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
+        if (typeof body?.enabled !== 'boolean') return reply(400, { error: 'invalid-setting' });
+        writePrivateFile(CONFIG_PATH, JSON.stringify({ ...readSavedConfig(), antigravityApprovals: body.enabled }, null, 2) + '\n');
+        cfg.antigravityApprovals = body.enabled;
+        return reply(200, { ok: true });
+      }
+      if (req.url === '/antigravity/event') {
+        if (integrationAllowed(cfg, 'antigravity') && body) gravityMonitor.receive(body);
+        return reply(202, { accepted: true });
       }
       if (req.url === '/codex-voice') {
         if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
@@ -1516,6 +1532,19 @@ function runDaemon() {
         if (info.agent !== 'codex' && !integrationAllowed(cfg, info.agent)) {
           return reply(200, { decision: null, reason: 'agent-disabled' });
         }
+        const gravity = info.agent === 'antigravity';
+        if (gravity && (!setupToken || cfg.antigravityApprovals !== true || info.interaction ||
+            typeof body.nonce !== 'string' || !/^[a-f0-9]{32}$/.test(body.nonce))) {
+          return reply(200, { decision: null, reason: 'native-review' });
+        }
+        const finish = result => {
+          if (gravity && result.decision) {
+            if (!cfg.antigravityApprovals || !integrationAllowed(cfg, 'antigravity'))
+              return reply(200, { decision: null, reason: 'agent-disabled' });
+            return reply(200, { ...result, tag: antigravity.decisionTag(setupToken, body.nonce, body.info, result.decision) });
+          }
+          return reply(200, result);
+        };
         let question;
         if (info.questionOptions !== undefined) {
           if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
@@ -1531,11 +1560,11 @@ function runDaemon() {
           delete info.questionVoice;
         }
         // Recordings can return only to the authenticated local Desktop bridge.
-        if (mesh && !question?.voice) return reply(200, await mesh.approval(info, timeoutMs, res, question));
+        if (mesh && !question?.voice) return finish(await mesh.approval(info, timeoutMs, res, question));
         const { id, promise } = hub.requestApproval(info, timeoutMs, null, null, null, question);
         // If the hook process dies (agent cancelled / user hit Esc), clear the card on the device.
         res.on('close', () => { if (!res.writableEnded) hub.cancel(id, 'hook-gone'); });
-        return reply(200, await promise);
+        return finish(await promise);
       }
       if (req.url === '/notify') {
         const info = body.info || {};
@@ -1855,6 +1884,7 @@ function readStdin() {
   return new Promise((resolve) => {
     if (process.stdin.isTTY) return resolve({});
     let b = '';
+    process.stdin.setEncoding('utf8');
     process.stdin.on('data', c => b += c);
     process.stdin.on('end', () => { try { resolve(JSON.parse(b || '{}')); } catch (_) { resolve({}); } });
     setTimeout(() => resolve({}), 3000).unref();
@@ -1985,6 +2015,46 @@ function arg(argv, name, def) {
   return i >= 0 && argv[i + 1] ? argv[i + 1] : def;
 }
 
+async function runAntigravityHook(input, event, cfg) {
+  if (typeof input?.conversationId !== 'string') return;
+  const cwd = input.cwd || (Array.isArray(input.workspacePaths) ? input.workspacePaths[0] : '');
+  const session = describeSession({ session_id: input.conversationId, cwd }, 'antigravity');
+  session.conversation = 'Antigravity · ' + session.conversation;
+  const update = antigravity.eventFor(input, event, session, cfg, localize);
+  if (!update || !(await ensureDaemon())) return;
+  const send = async data => {
+    const response = await call('POST', '/antigravity/event', data, 2000);
+    // During handoff an older daemon can still deliver immediate cards.
+    if (response?.error === 'not found' && data.info && !data.delay)
+      await call('POST', '/notify', { background: true, info: data.info }, 2000);
+    return response?.accepted === true;
+  };
+  const command = event === 'pretool' && cfg.antigravityApprovals === true &&
+    typeof input.toolCall?.id === 'string' && input.toolCall.id && antigravity.approval(input, localize);
+  if (command) {
+    // Pause the model watchdog while the existing approval card owns the wait.
+    if (!await send({ ...update, info: undefined })) return;
+    const timeoutSec = Math.min(3600, Math.max(5, Number(cfg.approvalTimeoutSec) || 300));
+    const info = { agent: 'antigravity', ...session, ...command };
+    const nonce = crypto.randomBytes(16).toString('hex');
+    let token;
+    try { token = fs.readFileSync(path.join(HOME_DIR, 'menu-setup.token'), 'utf8').trim(); }
+    catch { await send(update); return; }
+    const reply = await call('POST', '/approval', { info, timeoutSec, nonce }, (timeoutSec + 10) * 1000);
+    const decision = antigravity.verifiedDecision(token, nonce, info, reply);
+    const current = loadConfig();
+    if (current.antigravityApprovals !== true || !integrationAllowed(current, 'antigravity')) return;
+    if (decision === 'deny') return process.stdout.write(JSON.stringify({ decision: 'deny', reason: 'Denied from SmartReminder' }));
+    if (decision === 'allow') {
+      // Explicit client rules may still require native confirmation.
+      await send(update).catch(() => {});
+      return process.stdout.write(JSON.stringify({ decision: 'auto_approve' }));
+    }
+    // Skip, timeout or unavailable device: leave the native policy in control.
+  }
+  await send(update);
+}
+
 async function runHook(argv) {
   const agent = arg(argv, 'agent', 'agent');
   const event = arg(argv, 'event', 'permission');     // permission | pretool | stop | notification
@@ -1998,6 +2068,11 @@ async function runHook(argv) {
   const input = await readStdin();
   const cfg = loadConfig();
   if (!desktopCodex && !integrationAllowed(cfg, agent)) return;
+  if (agent === 'antigravity') {
+    try { await runAntigravityHook(input, event, cfg); }
+    catch { log('Antigravity hook unavailable'); }
+    return;
+  }
   const session = describeSession(input, agent, process.cwd());
   const out = (obj) => { if (obj) process.stdout.write(JSON.stringify(obj)); };
 
@@ -2110,10 +2185,11 @@ const hookSettings = {
   get claude() { return path.join(agentConfigDirectory('claude'), 'settings.json'); },
   dsh: path.join(HOME_DIR, 'dsh-hooks.json'),
   workbuddy: path.join(WORKBUDDY_DIR, 'settings.json'),
+  antigravity: path.join(os.homedir(), '.gemini', 'config', 'hooks.json'),
 };
 
 // Match the hook command generated by install, including installations from a checkout.
-const managedCommand = /^'(?:[^']|'\\'')+' '(?:[^']|'\\'')*\/host\/agentreminder\.js' hook --agent (codex|claude|dsh|workbuddy) --event (permission|pretool|stop|notification|question|elicitation)$/;
+const managedCommand = /^'(?:[^']|'\\'')+' '(?:[^']|'\\'')*\/host\/agentreminder\.js' hook --agent (codex|claude|dsh|workbuddy|antigravity) --event (permission|pretool|stop|notification|question|elicitation|posttool|beforemodel|aftermodel)$/;
 
 function managedHookAgent(hook) {
   return hook?.type === 'command' && typeof hook.command === 'string' ? hook.command.match(managedCommand)?.[1] : undefined;
@@ -2193,6 +2269,7 @@ function integrationHasHooks(agent) {
   let file;
   try { file = JSON.parse(fs.readFileSync(hookSettings[agent], 'utf8')); }
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  if (agent === 'antigravity') return antigravity.owned(file, hook => managedHookAgent(hook) === agent, true);
   const requiredEvents = agent === 'workbuddy' ? ['Stop'] : ['Stop', agent === 'dsh' ? 'PreToolUse' : 'PermissionRequest'];
   return requiredEvents.every(event => {
     const groups = file?.hooks?.[event];
@@ -2230,7 +2307,7 @@ function claudeElicitationSupported(executable) {
   } catch (_) { return false; }
 }
 
-function install(target, report = console.log, claudeExecutable) {
+function install(target, report = console.log, claudeExecutable, enable = false) {
   const t = (cfg) => ({ type: 'command', command: cfg.cmd, timeout: cfg.timeout });
   const appr = loadConfig().approvalTimeoutSec + 30;
   if (target === 'codex') {
@@ -2259,13 +2336,28 @@ function install(target, report = console.log, claudeExecutable) {
       Stop: [{ hooks: [t({ cmd: hookCmd('claude', 'stop'), timeout: 10 })] }],
     }, target);
     report(serviceLanguage() === 'en' ? `Saved ${f}. See the README for client setup and restart instructions.` : `已写入 ${f}（推荐改用插件方式安装，见 README）`);
+  } else if (target === 'antigravity') {
+    const file = hookSettings.antigravity;
+    const settings = readHookSettings(file);
+    if (Object.hasOwn(settings, antigravity.key) && !antigravity.owned(settings, hook => managedHookAgent(hook) === target)) {
+      throw Error(localize('Existing Antigravity hook name in use', 'Antigravity hook 名称已被占用'));
+    }
+    const group = antigravity.definition(hookCmd, appr);
+    if (!enable && settings[antigravity.key]?.enabled === false) group.enabled = false;
+    if (!isDeepStrictEqual(group, settings[antigravity.key])) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      if (fs.existsSync(file)) fs.copyFileSync(file, file + '.bak');
+      settings[antigravity.key] = group;
+      writePrivateFile(codexHooks.realPath(file), JSON.stringify(settings, null, 2) + '\n');
+    }
+    report(localize('Reopen Antigravity to load SmartReminder hooks.', '请重开 Antigravity 加载 SmartReminder hooks。'));
   } else if (target === 'workbuddy') {
     const f = mergeHooks(hookSettings.workbuddy, {
       Stop: [{ hooks: [t({ cmd: hookCmd(target, 'stop'), timeout: 10 })] }],
     }, target);
     report(serviceLanguage() === 'en' ? `Saved ${f}. See the README for client setup and restart instructions.` : `已写入 ${f}。请重开 WorkBuddy。`);
   } else {
-    report(localize('Usage', '用法') + `: node ${shellQuote(__filename)} install codex|dsh|claude|workbuddy`);
+    report(localize('Usage', '用法') + `: node ${shellQuote(__filename)} install codex|dsh|claude|workbuddy|antigravity`);
   }
 }
 
@@ -2377,7 +2469,7 @@ async function main() {
   pair                              Confirm USB pairing on the device
   test                              Send a test notification and approval
   wifi <SSID> <password>            Set up Wi-Fi over USB
-  install codex|dsh|claude|workbuddy Configure hooks
+  install codex|dsh|claude|workbuddy|antigravity Configure hooks
   hook --agent <a> --event <e>      Called by the agent` : `SmartReminder ${VERSION}
   help [01-10] [--lang zh|en]       操作指南 / Offline help
   start | stop | status | log      守护进程
@@ -2385,7 +2477,7 @@ async function main() {
   pair                              通过 USB 配对，需在设备上确认
   test                              向设备发测试通知和审批
   wifi <SSID> <密码>                通过 USB 给设备配 Wi-Fi
-  install codex|dsh|claude|workbuddy 手动写入 hook 配置
+  install codex|dsh|claude|workbuddy|antigravity 手动写入 hook 配置
   hook --agent <a> --event <e>      (由 agent 调用)`);
   }
 }

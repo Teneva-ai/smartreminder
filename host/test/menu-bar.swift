@@ -359,6 +359,25 @@ extension MenuBar {
         let pendingTrust = CodexHookStatus(source: "desktop", stop: .untrusted, permissionRequest: .untrusted)
         codexHookStatus = pendingTrust
         network["canManageIntegrations"] = true
+        network["agentIntegrations"] = ["codex": "enabled", "antigravity": "enabled"]
+        // Changing Antigravity command review must leave Codex in its shared window.
+        func checkCommandReview(enabled: Bool, editable: Bool) throws {
+            network["antigravityApprovals"] = enabled
+            try render([])
+            let agents = menu.item(withTitle: integrationsTitle)!.submenu!
+            let gravity = agents.items.first { $0.title.hasPrefix("Antigravity") }!.submenu!
+            let review = gravity.items.first { $0.action == #selector(toggleAntigravityApprovals) }!
+            precondition(review.isEnabled == editable && review.state == (enabled ? .on : .off))
+            precondition(gravity.item(withTitle: label("启用", "Enable"))?.state == (editable ? .on : .off))
+            precondition(agents.item(withTitle: "Codex…")?.action == #selector(showCodexSettings))
+            precondition(codexSettings === panel && panel.hooks.choice.selectedSegment == 1)
+        }
+        try checkCommandReview(enabled: false, editable: true)
+        try checkCommandReview(enabled: true, editable: true)
+        network["agentIntegrations"] = ["codex": "enabled", "antigravity": "disabled"]
+        try checkCommandReview(enabled: true, editable: false)
+        network.removeValue(forKey: "antigravityApprovals")
+        network["agentIntegrations"] = ["codex": "enabled"]
         try render([])
         renderCodexSettings(app: selectedApp)
         precondition(panel.review.action == #selector(goToHookSettings))
