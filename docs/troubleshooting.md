@@ -9,7 +9,9 @@ Open **Bell → Help** for offline instructions. Search by topic or message, the
 | Symptom | First step |
 | --- | --- |
 | No board or account | Choose Set up later and try Settings → Send test notification. Local use needs no sign-in. |
-| Bell missing after installation | Open `~/Applications/AgentReminder.app` in Finder. Click the bell in the upper right of Wi-Fi settings. Finish active device operations before quitting an older bell and retrying. |
+| Bell missing after installation | Open `~/Applications/AgentReminder.app` in Finder. Click the bell in the inbox or Wi-Fi settings. Finish active device operations before quitting an older bell and retrying. |
+| A message is missing from the desktop inbox | Select **All** and clear the search. Check **Settings → Keep notifications**. The Mac keeps 3 days by default. A longer period cannot restore expired or cleared messages. If a storage warning appears, check free space and whether only your user can read and write `~/.agentreminder/desktop-inbox/`. |
+| No reply box or no confirmation | Test and forwarded notifications are read-only. A pending question may accept only a choice. Update the local service and reopen ChatGPT after updating its bridge. For a busy or missing original chat, check that conversation in Codex. If delivery is uncertain, check it before sending again. |
 | New board only lights up, or a known board shows First firmware installation | Connect one board directly using a data cable. Wait about nine seconds. Reconnect known boards first. A first flash overwrites the existing program. Back it up and verify the model. |
 | Two boards attached | Compare versions together. Use the last four characters of the device ID and leave only the target attached for pairing or flashing. With no pairings, Check device firmware links to setup. |
 | Firmware version unconfirmed | Keep the board powered, reconnect the original device, complete pairing and check its version before considering another flash. |

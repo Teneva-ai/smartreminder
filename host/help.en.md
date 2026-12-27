@@ -5,7 +5,13 @@
 1. Install from a signed-in Mac desktop. You need macOS 13 or later, Node.js 18 or later and Xcode Command Line Tools. The bell compiles locally during installation and updates. Writing firmware requires Python 3 with venv. The first write may download esptool 4.9.0 using pip. Open the bell in the menu bar.
 2. Local use requires no Teneva account. You can read notifications and handle approvals without a board. Choose Set up later and return through Add device.
 3. Choose Settings → Send test notification. Then enable your client under Local agent integrations, reopen its session and finish a real task. The default is English. Close the setup guide before switching languages. Choose Settings → Language → English or 简体中文 on the Mac. CLI help follows this setting. Use --lang zh or --lang en to override it.
-4. If the bell is missing, open ~/Applications/AgentReminder.app in Finder. Upgrades keep this filename. For the same menu, click the bell in the upper right of Wi-Fi settings. If the local service is unavailable, choose Retry connection. For a port conflict, finish any device operation and quit the previous bell before reopening the app.
+4. If the bell is missing, open ~/Applications/AgentReminder.app in Finder. Upgrades keep this filename. The bell in the inbox or Wi-Fi settings opens the same menu. If the local service is unavailable, choose Retry connection. For a port conflict, finish any device operation and quit the previous bell before reopening the app.
+
+**Desktop inbox.** Choose Open inbox… in the bell. Select a message on the left to mark it read and see the details on the right. Search with ⌘F or filter by Unread or Pending. To answer a question, select an option and confirm or type a reply when available. Send with the button or ⌘Return. Approve, deny or hand back permissions separately. Closing the window leaves the bell running and discards unsent drafts.
+
+Typed replies to verified local Codex completions continue the original chat in read-only mode. The device voice switch is independent. For a missing or busy conversation or uncertain delivery, check the original chat before retrying. Test notifications and forwarded messages are read-only.
+
+The Mac saves individual notifications including message text locally for 3 days by default. Set 1–7 days in the lower left or Settings → Keep notifications. Shortening the period deletes older messages after confirmation. The … menu marks all as read or clears history and matching cards on connected devices. Requests remain pending. Only the bell groups messages by conversation.
 
 ## 02 · New devices, USB pairing and switching Macs
 
@@ -70,7 +76,7 @@ Battery status appears to the right of the computer name. A green bolt on Wavesh
 
 Home. Press middle for Settings or right to open the newest unread message among the last ten. New cards appear automatically. An active approval or reply takes priority.
 
-Notifications. Left returns, middle opens details and right advances. Opening details or viewing for two seconds marks a card read. A quick skip leaves it unread. The blue count on Home shows unread cards. The Mac groups by conversation while the board keeps separate messages.
+Notifications. Left returns, middle opens details and right advances. Opening details or viewing for two seconds marks a card read. A quick skip leaves it unread. The blue count on Home shows unread cards. The bell groups by conversation. The desktop inbox and the board keep separate messages.
 
 **Volume.** In Settings → Volume, press Adjust to cycle through High → Low → Quiet → Mute. Each audible level plays a preview.
 

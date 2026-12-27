@@ -266,6 +266,7 @@ test('installer stages firmware, and its uninstaller removes only managed files 
   assert(fs.existsSync(path.join(app, 'host/codex-voice.js')));
   assert(fs.existsSync(path.join(app, 'host/voice-history.js')));
   assert(fs.existsSync(path.join(app, 'host/voice-desktop.js')));
+  assert(fs.existsSync(path.join(app, 'host/desktop-inbox.js')));
   assert(fs.existsSync(path.join(app, 'host/device-pairing.js')));
   const firmware = path.join(app, 'firmware/release/waveshare-amoled-2.16/firmware.bin');
   assert(fs.statSync(firmware).size > 1_000_000);

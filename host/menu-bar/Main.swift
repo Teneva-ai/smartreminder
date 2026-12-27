@@ -313,27 +313,6 @@ private struct HubAccount: Codable {
     }
 }
 
-private struct Card: Decodable {
-    let id: String
-    let title: String
-    let detail: String?
-    let host: String?
-    let project: String?
-    let conversation: String?
-    let receivedTime: String?
-    let unread: Bool?
-    let kind: String?
-    let interaction: Bool?
-    let choices: [String]?
-    let actionable: Bool?
-    let operation: String?
-
-    var summary: String {
-        [host, project, conversation, receivedTime].compactMap { $0 }
-            .filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-}
-
 private struct WifiSetupNotice: Decodable {
     let id: String
     let deviceId: String
@@ -342,6 +321,7 @@ private struct WifiSetupNotice: Decodable {
 }
 private struct Inbox: Decodable {
     var serviceVersion: String? = nil
+    let desktopInbox: DesktopInboxStatus?
     let wifiSetupNotice: WifiSetupNotice?
     let passports: [WirelessBoardStatus]?
     let setupDevices: [SetupDevice]?
@@ -730,6 +710,7 @@ private enum DialogDock {
     private static var modalDepth = 0
     private static weak var settings: NSWindow?
     static weak var help: NSWindow?
+    static weak var inbox: NSWindow?
     static weak var registration: NSWindow?
 
     private static let bellIcon: NSImage = {
@@ -748,7 +729,9 @@ private enum DialogDock {
     static func update(presenting: Bool = false) {
         // A headless AppKit test must not promote its command-line process to a Dock app.
         guard NSApp.activationPolicy() != .prohibited else { return }
-        let visible = presenting || !InformationWindow.open.isEmpty || registration != nil || help?.isVisible == true || help?.isMiniaturized == true || WifiSetupPresentation.showDock(modal: modalDepth > 0,
+        let visible = presenting || !InformationWindow.open.isEmpty || registration != nil ||
+            inbox?.isVisible == true || inbox?.isMiniaturized == true ||
+            help?.isVisible == true || help?.isMiniaturized == true || WifiSetupPresentation.showDock(modal: modalDepth > 0,
             visible: settings?.isVisible == true, minimized: settings?.isMiniaturized == true)
         let policy: NSApplication.ActivationPolicy = visible ? .regular : .accessory
         if NSApp.activationPolicy() != policy {
@@ -901,6 +884,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var verifyingFirmware: FirmwareVerification?
     private var guide: DeviceGuideController?
     private var helpController: HelpController?
+    private var desktopInbox: DesktopInboxController?
+    private var changingRetention = false
     private var checkedGuide = false
     private var guideHint: NSMenuItem?
     private var downloadingFirmware = false
@@ -998,15 +983,18 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             RunLoop.main.add(timer, forMode: .modalPanel)
         }
         if ProcessInfo.processInfo.arguments.contains("--wifi-setup") { showWifiSettings() }
+        if ProcessInfo.processInfo.arguments.contains("--show-inbox") { openInbox() }
     }
 
     private func request<T: Decodable>(
-        _ path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 2, requireSetup: Bool = false
+        _ path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 2, requireSetup: Bool = false,
+        historyRevision: String? = nil
     ) async throws -> T {
         var request = URLRequest(url: installation.endpoint.appendingPathComponent(path))
         request.httpMethod = method
         request.timeoutInterval = timeout
         request.httpBody = body
+        if let historyRevision { request.setValue(historyRevision, forHTTPHeaderField: "X-AgentReminder-History") }
         if method == "POST" { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         let tokenFile = installation.stateDirectory.appendingPathComponent("menu-setup.token")
         if path == "inbox" {
@@ -1572,6 +1560,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func redraw() {
         updateBell()
+        refreshDesktopInbox()
         if let inbox, let activeApproval, !inbox.approvals.contains(where: { $0.id == activeApproval.id }),
            NSApp.modalWindow === activeApproval.alert.window {
             NSApp.abortModal()
@@ -1619,7 +1608,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(action(label("正在安装 SmartReminder 更新…", "Installing SmartReminder update…"), enabled: false))
             return
         }
+        let open = action(label("打开收件箱…", "Open inbox…"), #selector(openInbox))
+        open.image = NSImage(systemSymbolName: "tray", accessibilityDescription: nil)
         if let inbox {
+            menu.addItem(open)
             addCards(inbox.approvals)
             addCards(inbox.notifications, notifications: true)
             menu.addItem(.separator())
@@ -1627,6 +1619,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             menu.addItem(action(connectionTitle, enabled: false))
             menu.addItem(action(label("重试连接", "Retry connection"), #selector(retry)))
+            menu.addItem(open)
             menu.addItem(action(label("添加设备…", "Add device…"), #selector(showGuide), enabled: !deviceBusy))
         }
         menu.addItem(.separator())
@@ -1646,6 +1639,141 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(action(label("退出菜单栏应用", "Quit menu bar app"), #selector(quit),
                             enabled: applicationShouldTerminate(NSApp) == .terminateNow))
+    }
+
+    @objc private func openInbox() { presentInbox(selecting: nil) }
+
+    private func presentInbox(selecting card: Card?) {
+        let controller = desktopInbox ?? DesktopInboxController(english: installation.language == "en")
+        desktopInbox = controller
+        controller.onClose = { [weak self] in
+            self?.desktopInbox = nil
+            DialogDock.inbox = nil
+            DispatchQueue.main.async { DialogDock.update() }
+        }
+        let model = controller.model
+        model.onRead = { [weak self] ids in self?.markRead(ids) }
+        model.onClear = { [weak self] revision in self?.clearDesktopHistory(revision) }
+        model.onRefresh = { [weak self] in self?.refresh() }
+        model.onBell = { [weak self] in
+            guard let self, !trackingMenu, NSApp.modalWindow == nil else { return }
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        }
+        model.onWifi = { [weak self] in self?.showWifiSettings() }
+        model.onDays = { [weak self] days in self?.changeRetention(days) }
+        model.onSubmit = { [weak self] command in await self?.submitFromInbox(command) ?? .unavailable }
+        if let card { model.reveal(card) }
+        refreshDesktopInbox()
+        guard let window = controller.window else { return }
+        DialogDock.inbox = window
+        DialogDock.update(presenting: true)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        refresh()
+    }
+
+    private func refreshDesktopInbox() {
+        guard let model = desktopInbox?.model else { return }
+        if model.english != (installation.language == "en") { model.english = installation.language == "en" }
+        if model.savingDays != changingRetention { model.savingDays = changingRetention }
+        guard let inbox, !installingUpdate else { model.offline(); return }
+        model.update(status: inbox.desktopInbox, requests: inbox.approvals,
+                     canResolve: inbox.canResolveApprovals == true, fallback: inbox.notifications)
+        // Ordinary polling stays small, even after thousands of notifications.
+        guard let status = inbox.desktopInbox, status.revision != model.revision, !model.loading else { return }
+        model.loading = true
+        Task {
+            defer { model.loading = false }
+            do {
+                let history: DesktopHistory = try await request("inbox/history", timeout: 10, requireSetup: true,
+                                                                historyRevision: model.revision)
+                guard desktopInbox?.model === model, self.inbox?.desktopInbox != nil else { return }
+                model.apply(history)
+            } catch { model.loadFailed = true }
+        }
+    }
+
+    private func submitFromInbox(_ command: InboxCommand) async -> InboxOutcome {
+        guard inbox != nil, !installingUpdate else { return .unavailable }
+        let path: String
+        let payload: [String: Any]
+        switch command {
+        case let .decision(id, value):
+            path = "inbox/decision"
+            payload = ["id": id, "decision": value]
+        case let .option(id, index):
+            path = "inbox/answer"
+            payload = ["id": id, "index": index]
+        case let .answer(id, text):
+            path = "inbox/answer"
+            payload = ["id": id, "text": text]
+        case let .reply(id, text):
+            path = "inbox/reply"
+            let attempt = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+            payload = ["id": id, "text": text, "attempt": attempt]
+        }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: payload)
+            if path == "inbox/reply" {
+                struct Receipt: Decodable { let status: InboxOutcome }
+                let result: Receipt = try await request(path, method: "POST", body: body, timeout: 55, requireSetup: true)
+                return result.status
+            }
+            let result: ReadResult = try await request(path, method: "POST", body: body, requireSetup: true)
+            return result.ok ? .submitted : .expired
+        } catch { return .unknown }
+    }
+
+    private func clearDesktopHistory(_ revision: String) {
+        let alert = NSAlert()
+        alert.messageText = label("清除全部通知历史？", "Clear notification history?")
+        alert.informativeText = label("将删除这台 Mac 的通知历史，并同步清除已连接设备上的对应通知。待处理的请求不受影响。",
+            "This deletes notification history on this Mac and clears matching cards from connected devices. Pending requests stay open.")
+        alert.addButton(withTitle: label("取消", "Cancel"))
+        alert.addButton(withTitle: label("清除", "Clear"))
+        guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
+        Task {
+            defer { refresh() }
+            do {
+                let body = try JSONEncoder().encode(["revision": revision])
+                let result: ReadResult = try await request("inbox/history/clear", method: "POST", body: body, requireSetup: true)
+                if !result.ok {
+                    showAlert(label("通知已变化，未清除", "Notifications changed. Nothing cleared."),
+                              label("请核对新列表后重试。", "Check the updated list and try again."))
+                }
+            } catch {
+                showAlert(label("清除失败", "Could not clear the inbox"),
+                          label("请检查 SmartReminder 服务后重试。", "Check the SmartReminder service and try again."))
+            }
+        }
+    }
+
+    @objc private func chooseRetention(_ sender: NSMenuItem) { changeRetention(sender.tag) }
+
+    private func changeRetention(_ days: Int) {
+        guard let current = inbox?.desktopInbox?.days, (1...7).contains(days), days != current, !changingRetention else { return }
+        if days < current {
+            let alert = NSAlert()
+            alert.messageText = label("缩短通知保留时间？", "Shorten notification history?")
+            let period = DesktopInboxModel.dayLabel(days, english: installation.language == "en")
+            alert.informativeText = label("这台 Mac 上超过 \(period) 的历史通知将立即删除，之后延长保留时间也无法恢复。",
+                "This Mac will immediately delete notifications older than \(period). Increasing the period later cannot restore them.")
+            alert.addButton(withTitle: label("取消", "Cancel"))
+            alert.addButton(withTitle: label("更改并删除", "Change and delete"))
+            guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
+        }
+        changingRetention = true
+        redraw()
+        Task {
+            defer { changingRetention = false; refresh(); redraw() }
+            do {
+                let body = try JSONEncoder().encode(["days": days])
+                let _: ReadResult = try await request("inbox/retention", method: "POST", body: body, requireSetup: true)
+            } catch {
+                showAlert(label("无法保存通知保留时间", "Could not save notification retention"),
+                          label("请检查本机服务后重试。", "Check the local service and try again."))
+            }
+        }
     }
 
     @objc private func openHelp() { presentHelp(pairing: false) }
@@ -1691,6 +1819,16 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             choice.representedObject = code
             choice.state = installation.language == code ? .on : .off
             languages.addItem(choice)
+        }
+        if let status = inbox?.desktopInbox {
+            let retention = submenu(action(label("通知保留时间", "Keep notifications"), enabled: !changingRetention), in: menu)
+            for days in 1...7 {
+                let option = action(DesktopInboxModel.dayLabel(days, english: installation.language == "en"),
+                                    #selector(chooseRetention(_:)))
+                option.tag = days
+                option.state = days == status.days ? .on : .off
+                retention.addItem(option)
+            }
         }
         if let enabled = inbox?.codexVoiceReplies {
             let voice = action(label("Codex 语音回复（试用）", "Codex voice replies (preview)"), #selector(toggleVoiceReplies))
@@ -3430,6 +3568,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showCard(_ sender: NSMenuItem) {
         guard let card = sender.representedObject as? Card else { return }
+        if card.inHistory == true && inbox?.desktopInbox != nil {
+            presentInbox(selecting: card)
+            return
+        }
         if card.unread == true { markRead([card.id]) }
         let message = [card.summary, card.detail ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
         showAlert(cardTitle(card, notification: card.unread != nil), message)
@@ -3438,6 +3580,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func showApproval(_ sender: NSMenuItem) {
         guard activeApproval == nil, let snapshot = sender.representedObject as? Card,
               let card = inbox?.approvals.first(where: { $0.id == snapshot.id }) else { return }
+        if inbox?.desktopInbox != nil, card.questionOptions != nil,
+           card.canReply == true || card.choices?.count != 2 {
+            presentInbox(selecting: card)
+            return
+        }
         let alert = NSAlert()
         alert.messageText = card.title
         alert.informativeText = [card.summary, card.detail, card.operation].compactMap { $0 }
@@ -3483,10 +3630,17 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func markRead(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        let authenticated = inbox?.desktopInbox != nil
         Task {
-            let body = try? JSONEncoder().encode(["ids": ids])
-            let _: ReadResult? = try? await request("inbox/read", method: "POST", body: body)
-            refresh()
+            defer { refresh() }
+            // A week of notifications can be larger than the service's request limit.
+            for start in stride(from: 0, to: ids.count, by: 500) {
+                let batch = Array(ids[start..<min(start + 500, ids.count)])
+                let body = try? JSONEncoder().encode(["ids": batch])
+                guard let result: ReadResult = try? await request("inbox/read", method: "POST", body: body,
+                                                                  timeout: 10, requireSetup: authenticated), result.ok else { return }
+            }
         }
     }
 
@@ -3495,16 +3649,24 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if cards["approvals"]?.isEmpty == false {
             let alert = NSAlert()
             alert.messageText = label("交回审批并清除通知？", "Hand back approvals and clear notifications?")
-            alert.informativeText = label("列表中的审批将交回原 Agent 处理，通知也会从已连接设备上清除。",
-                                          "Listed approvals go back to their agents. Notifications will also be cleared on connected devices.")
+            alert.informativeText = label("审批将交回原 Agent。列出的通知及其本机会话历史将删除，已连接设备上的对应卡片也会清除。",
+                                          "Approvals go back to their agents. The listed notifications, their local history and matching cards on connected devices will be cleared.")
             alert.addButton(withTitle: label("取消", "Cancel"))
             alert.addButton(withTitle: label("交回并清除", "Hand back and clear"))
+            guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
+        } else if inbox?.desktopInbox != nil {
+            let alert = NSAlert()
+            alert.messageText = label("清除这些通知和历史？", "Clear these notifications and their history?")
+            alert.informativeText = label("将删除列出的通知及这些会话在本机保留的较早通知，并清除已连接设备上的对应卡片。之后收到的通知会保留。",
+                                          "This deletes the listed notifications, earlier notifications in these conversations on this Mac and matching cards on connected devices. Later arrivals are kept.")
+            alert.addButton(withTitle: label("取消", "Cancel"))
+            alert.addButton(withTitle: label("清除", "Clear"))
             guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
         }
         Task {
             do {
                 let body = try JSONEncoder().encode(cards)
-                let _: ReadResult = try await request("inbox/clear", method: "POST", body: body)
+                let _: ReadResult = try await request("inbox/clear", method: "POST", body: body, requireSetup: inbox?.desktopInbox != nil)
                 refresh()
             } catch {
                 showAlert(label("清除失败", "Could not clear the inbox"),
@@ -3812,6 +3974,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             notice.bringForward()
         } else if let window = helpController?.window, window.isMiniaturized || window.isKeyWindow {
             openHelp()
+        } else if let window = desktopInbox?.window, window.isMiniaturized || window.isKeyWindow {
+            openInbox()
         } else if let window = guide?.window {
             DialogDock.present(window)
         } else if let window = wifiSettings?.window, window.isVisible || window.isMiniaturized {
@@ -3819,7 +3983,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if helpController != nil {
             openHelp()
         } else {
-            showWifiSettings()
+            openInbox()
         }
         return false
     }

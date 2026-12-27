@@ -101,6 +101,12 @@ After USB pairing, the Mac can supply credentials over paired USB or encrypted B
 
 An assigned address and an authenticated SmartReminder connection are independent states. The board listens on the LAN and the paired Mac dials it, following fresh address hints from paired links. Neither a public connectivity test nor Hub access is required. BLE stays first for delivery. See [Wi-Fi verification and roaming](protocol.md#wi-fi-verification-and-roaming).
 
+## Mac desktop inbox
+
+The daemon owns `desktop-inbox/` under its state directory. `host/desktop-inbox.js` keeps one owner-only JSON file per notification UUID, including read state and source metadata. The Mac menu reads a revision from its normal authenticated poll. It loads bodies only while the window is open and requests just the changes after the first load. A new daemon generation forces a full refresh. Live approvals and questions come from the current pending map. Drafts are private to the open window.
+
+The archive expires entries at the configured age (1–7 days, default 3). Changing retention leaves board replay and voice eligibility independent. Matching messages share reads and explicit dismissals by UUID. The desktop never sends long message bodies, the full archive or text drafts to boards or peers. Only an authenticated local completion can provide a stored Codex reply target. The menu supplies the message ID and the daemon checks the original thread at submission. A live answer goes to the original pending request instead.
+
 ## Device notification history
 
 The Mac menu keeps the latest message per conversation. A separate in-memory window keeps the ten most recent notification UUIDs for Passport 0.3.48+ and Waveshare 0.3.36+. A message in both views shares one read flag. Reading an older turn cannot mark a newer turn read. The board keeps its own ten cards in RAM, newest first by receipt time and sequence. The [device protocol](protocol.md) describes silent replay, read synchronization and dismissal.

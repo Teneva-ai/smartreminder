@@ -220,9 +220,10 @@ test('three identical meshes share cards, accept one decision, and clear mirrors
   assert.equal(inaccessible.status, 404);
 
   const info = { agent:'codex', title:'确认部署', host:'source', project:'repo', sessionId:'chat' };
-  assert.equal(await meshes[0].notify({ ...info, kind:'done' }), 3);
+  assert.equal(await meshes[0].notify({ ...info, kind:'done' }, { local: true, detail:'private desktop detail' }), 3);
   assert.deepEqual(a.last('notify'), b.last('notify'));
   assert.deepEqual(b.last('notify'), c.last('notify'));
+  assert(!JSON.stringify(b.last('notify')).includes('private desktop detail'));
   for (const device of [a, b, c]) assert.equal(device.messages.filter(m => m.t === 'notify').length, 1);
   const note = b.last('notify');
   b.dismiss([note.id]);
@@ -248,9 +249,19 @@ test('three identical meshes share cards, accept one decision, and clear mirrors
   c.decide('allow');
   assert.equal(hubs[2].pending.size, 0);
 
+  const text = meshes[0].approval({ ...info, interaction:true, choices:['A','B'] }, 3000,
+    new EventEmitter(), { title:'Which?', options:['A','B'], text:true });
+  const local = a.last('approval');
+  await until(() => b.last('approval').id === local.id && c.last('approval').id === local.id);
+  assert.equal(hubs[1].pending.get(local.id).question, null);
+  assert(hubs[0].finishQuestion(hubs[0].pending.get(local.id), { text:'local custom answer' }));
+  assert.deepEqual(await text, { text:'local custom answer' });
+  await until(() => c.last('cancel')?.id === local.id && b.last('cancel')?.id === local.id);
+  for (const device of [a,b,c]) assert(!JSON.stringify(device.messages).includes('local custom answer'));
+
   a.link.close();
   const request = meshes[0].approval({ ...info, interaction:true, choices:['A','B'] }, 3000, new EventEmitter());
-  await until(() => b.last('approval').id !== first.id && c.last('approval').id !== first.id);
+  await until(() => b.last('approval').id !== local.id && c.last('approval').id !== local.id);
   const question = c.last('approval');
   assert.deepEqual(question.choices, ['A','B']);
   c.decide('skip');

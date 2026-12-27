@@ -555,7 +555,7 @@ for file in "${files[@]}"; do
   cp "$source_dir/$file" "$stage/$file"
 done
 # Fetch runtime modules only when the selected revision uses them.
-for module in tailnet workbuddy codex-hooks codex-voice voice-history voice-desktop wifi device-pairing; do
+for module in tailnet workbuddy codex-hooks codex-voice voice-history voice-desktop desktop-inbox wifi device-pairing; do
   if grep -Fq "require('./$module')" "$stage/host/agentreminder.js" ||
      { [[ ( "$module" == voice-history || "$module" == voice-desktop ) && -f "$stage/host/codex-voice.js" ]] &&
        grep -Fq "require('./$module')" "$stage/host/codex-voice.js"; }; then
@@ -718,6 +718,10 @@ APPLESCRIPT
     done
   fi
   menu_sources=("$stage/menu-bar/Main.swift")
+  if grep -Fq 'DesktopInboxController' "$stage/menu-bar/Main.swift"; then
+    cp "$source_dir/host/menu-bar/DesktopInbox.swift" "$stage/menu-bar/DesktopInbox.swift"
+    menu_sources+=("$stage/menu-bar/DesktopInbox.swift")
+  fi
   if grep -Fq 'PortableKey.' "$stage/menu-bar/Main.swift"; then
     cp "$source_dir/host/menu-bar/PortableKey.swift" "$stage/menu-bar/PortableKey.swift"
     menu_sources+=("$stage/menu-bar/PortableKey.swift")

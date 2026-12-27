@@ -10,14 +10,15 @@ New installs start in English. Close the setup guide and choose **Settings → L
 
 Only the bell appears when idle. It shows unread groups as a number and flags pending approvals and updates separately. Hover over the bell for the online count. Open a device row to rename it, configure Wi-Fi or update firmware. **Add device…** opens the guide and changes to **Continue pairing…** when pairing is pending.
 
-If the menu bar is crowded, reopen `~/Applications/AgentReminder.app` in Finder. Click the bell in the upper right of Wi-Fi settings for the same menu.
+If the menu bar is crowded, reopen `~/Applications/AgentReminder.app` in Finder. The bell in the inbox or Wi-Fi settings opens the same menu. The … menu beside the inbox title also opens Wi-Fi settings.
 
-The bell groups approvals and notifications first, followed by devices, agent integrations and Teneva Hub, the two update checks, then Settings, Help and About. Quit sits at the bottom. In older versions, open Settings for the two checks and About.
+The bell starts with the inbox, approvals and notifications, followed by devices, agent integrations and Teneva Hub, the two update checks, then Settings, Help and About. Quit sits at the bottom. In older versions, open Settings for the two checks and About.
 
 | Item | What it does |
 | --- | --- |
-| **Pending approvals** | Shows approvals and questions even when the board is offline. Open a card to approve, deny, answer a two-choice question, or hand it back to its agent. With Codex Desktop approvals enabled, settling a request in Codex, the menu, or on a board clears the other copies. **Hand back all approvals and clear notifications…** asks for confirmation before returning approvals to the originating clients and clearing notifications locally and on connected boards. |
-| **Notifications** | Keeps the latest notice per host, project, and conversation with its receipt time. Opening a notice marks it read, and the bell counts unread groups. The boards keep cards after marking them read. Use the submenu to mark all as read or clear notifications. On older boards with a Clear action, clearing a card also removes it from the bell and other devices. Bulk actions apply to cards listed when you opened the menu. Clearing a current group also removes older turns from local device history. Later arrivals stay unread. |
+| **Open inbox…** | Open or restore the [desktop inbox](#desktop-inbox). Closing it keeps the bell running. |
+| **Pending approvals** | Shows approvals and questions even when the board is offline. Open a card to approve, deny, answer a two-choice question, or hand it back to its agent. Questions with more options or a text field open in the inbox. With Codex Desktop approvals enabled, settling a request in Codex, the menu, or on a board clears the other copies. **Hand back all approvals and clear notifications…** asks for confirmation before returning approvals to the originating clients and clearing notifications locally and on connected boards. |
+| **Notifications** | Keeps the latest notice per host, project, and conversation with its receipt time. Opening a notice marks it read, and the bell counts unread groups. The boards keep cards after marking them read. Use the submenu to mark all as read or clear notifications. On older boards with a Clear action, clearing a card also removes it from the bell and other devices. Bulk actions apply to cards listed when you opened the menu. After confirmation, clearing a group also removes its earlier notifications from this Mac’s inbox and device history. Later arrivals stay unread. |
 | **Device status** | Shows each paired device, ID suffix, active connection, USB attachment and available battery percentage. A bolt and Charging indicate charge on Waveshare. Passport reports USB host presence only. Sleeping boards keep their last reading. Offline rows hide battery data. |
 | **Add device…** | Detects USB boards, guides firmware download, verification and installation when needed, and shows pairing progress. |
 | **Device → Unpair…** | Choose **Unpair…** on a device row in the bell, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose **Continue pairing… → Retry pairing**. |
@@ -29,7 +30,8 @@ The bell groups approvals and notifications first, followed by devices, agent in
 | **Teneva Hub** | Register or sign in for multi-Mac sync, view online nodes, copy the account key or sign out. |
 | **Check device firmware…** | Compare devices with the firmware on this Mac without an online catalog request. More than one board can be checked. Flash only one at a time. |
 | **Check for updates…** | Check online for Mac and firmware packages. When available, the version number or **Firmware update available…** appears in this same row. Review the summary before installation. Installing a package reopens the bell and keeps pairings and network settings. Flashing a board requires separate confirmation. |
-| **Settings → Language** | Switch between English and Simplified Chinese for the bell and offline Help. Board settings stay independent. |
+| **Settings → Language** | Switch between English and Simplified Chinese for the bell, inbox and offline Help. Board settings stay independent. |
+| **Settings → Keep notifications** | Keep 1–7 days of local Mac history. Defaults to 3 days. |
 | **Settings → Codex voice replies (preview)** | Allow local replies on AI Passport and Waveshare. Off by default. Requires the Codex runtime bundled with ChatGPT and a model that accepts audio. |
 | **Settings → Launch at login** | Appears as SmartReminder in macOS Login Items & Extensions. It starts the bell and local service, and restores the Codex Dock configuration when enabled. |
 | **Settings → Prevent idle sleep** | Defaults to on when the macOS service starts and keeps the system awake while the Mac is locked or the display is off. Turning it off is remembered across restarts. |
@@ -38,6 +40,16 @@ The bell groups approvals and notifications first, followed by devices, agent in
 | **Help…** | Search offline instructions for setup, both boards, connectivity, voice replies, upgrades and troubleshooting. |
 | **About** | See the installed SmartReminder version, teneva.ai and one bullet per improvement. Use **Check device firmware** in the bell menu for device updates. |
 | **Quit menu bar app** | Close the bell. This action appears on its own at the bottom. |
+
+### Desktop inbox
+
+In the development build, choose **Open inbox…** or open a notification from the bell. The left pane lists live requests first, then each notification by date, including successive messages from the same chat. Search with **⌘F** or choose **Unread** or **Pending**. Select a row to mark just that notification read. New arrivals preserve your selection and draft. Closing the window discards drafts.
+
+The right pane shows the conversation, title, source, time and details. Check the requested operation before choosing **Approve**, **Deny** or **Continue in the agent**. For a question, select an option and submit it. If a reply field appears, you can type your own answer and click **Send** or press **⌘Return**. Return alone adds a line. Replies can contain up to 4,000 characters. Some emoji use more than one character of the limit. The first valid response closes the other copies. Handle secrets, unsupported forms and multi-select questions in the originating app. When Codex sends a group of supported asynchronous questions including a text field, each appears separately under **Pending**. Both boards receive a single summary.
+
+You can reply in text to a verified local Codex completion, including an earlier message. This continues the original chat at its current end in read-only mode. No microphone or voice setting is required. Reopen ChatGPT after updating the desktop bridge. If the original conversation is unavailable, no replacement is opened. Check the original conversation before resending an uncertain reply. Test notifications, forwarded messages and earlier notifications without a verified destination are read-only.
+
+The Mac can save up to 16,000 characters of text from a local notification hook. Boards and peers receive the shorter preview. The Mac stores message text and source metadata under `~/.agentreminder/desktop-inbox/` by default. Files are readable by the owner and are not encrypted by SmartReminder. The archive survives a service restart. Pending permissions and answers are not archived. Select **Keep** at the bottom left or **Settings → Keep notifications** for 1–7 rolling 24-hour periods. Shortening the period permanently removes older entries once confirmed. The **…** menu can mark all notifications read or clear history and matching cards on connected boards without deciding pending requests. The bell counts unread groups, the window counts individual notifications, and both boards still show the latest ten cards.
 
 ### Approvals and recent cards
 

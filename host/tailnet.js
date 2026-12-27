@@ -90,7 +90,7 @@ function firstDecision(requests) {
     let remaining = requests.length;
     for (const request of requests) {
       request.then(result => {
-        if (result.decision || Number.isInteger(result.index) || result.action === 'skip' || --remaining === 0) resolve(result);
+        if (result.decision || Number.isInteger(result.index) || result.text || result.action === 'skip' || --remaining === 0) resolve(result);
       });
     }
   });
@@ -561,8 +561,9 @@ function createMesh(config, hub, log, discover = discoverPeers) {
           return { decision: result.action === 'skip' ? null : result.decision, action: result.action, reason: `tailnet:${peer.address}` };
         });
         const result = await Promise.race([firstDecision([local, ...remote]), handedOff]);
-        // Peer responses above never forward indices. Only a local paired picker has this route.
+        // Peer responses above never forward indices or text. Only local controls have these routes.
         if (localQuestion && Number.isInteger(result.index)) return { index: result.index };
+        if (localQuestion?.text && result.text) return { text: result.text };
         return { decision: result.decision, reason: result.reason };
       } finally {
         cancel('settled');
@@ -571,9 +572,9 @@ function createMesh(config, hub, log, discover = discoverPeers) {
         outgoing.delete(card.id);
       }
     },
-    async notify(info) {
+    async notify(info, desktop) {
       const card = hub.notificationCard(info);
-      const local = hub.notify(info, card);
+      const local = hub.notify(info, card, false, undefined, desktop);
       const note = hub.deviceMessages.get(card.id);
       delete card.voicePeer;
       delete card.voiceStream;

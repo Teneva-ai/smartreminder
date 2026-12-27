@@ -7,6 +7,7 @@ const { randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { stopLocalDaemon, HOME_DIR, hookSettings, shellQuote, managedHookAgent } = require('./agentreminder');
 const { uninstallIfInstalled } = require('./configure-codex-dock');
+const { removeDesktopInbox } = require('./desktop-inbox');
 const defaultState = path.join(os.homedir(), '.agentreminder');
 const customInstallation = path.resolve(HOME_DIR) !== defaultState;
 const installedCommandPath = shellQuote(path.resolve(HOME_DIR, 'app', 'host', 'agentreminder.js'));
@@ -56,7 +57,7 @@ const installedFiles = [
   'language', 'device-guide-shown', 'host/help.zh.md', 'host/help.en.md',
   ...['help.zh.md', 'help.en.md', 'waveshare-amoled-2.16.sha256', 'folotoy-ai-passport.sha256', 'en.lproj/InfoPlist.strings', 'zh-Hans.lproj/InfoPlist.strings']
     .map(file => 'AgentReminder.app/Contents/Resources/' + file),
-  'host/agentreminder.js', 'host/linux-service.js', 'host/device-pairing.js', 'host/tailnet.js', 'host/smart-mesh', 'host/workbuddy.js',
+  'host/agentreminder.js', 'host/desktop-inbox.js', 'host/linux-service.js', 'host/device-pairing.js', 'host/tailnet.js', 'host/smart-mesh', 'host/workbuddy.js',
   'host/bluetooth.js', 'host/wifi.js', 'host/bluetooth/agentreminder-bluetooth',
   'host/codex-hooks.js', 'host/codex-voice.js', 'host/voice-history.js', 'host/voice-desktop.js', 'host/codex-approval-proxy.js', 'host/codex-approval-cli', 'host/open-codex.sh', 'host/configure-codex-dock.js',
   'host/tools/hardware-check.js', 'integrations/dsh/cordis.patch.yml', 'flash.sh',
@@ -139,6 +140,7 @@ async function main() {
   for (const edit of edits) writeHooks(edit);
   if (await stopLocalDaemon()) say('已停止本机 SmartReminder 服务。', 'Stopped the local SmartReminder daemon.');
   fs.rmSync(path.join(HOME_DIR, 'codex-voice-history.json'), { force: true });
+  removeDesktopInbox(HOME_DIR);
   fs.rmSync(path.join(HOME_DIR, 'menu-setup.token'), { force: true });
   removeRuntime();
   say('SmartReminder 主机服务已卸载。配对记录和日志已保留，请重开正在运行的 agent。',

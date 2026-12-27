@@ -1,5 +1,15 @@
 # Current Sprint
 
+## Mac desktop inbox · Development
+
+The bell opens a two-pane notification history. Search and filter individual messages, review details, answer live requests and type replies to verified local Codex completions in their original conversations. The Mac retains 1–7 days, initially 3. The grouped menu, Linux CLI and both boards keep their existing views. No release or firmware change.
+
+铃铛新增双栏收件箱。可逐条搜索和筛选通知、查看详情、处理待办请求，并向已核实的本机 Codex 完成通知所属的原会话发送文字回复。Mac 保留 1–7 天，默认 3 天。分组菜单、Linux 命令行和两款设备保留原有视图。本次未发布版本，未修改固件。
+
+Isolated Mac checks covered 3,000 notifications across seven days, retention and read state after restart, same-version handoff, bilingual menu and window controls, and delivery to a simulated original Codex thread. Mixed questions kept their single board notification. Live Codex submission and physical upgrade acceptance remain unverified.
+
+Mac 隔离测试覆盖了 7 天内的 3,000 条通知、重启后的保留期与已读状态、同版本服务接管、双语菜单和窗口控件，以及模拟 Codex 原会话的回复。混合问题在设备上仍合并为一条提醒。尚未向真实 Codex 会话发送回复，未进行真机升级验收。
+
 ## Linux host · Development
 
 [PR #21](https://github.com/Teneva-ai/smartreminder/pull/21) adds optional systemd user services and a read-only CLI inbox. [CI on 131df5e](https://github.com/Teneva-ai/smartreminder/actions/runs/51869197142) passed on Ubuntu x64 and ARM64, including stopping and starting the service. Debian 12 and Rocky Linux 9 passed the headless container tests. Run `bash host/tools/verify.sh linux` on Linux. Physical USB and Wi-Fi checks on both boards are pending. Released versions are unchanged.

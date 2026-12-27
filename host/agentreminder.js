@@ -28,6 +28,8 @@ const wifi = require('./wifi');
 const tailnet = require('./tailnet');
 const workbuddy = require('./workbuddy');
 const voice = require('./codex-voice');
+const { DesktopInbox, validDays, detailLimit: desktopDetailLimit } = require('./desktop-inbox');
+const { validAttempt } = require('./voice-history');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
@@ -142,11 +144,14 @@ function log(...args) {
   try { ensureHome(); fs.appendFileSync(LOG_PATH, line); } catch (_) { /* ignore */ }
 }
 
-const clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
-function inboxCard(payload) {
+const clip = (s, n) => {
+  s = String(s ?? '');
+  return s.length > n ? s.slice(0, n - 1).replace(/[\ud800-\udbff]$/, '') + '…' : s;
+};
+function inboxCard(payload, limit = 500) {
   const { id, title, detail, reason, host, project, conversation, receivedTime, kind } = payload;
   return { id, title: clip(title, 180) || 'SmartReminder',
-    detail: clip(payload.t === 'approval' ? reason || detail : detail || reason, 500),
+    detail: clip(payload.t === 'approval' ? reason || detail : detail || reason, limit),
     host: clip(host, 120), project: clip(project, 120), conversation: clip(conversation, 180),
     receivedTime: clip(receivedTime, 24), kind: clip(kind, 24) };
 }
@@ -242,6 +247,7 @@ class Hub {
     this.notificationSequence = 0;
     this.notifications = new Map();
     this.deviceMessages = new Map(); // Last ten IDs, sharing read state with any matching menu entries.
+    this.textAttempts = new Set();
     this.dismissedNotifications = new Set();
     this.relayDismissals = relayDismissals;
     this.menuAvailable = menuAvailable;
@@ -418,28 +424,40 @@ class Hub {
   }
   sendRequest(link, pending, timeout = pending.payload.timeout) {
     const { payload, question } = pending;
-    if (!question || !this.canChoose(link)) return link.send({ ...payload, timeout });
+    if (!question?.options.length || !this.canChoose(link)) return link.send({ ...payload, timeout });
     // Legacy devices see the numbered list. Only the authenticated picker gets indices.
     const voice = this.canSpeak(link, pending);
     link.send({ ...payload, timeout, reason: question.title, questionOptions: question.options,
       ...(voice ? { voiceReply: true, voiceStream: 1 } : {}) });
   }
   answerQuestion(pending, link, answer) {
+    if (!this.canChoose(link) || !this.requestLinks(pending.payload).includes(link)) return false;
+    if (answer.audio && !this.canSpeak(link, pending)) return false;
+    return this.finishQuestion(pending, answer.audio ? { audio: answer.audio } : { index: answer.index });
+  }
+  finishQuestion(pending, answer) {
+    if (!pending?.question || pending.target || pending.deadline <= Date.now()) return false;
     const { id } = pending.payload;
-    if (this.pending.get(id) !== pending || !pending.question || !this.canChoose(link) ||
-        !this.requestLinks(pending.payload).includes(link) || pending.deadline <= Date.now()) return false;
-    if (answer.audio ? !this.canSpeak(link, pending) :
-        !Number.isInteger(answer.index) || answer.index < 0 || answer.index >= pending.question.options.length) return false;
+    if (this.pending.get(id) !== pending) return false;
+    if (answer.text !== undefined) {
+      if (!pending.question.text || !voice.validText(answer.text)) return false;
+    } else if (!answer.audio && (!Number.isInteger(answer.index) ||
+               answer.index < 0 || answer.index >= pending.question.options.length)) return false;
     this.pending.delete(id);
     clearTimeout(pending.timer);
-    for (const device of this.readyLinks()) {
-      if (device.voice?.note === pending.payload) this.voice.clear(device);
-      device.send({ t: 'resolved', id, decision: 'answered' });
+    if (!pending.question.desktopOnly) {
+      for (const device of this.readyLinks()) {
+        if (device.voice?.note === pending.payload) this.voice.clear(device);
+        device.send({ t: 'resolved', id, decision: 'answered' });
+      }
     }
     pending.resolve(answer);
     return true;
   }
-  requestLinks(payload) { return this.readyLinks().filter(link => !payload.interaction || link.info.interaction === true); }
+  requestLinks(payload) {
+    if (this.pending.get(payload.id)?.question?.desktopOnly) return [];
+    return this.readyLinks().filter(link => !payload.interaction || link.info.interaction === true);
+  }
 
   heartbeat(now = Date.now()) {
     for (const link of this.connectedLinks()) {
@@ -694,8 +712,8 @@ class Hub {
   requestApproval(info, timeoutMs, target = null, enrollmentKey = null, card = null, question = null) {
     const payload = card ? { ...card, timeout: Math.max(1, Math.ceil(timeoutMs / 1000)) } : this.approvalCard(info, timeoutMs);
     const { id } = payload;
-    const links = target ? [target] : this.requestLinks(info);
-    if (!links.length && info.interaction && this.readyLinks().length) this.notify({ ...info, kind: 'input' });
+    const links = target ? [target] : question?.desktopOnly ? [] : this.requestLinks(info);
+    if (!question?.desktopOnly && !links.length && info.interaction && this.readyLinks().length) this.notify({ ...info, kind: 'input' });
     if (target ? !target.ready || target.closed : !links.length && !this.menuAvailable()) {
       return { id, promise: Promise.resolve({ decision: null, reason: 'no-device' }) };
     }
@@ -715,7 +733,7 @@ class Hub {
   }
   resolveFromMenu(id, decision) {
     const pending = this.pending.get(id);
-    if (!pending || pending.target) return false;
+    if (!pending || pending.target || pending.deadline <= Date.now()) return false;
     if (decision !== 'skip' && pending.payload.interaction && !interactionChoices(pending.payload)) return false;
     this.resolve(id, decision, 'menu-bar');
     return true;
@@ -727,7 +745,7 @@ class Hub {
     clearTimeout(p.timer);
     const d = decision === 'allow' || decision === 'deny' ? decision : null;
     const result = { t: 'resolved', id, decision: d || 'skip', by };
-    if (p.target) p.target.send(result); else this.broadcast(result);
+    if (p.target) p.target.send(result); else if (!p.question?.desktopOnly) this.broadcast(result);
     log('approval <-', id, d || 'skip', by);
     p.resolve({ decision: d, reason: by, ...(p.mirrored && decision === 'skip' ? { action: 'skip' } : {}),
       ...(p.target && bluetoothPaired ? { bluetoothPaired } : {}) });
@@ -737,7 +755,7 @@ class Hub {
     if (!p) return;
     this.pending.delete(id); clearTimeout(p.timer);
     const result = { t: 'cancel', id, why };
-    if (p.target) p.target.send(result); else this.broadcast(result);
+    if (p.target) p.target.send(result); else if (!p.question?.desktopOnly) this.broadcast(result);
     log('approval cancelled', id, why);
     p.resolve({ decision: null, reason: why });
   }
@@ -764,13 +782,14 @@ class Hub {
     this.notifications.set(note.id, note);
     if (this.notifications.size > 100) this.notifications.delete(this.notifications.keys().next().value);
   }
-  notify(info, payload = this.notificationCard(info), remote = false, route) {
+  notify(info, payload = this.notificationCard(info), remote = false, route, desktop) {
     if (this.dismissedNotifications.has(payload.id)) return 0;
     const { ts, sequence, agent, reason } = payload;
     const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId || undefined : undefined;
     const note = { ...inboxCard(payload), sessionId, ts, sequence, unread: true,
       agent: agent ? clip(agent, 80) : undefined, reason: reason ? clip(reason, 500) : undefined };
     this.storeNotification(note);
+    this.desktop?.add(note, !remote && note.host === hostName && desktop?.local, desktop?.detail);
     // SSH-forwarded hooks also arrive on loopback. A different host can
     // disqualify a local offer, but a matching name never authorizes a peer.
     if (!remote && note.host === hostName) this.voice.local.add(note);
@@ -813,10 +832,41 @@ class Hub {
       .sort(notificationOrder)
       .slice(history ? -DEVICE_HISTORY_LIMIT : -DEVICE_NOTIFICATION_LIMIT);
   }
-  markNotificationsRead(ids) {
+  pruneDesktop(days) {
+    // The device's ten most recent IDs and voice consent have their own lifetime.
+    for (const id of this.desktop?.prune(days) || []) this.notifications.delete(id);
+  }
+  clearDesktop(revision) {
+    if (!this.desktop || revision !== this.desktop.revision) return false;
+    // Only current cards have copies on the active links. Never replay the
+    // entire archive to peers or boards, even as a list of dismissed IDs.
+    const current = [];
+    for (const id of this.desktop.notes.keys()) {
+      if (this.notifications.has(id) || this.deviceMessages.has(id)) current.push(id);
+      else this.desktop.remove(id);
+    }
+    while (current.length) this.dismissNotifications(current.splice(0, tailnet.DISMISSAL_LIMIT), { relay: false });
+    return true;
+  }
+  replyFromDesktop(id, text, attempt, connected) {
+    this.pruneDesktop();
+    const note = this.desktop?.notes.get(id);
+    if (!note?.canReply) return 'expired';
+    if (!voice.validText(text) || !validAttempt(attempt)) return 'invalid';
+    if (this.textAttempts.has(attempt)) return 'unknown';
+    this.textAttempts.add(attempt);
+    if (this.textAttempts.size > 128) this.textAttempts.delete(this.textAttempts.values().next().value);
+    // The client supplies a notification ID, never a thread, command, model or policy.
+    return new Promise(resolve => this.voice.deliverLocal(note, text, () => {
+      this.pruneDesktop();
+      return connected() && this.desktop.notes.get(id) === note;
+    }, resolve));
+  }
+  markNotificationsRead(ids, includeHistory = false) {
     const changed = [];
     for (const id of ids) {
       const note = this.notifications.get(id) || this.deviceMessages.get(id);
+      if (note || includeHistory) this.desktop?.read(id);
       if (!note?.unread) continue;
       note.unread = false;
       changed.push(id);
@@ -824,7 +874,10 @@ class Hub {
     if (!changed.length) return;
     this.voice.save();
     for (const link of this.readyLinks()) {
-      if (this.supportsHistory(link)) link.send({ t: 'read', ids: changed });
+      if (this.supportsHistory(link)) {
+        for (let i = 0; i < changed.length; i += tailnet.DISMISSAL_LIMIT)
+          link.send({ t: 'read', ids: changed.slice(i, i + tailnet.DISMISSAL_LIMIT) });
+      }
     }
   }
   refreshVoice() {
@@ -857,11 +910,21 @@ class Hub {
     if (ids.length) link.notificationReplay = setTimeout(next, BLE_NOTIFICATION_REPLAY_INTERVAL_MS).unref();
   }
 
-  clearInboxNotifications(ids) {
+  clearInboxNotifications(ids, includeHistory = false) {
     // Only a menu clear includes earlier turns. Device and peer dismissals stay ID-specific.
+    if (this.desktop && !includeHistory) {
+      // Legacy clients can clear their current cards, never an archive-only ID.
+      ids = tailnet.notificationIds(ids).filter(id => this.notifications.has(id) || this.deviceMessages.has(id));
+    }
     const groups = tailnet.notificationIds(ids).map(id => this.notifications.get(id)).filter(Boolean);
     const archived = [...this.deviceMessages.values()].filter(note => !this.notifications.has(note.id) &&
       groups.some(group => group.sessionId === note.sessionId && sameNotificationGroup(group, note)));
+    if (this.desktop && includeHistory) {
+      for (const note of this.desktop.notes.values()) {
+        if (groups.some(group => group.sessionId === note.sessionId &&
+            sameNotificationGroup(group, note) && notificationOrder(group, note) >= 0)) this.desktop.remove(note.id);
+      }
+    }
     this.dismissNotifications(ids);
     if (archived.length) this.dismissNotifications(archived.map(note => note.id), { relay: false });
   }
@@ -871,6 +934,7 @@ class Hub {
     for (const id of added) {
       this.notifications.delete(id);
       this.deviceMessages.delete(id);
+      this.desktop?.remove(id);
       this.dismissedNotifications.add(id);
       if (this.dismissedNotifications.size > tailnet.DISMISSAL_LIMIT) {
         this.dismissedNotifications.delete(this.dismissedNotifications.values().next().value);
@@ -998,6 +1062,7 @@ function startWifi(hub, cfg) {
 function readBody(req) {
   return new Promise((resolve) => {
     let b = '';
+    req.setEncoding('utf8');
     req.on('data', c => { b += c; if (b.length > 1e6) req.destroy(); });
     req.on('end', () => { try { resolve(JSON.parse(b || '{}')); } catch (_) { resolve({}); } });
   });
@@ -1110,7 +1175,8 @@ function runDaemon() {
     const saved = savePairingConfig({}, { ...device, wifiAddress: address });
     cfg.pairedDevices = saved.pairedDevices;
   });
-  const notify = async info => mesh ? await mesh.notify(info) : hub.notify(info);
+  const notify = async (info, desktop) => mesh ? await mesh.notify(info, desktop) :
+    hub.notify(info, undefined, false, undefined, desktop);
   const workbuddyApprovals = workbuddy.createApprovalMonitor(path.join(WORKBUDDY_DIR, 'audit-log'), notify, log, Date.now, localize);
   const sleepPrevention = createSleepPrevention();
   const authorizedSetup = req => {
@@ -1288,13 +1354,21 @@ function runDaemon() {
     const reply = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
     try {
       if (req.headers.origin) return reply(403, { error: 'browser requests are not supported' });
-      if (req.url === '/hub/key' || req.url === '/unpair' || req.url === '/inbox' || req.url === '/inbox/read' || req.url === '/inbox/clear' || req.url === '/inbox/test' || req.url === '/inbox/decision' || req.url === '/firmware/prepare' || req.url === '/tailnet/setup' || req.url === '/agent-integrations' || req.url === '/codex-voice' || req.url === '/sleep-prevention' || req.url === '/wifi/configure' || req.url === '/wifi/prepare') {
+      if (req.url === '/hub/key' || req.url === '/unpair' || req.url === '/inbox' || req.url.startsWith('/inbox/') || req.url === '/firmware/prepare' || req.url === '/tailnet/setup' || req.url === '/agent-integrations' || req.url === '/codex-voice' || req.url === '/sleep-prevention' || req.url === '/wifi/configure' || req.url === '/wifi/prepare') {
         if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(req.headers.host || '')) {
           return reply(403, { error: 'endpoint requires a loopback host' });
         }
         res.setHeader('Cache-Control', 'no-store');
       }
+      if (['/inbox/history', '/inbox/history/clear', '/inbox/retention', '/inbox/reply', '/inbox/answer', '/inbox/question'].includes(req.url)) {
+        if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
+        if (!hub.desktop) return reply(404, { error: 'desktop-unavailable' });
+        hub.pruneDesktop();
+        if (req.method === 'GET' && req.url === '/inbox/history')
+          return reply(200, hub.desktop.snapshot(req.headers['x-agentreminder-history']));
+      }
       if (req.method === 'GET' && req.url === '/inbox') {
+        hub.pruneDesktop();
         if (wifiSetupNotice?.requested && wifiSetupNotice.expires <= Date.now()) wifiSetupNotice = undefined;
         const menuRequest = authorizedSetup(req);
         if (menuRequest && req.headers['x-agentreminder-menu-open'] === '1') void mesh?.checkNodes();
@@ -1305,13 +1379,14 @@ function runDaemon() {
         const notifications = [...hub.notifications.values()].reverse().sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0));
         const approvals = new Map();
         for (const [id, { card }] of mesh?.outgoing || []) approvals.set(id, card);
-        for (const { payload, target } of hub.pending.values()) {
-          if (!target) approvals.set(payload.id, payload);
+        for (const { payload, target, question } of hub.pending.values()) {
+          if (!target && (menuRequest || !question?.desktopOnly)) approvals.set(payload.id, payload);
         }
+        const requestLimit = menuRequest && hub.desktop ? desktopDetailLimit : 500;
         return reply(200, {
           serviceVersion: VERSION, canClear: true, canUpdateFirmware: true, canSendTest: true, groupsNotifications: true,
           canResolveApprovals: !!menuRequest,
-          ...(menuRequest ? { passports: hub.passportStatus(ble.states()), wifiSetupNotice,
+          ...(menuRequest ? { desktopInbox: hub.desktop?.status, passports: hub.passportStatus(ble.states()), wifiSetupNotice,
             tailnetNodeCount: network?.nodeCount, tailnetError: !!(meshConfigError || network?.error),
             tailnetIssue: meshConfigError,
             setupDevices: hub.usbSetupStatus(pairingBusy?.selected, prompted) } : {}),
@@ -1321,10 +1396,18 @@ function runDaemon() {
           canManageSleepPrevention: !!setupToken && sleepPrevention.supported,
           sleepPrevention: sleepPrevention.status(),
           agentIntegrations: Object.fromEntries(INTEGRATION_AGENTS.map(agent => [agent, integrationStatus(cfg, agent)])),
-          notifications, unread: notifications.filter(note => note.unread).length,
+          notifications: menuRequest && hub.desktop ? notifications.map(note =>
+            ({ ...note, inHistory: hub.desktop.notes.has(note.id) })) : notifications,
+          unread: notifications.filter(note => note.unread).length,
           approvals: [...approvals.values()].map(payload => ({
-            ...inboxCard(payload), interaction: payload.interaction === true,
-            operation: payload.reason && payload.detail && payload.reason !== payload.detail ? clip(payload.detail, 500) : undefined,
+            ...inboxCard(payload, requestLimit), interaction: payload.interaction === true,
+            ...(menuRequest && hub.desktop ? {
+              agent: clip(payload.agent, 80), ts: payload.ts,
+              question: hub.pending.get(payload.id)?.question?.title,
+              questionOptions: hub.pending.get(payload.id)?.question?.options,
+              canReply: hub.pending.get(payload.id)?.question?.text === true,
+            } : {}),
+            operation: payload.reason && payload.detail && payload.reason !== payload.detail ? clip(payload.detail, requestLimit) : undefined,
             choices: payload.interaction ? interactionChoices(payload) : undefined,
             actionable: hub.pending.has(payload.id),
           })),
@@ -1333,7 +1416,7 @@ function runDaemon() {
       if (req.method === 'GET' && req.url === '/status') {
         const pairedDeviceIds = [...hub.pairings().keys()];
         return reply(200, {
-          version: VERSION, pid: process.pid, pairedDeviceId: pairedDeviceIds[0] ?? null, pairedDeviceIds,
+          version: VERSION, pid: process.pid, desktopInbox: !!hub.desktop, pairedDeviceId: pairedDeviceIds[0] ?? null, pairedDeviceIds,
           waitingForUsbPairing: !!(cfg.usb.autoPair && !pairedDeviceIds.length),
           bluetooth: ble.status(), bluetoothDevices: ble.states(),
           sleepPrevention: sleepPrevention.status(),
@@ -1349,8 +1432,33 @@ function runDaemon() {
       }
       if (req.method !== 'POST') return reply(404, { error: 'not found' });
       const body = await readBody(req);
+      if (req.url === '/inbox/history/clear') return reply(200, { ok: hub.clearDesktop(body?.revision) });
+      if (req.url === '/inbox/retention') {
+        if (!validDays(body?.days)) return reply(400, { error: 'invalid-retention' });
+        writePrivateFile(CONFIG_PATH, JSON.stringify({ ...readSavedConfig(), notificationRetentionDays: body.days }, null, 2) + '\n');
+        cfg.notificationRetentionDays = body.days;
+        hub.pruneDesktop(body.days);
+        return reply(200, { ok: true });
+      }
+      if (req.url === '/inbox/answer') {
+        const { id, index, text } = body || {};
+        if (typeof id !== 'string' || (index === undefined) === (text === undefined) ||
+            (text !== undefined ? !voice.validText(text) : !Number.isInteger(index))) {
+          return reply(400, { error: 'invalid-answer' });
+        }
+        const ok = hub.finishQuestion(hub.pending.get(id), text !== undefined ? { text } : { index });
+        return reply(200, { ok });
+      }
+      if (req.url === '/inbox/reply') {
+        const { id, text, attempt } = body || {};
+        if (typeof id !== 'string' || !voice.validText(text) || !validAttempt(attempt)) {
+          return reply(400, { error: 'invalid-reply' });
+        }
+        const status = await hub.replyFromDesktop(id, text, attempt, () => !res.destroyed);
+        return reply(200, { status });
+      }
       if (req.url === '/inbox/read') {
-        hub.markNotificationsRead(Array.isArray(body?.ids) ? body.ids : []);
+        hub.markNotificationsRead(Array.isArray(body?.ids) ? body.ids : [], authorizedSetup(req));
         return reply(200, { ok: true });
       }
       if (req.url === '/inbox/decision') {
@@ -1362,8 +1470,9 @@ function runDaemon() {
         return reply(200, { ok: hub.resolveFromMenu(id, decision) });
       }
       if (req.url === '/inbox/clear') {
-        hub.clearInboxNotifications(body?.notifications);
+        hub.clearInboxNotifications(body?.notifications, authorizedSetup(req));
         for (const id of Array.isArray(body?.approvals) ? body.approvals : []) {
+          if (hub.pending.get(id)?.question?.desktopOnly && !authorizedSetup(req)) continue;
           const outgoing = mesh?.outgoing.get(id);
           if (outgoing) outgoing.handoff();
           else hub.resolveFromMenu(id, 'skip');
@@ -1504,14 +1613,17 @@ function runDaemon() {
         const result = await pairUsb(res, selected);
         return reply(result.deviceId ? 200 : 409, result);
       }
-      if (req.url === '/approval' || req.url === '/interaction') {
+      if (req.url === '/approval' || req.url === '/interaction' || req.url === '/inbox/question') {
         if (res.destroyed) return;
         if (pairingBusy || [...hub.pending.values()].some(pending => pending.target)) {
           return reply(200, { decision: null, reason: 'pairing-in-progress' });
         }
         const seconds = Number(body.timeoutSec || cfg.approvalTimeoutSec);
         const timeoutMs = Math.round(Math.max(5, Math.min(Number.isFinite(seconds) ? seconds : 300, 3600)) * 1000);
-        const info = { ...body.info, interaction: req.url === '/interaction' };
+        const desktopOnly = req.url === '/inbox/question';
+        const info = { ...body.info, interaction: req.url !== '/approval' };
+        if (desktopOnly && (info.questionText !== true || info.questionOptions === undefined || info.questionVoice || info.choices))
+          return reply(400, { error: 'invalid-question' });
         // The Codex CLI switch is checked by its hook. Desktop proxy requests share the same agent name.
         if (info.agent !== 'codex' && !integrationAllowed(cfg, info.agent)) {
           return reply(200, { decision: null, reason: 'agent-disabled' });
@@ -1519,19 +1631,20 @@ function runDaemon() {
         let question;
         if (info.questionOptions !== undefined) {
           if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
-          const { questionOptions: options, question: title, questionVoice: voice } = info;
+          const { questionOptions: options, question: title, questionVoice: voice, questionText: text } = info;
           if (!info.interaction || info.agent !== 'codex' || (voice && !info.sessionId) || typeof title !== 'string' ||
-              !Array.isArray(options) || options.length < 2 || options.length > 16 ||
+              !Array.isArray(options) || (options.length < 2 && !(text === true && !voice && options.length === 0)) || options.length > 16 ||
               !options.every(label => typeof label === 'string' && label.trim()) || (voice && info.choices) ||
               Buffer.byteLength(JSON.stringify([title, options])) > 6000)
             return reply(400, { error: 'invalid-question' });
-          question = { options, title, voice };
+          question = { options, title, voice, text: text === true, desktopOnly };
           delete info.questionOptions;
           delete info.question;
           delete info.questionVoice;
+          delete info.questionText;
         }
         // Recordings can return only to the authenticated local Desktop bridge.
-        if (mesh && !question?.voice) return reply(200, await mesh.approval(info, timeoutMs, res, question));
+        if (mesh && !question?.voice && !desktopOnly) return reply(200, await mesh.approval(info, timeoutMs, res, question));
         const { id, promise } = hub.requestApproval(info, timeoutMs, null, null, null, question);
         // If the hook process dies (agent cancelled / user hit Esc), clear the card on the device.
         res.on('close', () => { if (!res.writableEnded) hub.cancel(id, 'hook-gone'); });
@@ -1540,12 +1653,14 @@ function runDaemon() {
       if (req.url === '/notify') {
         const info = body.info || {};
         if (info.agent !== 'codex' && !integrationAllowed(cfg, info.agent)) return reply(200, { delivered: 0 });
+        const desktop = authorizedSetup(req) && hub.desktop && typeof body.desktopDetail === 'string'
+          ? { local: true, detail: body.desktopDetail } : undefined;
         if (body.background === true) {
           // Hooks only need local acceptance. The daemon keeps sending to slow peers.
-          notify(info).catch(error => log('notification failed', error.message));
+          notify(info, desktop).catch(error => log('notification failed', error.message));
           return reply(202, { accepted: true });
         }
-        return reply(200, { delivered: await notify(info) });
+        return reply(200, { delivered: await notify(info, desktop) });
       }
       if (req.url === '/wifi/prepare') {
         if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
@@ -1630,9 +1745,16 @@ function runDaemon() {
   server.listen(cfg.httpPort, '127.0.0.1', () => {
     log(`daemon ${VERSION} listening on 127.0.0.1:${cfg.httpPort} pid=${process.pid}`);
     try { fs.writeFileSync(path.join(HOME_DIR, 'daemon.pid'), String(process.pid)); } catch (_) { /* ignore */ }
+    if (process.platform === 'darwin') {
+      hub.desktop = new DesktopInbox(HOME_DIR, cfg.notificationRetentionDays, writePrivateFile, log);
+      setInterval(() => hub.pruneDesktop(), 60000).unref();
+    }
     try {
       const notifications = JSON.parse(fs.readFileSync(INBOX_HANDOFF_PATH, 'utf8'));
-      for (const note of notifications.slice(0, 100).reverse()) hub.storeNotification(note);
+      for (const note of notifications.slice(0, 100).reverse()) {
+        hub.storeNotification(note);
+        hub.desktop?.add(note);
+      }
       fs.unlinkSync(INBOX_HANDOFF_PATH);
     } catch (error) {
       if (error.code !== 'ENOENT') log('could not restore inbox after upgrade', error.message);
@@ -1700,6 +1822,7 @@ function call(method, urlPath, body, timeoutMs, signal, setupToken) {
         ...(setupToken ? { 'X-AgentReminder-Setup': setupToken } : {}) },
       timeout: timeoutMs, signal,
     }, (res) => {
+      res.setEncoding('utf8');
       let b = ''; res.on('data', c => b += c);
       res.on('end', () => { try { resolve(JSON.parse(b)); } catch (e) { reject(e); } });
     });
@@ -1764,7 +1887,8 @@ async function preparePairing(autoSetup = false, replacedMenu = false) {
   // A daemon launched by a replaced macOS app can lose LAN access even
   // when the version hasn't changed. Reuse the guarded upgrade handoff.
   const refreshWifi = replacedMenu && [...registeredDevices(loadConfig()).values()].some(d => d.wifiHost);
-  if (status && (status.version !== VERSION || refreshWifi)) {
+  const refreshInbox = replacedMenu && process.platform === 'darwin' && !status?.desktopInbox;
+  if (status && (status.version !== VERSION || refreshWifi || refreshInbox)) {
     if (firmwareUpdateActive()) throw new Error(localize("Wait for the firmware update to finish.", '请等待固件更新完成。'));
     let localPid;
     try { localPid = Number(fs.readFileSync(path.join(HOME_DIR, 'daemon.pid'), 'utf8')); } catch (_) { /* remote daemon */ }
@@ -1855,6 +1979,7 @@ function readStdin() {
   return new Promise((resolve) => {
     if (process.stdin.isTTY) return resolve({});
     let b = '';
+    process.stdin.setEncoding('utf8');
     process.stdin.on('data', c => b += c);
     process.stdin.on('end', () => { try { resolve(JSON.parse(b || '{}')); } catch (_) { resolve({}); } });
     setTimeout(() => resolve({}), 3000).unref();
@@ -1985,6 +2110,21 @@ function arg(argv, name, def) {
   return i >= 0 && argv[i + 1] ? argv[i + 1] : def;
 }
 
+async function notifyFromHook(info, detail) {
+  let token;
+  if (process.platform === 'darwin' && (info.kind === 'done' || detail.length > 400)) {
+    try {
+      const pid = Number(fs.readFileSync(path.join(HOME_DIR, 'daemon.pid'), 'utf8'));
+      const status = await call('GET', '/status', null, 500);
+      if (status.desktopInbox === true && status.pid === pid)
+        token = fs.readFileSync(path.join(HOME_DIR, 'menu-setup.token'), 'utf8').trim();
+    } catch { /* Older and SSH-forwarded services still receive the short notification. */ }
+  }
+  // Extra text is never part of the card relayed to boards and peers.
+  await call('POST', '/notify', { background: true, desktopDetail: token ? clip(detail, desktopDetailLimit) : undefined,
+    info: { ...info, detail: clip(detail, 400) } }, 3000, undefined, token);
+}
+
 async function runHook(argv) {
   const agent = arg(argv, 'agent', 'agent');
   const event = arg(argv, 'event', 'permission');     // permission | pretool | stop | notification
@@ -2042,8 +2182,8 @@ async function runHook(argv) {
     if (event === 'stop') {
       if (!cfg.notify.stop || input.stop_hook_active) return;
       if (!(await ensureDaemon())) return;
-      await call('POST', '/notify', { background: true, info: { agent, ...session, kind: 'done', title: localize("Task complete", '任务完成'),
-        detail: clip(input.last_assistant_message || '', 400) } }, 3000);
+      await notifyFromHook({ agent, ...session, kind: 'done', title: localize("Task complete", '任务完成') },
+        input.last_assistant_message || '');
       return;                                          // never block stopping
     }
 
@@ -2053,9 +2193,10 @@ async function runHook(argv) {
       if (!cfg.notify.idle) return;
       if (!(await ensureDaemon())) return;
       const needsInput = ['agent_needs_input', 'elicitation_dialog', 'elicitation_url_dialog', 'auth_storage_failure', 'quota_auto_resume_disabled'].includes(type);
-      const detail = type === 'elicitation_url_dialog' ? localize("Complete verification in your browser.", '请在电脑上打开浏览器完成验证。') : clip(input.message || '', 400);
-      await call('POST', '/notify', { background: true, info: { agent, ...session, kind: needsInput ? 'input' : type === 'idle_prompt' ? 'idle' : 'info',
-        title: type === 'idle_prompt' ? localize("Input requested", '等待你的输入') : (input.title || localize("Notification", '通知')), detail, ...(needsInput ? { reason: detail } : {}) } }, 3000);
+      const detail = type === 'elicitation_url_dialog' ? localize("Complete verification in your browser.", '请在电脑上打开浏览器完成验证。') : String(input.message || '');
+      await notifyFromHook({ agent, ...session, kind: needsInput ? 'input' : type === 'idle_prompt' ? 'idle' : 'info',
+        title: type === 'idle_prompt' ? localize("Input requested", '等待你的输入') : (input.title || localize("Notification", '通知')),
+        ...(needsInput ? { reason: clip(detail, 400) } : {}) }, detail);
     }
   } catch (e) {
     log('hook error', agent, event, e.message);       // never break the agent

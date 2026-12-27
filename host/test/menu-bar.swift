@@ -126,6 +126,17 @@ extension MenuBar {
         inbox = nil
         redraw()
         verifyGroups(check)
+        let open = label("打开收件箱…", "Open inbox…")
+        precondition(menu.item(withTitle: open)?.action == #selector(openInbox))
+        network["desktopInbox"] = ["days": 3, "revision": "test", "warning": false]
+        try render([])
+        precondition(menu.items.first?.title == open && menu.items.first?.isEnabled == true)
+        let durations = menu.item(withTitle: settings)?.submenu?.item(withTitle: label("通知保留时间", "Keep notifications"))?.submenu
+        precondition(durations?.items.map(\.tag) == Array(1...7))
+        precondition(durations?.items.filter { $0.state == .on }.map(\.tag) == [3])
+        network["desktopInbox"] = nil
+        inbox = nil
+        redraw()
         precondition(menu.item(withTitle: help)?.isEnabled == true)
         for connected in [false, true] {
             codexDockStatus = CodexDockStatus(dockOverrideActive: true, bridgeRunning: connected, shim: "/fixture")
@@ -1060,6 +1071,7 @@ extension MenuBar {
         NSApplication.shared.setActivationPolicy(.prohibited)
         try HubAccount.verifyMarkerIdentity(in: URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true))
         for language in ["zh", "en"] {
+            try verifyDesktopInbox(english: language == "en")
             let installation = Installation(node: CommandLine.arguments[1] + "/missing-node", python: nil, revision: nil,
                                             statePath: CommandLine.arguments[1], language: language)
             try MenuBar(installation: installation).verifyMenu()

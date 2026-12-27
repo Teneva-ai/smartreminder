@@ -127,6 +127,9 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       type: 'agentMessage', delivery: 'async', id: message.params.id, text: '',
       questions: [{ title: '部署到哪里？', options: ['预览', '正式', '本地'] }, { title: '备注？', options: null }],
     } } });
+  } else if (message.method === 'turn/steer') {
+    send({ id: message.id, result: { turnId: 'turn' } });
+    send({ method: 'fixture/received-question', params: message.params });
   } else if (message.method === 'fixture/trigger-access') {
     send({ id: message.params.requestId, method: 'mcpServer/elicitation/request', params: {
       serverName: 'fixture', threadId: 'local', mode: 'form', message: 'Allow app access?',
@@ -286,6 +289,43 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   });
   assert.equal((await menuInbox()).canResolveApprovals, true);
   assert.equal((await menuInbox()).serviceVersion, '0.6.18');
+  if (process.platform === 'darwin') {
+    const from = received.length;
+    askAsync('mixed');
+    let live;
+    for (let i = 0; i < 100; i++) {
+      live = (await menuInbox()).approvals;
+      if (live.length === 2) break;
+      await sleep(20);
+    }
+    assert.equal(live.length, 2);
+    assert(live.every(card => card.canReply && card.actionable));
+    const choice = live.find(card => card.question === '部署到哪里？');
+    const free = live.find(card => card.question === '备注？');
+    assert.deepEqual(choice.questionOptions, ['预览', '正式', '本地']);
+    assert.deepEqual(free.questionOptions, []);
+    assert.deepEqual((await inbox()).approvals, []);
+    await clearInbox([], [free.id]);
+    for (const sock of sockets) sock.write(JSON.stringify({ t: 'decision', id: choice.id, decision: 'skip' }) + '\n');
+    await until(() => received.slice(from).some(m => m.t === 'notify' && m.kind === 'input'));
+    for (const body of [{ id: free.id, text: '本机备注' }, { id: choice.id, index: 2 }]) {
+      const result = await fetch(menuURL + '/answer', {
+        method: 'POST', headers: { 'content-type': 'application/json', ...menuHeaders }, body: JSON.stringify(body),
+      });
+      assert.deepEqual(await result.json(), { ok: true });
+    }
+    const replies = () => desktop.filter(m => m.method === 'fixture/received-question').map(m => m.params);
+    await until(() => replies().length === 2);
+    assert(replies().every(p => p.threadId === 'local' && p.expectedTurnId === 'turn'));
+    const answers = replies().map(p => JSON.parse(p.input[0].text.split('\n')[1])[0]);
+    assert.deepEqual(answers.map(a => [JSON.parse(a.questionItemId), a.answer]), [
+      [['request_user_input_async', 'mixed', 1], '本机备注'], [['request_user_input_async', 'mixed', 0], '本地'],
+    ]);
+    assert.deepEqual((await menuInbox()).approvals, []);
+    assert.equal(received.slice(from).filter(m => m.t === 'notify' && m.kind === 'input').length, 1);
+    assert(!received.slice(from).some(m => live.some(card => card.id === m.id)));
+    assert(!JSON.stringify(received).includes('本机备注'));
+  }
   const setVoice = (enabled, headers, peers) => fetch(new URL('/codex-voice', menuURL), {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify({ enabled, peers }),

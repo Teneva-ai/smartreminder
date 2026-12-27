@@ -2,6 +2,12 @@
 
 SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.18 release notes](release-0.6.18.md) describe the update and how to review pending requests.
 
+## Desktop inbox on Mac · Development
+
+People can open a two-pane inbox from the bell and use it without a board. The left pane lists pending requests and individual notifications by date. Search, unread and pending filters narrow the list. Selecting a notification marks just that item read. Show the conversation, title, source, time, details and supported actions on the right. Keep the selection and each draft stable when another message arrives. Closing the window leaves the service and bell running.
+
+Keep local notification history for a rolling 1–7 days, initially 3 days. Confirm any reduction or full clear. Keep separate limits for the grouped bell and the ten newest messages on a board. Live requests can be answered once and are never restored as actionable history. Typed replies to verified local Codex completions must continue only the original conversation. Explain unavailable targets and uncertain delivery without resending.
+
 ## What to verify in 0.6.18
 
 A new Codex question can alert while an approval is pending. For a supported single-choice question, Details opens the numbered options without submitting. Check the counter, Next during scrolling, Back and reopening the question on both boards. A separate confirmation submits only to the original question. Keep ordinary approvals and older binary prompts unchanged.

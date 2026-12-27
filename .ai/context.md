@@ -27,6 +27,7 @@
 - Linux shares the Node host. See [Linux setup](../README.md#linux) and `host/linux-service.js` for opt-in systemd user supervision. Run `bash host/tools/verify.sh linux` on Linux.
 
 - `host/agentreminder.js` runs the CLI and daemon. Keep this path for installed hooks.
+- `host/desktop-inbox.js` stores individual notifications on macOS for 1–7 days (default 3). `host/menu-bar/DesktopInbox.swift` presents the inbox and live actions. Keep the grouped bell, board replay and Linux CLI independent of the desktop history.
 - `host/codex-voice.js` submits confirmed replies. `host/voice-desktop.js` handles idle original threads still owned by the desktop bridge. `host/voice-history.js` manages the bounded reply records and `host/tailnet.js` routes peer requests.
 - `host/menu-bar/` contains the macOS app and update checker. `PortableKey.swift` encrypts the optional Hub copy. `host/device-pairing.js` handles USB proofs and transfer consent.
 - `firmware/src/mac_pairing.cpp`, `radio_session.cpp` and `portable_key.cpp` implement shared enrollment, radio sessions and opaque key storage for both models.

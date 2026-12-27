@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-27 · Separate the Mac inbox from board replay
+
+Keep each Mac notification for a rolling 1–7 days, initially 3, so consecutive updates in a conversation remain searchable across restarts. The bell keeps its grouped view and boards retain their ten-card replay budget. Store notifications as private per-user files. Keep drafts in the window and live requests in memory to avoid replaying decisions. Expiration and reducing retention do not dismiss cards on other devices.
+
+Address a text reply by notification UUID. Only the local daemon can resolve the original Codex thread from a verified completion. Never trust a destination supplied by the window, a peer or a legacy handoff. Reuse the original-thread checks and read-only delivery path, independent of voice opt-in. If a submission might have reached the original chat, report uncertainty and leave retry to the user.
+
 ## 2026-12-25 · Run the same host under a Linux user manager
 
 Keep the existing Node daemon, loopback API and hook paths. Make systemd supervision opt-in so SSH forwarding, containers and manually supervised installations keep their current port ownership. Only manage the marked user unit for the default state directory. Use the installed Node path and compare the responding PID with the service manager before accepting activation. Leave the macOS bridge, menu and Keychain components on macOS.

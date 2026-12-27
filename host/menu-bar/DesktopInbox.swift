@@ -1,0 +1,792 @@
+import AppKit
+import SwiftUI
+
+struct Card: Decodable, Equatable {
+    let id: String
+    let title: String
+    let detail: String?
+    let host: String?
+    let project: String?
+    let conversation: String?
+    let receivedTime: String?
+    let unread: Bool?
+    let kind: String?
+    let interaction: Bool?
+    let choices: [String]?
+    let actionable: Bool?
+    let operation: String?
+    let agent: String?
+    let ts: Double?
+    let question: String?
+    let questionOptions: [String]?
+    let canReply: Bool?
+    let inHistory: Bool?
+
+    var summary: String {
+        [host, project, conversation, receivedTime].compactMap { $0 }
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    var isRequest: Bool { unread == nil }
+    var key: String { (isRequest ? "request/" : "notification/") + id }
+    var options: [String] { questionOptions ?? choices ?? [] }
+    var date: Date? { ts.map { Date(timeIntervalSince1970: $0 / 1000) } }
+    var source: String {
+        switch agent {
+        case "codex": return "Codex"
+        case "claude": return "Claude Code"
+        case "workbuddy": return "WorkBuddy"
+        case "dsh": return "DSH"
+        case nil, "", "test": return "SmartReminder"
+        default: return agent ?? "SmartReminder"
+        }
+    }
+
+    func matches(_ term: String) -> Bool {
+        if term.isEmpty { return true }
+        return ([source, title, detail, operation, host, project, conversation, question].compactMap { $0 } + options)
+            .contains { $0.localizedCaseInsensitiveContains(term) }
+    }
+}
+
+struct DesktopInboxStatus: Decodable, Equatable {
+    let days: Int
+    let revision: String
+    let warning: Bool
+}
+
+struct DesktopHistory: Decodable {
+    let revision: String
+    let notifications: [Card]
+    var base: String? = nil
+    var order: [String]? = nil
+}
+
+enum InboxCommand: Equatable {
+    case decision(String, String)
+    case option(String, Int)
+    case answer(String, String)
+    case reply(String, String)
+}
+
+enum InboxOutcome: String, Decodable {
+    case sent, submitted, expired, busy, changed, missing, unsupported, unavailable, unknown
+
+    func message(english: Bool) -> String {
+        switch self {
+        case .sent: return english ? "Sent to the original conversation." : "已发送到原会话。"
+        case .submitted: return english ? "Submitted to the original request." : "已提交给原请求。"
+        case .expired: return english ? "This item is no longer available." : "这条通知已过期或请求已处理。"
+        case .busy: return english ? "The original conversation is busy. Check it in Codex." : "原会话正在忙，请在 Codex 中查看。"
+        case .changed: return english ? "The original conversation changed. Review it before replying." : "原会话有变化，请先核对再回复。"
+        case .missing: return english ? "Original conversation not found. Nothing was sent." : "找不到原会话，未发送。"
+        case .unavailable, .unsupported:
+            return english ? "Cannot reply to the original conversation. Check the Codex app and desktop connection."
+                           : "无法回复原会话，请检查 Codex 应用和桌面连接。"
+        case .unknown: return english ? "Delivery unconfirmed. Check the original conversation before retrying."
+                                      : "无法确认送达，请先查看原会话再决定是否重试。"
+        }
+    }
+}
+
+@MainActor
+final class DesktopInboxModel: ObservableObject {
+    enum Filter: CaseIterable { case all, unread, pending }
+
+    @Published var english: Bool
+    @Published var query = "" { didSet { reconcileFilter() } }
+    @Published var filter = Filter.all { didSet { reconcileFilter() } }
+    @Published var findRequest = 0
+    @Published private(set) var notices: [Card] = [] {
+        didSet {
+            visibleCache = nil
+            unreadIDs = notices.filter { $0.unread == true }.map(\.id)
+        }
+    }
+    @Published private(set) var requests: [Card] = [] { didSet { visibleCache = nil } }
+    @Published private(set) var selectedKey: String?
+    @Published private(set) var status: DesktopInboxStatus?
+    @Published private(set) var connected = false
+    @Published private(set) var canResolve = false
+    @Published var loading = false
+    @Published var loadFailed = false
+    @Published var savingDays = false
+    @Published private(set) var sending: Set<String> = []
+    @Published private(set) var outcomes: [String: InboxOutcome] = [:]
+    @Published private var drafts: [String: String] = [:]
+    @Published private var choices: [String: Int] = [:]
+    private(set) var revision: String?
+    private var preferred: Card?
+    private var opened = false
+    private var openedUnread: String? { didSet { visibleCache = nil } }
+    private var visibleCache: [Card]?
+    private(set) var unreadIDs: [String] = []
+
+    var onRead: (([String]) -> Void)?
+    var onClear: ((String) -> Void)?
+    var onRefresh: (() -> Void)?
+    var onBell: (() -> Void)?
+    var onWifi: (() -> Void)?
+    var onDays: ((Int) -> Void)?
+    var onSubmit: ((InboxCommand) async -> InboxOutcome)?
+
+    init(english: Bool) { self.english = english }
+    func label(_ chinese: String, _ english: String) -> String { self.english ? english : chinese }
+
+    static func dayLabel(_ days: Int, english: Bool) -> String {
+        english ? (days == 1 ? "1 day" : "\(days) days") : "\(days) 天"
+    }
+
+    var selected: Card? {
+        guard let key = selectedKey else { return nil }
+        return requests.first { $0.key == key } ?? notices.first { $0.key == key }
+    }
+
+    var visible: [Card] {
+        // Editing a reply doesn't change the search results, even for a week of messages.
+        if let visibleCache { return visibleCache }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var cards: [Card] = []
+        if filter != .unread {
+            cards = term.isEmpty ? requests : requests.filter { $0.matches(term) }
+        }
+        if filter == .all && term.isEmpty {
+            cards += notices
+        } else if filter != .pending {
+            // Keep the selected item in place when opening it clears its unread dot.
+            cards += notices.filter {
+                (filter != .unread || $0.unread == true || $0.key == openedUnread) && $0.matches(term)
+            }
+        }
+        visibleCache = cards
+        return cards
+    }
+
+    private func reconcileFilter() {
+        openedUnread = nil
+        guard let key = selectedKey else { return }
+        if !visible.contains(where: { $0.key == key }) { selectedKey = nil }
+    }
+
+    func update(status: DesktopInboxStatus?, requests: [Card], canResolve: Bool, fallback: [Card]) {
+        if !connected { connected = true }
+        if self.canResolve != canResolve { self.canResolve = canResolve }
+        if self.status != status { self.status = status }
+        if self.requests != requests {
+            self.requests = requests
+            removeStaleDrafts()
+        }
+        if status == nil {
+            // A still-running older service offers its grouped view during an upgrade.
+            revision = nil
+            if loadFailed { loadFailed = false }
+            if notices != fallback { notices = fallback }
+            selectInitial()
+        }
+    }
+
+    func offline() {
+        if connected { connected = false }
+    }
+
+    func apply(_ history: DesktopHistory) {
+        if let base = history.base, let order = history.order {
+            guard revision == base else { revision = nil; return }
+            var messages = Dictionary(notices.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+            for card in history.notifications { messages[card.id] = card }
+            let updated = order.compactMap { messages[$0] }
+            guard updated.count == order.count else { revision = nil; return }
+            notices = updated
+        } else {
+            notices = history.notifications
+        }
+        revision = history.revision
+        loadFailed = false
+        removeStaleDrafts()
+        selectInitial()
+    }
+
+    private func removeStaleDrafts() {
+        let keys = Set((requests + notices).map(\.key))
+        if let key = selectedKey, !keys.contains(key), outcomes[key] == nil && !sending.contains(key) {
+            outcomes[key] = .expired
+        }
+        drafts = drafts.filter { keys.contains($0.key) }
+        choices = choices.filter { keys.contains($0.key) }
+        outcomes = outcomes.filter { keys.contains($0.key) || $0.key == selectedKey }
+    }
+
+    private func selectInitial() {
+        if let card = preferred {
+            preferred = nil
+            if let match = notices.first(where: { $0.key == card.key }) { select(match) }
+            else { selectedKey = card.key }
+        } else if !opened, let first = visible.first {
+            // Showing the window is a preview, never a read or an approval.
+            selectedKey = first.key
+        }
+        opened = true
+    }
+
+    func reveal(_ card: Card) {
+        filter = .all
+        query = ""
+        if card.isRequest { select(card) }
+        else if let match = notices.first(where: { $0.key == card.key }) { select(match) }
+        else {
+            selectedKey = nil
+            preferred = card
+        }
+    }
+
+    func select(_ card: Card) {
+        preferred = nil
+        opened = true
+        if filter == .unread { openedUnread = card.key }
+        selectedKey = card.key
+        if card.unread == true && connected { onRead?([card.id]) }
+    }
+
+    func draft(_ card: Card) -> String { drafts[card.key] ?? "" }
+    func choice(_ card: Card) -> Int? { choices[card.key] }
+
+    func edit(_ text: String, for card: Card) {
+        guard card.key == selectedKey, card.canReply == true, !sending.contains(card.key) else { return }
+        drafts[card.key] = text
+        choices[card.key] = nil
+        outcomes[card.key] = nil
+    }
+
+    func choose(_ index: Int, for card: Card) {
+        guard card.key == selectedKey, card.options.indices.contains(index), enabled(card) else { return }
+        choices[card.key] = choice(card) == index ? nil : index
+        outcomes[card.key] = nil
+    }
+
+    func enabled(_ card: Card) -> Bool {
+        connected && !loadFailed && card == selected && !sending.contains(card.key) &&
+            (!card.isRequest || (canResolve && card.actionable == true && outcomes[card.key] != .submitted))
+    }
+
+    func command(for card: Card, decision: String? = nil) -> InboxCommand? {
+        guard enabled(card) else { return nil }
+        if let decision {
+            guard card.isRequest && (decision == "skip" || (card.interaction != true && ["allow", "deny"].contains(decision)))
+            else { return nil }
+            return .decision(card.id, decision)
+        }
+        if card.isRequest, let index = choice(card), card.options.indices.contains(index) {
+            if card.questionOptions != nil { return .option(card.id, index) }
+            if card.options.count == 2 { return .decision(card.id, index == 0 ? "deny" : "allow") }
+        }
+        let text = draft(card)
+        guard card.canReply == true, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              text.utf16.count <= 4000, !text.contains("\0") else { return nil }
+        return card.isRequest ? .answer(card.id, text) : .reply(card.id, text)
+    }
+
+    func send(_ card: Card, decision: String? = nil) {
+        guard let command = command(for: card, decision: decision), let onSubmit else { return }
+        let key = card.key
+        if card.unread == true { onRead?([card.id]) }
+        sending.insert(key)
+        outcomes[key] = nil
+        Task {
+            let result = await onSubmit(command)
+            sending.remove(key)
+            outcomes[key] = result
+            if result == .sent || result == .submitted {
+                drafts[key] = nil
+                choices[key] = nil
+            }
+            onRefresh?()
+        }
+    }
+}
+
+// The bell is an accessory app without a standard Edit menu. Keep editing and
+// window shortcuts local to this window, including the search field editor.
+private final class InboxWindow: NSWindow {
+    weak var model: DesktopInboxModel?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if flags == .command, let key = event.charactersIgnoringModifiers {
+            if key == "w" { performClose(nil); return true }
+            if key == "f" { model?.findRequest += 1; return true }
+            if let editor = firstResponder as? NSTextView {
+                switch key {
+                case "a": editor.selectAll(nil)
+                case "c": editor.copy(nil)
+                case "x": editor.cut(nil)
+                case "v": editor.pasteAsPlainText(nil)
+                case "z": editor.undoManager?.undo()
+                default: return super.performKeyEquivalent(with: event)
+                }
+                return true
+            }
+        }
+        if flags == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "z",
+           let editor = firstResponder as? NSTextView {
+            editor.undoManager?.redo()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+@MainActor
+final class DesktopInboxController: NSWindowController, NSWindowDelegate {
+    let model: DesktopInboxModel
+    var onClose: (() -> Void)?
+
+    init(english: Bool) {
+        model = DesktopInboxModel(english: english)
+        let panel = InboxWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 700),
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        super.init(window: panel)
+        panel.title = "SmartReminder"
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
+        panel.model = model
+        // The empty state must not shrink the window below the reply controls.
+        let content = NSHostingView(rootView: DesktopInboxView(model: model).frame(minWidth: 830, minHeight: 520))
+        content.sizingOptions = [.minSize]
+        panel.contentView = content
+        panel.center()
+        if NSApp.activationPolicy() != .prohibited { panel.setFrameAutosaveName("SmartReminderInbox") }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func windowWillClose(_ notification: Notification) { onClose?() }
+}
+
+private extension Card {
+    var symbol: String {
+        if isRequest { return interaction == true ? "questionmark.bubble.fill" : "checkmark.shield.fill" }
+        switch kind {
+        case "done": return "checkmark.circle.fill"
+        case "input", "idle": return "ellipsis.bubble.fill"
+        case "test": return "bell.fill"
+        default: return "envelope.fill"
+        }
+    }
+    var tint: Color {
+        if isRequest { return interaction == true ? .indigo : .orange }
+        return kind == "done" ? .teal : .blue
+    }
+    var subject: String {
+        if let conversation, !conversation.isEmpty, !["Untitled chat", "未命名对话"].contains(conversation) {
+            return conversation
+        }
+        return title
+    }
+    var preview: String {
+        [question, detail, operation, title].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+    }
+}
+
+@MainActor
+private struct DesktopInboxView: View {
+    @ObservedObject var model: DesktopInboxModel
+    @Environment(\.colorScheme) private var scheme
+    @FocusState private var searching: Bool
+    private func label(_ zh: String, _ en: String) -> String { model.label(zh, en) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !model.connected {
+                warning(label("正在重新连接本机服务，暂时无法回复。", "Reconnecting to the local service. Replies are paused."))
+            } else if model.loadFailed {
+                warning(label("无法读取通知历史，正在重试。", "Could not load notification history. Retrying."))
+            } else if model.status?.warning == true {
+                warning(label("无法完整读写本机通知历史，请检查存储空间和文件权限。",
+                              "Some history could not be read or saved. Check disk space and file permissions."))
+            } else if model.status == nil {
+                warning(label("当前服务只提供分组通知，更新服务后可查看历史并回复。",
+                              "This service offers grouped notifications only. Update it for history and text replies."))
+            }
+            HSplitView {
+                sidebar
+                    .frame(minWidth: 310, idealWidth: 354, maxWidth: 398)
+                    .background(scheme == .dark ? Color(nsColor: .windowBackgroundColor) : Color(red: 0.959, green: 0.967, blue: 0.982))
+                reader
+                    .frame(minWidth: 492, maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(nsColor: .textBackgroundColor))
+            }
+        }
+        .environment(\.locale, Locale(identifier: model.english ? "en" : "zh-Hans"))
+        .accentColor(.blue)
+    }
+
+    private func warning(_ message: String) -> some View {
+        HStack {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Text(message)
+            Spacer()
+            Button(label("重试", "Retry")) { model.onRefresh?() }
+        }.padding(.horizontal, 18).padding(.vertical, 8).background(Color.orange.opacity(0.1))
+    }
+
+    private var sidebar: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 14) {
+                HStack(spacing: 9) {
+                    Image(systemName: "tray.fill").font(.system(size: 20)).foregroundStyle(.blue)
+                    Text(label("收件箱", "Inbox")).font(.system(size: 22, weight: .bold))
+                    let count = model.unreadIDs.count
+                    if count > 0 {
+                        Text("\(count)").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 7).padding(.vertical, 2).background(.blue, in: Capsule())
+                            .accessibilityLabel(label("\(count) 条未读", "\(count) unread"))
+                    }
+                    Spacer()
+                    Button { model.onBell?() } label: {
+                        Image(systemName: "bell").font(.system(size: 16))
+                    }.buttonStyle(.plain).foregroundStyle(.secondary)
+                    .help(label("打开铃铛菜单", "Open bell menu"))
+                    .accessibilityLabel(label("打开铃铛菜单", "Open bell menu"))
+                    Menu {
+                        Button(label("Wi-Fi 设置…", "Wi-Fi settings…")) { model.onWifi?() }
+                        Divider()
+                        Button(label("全部标为已读", "Mark all as read")) {
+                            model.onRead?(model.unreadIDs)
+                        }.disabled(count == 0 || !model.connected || model.loadFailed)
+                        if let revision = model.revision {
+                            Divider()
+                            Button(label("清除通知历史…", "Clear notification history…"), role: .destructive) {
+                                model.onClear?(revision)
+                            }.disabled(!model.connected || model.loadFailed || model.notices.isEmpty || model.loading || !model.sending.isEmpty)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.system(size: 17))
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help(label("收件箱操作", "Inbox actions"))
+                    .accessibilityLabel(label("收件箱操作", "Inbox actions"))
+                }
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField(label("搜索通知", "Search notifications"), text: $model.query)
+                        .textFieldStyle(.plain).focused($searching)
+                    if !model.query.isEmpty {
+                        Button { model.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).foregroundStyle(.secondary)
+                            .accessibilityLabel(label("清除搜索", "Clear search"))
+                    }
+                }
+                .padding(.horizontal, 10).frame(height: 32)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(searching ? Color.blue : Color.secondary.opacity(0.2)))
+                .onTapGesture { searching = true }
+                .onChange(of: model.findRequest) { _ in searching = true }
+                Picker(label("筛选", "Filter"), selection: $model.filter) {
+                    Text(label("全部", "All")).tag(DesktopInboxModel.Filter.all)
+                    Text(label("未读", "Unread")).tag(DesktopInboxModel.Filter.unread)
+                    Text(label("待处理", "Pending") + (model.requests.isEmpty ? "" : " \(model.requests.count)"))
+                        .tag(DesktopInboxModel.Filter.pending)
+                }.labelsHidden().pickerStyle(.segmented)
+            }.padding(.horizontal, 18).padding(.top, 19).padding(.bottom, 12)
+            Divider()
+            messageList
+            Divider()
+            HStack {
+                Text(label("共 \(model.notices.count) 条通知", model.notices.count == 1 ? "1 notification" : "\(model.notices.count) notifications"))
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                Spacer()
+                if let status = model.status {
+                    let days = DesktopInboxModel.dayLabel(status.days, english: model.english)
+                    Menu {
+                        Picker(label("通知保留时间", "Keep notifications"), selection: Binding(
+                            get: { status.days }, set: { model.onDays?($0) })) {
+                            ForEach(1...7, id: \.self) { day in
+                                Text(DesktopInboxModel.dayLabel(day, english: model.english)).tag(day)
+                            }
+                        }.pickerStyle(.inline)
+                    } label: {
+                        Label(label("保留 \(days)", "Keep \(days)"), systemImage: "clock.arrow.circlepath")
+                    }.menuStyle(.borderlessButton).fixedSize().disabled(!model.connected || model.savingDays)
+                }
+            }.padding(.horizontal, 18).frame(height: 44)
+        }
+    }
+
+    private func section(_ card: Card) -> String {
+        if card.isRequest { return label("待处理", "Pending") }
+        guard let date = card.date else { return label("通知", "Notifications") }
+        if Calendar.current.isDateInToday(date) { return label("今天", "Today") }
+        if Calendar.current.isDateInYesterday(date) { return label("昨天", "Yesterday") }
+        return date.formatted(.dateTime.month().day().weekday().locale(Locale(identifier: model.english ? "en" : "zh-Hans")))
+    }
+
+    @ViewBuilder private var messageList: some View {
+        let cards = model.visible
+        if cards.isEmpty {
+            VStack(spacing: 10) {
+                if model.loading && model.revision == nil { ProgressView().controlSize(.small) }
+                else {
+                    Image(systemName: model.query.isEmpty ? "tray" : "magnifyingglass").font(.title)
+                    Text(!model.query.isEmpty ? label("没有匹配的通知", "No matches") :
+                        model.filter == .pending ? label("暂无待处理事项", "No pending requests") :
+                        model.filter == .unread ? label("没有未读通知", "No unread notifications") :
+                        label("暂无通知", "No notifications"))
+                }
+            }.foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 1) {
+                        ForEach(Array(cards.enumerated()), id: \.element.key) { index, card in
+                            VStack(alignment: .leading, spacing: 0) {
+                                if index == 0 || section(cards[index - 1]) != section(card) {
+                                    Text(section(card)).font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(.secondary).padding(.horizontal, 11).padding(.top, 14).padding(.bottom, 6)
+                                }
+                                row(card)
+                            }.id(card.key)
+                        }
+                    }.padding(.horizontal, 9).padding(.bottom, 12)
+                }
+                .onChange(of: model.selectedKey) { key in if let key { proxy.scrollTo(key) } }
+                .onAppear { if let key = model.selectedKey { proxy.scrollTo(key) } }
+                .onMoveCommand { direction in
+                    guard direction == .up || direction == .down else { return }
+                    let current = cards.firstIndex { $0.key == model.selectedKey }
+                    let next = current.map { $0 + (direction == .down ? 1 : -1) } ?? 0
+                    if cards.indices.contains(next) { model.select(cards[next]) }
+                }
+            }
+        }
+    }
+
+    private func row(_ card: Card) -> some View {
+        let selected = model.selectedKey == card.key
+        return Button {
+            searching = false
+            model.select(card)
+        } label: {
+            HStack(alignment: .top, spacing: 9) {
+                VStack(spacing: 10) {
+                    Image(systemName: card.symbol).foregroundStyle(card.tint).font(.system(size: 15))
+                    if card.unread == true { Circle().fill(.blue).frame(width: 7, height: 7) }
+                }.frame(width: 18).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text([card.source, card.project].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(selected ? Color.blue : Color.secondary)
+                        Spacer(minLength: 6)
+                        if let date = card.date {
+                            Text(date, style: .time).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize()
+                        } else if let time = card.receivedTime {
+                            Text(time).font(.system(size: 11)).foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(card.subject).font(.system(size: 14, weight: card.unread == true || card.isRequest ? .semibold : .medium))
+                    Text(card.preview.prefix(180).split(whereSeparator: \.isWhitespace).joined(separator: " "))
+                        .font(.system(size: 13)).foregroundStyle(.secondary)
+                }.lineLimit(1)
+            }
+            .padding(.horizontal, 11).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            .background(selected ? Color.blue.opacity(scheme == .dark ? 0.27 : 0.12) : .clear, in: RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .accessibilityValue(card.unread == true ? label("未读", "Unread") : "")
+    }
+
+    @ViewBuilder private var reader: some View {
+        if let card = model.selected {
+            InboxReader(model: model, card: card).id(card.key)
+        } else {
+            let outcome = model.selectedKey.flatMap { model.outcomes[$0] }
+            let empty = model.notices.isEmpty && model.requests.isEmpty && model.selectedKey == nil
+            VStack(spacing: 12) {
+                Image(systemName: outcome == .submitted ? "checkmark.circle" : "tray")
+                    .font(.system(size: 42, weight: .light)).foregroundStyle(.blue)
+                Text(outcome?.message(english: model.english) ??
+                     (empty ? label("收件箱为空", "Your inbox is empty") : label("选择一条通知", "Select a notification")))
+                    .font(.system(size: 18, weight: .semibold))
+                if empty {
+                    Text(label("可从铃铛的「设置」发送测试通知。", "Send a test notification from Settings in the bell menu."))
+                        .foregroundStyle(.secondary)
+                }
+            }.multilineTextAlignment(.center).padding()
+        }
+    }
+}
+
+@MainActor
+private struct InboxReader: View {
+    @ObservedObject var model: DesktopInboxModel
+    let card: Card
+    @FocusState private var composing: Bool
+
+    private func label(_ zh: String, _ en: String) -> String { model.label(zh, en) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(spacing: 12) {
+                        Image(systemName: card.symbol).font(.system(size: 21))
+                            .foregroundStyle(card.tint).frame(width: 42, height: 42)
+                            .background(card.tint.opacity(0.12), in: Circle())
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(card.source).font(.system(size: 15, weight: .semibold))
+                            let origin = [card.project, card.host].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                            if !origin.isEmpty { Text(origin).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2) }
+                        }
+                        Spacer(minLength: 4)
+                        if let date = card.date {
+                            Text(date, format: .dateTime.month().day().hour().minute())
+                                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize()
+                        } else if let time = card.receivedTime { Text(time).foregroundStyle(.secondary) }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(card.subject).font(.system(size: 24, weight: .bold))
+                        if card.subject != card.title {
+                            Text(card.title).font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
+                        }
+                    }.textSelection(.enabled)
+                    Divider()
+                    if let body = card.question ?? card.detail, !body.isEmpty {
+                        Text(body).font(.system(size: 15)).lineSpacing(5).textSelection(.enabled)
+                    }
+                    if let command = card.operation, !command.isEmpty {
+                        Text(command).font(.system(size: 13, design: .monospaced)).lineSpacing(4).textSelection(.enabled)
+                            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    if card.isRequest && card.actionable == true && !card.options.isEmpty {
+                        VStack(spacing: 8) {
+                            ForEach(card.options.indices, id: \.self) { index in
+                                option(index)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 30).padding(.top, 26).padding(.bottom, 20)
+            }
+            if let result = model.outcomes[card.key] {
+                let success = result == .submitted || result == .sent
+                Label(result.message(english: model.english), systemImage: success ? "checkmark.circle" : "exclamationmark.circle")
+                    .font(.callout).foregroundStyle(success ? Color.green : Color.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28).padding(.top, 8)
+            }
+            footer.padding(.horizontal, 26).padding(.vertical, 20)
+        }
+    }
+
+    private func option(_ index: Int) -> some View {
+        let selected = model.choice(card) == index
+        let lines = card.options[index].split(separator: "\n", maxSplits: 1)
+        return Button {
+            composing = false
+            model.choose(index, for: card)
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .font(.system(size: 16)).foregroundStyle(selected ? Color.blue : Color.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(String(lines.first ?? "")).font(.system(size: 14, weight: .medium))
+                    if lines.count > 1 { Text(String(lines[1])).font(.system(size: 13)).foregroundStyle(.secondary) }
+                }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            .background(selected ? Color.blue.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(selected ? Color.blue : Color.secondary.opacity(0.25)))
+        }
+        .buttonStyle(.plain).disabled(!model.enabled(card))
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    @ViewBuilder private var footer: some View {
+        if card.isRequest && (card.actionable != true || !model.canResolve) {
+            readOnly(label("请在原 Agent 中处理此请求。", "Handle this request in the original agent."))
+        } else if card.isRequest && card.interaction != true {
+            HStack(spacing: 12) {
+                handBack
+                Spacer()
+                Button(label("拒绝", "Deny")) { model.send(card, decision: "deny") }
+                Button(label("同意", "Approve")) { model.send(card, decision: "allow") }.buttonStyle(.borderedProminent)
+            }.controlSize(.large).disabled(!model.enabled(card))
+        } else if card.canReply == true || (card.isRequest && !card.options.isEmpty) {
+            VStack(spacing: 12) {
+                if card.canReply == true && model.choice(card) == nil {
+                    composer
+                }
+                HStack(spacing: 12) {
+                    if card.isRequest {
+                        handBack
+                        if card.canReply == true, let index = model.choice(card) {
+                            Button(label("自行回复", "Write a reply")) {
+                                model.choose(index, for: card)
+                                composing = true
+                            }.buttonStyle(.link)
+                        }
+                    } else {
+                        Label(label("仅回复原会话", "Reply to the original chat"), systemImage: "arrowshape.turn.up.left")
+                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 2)
+                    if model.sending.contains(card.key) { ProgressView().controlSize(.small) }
+                    if model.choice(card) == nil && model.draft(card).utf16.count > 3600 {
+                        let count = model.draft(card).utf16.count
+                        Text("\(count)/4000").font(.caption).foregroundStyle(count > 4000 ? Color.red : Color.secondary)
+                    }
+                    Button { model.send(card) } label: {
+                        Label(model.choice(card) == nil ? label("发送", "Send") : label("确认选择", "Submit choice"),
+                              systemImage: "paperplane.fill")
+                    }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .disabled(model.command(for: card) == nil)
+                    .help(label("发送 (⌘↩)", "Send (⌘↩)"))
+                }
+            }
+        } else if card.isRequest {
+            HStack {
+                handBack
+                Spacer()
+                Text(label("请在原 Agent 中完成。", "Complete this in the original agent.")).foregroundStyle(.secondary)
+            }
+        } else {
+            readOnly(card.kind == "test" ? label("测试通知仅供查看。", "Test notifications are read-only.") :
+                label("此通知无法直接回复，请在原会话中处理。", "Replies are unavailable here. Continue in the original conversation."))
+        }
+    }
+
+    private var composer: some View {
+        let draft = model.draft(card)
+        return ZStack(alignment: .topLeading) {
+            TextEditor(text: Binding(get: { model.draft(card) }, set: { model.edit($0, for: card) }))
+                .scrollContentBackground(.hidden).font(.system(size: 14))
+                .focused($composing).disabled(model.sending.contains(card.key))
+                .accessibilityLabel(label("回复内容", "Reply"))
+            if draft.isEmpty {
+                Text(card.isRequest ? label("输入自定义回答…", "Write your own answer…") : label("输入回复…", "Write a reply…"))
+                    .font(.system(size: 14)).foregroundStyle(.tertiary).padding(.horizontal, 5).allowsHitTesting(false)
+            }
+        }
+        .frame(height: 76).padding(12)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(composing ? Color.blue : Color.secondary.opacity(0.32), lineWidth: composing ? 1.5 : 1))
+        .onTapGesture { composing = true }
+    }
+
+    private var handBack: some View {
+        Button(label("回原 Agent 处理", "Continue in the agent")) { model.send(card, decision: "skip") }
+            .disabled(!model.enabled(card))
+    }
+
+    private func readOnly(_ text: String) -> some View {
+        VStack(spacing: 14) {
+            Divider()
+            Label(text, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}

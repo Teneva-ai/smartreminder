@@ -10,12 +10,12 @@ import tarfile
 ROOT = Path(__file__).resolve().parents[2]
 FILES = """
 install.sh flash.sh uninstall.sh integrations/dsh/cordis.patch.yml
-host/help.zh.md host/help.en.md host/linux-service.js host/agentreminder.js host/bluetooth.js host/bluetooth/agentreminder-bluetooth
+host/help.zh.md host/help.en.md host/linux-service.js host/agentreminder.js host/desktop-inbox.js host/bluetooth.js host/bluetooth/agentreminder-bluetooth
 host/codex-approval-cli host/codex-approval-proxy.js host/codex-hooks.js host/codex-voice.js host/voice-history.js host/voice-desktop.js
 host/configure-codex-dock.js host/open-codex.sh host/tools/hardware-check.js
 host/tsnet/darwin-arm64.gz host/tsnet/darwin-amd64.gz
 host/device-pairing.js host/tailnet.js host/uninstall.js host/wifi.js host/workbuddy.js
-host/menu-bar/Info.plist host/menu-bar/Help.swift host/menu-bar/Main.swift host/menu-bar/DeviceSetup.swift
+host/menu-bar/Info.plist host/menu-bar/Help.swift host/menu-bar/DesktopInbox.swift host/menu-bar/Main.swift host/menu-bar/DeviceSetup.swift
 host/menu-bar/UpdateCheck.swift host/menu-bar/WiFiSettings.swift host/menu-bar/PortableKey.swift
 host/menu-bar/en.lproj/InfoPlist.strings host/menu-bar/zh-Hans.lproj/InfoPlist.strings
 firmware/release/waveshare-amoled-2.16/SHA256SUMS

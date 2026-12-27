@@ -35,9 +35,33 @@ function fixture(t) {
   });
   const submit = (valid = () => true) => submitDesktop({ home, threadId, lastTurn, model,
     audio: Buffer.from('RIFF\0\0\0\0WAVE'), valid, accepted: id => accepted.push(id) });
-  return { submit, thread, calls, desktop, accepted, bridge, disable: () => { enabled = false; },
+  const type = (text, valid = () => true) => submitDesktop({ home, threadId, lastTurn, model,
+    text, valid, accepted: id => accepted.push(id) });
+  return { submit, type, thread, calls, desktop, accepted, bridge, disable: () => { enabled = false; },
     reject: () => { rejectStart = true; } };
 }
+
+test('typed replies use the exact idle desktop writer independently of voice consent', async t => {
+  const { type, disable, thread, calls, desktop, accepted, reject } = fixture(t);
+  disable();
+  for (const value of ['', ' ', 'a'.repeat(4001), 'bad\0text']) await assert.rejects(type(value), /invalid/);
+  await assert.rejects(type('changed', () => false), /changed/);
+  assert.deepEqual(calls.map(c => c.method), ['thread/read']);
+  await type('Next step\n下一步');
+  assert.deepEqual(calls.map(c => c.method), ['thread/read', 'thread/read', 'turn/start']);
+  assert(calls.every(c => c.params.threadId === thread.id));
+  assert.deepEqual(calls[2].params.input, [{ type: 'text', text: 'Next step\n下一步', text_elements: [] }]);
+  assert.deepEqual(calls[2].params.sandboxPolicy, { type: 'readOnly', networkAccess: false });
+  assert.equal(calls[2].params.approvalPolicy, 'never');
+  assert.deepEqual(accepted, ['reply']);
+  thread.status.type = 'active';
+  await assert.rejects(type('busy'), /busy/);
+  thread.status.type = 'idle';
+  reject();
+  await assert.rejects(type('no retry'), /unknown/);
+  assert.equal(calls.filter(c => c.method === 'turn/start').length, 2);
+  assert.deepEqual(desktop, []);
+});
 
 test('an idle desktop writer accepts one audio turn in the exact original thread', async t => {
   const { submit, thread, calls, desktop, accepted, bridge } = fixture(t);

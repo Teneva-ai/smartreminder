@@ -9,7 +9,7 @@ const { randomUUID } = require('node:crypto');
 const readline = require('node:readline');
 const { localize, call, ensureDaemon, loadConfig, describeSession, questionCard, formCard } = require('./agentreminder');
 
-const { desktopBridge } = require('./voice-desktop');
+const { desktopBridge, validText } = require('./voice-desktop');
 
 const approvalTypes = {
   'item/commandExecution/requestApproval': () => localize('Run command', '执行命令'),
@@ -166,17 +166,19 @@ function inputRequest(message) {
         return typeof label === 'string' && typeof description === 'string' && description.trim()
           ? label + '\n' + description : label;
       });
+      const freeform = fitsTextQuestion(q?.question, q?.options);
       if (params.questions?.length === 1 && typeof questionId === 'string' && questionId &&
           typeof q?.question === 'string' && q.question.trim() && !q.isSecret && !q.multiSelect &&
-          selectable(labels) && fitsPicker(q.question, options)) {
+          (freeform || (selectable(labels) && fitsPicker(q.question, options)))) {
         // This synchronous RPC accepts answer strings only. Keep native binary decisions
         // available to older firmware and the Mac menu.
         request.card.questionOptions = options;
         request.card.question = q.question;
+        if (freeform || q.isOther === true) request.card.questionText = true;
       }
       if (request.card.questionOptions || request.choices) {
-        respond = (decision, index) => ({ answers: {
-          [questionId]: { answers: [labels[index ?? (decision === 'allow' ? 1 : 0)]] },
+        respond = (decision, index, text) => ({ answers: {
+          [questionId]: { answers: [text ?? labels[index ?? (decision === 'allow' ? 1 : 0)]] },
         } });
       }
       break;
@@ -238,11 +240,22 @@ function fitsPicker(title, options) {
     Buffer.byteLength(JSON.stringify([title, options])) <= 6000;
 }
 
+function fitsTextQuestion(title, options) {
+  return (options == null || (Array.isArray(options) && !options.length)) && validText(title) &&
+    Buffer.byteLength(JSON.stringify([title, []])) <= 6000;
+}
+
+async function notifyQuestion(info) {
+  if (!(await ensureDaemon())) throw new Error('daemon unavailable');
+  await call('POST', '/notify', { background: true, info }, 3000);
+}
+
 class ApprovalBridge {
-  constructor({ toDesktop, toServer, askDevice, makeCard = approvalCard, trace = () => {} }) {
+  constructor({ toDesktop, toServer, askDevice, notify = notifyQuestion, makeCard = approvalCard, trace = () => {} }) {
     this.toDesktop = toDesktop;
     this.toServer = toServer;
     this.askDevice = askDevice;
+    this.notify = notify;
     this.makeCard = makeCard;
     this.trace = trace;
     this.pending = new Map();
@@ -287,8 +300,9 @@ class ApprovalBridge {
     }
   }
 
-  async askQuestion(threadId, turnId, item, index) {
-    const { title: question, options } = item.questions[index];
+  async askQuestion(threadId, turnId, item, index, desktopOnly) {
+    const { title: question, options: choices } = item.questions[index];
+    const options = choices ?? [];
     const questionItemId = JSON.stringify(['request_user_input_async', item.id, index]);
     const controller = new AbortController();
     const key = JSON.stringify([threadId, questionItemId]);
@@ -296,17 +310,17 @@ class ApprovalBridge {
     const info = { agent: 'codex', ...describeSession({ thread_id: threadId }, 'codex'),
       title: localize('Answer requested', '等待回答'), interaction: true,
       reason: [question, ...options.map((label, i) => `${i + 1}. ${label}`)].join('\n'),
-      question, questionOptions: options, questionVoice: true };
+      question, questionOptions: options, questionText: true, questionVoice: !desktopOnly };
     try {
-      const result = await this.askDevice(info, controller.signal);
+      const result = await this.askDevice(info, controller.signal, desktopOnly);
       if (controller.signal.aborted || !result) return;
       const input = [];
       const text = value => ({ type: 'text', text: value, text_elements: [] });
-      if (Number.isInteger(result.index) && result.index >= 0 && result.index < options.length) {
-        const answer = options[result.index];
+      if (validText(result.text) || (Number.isInteger(result.index) && result.index >= 0 && result.index < options.length)) {
+        const answer = validText(result.text) ? result.text : options[result.index];
         const body = JSON.stringify([{ questionItemId, question, answer }]).replaceAll('<', '\\u003c');
         input.push(text('<send_user_message_question_reply>\n' + body + '\n</send_user_message_question_reply>\n'));
-      } else if (typeof result.audio === 'string' && result.audio.length <= 640060 &&
+      } else if (!desktopOnly && typeof result.audio === 'string' && result.audio.length <= 640060 &&
                  /^UklGR[A-Za-z0-9+/]+=*$/.test(result.audio) && loadConfig().codexVoiceReplies === true) {
         input.push(text('Voice reply to ' + JSON.stringify({ questionItemId, question })),
           { type: 'audio', url: 'data:audio/wav;base64,' + result.audio });
@@ -332,27 +346,30 @@ class ApprovalBridge {
     if (this.questionItems.has(key)) return;
     this.questionItems.add(key);
     if (this.questionItems.size > 256) this.questionItems.delete(this.questionItems.values().next().value);
-    if (item.delivery === 'async' && typeof turnId === 'string' && turnId && threadId &&
-        typeof item.id === 'string' && questions.length === item.questions.length &&
-        questions.every(q => !q.isSecret && !q.multiSelect && fitsPicker(q.title, q.options))) {
-      this.trace('async-question', { count: questions.length });
-      await Promise.all(questions.map((_, index) => this.askQuestion(threadId, turnId, item, index)));
-      return;
-    }
+    const answerable = item.delivery === 'async' && typeof turnId === 'string' && turnId && threadId &&
+      typeof item.id === 'string' && questions.length === item.questions.length &&
+      questions.every(q => !q.isSecret && !q.multiSelect &&
+        (fitsPicker(q.title, q.options) || fitsTextQuestion(q.title, q.options)));
+    // A group containing free text has always produced one nonblocking device
+    // notification. Only the Mac inbox can offer individual answers to that group.
+    const desktopOnly = questions.some(q => !q.options?.length);
+    const replies = answerable ? questions.map((_, index) =>
+      this.askQuestion(threadId, turnId, item, index, desktopOnly)) : [];
     try {
-      if (!(await ensureDaemon())) throw new Error('daemon unavailable');
-      const { card } = questionCard(questions.map(q => ({
-        question: q.title, isSecret: q.isSecret,
-        options: Array.isArray(q.options) ? q.options.map(label => ({ label })) : [],
-      })), false);
-      const info = { agent: 'codex', ...describeSession({ thread_id: threadId }, 'codex'),
-        kind: 'input', title: localize('Answer in Codex', '请在 Codex 中回答'), reason: card.reason };
-      await call('POST', '/notify', { background: true, info }, 3000);
+      if (!answerable || desktopOnly) {
+        const { card } = questionCard(questions.map(q => ({
+          question: q.title, isSecret: q.isSecret,
+          options: Array.isArray(q.options) ? q.options.map(label => ({ label })) : [],
+        })), false);
+        await this.notify({ agent: 'codex', ...describeSession({ thread_id: threadId }, 'codex'),
+          kind: 'input', title: localize('Answer in Codex', '请在 Codex 中回答'), reason: card.reason });
+      }
       this.trace('async-question', { count: questions.length });
     } catch (error) {
-      this.questionItems.delete(key);
+      if (!answerable) this.questionItems.delete(key);
       this.trace('async-question-error', { code: error.code || error.name });
     }
+    await Promise.all(replies);
   }
 
   fromServer(line) {
@@ -417,7 +434,9 @@ class ApprovalBridge {
       if (this.pending.get(id) !== controller) return;
       this.trace('device-response', { id, decision: result?.decision || null, reason: result?.reason || null });
       if (!respond) return;
-      if (result?.index !== undefined) {
+      if (result?.text !== undefined) {
+        if (!card.questionText || !validText(result.text)) return;
+      } else if (result?.index !== undefined) {
         if (!card.questionOptions || !Number.isInteger(result.index) || result.index < 0 ||
             result.index >= card.questionOptions.length) return;
       } else if ((result?.decision !== 'allow' && result?.decision !== 'deny') ||
@@ -425,7 +444,7 @@ class ApprovalBridge {
       this.rememberAnswer(id);
       this.toServer(JSON.stringify({
         id,
-        result: respond(result.decision, result.index),
+        result: respond(result.decision, result.index, result.text),
       }));
     } catch (error) {
       if (!controller.signal.aborted) this.trace('device-error', { id, code: error.code || error.name });
@@ -462,13 +481,13 @@ function parse(line) {
   try { return JSON.parse(line); } catch (_) { return null; }
 }
 
-async function askDevice(info, signal) {
+async function askDevice(info, signal, desktopOnly = false) {
   if (signal.aborted || !(await ensureDaemon()) || signal.aborted) return null;
   const timeoutSec = loadConfig().approvalTimeoutSec;
   if (info.questionOptions) {
     const home = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
     const token = fs.readFileSync(path.join(home, 'menu-setup.token'), 'utf8').trim();
-    return call('POST', '/interaction', { timeoutSec, info }, (timeoutSec + 10) * 1000, signal, token);
+    return call('POST', desktopOnly ? '/inbox/question' : '/interaction', { timeoutSec, info }, (timeoutSec + 10) * 1000, signal, token);
   }
   return call('POST', info.interaction ? '/interaction' : '/approval', { timeoutSec, info }, (timeoutSec + 10) * 1000, signal);
 }
