@@ -710,6 +710,9 @@ APPLESCRIPT
   menu_contents="$stage/$menu_app/Contents"
   mkdir -p "$menu_contents/MacOS" "$menu_contents/Resources"
   cp "$stage/menu-bar/Info.plist" "$menu_contents/Info.plist"
+  if grep -Fq 'SmartReminder.icns' "$stage/menu-bar/Info.plist"; then
+    cp "$source_dir/host/menu-bar/SmartReminder.icns" "$menu_contents/Resources/"
+  fi
   if grep -Fq 'AgentReminderLocalizedPrivacy' "$stage/menu-bar/Info.plist"; then
     for privacy_language in en zh-Hans; do
       privacy_file="host/menu-bar/$privacy_language.lproj/InfoPlist.strings"
@@ -721,6 +724,12 @@ APPLESCRIPT
   if grep -Fq 'DesktopInboxController' "$stage/menu-bar/Main.swift"; then
     cp "$source_dir/host/menu-bar/DesktopInbox.swift" "$stage/menu-bar/DesktopInbox.swift"
     menu_sources+=("$stage/menu-bar/DesktopInbox.swift")
+    for part in InboxImages InboxDictation; do
+      if [[ -f "$source_dir/host/menu-bar/$part.swift" ]]; then
+        cp "$source_dir/host/menu-bar/$part.swift" "$stage/menu-bar/$part.swift"
+        menu_sources+=("$stage/menu-bar/$part.swift")
+      fi
+    done
   fi
   if grep -Fq 'PortableKey.' "$stage/menu-bar/Main.swift"; then
     cp "$source_dir/host/menu-bar/PortableKey.swift" "$stage/menu-bar/PortableKey.swift"

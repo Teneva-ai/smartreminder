@@ -121,6 +121,54 @@ test('untrusted handoff, peer and non-Codex cards have no text destination, even
   }
 });
 
+test('only local hooks can enable file previews, separately from the ability to reply', t => {
+  const { hub, open } = fixture(t);
+  const info = { ...completion, agent: 'claude', localImages: true, detail: '![Example](/tmp/example.png)' };
+  const local = hub.notificationCard(info);
+  hub.notify(info, local, false, undefined, { local: true, detail: info.detail });
+  hub.notify(info);
+  hub.notify(info, hub.notificationCard(info), true, {}, { local: true });
+  hub.desktop.add(hub.notificationCard(info));
+  const cards = open().snapshot().notifications;
+  assert.equal(cards.length, 4);
+  assert.deepEqual(cards.filter(c => c.localImages).map(c => c.id), [local.id]);
+  assert(!cards.some(c => c.canReply));
+  assert(![...hub.deviceMessages.values()].some(c => c.localImages));
+});
+
+test('legacy completions require an independent private local reply record with the same identity', async t => {
+  const { hub, open, home } = fixture(t);
+  const info = { ...completion, project: 'build', sessionId: randomUUID() };
+  const note = hub.notificationCard(info);
+  const saved = { ...note, origin: 'local' };
+  hub.storeNotification(note);
+  hub.desktop.add({ ...note, localImages: true, canReply: true });
+  const file = path.join(home, 'codex-voice-history.json');
+  const restore = (record, mode = 0o600) => {
+    fs.writeFileSync(file, JSON.stringify({ version: 1, cards: [record], attempts: [] }));
+    fs.chmodSync(file, mode);
+    hub.voice.open(file, () => {}, () => {}, 'Complete', local => hub.desktop.restoreLocalCompletion(local));
+    return open().notes.get(note.id);
+  };
+  hub.cfg.codexVoiceReplies = true;
+  for (const mismatch of [{ id: randomUUID() }, { sessionId: randomUUID() }, { agent: 'fake' },
+    { ts: saved.ts - 1 }, { sequence: saved.sequence + 1 }, { host: 'elsewhere' }, { origin: '127.0.0.1' },
+    { conversation: 'another chat' }, { project: 'project' }, { kind: 'input' }, { receivedTime: 'later' }]) {
+    const rejected = restore({ ...saved, ...mismatch });
+    assert(!rejected.canReply && !rejected.localImages);
+  }
+  assert(!restore(saved, 0o644).canReply);
+  const original = restore(saved);
+  assert(original.canReply && original.localImages);
+  hub.voice.deliver = async (session, text, valid, accept) => {
+    assert.equal(session, info.sessionId);
+    assert.equal(text, 'Follow up');
+    assert(valid());
+    accept('turn');
+  };
+  assert.equal(await hub.replyFromDesktop(note.id, 'Follow up', attempt(), () => true), 'sent');
+});
+
 test('typed replies bind to the original saved UUID across newer arrivals, reject duplicates and recheck deletion', async t => {
   const { hub, open } = fixture(t);
   const info = { ...completion, sessionId: randomUUID() };
@@ -266,6 +314,7 @@ test('the Mac daemon keeps full local details private, reloads history, and deli
     unread: true, canReply: true, detail: 'legacy' };
   fs.writeFileSync(path.join(home, 'inbox-upgrade.json'), JSON.stringify([legacy]));
   await start();
+  assert.equal((await get('/status')).desktopInboxVersion, 2);
   assert.equal((await get('/inbox')).desktopInbox.days, 3);
   assert.equal((await get()).notifications[0].canReply, false);
   for (const route of ['/inbox/history', '/inbox/history/clear', '/inbox/retention', '/inbox/answer', '/inbox/reply', '/inbox/question']) {

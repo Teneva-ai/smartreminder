@@ -1416,7 +1416,8 @@ function runDaemon() {
       if (req.method === 'GET' && req.url === '/status') {
         const pairedDeviceIds = [...hub.pairings().keys()];
         return reply(200, {
-          version: VERSION, pid: process.pid, desktopInbox: !!hub.desktop, pairedDeviceId: pairedDeviceIds[0] ?? null, pairedDeviceIds,
+          version: VERSION, pid: process.pid, desktopInbox: !!hub.desktop, desktopInboxVersion: hub.desktop ? 2 : undefined,
+          pairedDeviceId: pairedDeviceIds[0] ?? null, pairedDeviceIds,
           waitingForUsbPairing: !!(cfg.usb.autoPair && !pairedDeviceIds.length),
           bluetooth: ble.status(), bluetoothDevices: ble.states(),
           sleepPrevention: sleepPrevention.status(),
@@ -1749,11 +1750,12 @@ function runDaemon() {
       hub.desktop = new DesktopInbox(HOME_DIR, cfg.notificationRetentionDays, writePrivateFile, log);
       setInterval(() => hub.pruneDesktop(), 60000).unref();
     }
+    const imported = new Set();
     try {
       const notifications = JSON.parse(fs.readFileSync(INBOX_HANDOFF_PATH, 'utf8'));
       for (const note of notifications.slice(0, 100).reverse()) {
         hub.storeNotification(note);
-        hub.desktop?.add(note);
+        if (hub.desktop?.add(note)) imported.add(note.id);
       }
       fs.unlinkSync(INBOX_HANDOFF_PATH);
     } catch (error) {
@@ -1764,7 +1766,10 @@ function runDaemon() {
       writePrivateFile(path.join(HOME_DIR, 'menu-setup.token'), token + '\n');
       setupToken = token;
     } catch (error) { log('could not create local menu setup token', error.code || 'write failed'); }
-    hub.voice.open(path.join(HOME_DIR, 'codex-voice-history.json'), writePrivateFile, log, localize('Codex task complete', 'Codex 任务已完成'));
+    hub.voice.open(path.join(HOME_DIR, 'codex-voice-history.json'), writePrivateFile, log,
+      localize('Codex task complete', 'Codex 任务已完成'), saved => {
+        if (imported.has(saved.id)) hub.desktop.restoreLocalCompletion(saved);
+      });
     // Only the process that owns the HTTP port may open the device transports.
     ble = bluetooth.startBluetooth(hub, Link, log);
     usb = startUsb(hub, cfg);
@@ -1887,7 +1892,7 @@ async function preparePairing(autoSetup = false, replacedMenu = false) {
   // A daemon launched by a replaced macOS app can lose LAN access even
   // when the version hasn't changed. Reuse the guarded upgrade handoff.
   const refreshWifi = replacedMenu && [...registeredDevices(loadConfig()).values()].some(d => d.wifiHost);
-  const refreshInbox = replacedMenu && process.platform === 'darwin' && !status?.desktopInbox;
+  const refreshInbox = replacedMenu && process.platform === 'darwin' && !(status?.desktopInboxVersion >= 2);
   if (status && (status.version !== VERSION || refreshWifi || refreshInbox)) {
     if (firmwareUpdateActive()) throw new Error(localize("Wait for the firmware update to finish.", '请等待固件更新完成。'));
     let localPid;
@@ -2112,7 +2117,7 @@ function arg(argv, name, def) {
 
 async function notifyFromHook(info, detail) {
   let token;
-  if (process.platform === 'darwin' && (info.kind === 'done' || detail.length > 400)) {
+  if (process.platform === 'darwin' && (info.kind === 'done' || detail.length > 400 || detail.includes(']('))) {
     try {
       const pid = Number(fs.readFileSync(path.join(HOME_DIR, 'daemon.pid'), 'utf8'));
       const status = await call('GET', '/status', null, 500);

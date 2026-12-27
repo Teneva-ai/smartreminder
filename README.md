@@ -99,7 +99,7 @@ Send a test notification from Settings to verify the connection. Test notificati
 
 SmartReminder also works without an ESP32. The Mac app provides a unified inbox for agent notifications and supported approvals.
 
-In the development build, choose **Bell → Open inbox…**. Search or filter messages on the left and select one to read it, review a request or reply on the right. The Mac keeps each notification for **3 days** by default. Choose **Settings → Keep notifications** to keep 1–7 days. Supported local Codex replies go only to the original conversation. [Desktop inbox and privacy](docs/menu-and-updates.md#desktop-inbox)
+In the development build, open SmartReminder in Finder, the Dock or **Bell → Open inbox…**. Filter by host and expand a project on the left. Select a message to view details and local image previews, review a request or type or dictate a reply. Replies to verified local Codex notifications stay in the original conversation. **Hide inbox** preserves drafts. The Mac keeps notifications for **3 days** by default. Choose 1–7 days in **Settings → Keep notifications**. [Desktop inbox and privacy](docs/menu-and-updates.md#desktop-inbox)
 
 Choose **Set up later** during installation. You can pair a board whenever you want.
 

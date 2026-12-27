@@ -111,7 +111,8 @@ extension MenuBar {
             let options = menu.item(withTitle: settings)!.submenu!
             let preferences = groups(options)
             precondition(preferences.count == 3 && preferences[0].first == label("语言", "Language"))
-            precondition(preferences[1] == [label("登录时启动", "Launch at login"), label("阻止闲置睡眠", "Prevent idle sleep"),
+            precondition(preferences[1] == [label("登录时启动", "Launch at login"), label("常驻程序坞", "Show in Dock when closed"),
+                                            label("阻止闲置睡眠", "Prevent idle sleep"),
                                             label("自动检查更新", "Automatically check for updates")])
             precondition(preferences[2] == [label("发送测试通知", "Send test notification")])
             for (title, action, enabled) in [(firmware, #selector(checkDeviceFirmware), !busy),
@@ -134,6 +135,54 @@ extension MenuBar {
         let durations = menu.item(withTitle: settings)?.submenu?.item(withTitle: label("通知保留时间", "Keep notifications"))?.submenu
         precondition(durations?.items.map(\.tag) == Array(1...7))
         precondition(durations?.items.filter { $0.state == .on }.map(\.tag) == [3])
+        precondition(Self.launchesInbox(arguments: ["SmartReminder"], background: false))
+        precondition(!Self.launchesInbox(arguments: [], background: true))
+        precondition(!Self.launchesInbox(arguments: ["--replace-existing"], background: false))
+        precondition(Self.launchesInbox(arguments: ["--replace-existing", "--show-inbox"], background: false))
+        installApplicationMenus()
+        let titles = NSApp.mainMenu!.items.map(\.title)
+        for expected in [label("文件", "File"), label("编辑", "Edit"), label("收件箱", "Inbox"),
+                         label("铃铛", "Bell"), label("窗口", "Window"), label("帮助", "Help")] {
+            precondition(titles.contains(expected))
+        }
+        let previousRefresh = refreshing
+        refreshing = true
+        let automaticChecks = updates.enabled
+        if automaticChecks { updates.toggle() }
+        // refresh() exits an uninstalled app before checking its request state.
+        try FileManager.default.createDirectory(at: installation.host.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: installation.host, options: .withoutOverwriting)
+        let controller = DesktopInboxController(english: installation.language == "en")
+        desktopInbox = controller
+        controller.window?.alphaValue = 0
+        // Suppress HTTP calls when showing the temporary application window.
+        controller.model.apply(DesktopHistory(revision: "test", notifications: []))
+        openInbox()
+        precondition(inboxVisible && menu.items.first?.action == #selector(hideInbox))
+        let draftCard = try JSONDecoder().decode(Card.self, from:
+            Data(#"{"id":"draft","title":"Project","unread":false,"canReply":true}"#.utf8))
+        controller.model.apply(DesktopHistory(revision: "test", notifications: [draftCard]))
+        controller.model.select(draftCard)
+        controller.model.edit("Unsent", for: draftCard)
+        menuNeedsUpdate(applicationBell)
+        let dock = applicationDockMenu(NSApp)!
+        for copy in [applicationBell, dock] {
+            precondition(copy.items.map(\.title) == menu.items.map(\.title))
+            precondition(copy.items.first?.action == #selector(hideInbox))
+            let settingsCopy = copy.item(withTitle: settings)!.submenu!
+            precondition(settingsCopy !== menu.item(withTitle: settings)!.submenu)
+            precondition(settingsCopy.items.map(\.title) == menu.item(withTitle: settings)!.submenu!.items.map(\.title))
+            precondition(settingsCopy.item(withTitle: label("常驻程序坞", "Show in Dock when closed"))?.target === self)
+        }
+        hideInbox()
+        precondition(!inboxVisible && menu.items.first?.action == #selector(openInbox))
+        openInbox()
+        precondition(desktopInbox === controller && controller.model.draft(draftCard) == "Unsent")
+        controller.close()
+        precondition(desktopInbox == nil)
+        try FileManager.default.removeItem(at: installation.host)
+        if automaticChecks { updates.toggle() }
+        refreshing = previousRefresh
         network["desktopInbox"] = nil
         inbox = nil
         redraw()

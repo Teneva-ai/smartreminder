@@ -24,6 +24,44 @@ func verifyDesktopInbox(english: Bool) throws {
         "question": "Where?", "questionOptions": ["Here", "There", "Elsewhere"], "canReply": true])
     let binary = try card("binary", ["actionable": true, "interaction": true, "choices": ["No", "Yes"]])
     let status = DesktopInboxStatus(days: 3, revision: "1", warning: false)
+    try verifyInboxImages()
+    precondition(InboxDictation.draft(prefix: "Hello", speech: "again", english: true) == "Hello again")
+    precondition(InboxDictation.draft(prefix: "继续", speech: "检查", english: false) == "继续检查")
+    precondition(InboxDictation.draft(prefix: "Note\n", speech: "OK", english: true) == "Note\nOK")
+    let grouped = DesktopInboxModel(english: english)
+    let one = try card("A", ["host": "Studio", "project": "SmartReminder", "unread": false, "canReply": true])
+    let two = try card("B", ["host": "Air", "project": "Notes", "agent": "codex", "unread": true, "canReply": true])
+    let three = try card("C", ["host": "Air", "project": "SmartReminder", "agent": "codex", "unread": true])
+    let live = try card("D", ["host": "Studio", "project": "Notes", "actionable": true])
+    grouped.update(status: status, requests: [live], canResolve: true, fallback: [])
+    grouped.apply(DesktopHistory(revision: "one", notifications: [one, two, three, test]))
+    precondition(grouped.hosts == ["", "Air", "Studio"])
+    precondition(grouped.sections.map(\.id) == ["Notes", "SmartReminder", ""])
+    precondition(grouped.sections.map(\.cards) == [[live, two], [one, three], [test]])
+    grouped.toggleProject("Notes")
+    precondition(grouped.collapsed.contains("Notes"))
+    grouped.select(one)
+    grouped.edit("Draft", for: one)
+    grouped.hostFilter = "Air"
+    precondition(grouped.selected == nil && grouped.collapsed.isEmpty && grouped.visible == [two, three])
+    precondition(grouped.counts.notifications == 2 && grouped.counts.pending == 0 && grouped.counts.unread == ["B", "C"])
+    grouped.filter = .unread
+    grouped.query = "smart"
+    precondition(grouped.sections.map(\.cards) == [[three]])
+    grouped.reveal(one)
+    precondition(grouped.hostFilter == nil && grouped.selected == one && grouped.draft(one) == "Draft")
+    grouped.hostFilter = "Studio"
+    grouped.filter = .pending
+    precondition(grouped.visible == [live])
+    grouped.toggleGrouping()
+    precondition(!grouped.groupByProject && grouped.sections.first?.id == "pending")
+    grouped.hostFilter = ""
+    grouped.filter = .all
+    precondition(grouped.visible == [test])
+    grouped.hostFilter = nil
+    grouped.select(test)
+    grouped.dictate(test)
+    precondition(!grouped.dictation.active)
     var read = [String]()
     var sent = [InboxCommand]()
     var receipt = InboxOutcome.busy
@@ -122,6 +160,7 @@ func verifyDesktopInbox(english: Bool) throws {
     model.apply(history)
     model.filter = .all
     model.select(question)
+    precondition(model.outcomes[question.key] == nil)
     panel.setContentSize(panel.contentMinSize)
     panel.contentView!.layoutSubtreeIfNeeded()
     precondition(panel.contentView!.bounds.width >= 830 && panel.contentView!.bounds.height >= 520)
@@ -129,4 +168,31 @@ func verifyDesktopInbox(english: Bool) throws {
     precondition(DesktopInboxModel.dayLabel(1, english: english) == (english ? "1 day" : "1 天"))
     precondition(DesktopInboxModel.dayLabel(7, english: english) == (english ? "7 days" : "7 天"))
     print("Desktop inbox checks passed", english ? "en" : "zh")
+}
+
+private func verifyInboxImages() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("预览 (1).png")
+    let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 24, pixelsHigh: 12,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    try bitmap.representation(using: .png, properties: [:])!.write(to: file)
+    let raw = "Before\n![Preview](\(file.path))\nAfter\n[样例预览](\(file.absoluteString))"
+    precondition(InboxDetailPart.parse(raw, local: false) == [.text(raw)])
+    precondition(InboxDetailPart.parse(raw, local: true) == [
+        .text("Before"), .image("Preview", file.path), .text("After"), .image("样例预览", file.path)])
+    for blocked in ["https://example.test/x.png", "//outside/x.jpg", "file://other/x.png",
+                    "/tmp/../etc/example.png", "/tmp/not-a-photo.txt", "/tmp/x%00.png"] {
+        let input = "![Other](\(blocked))"
+        precondition(InboxDetailPart.parse(input, local: true) == [.text(input)])
+    }
+    let preview = InboxDetailPart.thumbnail(file.path)
+    precondition(preview?.width == 24 && preview?.height == 12)
+    let alias = dir.appendingPathComponent("linked.png")
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: file)
+    precondition(InboxDetailPart.thumbnail(alias.path) == nil)
+    try Data("not a picture".utf8).write(to: file)
+    precondition(InboxDetailPart.thumbnail(file.path) == nil)
 }

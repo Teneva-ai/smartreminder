@@ -20,6 +20,7 @@ struct Card: Decodable, Equatable {
     let question: String?
     let questionOptions: [String]?
     let canReply: Bool?
+    let localImages: Bool?
     let inHistory: Bool?
 
     var summary: String {
@@ -28,6 +29,8 @@ struct Card: Decodable, Equatable {
     }
 
     var isRequest: Bool { unread == nil }
+    var projectKey: String { project?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+    var hostKey: String { host?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
     var key: String { (isRequest ? "request/" : "notification/") + id }
     var options: [String] { questionOptions ?? choices ?? [] }
     var date: Date? { ts.map { Date(timeIntervalSince1970: $0 / 1000) } }
@@ -36,6 +39,7 @@ struct Card: Decodable, Equatable {
         case "codex": return "Codex"
         case "claude": return "Claude Code"
         case "workbuddy": return "WorkBuddy"
+        case "antigravity": return "Antigravity"
         case "dsh": return "DSH"
         case nil, "", "test": return "SmartReminder"
         default: return agent ?? "SmartReminder"
@@ -92,19 +96,37 @@ enum InboxOutcome: String, Decodable {
 @MainActor
 final class DesktopInboxModel: ObservableObject {
     enum Filter: CaseIterable { case all, unread, pending }
+    struct Section: Identifiable {
+        let id: String
+        let cards: [Card]
+    }
 
     @Published var english: Bool
     @Published var query = "" { didSet { reconcileFilter() } }
     @Published var filter = Filter.all { didSet { reconcileFilter() } }
+    @Published var hostFilter: String? { didSet { hostCounts = nil; reconcileFilter() } }
+    @Published var groupByProject = true { didSet { visibleCache = nil } }
+    @Published private(set) var collapsed: Set<String> = []
     @Published var findRequest = 0
     @Published private(set) var notices: [Card] = [] {
         didSet {
             visibleCache = nil
+            hostCache = nil
+            hostCounts = nil
             unreadIDs = notices.filter { $0.unread == true }.map(\.id)
         }
     }
-    @Published private(set) var requests: [Card] = [] { didSet { visibleCache = nil } }
-    @Published private(set) var selectedKey: String?
+    @Published private(set) var requests: [Card] = [] {
+        didSet {
+            visibleCache = nil
+            hostCache = nil
+            hostCounts = nil
+        }
+    }
+    @Published private(set) var selectedKey: String? {
+        didSet { if oldValue != selectedKey { dictation.cancel() } }
+    }
+    let dictation = InboxDictation()
     @Published private(set) var status: DesktopInboxStatus?
     @Published private(set) var connected = false
     @Published private(set) var canResolve = false
@@ -119,7 +141,10 @@ final class DesktopInboxModel: ObservableObject {
     private var preferred: Card?
     private var opened = false
     private var openedUnread: String? { didSet { visibleCache = nil } }
-    private var visibleCache: [Card]?
+    private var visibleCache: [Card]? { didSet { sectionsCache = nil } }
+    private var sectionsCache: [Section]?
+    private var hostCache: [String]?
+    private var hostCounts: (notifications: Int, pending: Int, unread: [String])?
     private(set) var unreadIDs: [String] = []
 
     var onRead: (([String]) -> Void)?
@@ -128,6 +153,7 @@ final class DesktopInboxModel: ObservableObject {
     var onBell: (() -> Void)?
     var onWifi: (() -> Void)?
     var onDays: ((Int) -> Void)?
+    var onGrouping: ((Bool) -> Void)?
     var onSubmit: ((InboxCommand) async -> InboxOutcome)?
 
     init(english: Bool) { self.english = english }
@@ -140,6 +166,59 @@ final class DesktopInboxModel: ObservableObject {
     var selected: Card? {
         guard let key = selectedKey else { return nil }
         return requests.first { $0.key == key } ?? notices.first { $0.key == key }
+    }
+
+    var hosts: [String] {
+        if let hostCache { return hostCache }
+        let names = Set((requests + notices).map(\.hostKey))
+        let result = names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        hostCache = result
+        return result
+    }
+
+    func hostName(_ key: String) -> String {
+        key.isEmpty ? label("未知主机", "Unknown host") : key
+    }
+
+    var counts: (notifications: Int, pending: Int, unread: [String]) {
+        guard let hostFilter else { return (notices.count, requests.count, unreadIDs) }
+        if let hostCounts { return hostCounts }
+        let messages = notices.filter { $0.hostKey == hostFilter }
+        let pending = requests.filter { $0.hostKey == hostFilter }
+        let totals = (messages.count, pending.count, messages.filter { $0.unread == true }.map(\.id))
+        hostCounts = totals
+        return totals
+    }
+
+    var sections: [Section] {
+        if let sectionsCache { return sectionsCache }
+        // Preserve arrival order. Projects containing live requests come first.
+        let cards = visible
+        var order = [String]()
+        var groups = [String: [Card]]()
+        let calendar = Calendar.current
+        for card in cards {
+            let id: String
+            if groupByProject { id = card.projectKey }
+            else if card.isRequest { id = "pending" }
+            else if let date = card.date { id = String(calendar.startOfDay(for: date).timeIntervalSince1970) }
+            else { id = "other" }
+            if groups[id] == nil { order.append(id) }
+            groups[id, default: []].append(card)
+        }
+        let result = order.map { Section(id: $0, cards: groups[$0]!) }
+        sectionsCache = result
+        return result
+    }
+
+    func toggleProject(_ id: String) {
+        if !collapsed.insert(id).inserted { collapsed.remove(id) }
+    }
+
+    func toggleGrouping() {
+        groupByProject.toggle()
+        collapsed.removeAll()
+        onGrouping?(groupByProject)
     }
 
     var visible: [Card] {
@@ -158,12 +237,14 @@ final class DesktopInboxModel: ObservableObject {
                 (filter != .unread || $0.unread == true || $0.key == openedUnread) && $0.matches(term)
             }
         }
+        if let hostFilter { cards = cards.filter { $0.hostKey == hostFilter } }
         visibleCache = cards
         return cards
     }
 
     private func reconcileFilter() {
         openedUnread = nil
+        collapsed.removeAll()
         guard let key = selectedKey else { return }
         if !visible.contains(where: { $0.key == key }) { selectedKey = nil }
     }
@@ -173,6 +254,10 @@ final class DesktopInboxModel: ObservableObject {
         if self.canResolve != canResolve { self.canResolve = canResolve }
         if self.status != status { self.status = status }
         if self.requests != requests {
+            let prior = Set(self.requests.map(\.key))
+            for request in requests where !prior.contains(request.key) && outcomes[request.key] == .expired {
+                outcomes[request.key] = nil
+            }
             self.requests = requests
             removeStaleDrafts()
         }
@@ -186,6 +271,7 @@ final class DesktopInboxModel: ObservableObject {
     }
 
     func offline() {
+        dictation.cancel()
         if connected { connected = false }
     }
 
@@ -208,6 +294,7 @@ final class DesktopInboxModel: ObservableObject {
 
     private func removeStaleDrafts() {
         let keys = Set((requests + notices).map(\.key))
+        if selected?.canReply != true { dictation.cancel() }
         if let key = selectedKey, !keys.contains(key), outcomes[key] == nil && !sending.contains(key) {
             outcomes[key] = .expired
         }
@@ -229,6 +316,7 @@ final class DesktopInboxModel: ObservableObject {
     }
 
     func reveal(_ card: Card) {
+        if let hostFilter, hostFilter != card.hostKey { self.hostFilter = nil }
         filter = .all
         query = ""
         if card.isRequest { select(card) }
@@ -243,6 +331,7 @@ final class DesktopInboxModel: ObservableObject {
         preferred = nil
         opened = true
         if filter == .unread { openedUnread = card.key }
+        if collapsed.contains(card.projectKey) { collapsed.remove(card.projectKey) }
         selectedKey = card.key
         if card.unread == true && connected { onRead?([card.id]) }
     }
@@ -264,8 +353,15 @@ final class DesktopInboxModel: ObservableObject {
     }
 
     func enabled(_ card: Card) -> Bool {
-        connected && !loadFailed && card == selected && !sending.contains(card.key) &&
+        connected && !loadFailed && !dictation.active && card == selected && !sending.contains(card.key) &&
             (!card.isRequest || (canResolve && card.actionable == true && outcomes[card.key] != .submitted))
+    }
+
+    func dictate(_ card: Card) {
+        guard card.canReply == true, enabled(card), choice(card) == nil else { return }
+        dictation.start(english: english, prefix: draft(card)) { [weak self] text in
+            self?.edit(text, for: card)
+        }
     }
 
     func command(for card: Card, decision: String? = nil) -> InboxCommand? {
@@ -304,8 +400,7 @@ final class DesktopInboxModel: ObservableObject {
     }
 }
 
-// The bell is an accessory app without a standard Edit menu. Keep editing and
-// window shortcuts local to this window, including the search field editor.
+// Also support shortcuts while macOS is switching the bell's activation policy.
 private final class InboxWindow: NSWindow {
     weak var model: DesktopInboxModel?
 
@@ -359,7 +454,11 @@ final class DesktopInboxController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func windowWillClose(_ notification: Notification) { onClose?() }
+    func windowWillMiniaturize(_ notification: Notification) { model.dictation.cancel() }
+    func windowWillClose(_ notification: Notification) {
+        model.dictation.cancel()
+        onClose?()
+    }
 }
 
 private extension Card {
@@ -383,7 +482,14 @@ private extension Card {
         return title
     }
     var preview: String {
-        [question, detail, operation, title].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+        let value = [question, detail, operation, title].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+        guard localImages == true, value.prefix(180).contains("](") else { return value }
+        return InboxDetailPart.parse(String(value.prefix(2304)), local: true).map {
+            switch $0 {
+            case .text(let text): return text
+            case .image(let caption, _): return caption
+            }
+        }.joined(separator: " · ")
     }
 }
 
@@ -435,7 +541,7 @@ private struct DesktopInboxView: View {
                 HStack(spacing: 9) {
                     Image(systemName: "tray.fill").font(.system(size: 20)).foregroundStyle(.blue)
                     Text(label("收件箱", "Inbox")).font(.system(size: 22, weight: .bold))
-                    let count = model.unreadIDs.count
+                    let count = model.counts.unread.count
                     if count > 0 {
                         Text("\(count)").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 7).padding(.vertical, 2).background(.blue, in: Capsule())
@@ -448,14 +554,21 @@ private struct DesktopInboxView: View {
                     .help(label("打开铃铛菜单", "Open bell menu"))
                     .accessibilityLabel(label("打开铃铛菜单", "Open bell menu"))
                     Menu {
+                        Button {
+                            model.toggleGrouping()
+                        } label: {
+                            if model.groupByProject {
+                                Label(label("按工程分组", "Group by project"), systemImage: "checkmark")
+                            } else { Text(label("按工程分组", "Group by project")) }
+                        }
                         Button(label("Wi-Fi 设置…", "Wi-Fi settings…")) { model.onWifi?() }
                         Divider()
                         Button(label("全部标为已读", "Mark all as read")) {
-                            model.onRead?(model.unreadIDs)
+                            model.onRead?(model.counts.unread)
                         }.disabled(count == 0 || !model.connected || model.loadFailed)
                         if let revision = model.revision {
                             Divider()
-                            Button(label("清除通知历史…", "Clear notification history…"), role: .destructive) {
+                            Button(label("清除所有主机的通知历史…", "Clear history for all hosts…"), role: .destructive) {
                                 model.onClear?(revision)
                             }.disabled(!model.connected || model.loadFailed || model.notices.isEmpty || model.loading || !model.sending.isEmpty)
                         }
@@ -466,6 +579,7 @@ private struct DesktopInboxView: View {
                     .help(label("收件箱操作", "Inbox actions"))
                     .accessibilityLabel(label("收件箱操作", "Inbox actions"))
                 }
+                hostPicker
                 HStack(spacing: 7) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField(label("搜索通知", "Search notifications"), text: $model.query)
@@ -484,7 +598,7 @@ private struct DesktopInboxView: View {
                 Picker(label("筛选", "Filter"), selection: $model.filter) {
                     Text(label("全部", "All")).tag(DesktopInboxModel.Filter.all)
                     Text(label("未读", "Unread")).tag(DesktopInboxModel.Filter.unread)
-                    Text(label("待处理", "Pending") + (model.requests.isEmpty ? "" : " \(model.requests.count)"))
+                    Text(label("待处理", "Pending") + (model.counts.pending == 0 ? "" : " \(model.counts.pending)"))
                         .tag(DesktopInboxModel.Filter.pending)
                 }.labelsHidden().pickerStyle(.segmented)
             }.padding(.horizontal, 18).padding(.top, 19).padding(.bottom, 12)
@@ -492,7 +606,8 @@ private struct DesktopInboxView: View {
             messageList
             Divider()
             HStack {
-                Text(label("共 \(model.notices.count) 条通知", model.notices.count == 1 ? "1 notification" : "\(model.notices.count) notifications"))
+                let count = model.counts.notifications
+                Text(label("共 \(count) 条通知", count == 1 ? "1 notification" : "\(count) notifications"))
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                 Spacer()
                 if let status = model.status {
@@ -512,6 +627,27 @@ private struct DesktopInboxView: View {
         }
     }
 
+    private var hostPicker: some View {
+        let all = label("全部主机", "All hosts")
+        let selected = model.hostFilter.map(model.hostName) ?? all
+        return HStack(spacing: 8) {
+            Image(systemName: "desktopcomputer").foregroundStyle(.secondary)
+            Text(label("主机", "Host")).fontWeight(.medium)
+            Picker(label("主机", "Host"), selection: $model.hostFilter) {
+                Text(all).tag(String?.none)
+                ForEach(model.hosts, id: \.self) { host in
+                    Text(model.hostName(host)).tag(Optional(host))
+                }
+                if let host = model.hostFilter, !model.hosts.contains(host) {
+                    Text(model.hostName(host)).tag(Optional(host))
+                }
+            }.labelsHidden().pickerStyle(.menu).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabel(label("主机", "Host")).accessibilityValue(selected)
+        }
+        .help(label("按主机筛选", "Filter by host"))
+    }
+
     private func section(_ card: Card) -> String {
         if card.isRequest { return label("待处理", "Pending") }
         guard let date = card.date else { return label("通知", "Notifications") }
@@ -527,7 +663,7 @@ private struct DesktopInboxView: View {
                 if model.loading && model.revision == nil { ProgressView().controlSize(.small) }
                 else {
                     Image(systemName: model.query.isEmpty ? "tray" : "magnifyingglass").font(.title)
-                    Text(!model.query.isEmpty ? label("没有匹配的通知", "No matches") :
+                Text(!model.query.isEmpty || model.hostFilter != nil ? label("没有匹配的通知", "No matches") :
                         model.filter == .pending ? label("暂无待处理事项", "No pending requests") :
                         model.filter == .unread ? label("没有未读通知", "No unread notifications") :
                         label("暂无通知", "No notifications"))
@@ -537,14 +673,16 @@ private struct DesktopInboxView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 1) {
-                        ForEach(Array(cards.enumerated()), id: \.element.key) { index, card in
-                            VStack(alignment: .leading, spacing: 0) {
-                                if index == 0 || section(cards[index - 1]) != section(card) {
-                                    Text(section(card)).font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(.secondary).padding(.horizontal, 11).padding(.top, 14).padding(.bottom, 6)
-                                }
-                                row(card)
-                            }.id(card.key)
+                        ForEach(model.sections) { group in
+                            if model.groupByProject { projectHeader(group) }
+                            else if let first = group.cards.first {
+                                Text(section(first)).font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.secondary).padding(.horizontal, 11).padding(.top, 14).padding(.bottom, 6)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            if !model.groupByProject || !model.collapsed.contains(group.id) {
+                                ForEach(group.cards, id: \.key) { card in row(card).id(card.key) }
+                            }
                         }
                     }.padding(.horizontal, 9).padding(.bottom, 12)
                 }
@@ -552,12 +690,35 @@ private struct DesktopInboxView: View {
                 .onAppear { if let key = model.selectedKey { proxy.scrollTo(key) } }
                 .onMoveCommand { direction in
                     guard direction == .up || direction == .down else { return }
-                    let current = cards.firstIndex { $0.key == model.selectedKey }
+                    let ordered = model.sections.filter { !model.groupByProject || !model.collapsed.contains($0.id) }.flatMap(\.cards)
+                    let current = ordered.firstIndex { $0.key == model.selectedKey }
                     let next = current.map { $0 + (direction == .down ? 1 : -1) } ?? 0
-                    if cards.indices.contains(next) { model.select(cards[next]) }
+                    if ordered.indices.contains(next) { model.select(ordered[next]) }
                 }
             }
         }
+    }
+
+    private func projectHeader(_ group: DesktopInboxModel.Section) -> some View {
+        let folded = model.collapsed.contains(group.id)
+        let name = group.id.isEmpty ? label("未归类", "No project") : group.id
+        return Button {
+            model.toggleProject(group.id)
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: folded ? "chevron.right" : "chevron.down").font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary).frame(width: 11)
+                Image(systemName: "folder").foregroundStyle(.secondary)
+                Text(name).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 2)
+                Text("\(group.cards.count)").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .padding(.horizontal, 11).padding(.top, 13).padding(.bottom, 7).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityValue(folded ? label("已折叠", "Collapsed") : label("已展开", "Expanded"))
     }
 
     private func row(_ card: Card) -> some View {
@@ -573,11 +734,17 @@ private struct DesktopInboxView: View {
                 }.frame(width: 18).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text([card.source, card.project].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                        Text([card.source, model.groupByProject ? nil : card.project, model.hostName(card.hostKey)]
+                            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
                             .font(.system(size: 12, weight: .medium)).foregroundStyle(selected ? Color.blue : Color.secondary)
+                            .truncationMode(.middle).help(model.hostName(card.hostKey))
                         Spacer(minLength: 6)
                         if let date = card.date {
-                            Text(date, style: .time).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize()
+                            if model.groupByProject && !Calendar.current.isDateInToday(date) {
+                                Text(date, format: .dateTime.month().day()).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize()
+                            } else {
+                                Text(date, style: .time).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize()
+                            }
                         } else if let time = card.receivedTime {
                             Text(time).font(.system(size: 11)).foregroundStyle(.secondary)
                         }
@@ -598,7 +765,7 @@ private struct DesktopInboxView: View {
 
     @ViewBuilder private var reader: some View {
         if let card = model.selected {
-            InboxReader(model: model, card: card).id(card.key)
+            InboxReader(model: model, dictation: model.dictation, card: card).id(card.key)
         } else {
             let outcome = model.selectedKey.flatMap { model.outcomes[$0] }
             let empty = model.notices.isEmpty && model.requests.isEmpty && model.selectedKey == nil
@@ -620,6 +787,7 @@ private struct DesktopInboxView: View {
 @MainActor
 private struct InboxReader: View {
     @ObservedObject var model: DesktopInboxModel
+    @ObservedObject var dictation: InboxDictation
     let card: Card
     @FocusState private var composing: Bool
 
@@ -652,7 +820,7 @@ private struct InboxReader: View {
                     }.textSelection(.enabled)
                     Divider()
                     if let body = card.question ?? card.detail, !body.isEmpty {
-                        Text(body).font(.system(size: 15)).lineSpacing(5).textSelection(.enabled)
+                        InboxDetail(text: body, local: card.localImages == true, english: model.english)
                     }
                     if let command = card.operation, !command.isEmpty {
                         Text(command).font(.system(size: 13, design: .monospaced)).lineSpacing(4).textSelection(.enabled)
@@ -675,6 +843,10 @@ private struct InboxReader: View {
                 Label(result.message(english: model.english), systemImage: success ? "checkmark.circle" : "exclamationmark.circle")
                     .font(.callout).foregroundStyle(success ? Color.green : Color.orange)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28).padding(.top, 8)
+            }
+            if let issue = dictation.issue {
+                Text(issue.message(english: model.english)).font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28)
             }
             footer.padding(.horizontal, 26).padding(.vertical, 20)
         }
@@ -728,7 +900,7 @@ private struct InboxReader: View {
                             }.buttonStyle(.link)
                         }
                     } else {
-                        Label(label("仅回复原会话", "Reply to the original chat"), systemImage: "arrowshape.turn.up.left")
+                        Label(label("仅回复原会话", "Original chat only"), systemImage: "arrowshape.turn.up.left")
                             .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 2)
@@ -737,6 +909,7 @@ private struct InboxReader: View {
                         let count = model.draft(card).utf16.count
                         Text("\(count)/4000").font(.caption).foregroundStyle(count > 4000 ? Color.red : Color.secondary)
                     }
+                    if card.canReply == true && model.choice(card) == nil { microphone }
                     Button { model.send(card) } label: {
                         Label(model.choice(card) == nil ? label("发送", "Send") : label("确认选择", "Submit choice"),
                               systemImage: "paperplane.fill")
@@ -759,21 +932,44 @@ private struct InboxReader: View {
         }
     }
 
+    private var microphone: some View {
+        let active = dictation.active
+        let title: String
+        switch dictation.state {
+        case .idle: title = label("语音输入", "Dictate")
+        case .authorizing: title = label("取消", "Cancel")
+        case .listening: title = label("停止听写", "Stop")
+        case .finishing: title = label("识别中", "Finishing")
+        }
+        return Button {
+            if active { dictation.finish() }
+            else { model.dictate(card) }
+        } label: {
+            Label(title, systemImage: active ? "stop.circle.fill" : "mic.fill")
+                .lineLimit(1).foregroundStyle(active ? Color.red : Color.primary)
+        }
+        .controlSize(.large)
+        .disabled(dictation.state == .finishing || (!active && !model.enabled(card)))
+        .help(active ? title : label("在本机听写，确认后再发送", "Dictate on this Mac, then review before sending"))
+    }
+
     private var composer: some View {
         let draft = model.draft(card)
         return ZStack(alignment: .topLeading) {
             TextEditor(text: Binding(get: { model.draft(card) }, set: { model.edit($0, for: card) }))
                 .scrollContentBackground(.hidden).font(.system(size: 14))
-                .focused($composing).disabled(model.sending.contains(card.key))
+                .focused($composing).disabled(model.sending.contains(card.key) || dictation.active)
                 .accessibilityLabel(label("回复内容", "Reply"))
             if draft.isEmpty {
-                Text(card.isRequest ? label("输入自定义回答…", "Write your own answer…") : label("输入回复…", "Write a reply…"))
+                Text(dictation.state == .listening ? label("正在听写…", "Listening…") :
+                     card.isRequest ? label("输入自定义回答…", "Write your own answer…") : label("输入回复…", "Write a reply…"))
                     .font(.system(size: 14)).foregroundStyle(.tertiary).padding(.horizontal, 5).allowsHitTesting(false)
             }
         }
         .frame(height: 76).padding(12)
         .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 11))
-        .overlay(RoundedRectangle(cornerRadius: 11).stroke(composing ? Color.blue : Color.secondary.opacity(0.32), lineWidth: composing ? 1.5 : 1))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(dictation.active ? Color.red : composing ? Color.blue :
+                    Color.secondary.opacity(0.32), lineWidth: composing || dictation.active ? 1.5 : 1))
         .onTapGesture { composing = true }
     }
 

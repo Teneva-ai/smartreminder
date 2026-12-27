@@ -30,6 +30,7 @@ function record(source, local, detail) {
   if (!note.title) return;
   // Never infer a destination from a title, host name, peer card or menu handoff.
   note.canReply = local === true && completion(note);
+  if (local === true) note.localImages = true;
   return note;
 }
 
@@ -56,6 +57,7 @@ class DesktopInbox {
           if (!stat.isFile() || !privateEntry(stat) || stat.size > 131072) throw Error();
           const data = JSON.parse(fs.readFileSync(file, 'utf8'));
           const note = record(data, data.canReply);
+          if (note && data.localImages === true) note.localImages = true;
           if (!note || name !== note.id + '.json') throw Error();
           this.notes.set(note.id, note);
         } catch { this.warn(); }
@@ -105,6 +107,20 @@ class DesktopInbox {
     if (!note || this.notes.has(note.id) || note.ts <= Date.now() - this.days * day) return;
     this.notes.set(note.id, note);
     this.nextExpiry = Math.min(this.nextExpiry, note.ts + this.days * day);
+    this.persist(note);
+    return note;
+  }
+
+  // An older bell supplies display data only. A separate, private local reply
+  // record must agree with the entire identity of that particular completion.
+  restoreLocalCompletion(saved) {
+    if (saved?.origin !== 'local' || !completion(saved)) return;
+    const note = this.notes.get(saved.id);
+    if (!note || note.canReply || !completion(note) ||
+        !['sessionId', 'host', 'ts', 'sequence', 'project', 'conversation', 'receivedTime']
+          .every(key => note[key] === saved[key])) return;
+    note.canReply = true;
+    note.localImages = true;
     this.persist(note);
   }
 

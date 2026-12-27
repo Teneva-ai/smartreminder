@@ -708,12 +708,15 @@ private final class BellBanner {
 @MainActor
 private enum DialogDock {
     private static var modalDepth = 0
+    static var keepVisible = false
     private static weak var settings: NSWindow?
     static weak var help: NSWindow?
     static weak var inbox: NSWindow?
     static weak var registration: NSWindow?
 
     private static let bellIcon: NSImage = {
+        if let file = Bundle.main.url(forResource: "SmartReminder", withExtension: "icns"),
+           let icon = NSImage(contentsOf: file) { return icon }
         let image = NSImage(size: NSSize(width: 512, height: 512))
         image.lockFocus()
         NSColor(calibratedRed: 0.21, green: 0.30, blue: 0.77, alpha: 1).setFill()
@@ -729,7 +732,7 @@ private enum DialogDock {
     static func update(presenting: Bool = false) {
         // A headless AppKit test must not promote its command-line process to a Dock app.
         guard NSApp.activationPolicy() != .prohibited else { return }
-        let visible = presenting || !InformationWindow.open.isEmpty || registration != nil ||
+        let visible = keepVisible || presenting || !InformationWindow.open.isEmpty || registration != nil ||
             inbox?.isVisible == true || inbox?.isMiniaturized == true ||
             help?.isVisible == true || help?.isMiniaturized == true || WifiSetupPresentation.showDock(modal: modalDepth > 0,
             visible: settings?.isVisible == true, minimized: settings?.isMiniaturized == true)
@@ -812,6 +815,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var installation: Installation
     private lazy var item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
+    private var applicationBell = NSMenu()
+    private var applicationSettings = NSMenu()
+    private var inboxMenu = NSMenu()
+    private var dockPreference: String { "InboxInDock:" + installation.statePath }
+    private var groupingPreference: String { "InboxGroupProjects:" + installation.statePath }
+    private var openAtLaunch = false
     private let session: URLSession
     private var inbox: Inbox?
     private var timer: Timer?
@@ -909,7 +918,19 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         installation.language == "en" ? english : chinese
     }
 
+    static func launchesInbox(arguments: [String], background: Bool) -> Bool {
+        if arguments.contains("--show-inbox") { return true }
+        let serviceFlags = ["--replace-existing", "--register-login", "--setup-usb", "--init-tailnet", "--wifi-setup"]
+        return !background && !arguments.contains(where: serviceFlags.contains)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let launch = event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
+        let background = [keyAELaunchedAsLogInItem, keyAELaunchedAsServiceItem].contains {
+            launch == OSType($0) || event?.paramDescriptor(forKeyword: AEKeyword($0)) != nil
+        }
+        openAtLaunch = Self.launchesInbox(arguments: ProcessInfo.processInfo.arguments, background: background)
         guard ProcessInfo.processInfo.arguments.contains("--replace-existing"),
               let bundleID = Bundle.main.bundleIdentifier else {
             showMenu()
@@ -953,6 +974,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = menu
         menu.autoenablesItems = false
         menu.delegate = self
+        DialogDock.keepVisible = UserDefaults.standard.bool(forKey: dockPreference)
+        installApplicationMenus()
+        DialogDock.update()
         redraw()
         Task {
             if installation.usesDefaultStateDirectory {
@@ -983,7 +1007,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             RunLoop.main.add(timer, forMode: .modalPanel)
         }
         if ProcessInfo.processInfo.arguments.contains("--wifi-setup") { showWifiSettings() }
-        if ProcessInfo.processInfo.arguments.contains("--show-inbox") { openInbox() }
+        if openAtLaunch { openInbox() }
     }
 
     private func request<T: Decodable>(
@@ -1152,6 +1176,121 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return entry
     }
 
+    // The status item, application menu and Dock each need their own NSMenu.
+    // Snapshot the live bell at open time so its commands and targets stay in sync.
+    private func copyBell(to target: NSMenu) {
+        updateInboxToggle(in: menu)
+        target.autoenablesItems = false
+        target.removeAllItems()
+        for entry in menu.items { target.addItem(entry.copy() as! NSMenuItem) }
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let dock = NSMenu()
+        copyBell(to: dock)
+        return dock
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === self.menu { updateInboxToggle(in: menu) }
+        if menu === applicationBell { copyBell(to: menu) }
+        if menu === applicationSettings {
+            menu.removeAllItems()
+            addSettings(to: menu)
+        }
+        if menu === inboxMenu {
+            for entry in menu.items {
+                if entry.action == #selector(hideInbox) { entry.isEnabled = inboxVisible }
+                if entry.action == #selector(groupInbox) {
+                    let grouped = desktopInbox?.model.groupByProject ??
+                        (UserDefaults.standard.object(forKey: groupingPreference) as? Bool ?? true)
+                    entry.state = grouped ? .on : .off
+                }
+            }
+        }
+    }
+
+    @objc private func groupInbox() {
+        if !inboxVisible { openInbox() }
+        desktopInbox?.model.toggleGrouping()
+    }
+
+    @objc private func searchInbox() {
+        if !inboxVisible { openInbox() }
+        DispatchQueue.main.async { [weak self] in self?.desktopInbox?.model.findRequest += 1 }
+    }
+
+    @objc private func refreshInbox() { refresh() }
+
+    private func installApplicationMenus() {
+        let main = NSMenu()
+        func section(_ title: String) -> NSMenu {
+            let group = NSMenu(title: title)
+            let item = main.addItem(withTitle: title, action: nil, keyEquivalent: "")
+            item.submenu = group
+            return group
+        }
+        func command(_ menu: NSMenu, _ title: String, _ selector: Selector, _ key: String = "") {
+            let item = action(title, selector)
+            item.keyEquivalent = key
+            menu.addItem(item)
+        }
+        func standard(_ menu: NSMenu, _ title: String, _ selector: Selector, _ key: String,
+                      _ modifiers: NSEvent.ModifierFlags = .command) {
+            menu.addItem(withTitle: title, action: selector, keyEquivalent: key).keyEquivalentModifierMask = modifiers
+        }
+        let app = section("SmartReminder")
+        command(app, label("关于 SmartReminder", "About SmartReminder"), #selector(showAbout))
+        app.addItem(.separator())
+        applicationSettings = submenu(action(label("设置", "Settings")), in: app)
+        applicationSettings.delegate = self
+        menuNeedsUpdate(applicationSettings)
+        let services = submenu(action(label("服务", "Services")), in: app)
+        services.autoenablesItems = true
+        NSApp.servicesMenu = services
+        app.addItem(.separator())
+        standard(app, label("隐藏 SmartReminder", "Hide SmartReminder"), #selector(NSApplication.hide(_:)), "h")
+        standard(app, label("隐藏其他", "Hide Others"), #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
+        standard(app, label("全部显示", "Show All"), #selector(NSApplication.unhideAllApplications(_:)), "")
+        app.addItem(.separator())
+        command(app, label("退出 SmartReminder", "Quit SmartReminder"), #selector(quit), "q")
+
+        let file = section(label("文件", "File"))
+        command(file, label("打开收件箱…", "Open inbox…"), #selector(openInbox), "o")
+        standard(file, label("关闭窗口", "Close Window"), #selector(NSWindow.performClose(_:)), "w")
+        let edit = section(label("编辑", "Edit"))
+        standard(edit, label("撤销", "Undo"), Selector(("undo:")), "z")
+        standard(edit, label("重做", "Redo"), Selector(("redo:")), "z", [.command, .shift])
+        edit.addItem(.separator())
+        standard(edit, label("剪切", "Cut"), #selector(NSText.cut(_:)), "x")
+        standard(edit, label("拷贝", "Copy"), #selector(NSText.copy(_:)), "c")
+        standard(edit, label("粘贴", "Paste"), #selector(NSText.paste(_:)), "v")
+        standard(edit, label("全选", "Select All"), #selector(NSText.selectAll(_:)), "a")
+        edit.addItem(.separator())
+        command(edit, label("搜索通知", "Find Notifications"), #selector(searchInbox), "f")
+
+        inboxMenu = section(label("收件箱", "Inbox"))
+        inboxMenu.autoenablesItems = false
+        inboxMenu.delegate = self
+        command(inboxMenu, label("隐藏收件箱", "Hide inbox"), #selector(hideInbox))
+        command(inboxMenu, label("按工程分组", "Group by project"), #selector(groupInbox))
+        command(inboxMenu, label("刷新", "Refresh"), #selector(refreshInbox), "r")
+        applicationBell = section(label("铃铛", "Bell"))
+        applicationBell.delegate = self
+
+        let windows = section(label("窗口", "Window"))
+        standard(windows, label("最小化", "Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m")
+        standard(windows, label("缩放", "Zoom"), #selector(NSWindow.performZoom(_:)), "")
+        standard(windows, label("进入全屏幕", "Enter Full Screen"), #selector(NSWindow.toggleFullScreen(_:)), "f", [.control, .command])
+        windows.addItem(.separator())
+        standard(windows, label("前置全部窗口", "Bring All to Front"), #selector(NSApplication.arrangeInFront(_:)), "")
+        let help = section(label("帮助", "Help"))
+        command(help, label("SmartReminder 帮助", "SmartReminder Help"), #selector(openHelp), "?")
+        NSApp.mainMenu = main
+        NSApp.windowsMenu = windows
+        NSApp.helpMenu = help
+    }
+
     private func oneLine(_ text: String, limit: Int) -> String {
         let line = text.split(whereSeparator: \.isNewline).joined(separator: " ")
         return line.count > limit ? String(line.prefix(limit - 1)) + "…" : line
@@ -1244,12 +1383,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        guard menu === self.menu else { return }
+        updateInboxToggle(in: menu)
         trackingMenu = true
         if inbox?.tailnetConfigured == true { refresh() }
         refreshCodexStatus()
     }
 
     func menuDidClose(_ menu: NSMenu) {
+        guard menu === self.menu else { return }
         trackingMenu = false
         Task { redraw() }
     }
@@ -1608,8 +1750,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(action(label("正在安装 SmartReminder 更新…", "Installing SmartReminder update…"), enabled: false))
             return
         }
-        let open = action(label("打开收件箱…", "Open inbox…"), #selector(openInbox))
-        open.image = NSImage(systemSymbolName: "tray", accessibilityDescription: nil)
+        let open = inboxToggle()
         if let inbox {
             menu.addItem(open)
             addCards(inbox.approvals)
@@ -1641,15 +1782,58 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                             enabled: applicationShouldTerminate(NSApp) == .terminateNow))
     }
 
+    private var inboxVisible: Bool {
+        guard let window = desktopInbox?.window else { return false }
+        return window.isVisible && !window.isMiniaturized && !NSApp.isHidden
+    }
+
+    private func inboxToggle() -> NSMenuItem {
+        let entry = inboxVisible
+            ? action(label("隐藏收件箱", "Hide inbox"), #selector(hideInbox))
+            : action(label("打开收件箱…", "Open inbox…"), #selector(openInbox))
+        entry.image = NSImage(systemSymbolName: inboxVisible ? "eye.slash" : "tray", accessibilityDescription: nil)
+        return entry
+    }
+
+    private func updateInboxToggle(in menu: NSMenu) {
+        if let item = menu.items.first(where: { $0.action == #selector(openInbox) || $0.action == #selector(hideInbox) }) {
+            let next = inboxToggle()
+            item.title = next.title
+            item.action = next.action
+            item.image = next.image
+        }
+    }
+
+    @objc private func hideInbox() {
+        guard let controller = desktopInbox, let window = controller.window else { return }
+        controller.model.dictation.cancel()
+        if let sheet = window.attachedSheet { window.endSheet(sheet) }
+        window.orderOut(nil)
+        DialogDock.update()
+        updateInboxToggle(in: menu)
+    }
+
+    func applicationWillHide(_ notification: Notification) { desktopInbox?.model.dictation.cancel() }
+
     @objc private func openInbox() { presentInbox(selecting: nil) }
 
     private func presentInbox(selecting card: Card?) {
         let controller = desktopInbox ?? DesktopInboxController(english: installation.language == "en")
+        if desktopInbox == nil {
+            controller.model.groupByProject = UserDefaults.standard.object(forKey: groupingPreference) as? Bool ?? true
+            controller.model.onGrouping = { [weak self] grouped in
+                guard let self else { return }
+                UserDefaults.standard.set(grouped, forKey: self.groupingPreference)
+            }
+        }
         desktopInbox = controller
         controller.onClose = { [weak self] in
             self?.desktopInbox = nil
             DialogDock.inbox = nil
-            DispatchQueue.main.async { DialogDock.update() }
+            DispatchQueue.main.async {
+                DialogDock.update()
+                if let self { self.updateInboxToggle(in: self.menu) }
+            }
         }
         let model = controller.model
         model.onRead = { [weak self] ids in self?.markRead(ids) }
@@ -1666,9 +1850,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshDesktopInbox()
         guard let window = controller.window else { return }
         DialogDock.inbox = window
+        if NSApp.isHidden { NSApp.unhide(nil) }
         DialogDock.update(presenting: true)
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+        updateInboxToggle(in: menu)
         refresh()
     }
 
@@ -1804,6 +1990,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         installation.language = code
+        installApplicationMenus()
         banner.hide()
         let showingHelp = helpController?.window?.isVisible == true
         helpController?.close()
@@ -1843,6 +2030,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         default: break
         }
         menu.addItem(login)
+        let dock = action(label("常驻程序坞", "Show in Dock when closed"), #selector(toggleDock))
+        dock.state = DialogDock.keepVisible ? .on : .off
+        menu.addItem(dock)
         let sleep = action(label("阻止闲置睡眠", "Prevent idle sleep"), #selector(toggleSleepPrevention),
                            enabled: inbox?.canManageSleepPrevention == true && !changingSleepPrevention)
         if let prevention = inbox?.sleepPrevention, prevention.enabled {
@@ -1884,6 +2074,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
         redraw()
     }
+    @objc private func toggleDock() {
+        DialogDock.keepVisible.toggle()
+        UserDefaults.standard.set(DialogDock.keepVisible, forKey: dockPreference)
+        DialogDock.update()
+        redraw()
+    }
+
     @objc private func quit() { NSApp.terminate(nil) }
 
     @objc private func toggleVoiceReplies() {

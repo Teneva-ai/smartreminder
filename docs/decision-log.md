@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-27 · Keep desktop media and drafts local
+
+The inbox can read local images only for authenticated local notices. During an upgrade an older Codex completion can regain local previews and reply eligibility when its notification, thread, host, time, sequence and conversation metadata match a separate owner-only local reply record. Never use the handoff alone as authority.
+
+Mac dictation fills an editable draft using on-device recognition and requires explicit submission. The device audio path remains independent. Hiding the inbox preserves drafts and stops microphone capture. Closing discards drafts. Keep Dock visibility and grouping preferences per installation.
+
 ## 2026-12-27 · Separate the Mac inbox from board replay
 
 Keep each Mac notification for a rolling 1–7 days, initially 3, so consecutive updates in a conversation remain searchable across restarts. The bell keeps its grouped view and boards retain their ten-card replay budget. Store notifications as private per-user files. Keep drafts in the window and live requests in memory to avoid replaying decisions. Expiration and reducing retention do not dismiss cards on other devices.

@@ -4,7 +4,9 @@ SmartReminder lets people follow agent work from the Mac menu bar or a paired de
 
 ## Desktop inbox on Mac · Development
 
-People can open a two-pane inbox from the bell and use it without a board. The left pane lists pending requests and individual notifications by date. Search, unread and pending filters narrow the list. Selecting a notification marks just that item read. Show the conversation, title, source, time, details and supported actions on the right. Keep the selection and each draft stable when another message arrives. Closing the window leaves the service and bell running.
+People can open the two-pane inbox from Finder, the Dock or the bell without a board. Keep the complete bell menu available from the app and Dock. Login stays in the background. Showing the Dock icon with no windows is optional. Hiding preserves selection and drafts. Closing discards drafts and leaves the service and bell running.
+
+Group by project by default with a date view available. Show the host on each row. Combine the host filter with search, unread and pending filters. Selecting a notification marks just that item read. Show the conversation, title, source, time, details, local image previews and supported actions on the right. Preserve drafts on new arrivals. Allow typing or on-device dictation with explicit submission.
 
 Keep local notification history for a rolling 1–7 days, initially 3 days. Confirm any reduction or full clear. Keep separate limits for the grouped bell and the ten newest messages on a board. Live requests can be answered once and are never restored as actionable history. Typed replies to verified local Codex completions must continue only the original conversation. Explain unavailable targets and uncertain delivery without resending.
 
