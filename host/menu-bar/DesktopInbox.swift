@@ -149,7 +149,18 @@ enum InboxOutcome: String, Decodable {
 
 @MainActor
 final class DesktopInboxModel: ObservableObject {
-    enum Filter: CaseIterable { case all, unread, pending }
+    enum Filter: CaseIterable {
+        case all, read, unread, pending
+
+        func title(english: Bool) -> String {
+            switch self {
+            case .all: return english ? "All" : "全部"
+            case .read: return english ? "Read" : "已读"
+            case .unread: return english ? "Unread" : "未读"
+            case .pending: return english ? "Pending" : "待处理"
+            }
+        }
+    }
     struct Section: Identifiable {
         struct Origin: Hashable {
             let source: String
@@ -304,18 +315,19 @@ final class DesktopInboxModel: ObservableObject {
         // Editing a reply doesn't change the search results, even for a week of messages.
         if let visibleCache { return visibleCache }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        var cards: [Card] = []
-        if filter != .unread {
-            cards = term.isEmpty ? requests : requests.filter { $0.matches(term) }
-        }
-        if filter == .all && term.isEmpty {
-            cards += notices
-        } else if filter != .pending {
+        var cards: [Card]
+        switch filter {
+        case .all:
+            cards = requests + notices
+        case .read:
+            cards = notices.filter { $0.unread == false }
+        case .unread:
             // Keep the selected item in place when opening it clears its unread dot.
-            cards += notices.filter {
-                (filter != .unread || $0.unread == true || $0.key == openedUnread) && $0.matches(term)
-            }
+            cards = notices.filter { $0.unread == true || $0.key == openedUnread }
+        case .pending:
+            cards = requests
         }
+        if !term.isEmpty { cards = cards.filter { $0.matches(term) } }
         if let hostFilter { cards = cards.filter { $0.hostKey == hostFilter } }
         visibleCache = cards
         return cards
@@ -601,6 +613,52 @@ private extension Card {
     }
 }
 
+// Both panes start at the same edge, including when the reader is scrolled.
+private enum InboxLayout {
+    static let headerHeight: CGFloat = 148
+}
+
+// When Pending is active, none of the three read-state segments should look
+// selected. NSSegmentedControl can represent that state without a dummy item.
+@MainActor
+private struct InboxReadFilter: NSViewRepresentable {
+    typealias Filter = DesktopInboxModel.Filter
+    static let choices: [Filter] = [.all, .read, .unread]
+    @Binding var selection: Filter
+    let english: Bool
+
+    @MainActor final class Coordinator: NSObject {
+        let selection: Binding<Filter>
+        init(_ selection: Binding<Filter>) { self.selection = selection }
+
+        @objc func choose(_ sender: NSSegmentedControl) {
+            let index = sender.selectedSegment
+            if choices.indices.contains(index) { selection.wrappedValue = choices[index] }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator($selection) }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(labels: Self.choices.map { $0.title(english: english) },
+                                         trackingMode: .selectOne, target: context.coordinator,
+                                         action: #selector(Coordinator.choose(_:)))
+        control.segmentDistribution = .fill
+        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        control.setAccessibilityLabel(english ? "Filter" : "筛选")
+        for (index, filter) in Self.choices.enumerated() {
+            let title = filter.title(english: english)
+            if control.label(forSegment: index) != title { control.setLabel(title, forSegment: index) }
+        }
+        control.selectedSegment = Self.choices.firstIndex(of: selection) ?? -1
+    }
+}
+
 @MainActor
 private struct DesktopInboxView: View {
     @ObservedObject var model: DesktopInboxModel
@@ -645,7 +703,7 @@ private struct DesktopInboxView: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 14) {
+            VStack(spacing: 0) {
                 HStack(spacing: 9) {
                     Image(systemName: "tray.fill").font(.system(size: 20)).foregroundStyle(.blue)
                     Text(label("收件箱", "Inbox")).font(.system(size: 22, weight: .bold))
@@ -655,7 +713,8 @@ private struct DesktopInboxView: View {
                             .padding(.horizontal, 7).padding(.vertical, 2).background(.blue, in: Capsule())
                             .accessibilityLabel(label("\(count) 条未读", "\(count) unread"))
                     }
-                    Spacer()
+                    Spacer(minLength: 4)
+                    pendingFilter.fixedSize()
                     Menu {
                         Button {
                             model.toggleGrouping()
@@ -680,7 +739,9 @@ private struct DesktopInboxView: View {
                     .help(label("收件箱操作", "Inbox actions"))
                     .accessibilityLabel(label("收件箱操作", "Inbox actions"))
                 }
-                hostPicker
+                Spacer(minLength: 10)
+                filterRow
+                Spacer(minLength: 10)
                 HStack(spacing: 7) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField(label("搜索通知", "Search notifications"), text: $model.query)
@@ -696,13 +757,8 @@ private struct DesktopInboxView: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(searching ? Color.blue : Color.secondary.opacity(0.2)))
                 .onTapGesture { searching = true }
                 .onChange(of: model.findRequest) { _ in searching = true }
-                Picker(label("筛选", "Filter"), selection: $model.filter) {
-                    Text(label("全部", "All")).tag(DesktopInboxModel.Filter.all)
-                    Text(label("未读", "Unread")).tag(DesktopInboxModel.Filter.unread)
-                    Text(label("待处理", "Pending") + (model.counts.pending == 0 ? "" : " \(model.counts.pending)"))
-                        .tag(DesktopInboxModel.Filter.pending)
-                }.labelsHidden().pickerStyle(.segmented)
-            }.padding(.horizontal, 18).padding(.top, 19).padding(.bottom, 12)
+            }.padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 14)
+                .frame(height: InboxLayout.headerHeight)
             Divider()
             messageList
             Divider()
@@ -728,25 +784,48 @@ private struct DesktopInboxView: View {
         }
     }
 
+    private var pendingFilter: some View {
+        let active = model.filter == .pending
+        let count = model.counts.pending
+        let name = DesktopInboxModel.Filter.pending.title(english: model.english)
+        return Button {
+            model.filter = active ? .all : .pending
+        } label: {
+            Label(count > 0 ? "\(name) \(count)" : name, systemImage: "checkmark.shield")
+                .lineLimit(1)
+                .foregroundStyle(active ? Color.white : count > 0 ? Color.accentColor : Color.secondary)
+                .padding(.horizontal, 8).frame(height: 23)
+                .background(active ? Color.accentColor : Color.secondary.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .help(active ? label("显示全部", "Show all") : label("只看待处理请求", "Show pending requests"))
+    }
+
+    private var filterRow: some View {
+        HStack(spacing: 10) {
+            InboxReadFilter(selection: $model.filter, english: model.english)
+                .frame(minWidth: 150, maxWidth: 190)
+            hostPicker
+        }
+        .frame(height: 26)
+    }
+
     private var hostPicker: some View {
         let all = label("全部主机", "All hosts")
         let selected = model.hostFilter.map(model.hostName) ?? all
-        return HStack(spacing: 8) {
-            Image(systemName: "desktopcomputer").foregroundStyle(.secondary)
-            Text(label("主机", "Host")).fontWeight(.medium)
-            Picker(label("主机", "Host"), selection: $model.hostFilter) {
-                Text(all).tag(String?.none)
-                ForEach(model.hosts, id: \.self) { host in
-                    Text(model.hostName(host)).tag(Optional(host))
-                }
-                if let host = model.hostFilter, !model.hosts.contains(host) {
-                    Text(model.hostName(host)).tag(Optional(host))
-                }
-            }.labelsHidden().pickerStyle(.menu).lineLimit(1).truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .accessibilityLabel(label("主机", "Host")).accessibilityValue(selected)
-        }
-        .help(label("按主机筛选", "Filter by host"))
+        return Picker(label("主机", "Host"), selection: $model.hostFilter) {
+            Text(all).tag(String?.none)
+            ForEach(model.hosts, id: \.self) { host in
+                Text(model.hostName(host)).tag(Optional(host))
+            }
+            if let host = model.hostFilter, !model.hosts.contains(host) {
+                Text(model.hostName(host)).tag(Optional(host))
+            }
+        }.labelsHidden().pickerStyle(.menu).lineLimit(1).truncationMode(.middle)
+            .frame(minWidth: 90, maxWidth: .infinity, alignment: .trailing)
+            .accessibilityLabel(label("主机", "Host")).accessibilityValue(selected)
+            .help(label("按主机筛选", "Filter by host") + " · " + selected)
     }
 
     private func section(_ card: Card) -> String {
@@ -766,6 +845,7 @@ private struct DesktopInboxView: View {
                     Image(systemName: model.query.isEmpty ? "tray" : "magnifyingglass").font(.title)
                 Text(!model.query.isEmpty || model.hostFilter != nil ? label("没有匹配的通知", "No matches") :
                         model.filter == .pending ? label("暂无待处理事项", "No pending requests") :
+                        model.filter == .read ? label("没有已读通知", "No read notifications") :
                         model.filter == .unread ? label("没有未读通知", "No unread notifications") :
                         label("暂无通知", "No notifications"))
                 }
@@ -901,31 +981,55 @@ private struct InboxReader: View {
 
     private func label(_ zh: String, _ en: String) -> String { model.label(zh, en) }
 
+    private func titles(size: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(card.subject).font(.system(size: size, weight: .bold))
+            if card.subject != card.title {
+                Text(card.title).font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
+            }
+        }
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: card.symbol).font(.system(size: 21))
+                    .foregroundStyle(card.tint).frame(width: 42, height: 42)
+                    .background(card.tint.opacity(0.12), in: Circle())
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(card.source).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                    let origin = [card.project, card.host].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                    if !origin.isEmpty {
+                        Text(origin).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2).help(origin)
+                    }
+                }
+                Spacer(minLength: 4)
+                if let time = card.inboxTime(.detail, english: model.english) {
+                    Text(time).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                }
+            }
+            // Keep both dividers aligned without losing extra lines from long titles.
+            ViewThatFits(in: .vertical) {
+                titles(size: 24)
+                titles(size: 19)
+                ScrollView { titles(size: 19).frame(maxWidth: .infinity, alignment: .leading) }
+                    .frame(height: 48)
+                    .help([card.subject, card.subject == card.title ? nil : card.title].compactMap { $0 }.joined(separator: "\n"))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 30).padding(.vertical, 14)
+        .frame(height: InboxLayout.headerHeight)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
+            header
+            Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    HStack(spacing: 12) {
-                        Image(systemName: card.symbol).font(.system(size: 21))
-                            .foregroundStyle(card.tint).frame(width: 42, height: 42)
-                            .background(card.tint.opacity(0.12), in: Circle())
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(card.source).font(.system(size: 15, weight: .semibold))
-                            let origin = [card.project, card.host].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                            if !origin.isEmpty { Text(origin).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2) }
-                        }
-                        Spacer(minLength: 4)
-                        if let time = card.inboxTime(.detail, english: model.english) {
-                            Text(time).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(card.subject).font(.system(size: 24, weight: .bold))
-                        if card.subject != card.title {
-                            Text(card.title).font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
-                        }
-                    }.textSelection(.enabled)
-                    Divider()
                     if let body = card.question ?? card.displayDetail, !body.isEmpty {
                         InboxDetail(text: body, local: card.localImages == true, english: model.english)
                     }
@@ -943,7 +1047,7 @@ private struct InboxReader: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 30).padding(.top, 26).padding(.bottom, 20)
+                .padding(.horizontal, 30).padding(.vertical, 20)
             }
             if let result = model.outcomes[card.key] {
                 let success = result == .submitted || result == .sent

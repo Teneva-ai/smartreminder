@@ -1489,9 +1489,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         command(viewMenu, label("按工程分组", "Group by Project"), #selector(groupInbox))
         filterMenu = submenu(action(label("筛选", "Filter")), in: viewMenu)
         filterMenu.delegate = self
-        for (filter, title) in [(DesktopInboxModel.Filter.all, label("全部", "All")),
-                                (.unread, label("未读", "Unread")), (.pending, label("待处理", "Pending"))] {
-            let choice = action(title, #selector(filterInbox(_:)))
+        for filter in DesktopInboxModel.Filter.allCases {
+            let choice = action(filter.title(english: installation.language == "en"), #selector(filterInbox(_:)))
             choice.representedObject = filter
             filterMenu.addItem(choice)
         }

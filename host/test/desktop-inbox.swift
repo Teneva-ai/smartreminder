@@ -109,8 +109,16 @@ func verifyDesktopInbox(english: Bool) throws {
     grouped.markAllRead()
     grouped.clearHistory()
     precondition(bulkRead == ["B", "C"] && clearRevision == grouped.revision)
-    grouped.filter = .unread
+    grouped.filter = .read
+    precondition(grouped.visible.isEmpty && grouped.sections.isEmpty)
+    grouped.hostFilter = "Studio"
+    precondition(grouped.visible == [one] && grouped.counts.pending == 1)
+    grouped.query = "notes"
+    precondition(grouped.visible.isEmpty)
     grouped.query = "smart"
+    precondition(grouped.visible == [one] && grouped.draft(one) == "Draft")
+    grouped.hostFilter = "Air"
+    grouped.filter = .unread
     precondition(grouped.sections.map(\.cards) == [[three]])
     grouped.reveal(one)
     precondition(grouped.hostFilter == nil && grouped.selected == one && grouped.draft(one) == "Draft")
@@ -224,6 +232,10 @@ func verifyDesktopInbox(english: Bool) throws {
     precondition(model.visible.contains(update))
     model.select(first)
     precondition(!model.visible.contains(update))
+    model.filter = .read
+    precondition(model.visible == [update] && model.selected == nil)
+    model.filter = .unread
+    precondition(model.visible == [first, test])
     model.update(status: nil, requests: [approval], canResolve: false, fallback: [test])
     model.select(approval)
     precondition(model.status == nil && model.command(for: approval, decision: "allow") == nil)
@@ -235,6 +247,47 @@ func verifyDesktopInbox(english: Bool) throws {
     panel.setContentSize(panel.contentMinSize)
     panel.contentView!.layoutSubtreeIfNeeded()
     precondition(panel.contentView!.bounds.width >= 830 && panel.contentView!.bounds.height >= 520)
+    // Test the actual native switch and the two scrolling regions in a hidden window.
+    panel.alphaValue = 0
+    panel.orderFrontRegardless()
+    defer { panel.orderOut(nil) }
+    let content = panel.contentView!
+    func views(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(views) }
+    func layout() {
+        content.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        content.layoutSubtreeIfNeeded()
+    }
+    for width in [CGFloat(830), 1080] {
+        panel.setContentSize(NSSize(width: width, height: 560))
+        layout()
+        let split = views(content).compactMap { $0 as? NSSplitView }.first!
+        split.setPosition(width == 830 ? 310 : 398, ofDividerAt: 0)
+        layout()
+        let panes = split.arrangedSubviews
+        precondition(panes.count == 2)
+        // The wide scroll views are the notification list and the reader body.
+        // The reply editor and a long title can have their own scrolling areas.
+        func bodyFrame(_ pane: NSView) -> NSRect {
+            let scroll = views(pane).compactMap { $0 as? NSScrollView }
+                .filter { $0.bounds.width >= pane.bounds.width - 1 }
+                .max { $0.bounds.height < $1.bounds.height }!
+            return scroll.convert(scroll.bounds, to: content)
+        }
+        let left = bodyFrame(panes[0]), right = bodyFrame(panes[1])
+        precondition(abs((content.isFlipped ? left.minY : left.maxY) - (content.isFlipped ? right.minY : right.maxY)) < 1)
+    }
+    let readSwitch = views(content).compactMap { $0 as? NSSegmentedControl }.first!
+    let labels = english ? ["All", "Read", "Unread"] : ["全部", "已读", "未读"]
+    precondition((0..<readSwitch.segmentCount).map { readSwitch.label(forSegment: $0)! } == labels)
+    model.filter = .pending
+    layout()
+    precondition(readSwitch.selectedSegment == -1 && model.visible == [question])
+    for (index, filter) in [DesktopInboxModel.Filter.all, .read, .unread].enumerated() {
+        readSwitch.selectedSegment = index
+        precondition(NSApp.sendAction(readSwitch.action!, to: readSwitch.target, from: readSwitch))
+        precondition(model.filter == filter)
+    }
     precondition(model.label("中文", "English") == (english ? "English" : "中文"))
     precondition(DesktopInboxModel.dayLabel(1, english: english) == (english ? "1 day" : "1 天"))
     precondition(DesktopInboxModel.dayLabel(7, english: english) == (english ? "7 days" : "7 天"))

@@ -255,12 +255,19 @@ extension MenuBar {
         checkCommands(hostCopy, hostMenu)
         precondition(hostCopy.items.last?.representedObject as? String == draftCard.hostKey)
         filterHost(hostMenu.items.first!)
+        precondition(filterMenu.items.map(\.title) == [label("全部", "All"), label("已读", "Read"),
+                                                       label("未读", "Unread"), label("待处理", "Pending")])
         filterInbox(filterMenu.items[1])
         menuNeedsUpdate(filterMenu)
-        precondition(controller.model.filter == .unread && filterMenu.items[1].state == .on)
+        precondition(controller.model.filter == .read && filterMenu.items[1].state == .on)
+        precondition(controller.model.selected == draftCard && controller.model.visible == [draftCard])
+        filterInbox(filterMenu.items[2])
+        menuNeedsUpdate(filterMenu)
+        precondition(controller.model.filter == .unread && filterMenu.items[2].state == .on)
         let filterCopy = applicationDockMenu(NSApp)!.item(withTitle: viewTitle)!.submenu!.items[1].submenu!
         checkCommands(filterCopy, filterMenu)
-        precondition(filterCopy.items[1].representedObject as? DesktopInboxModel.Filter == .unread)
+        precondition(filterCopy.items.compactMap { $0.representedObject as? DesktopInboxModel.Filter }
+                     == DesktopInboxModel.Filter.allCases)
         precondition(!workspace.validateToolbarItem(reply))
         filterInbox(filterMenu.items[0])
         controller.model.select(draftCard)
