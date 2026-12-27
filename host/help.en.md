@@ -7,7 +7,7 @@
 3. Choose Settings → Send test notification. Then enable your client under Local agent integrations, reopen its session and finish a real task. The default is English. Close the setup guide before switching languages. Choose Settings → Language → English or 简体中文 on the Mac. CLI help follows this setting. Use --lang zh or --lang en to override it.
 4. If the bell is missing, open ~/Applications/AgentReminder.app in Finder. Upgrades keep this filename. The bell in the inbox or Wi-Fi settings opens the same menu. If the local service is unavailable, choose Retry connection. For a port conflict, finish any device operation and quit the previous bell before reopening the app.
 
-**Desktop inbox.** Open SmartReminder in Finder, the Dock or the bell. Hide inbox keeps drafts. Closing the window discards drafts and keeps the bell running. Settings → Show in Dock when closed keeps the icon visible while the bell runs. The Bell menu in the app and the Dock shortcut menu include the full set of controls.
+**Desktop inbox.** Open SmartReminder in Finder or the Dock, or choose Open inbox… in the bell. Hide inbox keeps drafts. Closing the window discards drafts and keeps the bell running. Settings → Show in Dock when closed keeps the icon visible while the bell runs. The Bell menu in the app and the Dock shortcut menu include the full set of controls.
 
 Select a host above the search field. Expand a project or turn off Group by project under … to list by date. You can combine a host with ⌘F, Unread and Pending. Selecting a message marks it read and shows its details. Click a local image to enlarge it. Remote images never load automatically. Choose and confirm an answer or type a reply if available. Approve, deny or hand back permissions separately.
 
@@ -15,7 +15,7 @@ Dictate requests microphone and speech recognition access on first use. Speech i
 
 Typed replies to verified local Codex completions continue the original chat in read-only mode. The device voice switch is independent. For a missing or busy conversation or uncertain delivery, check the original chat before retrying. Test notifications and forwarded messages are read-only.
 
-The Mac saves individual notifications including message text locally for 3 days by default. Set 1–7 days in the lower left or Settings → Keep notifications. Shortening the period deletes older messages after confirmation. The … menu marks all as read or clears history and matching cards on connected devices. Requests remain pending. Only the bell groups messages by conversation.
+The Mac saves individual notifications including message text locally for 3 days by default. Set 1–7 days in the lower left or Settings → Keep notifications. Shortening the period deletes older messages after confirmation. The … menu marks the selected host’s notifications as read or clears history across all hosts and corresponding cards on connected devices. Requests remain pending. Only the bell groups messages by conversation.
 
 ## 02 · New devices, USB pairing and switching Macs
 
