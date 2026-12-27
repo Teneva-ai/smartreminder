@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-27 · Prepare Codex desktop sync at GUI login
+
+macOS can reopen ChatGPT before it launches the bell. The desktop inherits its CLI path at launch. With both launch at login and desktop sync enabled, register a one-shot agent inside the signed application using Service Management. It prepares only the existing SmartReminder launcher. This supplements the menu restore in ADR-0008 and keeps the old shell login item retired.
+
+macOS controls launch order. If the selected app already started its own unbridged server, show a passive reminder and keep the session running. Only the existing restart confirmation may quit the app. Leave third-party CLI paths and hook trust untouched.
+
 ## 2026-12-27 · Share one Codex settings window
 
 Settings and Local agent integrations open the same modeless window. The local hook preference, desktop connection and device voice consent have different owners and can change independently. Keep each choice separate and show unknown values without selecting Off. A single trust check shows the results and recovery steps. Only Codex can grant trust. Keep the bell reminder, manual recheck, desktop app picker, restart confirmation and voice consent.

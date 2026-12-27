@@ -1,5 +1,11 @@
 # Current Sprint
 
+## Codex desktop startup · Development
+
+With launch at login and desktop sync enabled, the Mac prepares [Codex sync](menu-and-updates.md#codex) at sign-in. If the desktop opens first, the bell offers a reminder and keeps the current session running. Existing settings, hook trust and firmware versions stay in place.
+
+同时开启「登录时启动」和桌面端同步后，Mac 会在登录时提前准备 [Codex 同步](menu-and-updates.zh.md#codex)。若桌面端先启动，铃铛会提醒用户重开，保留当前会话。现有设置、Hooks 信任和固件版本不变。
+
 ## Codex settings · Development
 
 The Mac bell opens [one Codex window](menu-and-updates.md#codex) from Settings or Local agent integrations. It separates task notifications and CLI approvals, desktop sync and device voice replies. A trust check includes recovery steps. Desktop sync offers a reconnect action. Existing preferences, hook definitions and both firmware packages are unchanged.

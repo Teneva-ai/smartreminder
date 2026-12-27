@@ -1,5 +1,33 @@
 
 // Appended to Main.swift by menu-bar.sh to exercise its private AppKit menu.
+private final class LoginFixture: CodexLoginService {
+    var status = SMAppService.Status.notRegistered
+    var events: [String] = []
+    func register() throws { events.append("register"); status = .enabled }
+    func unregister() throws { events.append("unregister"); status = .notRegistered }
+
+    func verify() throws {
+        func sync(_ login: Bool, _ desktop: Bool) throws {
+            try CodexLogin.reconcile(launchAtLogin: login, desktopSync: desktop, service: self)
+        }
+        try sync(false, true)
+        try sync(true, false)
+        precondition(events.isEmpty)
+        try sync(true, true)
+        try sync(true, true)
+        precondition(events == ["register"])
+        try sync(false, true)
+        try sync(true, true)
+        try sync(true, false)
+        precondition(events == ["register", "unregister", "register", "unregister"])
+        status = .requiresApproval
+        try sync(true, true)
+        precondition(status == .requiresApproval && events.count == 4)
+        try sync(false, false)
+        precondition(status == .notRegistered && events.count == 5)
+    }
+}
+
 extension HubAccount {
     static func verifyMarkerIdentity(in directory: URL) throws {
         let marker = directory.resolvingSymlinksInPath().appendingPathComponent("keychain-probe")
@@ -162,11 +190,36 @@ extension MenuBar {
         for connected in [false, true] {
             codexDockStatus = CodexDockStatus(dockOverrideActive: true, bridgeRunning: connected, shim: "/fixture")
             renderCodexSettings(app: selectedApp)
-            let expected = connected ? label("已连接", "Connected") : label("已配置，未连接", "Configured, disconnected")
+            let expected = connected ? label("已连接", "Connected") : label("已配置，等待桌面端连接", "Configured, waiting for the desktop app")
             precondition(panel.desktop.status.stringValue.hasSuffix(expected))
             precondition(panel.desktop.choice.selectedSegment == 1 && panel.desktop.choice.isEnabled(forSegment: 1))
             precondition(panel.chooseApp.toolTip == selectedApp.path && !panel.reconnect.isHidden)
             precondition(panel.reconnect.title == label("重新连接…", "Reconnect…"))
+        }
+        codexDockStatus = CodexDockStatus(dockOverrideActive: true, bridgeRunning: false, directDesktop: true, shim: "/fixture")
+        renderCodexSettings(app: selectedApp)
+        precondition(panel.desktop.status.stringValue.contains(label("保存工作", "Save your work")))
+        updateCodexReopenNotice()
+        precondition(banner.topic == .codexReopen && NSApp.modalWindow == nil)
+        let hint = banner.panel
+        updateCodexReopenNotice()
+        precondition(banner.panel === hint)
+        redraw()
+        let reopenNotice = menu.item(withTitle: codexReopenTitle + "…")
+        precondition(reopenNotice?.action == #selector(showCodexSettings) && reopenNotice?.toolTip == codexReopenDetail)
+        codexDockStatus = CodexDockStatus(dockOverrideActive: true, bridgeRunning: true, shim: "/fixture")
+        updateCodexReopenNotice()
+        redraw()
+        precondition(banner.topic == nil && menu.item(withTitle: codexReopenTitle + "…") == nil)
+        codexLoginUnavailable = true
+        renderCodexSettings(app: selectedApp)
+        precondition(panel.desktop.status.stringValue.contains(label("登录项与扩展", "Login Items & Extensions")))
+        codexLoginUnavailable = false
+        for active in [false, true] {
+            codexDockStatus = CodexDockStatus(dockOverrideActive: active, bridgeRunning: active ? nil : false,
+                                               directDesktop: true, shim: "/fixture")
+            updateCodexReopenNotice()
+            precondition(banner.topic == nil && codexDockStatus?.needsReopen == false)
         }
         codexDockStatus = CodexDockStatus(dockOverrideActive: true, bridgeRunning: true, bridgeNeedsRestart: true, shim: "/fixture")
         renderCodexSettings(app: selectedApp)
@@ -1153,6 +1206,7 @@ extension MenuBar {
             return
         }
         NSApplication.shared.setActivationPolicy(.prohibited)
+        try LoginFixture().verify()
         try HubAccount.verifyMarkerIdentity(in: URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true))
         for language in ["zh", "en"] {
             let installation = Installation(node: CommandLine.arguments[1] + "/missing-node", python: nil, revision: nil,

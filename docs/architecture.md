@@ -107,6 +107,12 @@ The Mac menu keeps the latest message per conversation. A separate in-memory win
 
 Home shows the unread count and opens the newest unread message, falling back to the newest card. Opening Details or displaying the same summary continuously for two seconds marks that message read in place. A card change, leaving the list, sleep or an approval interrupts the interval. A replay that changes the visible card's index preserves the timer for that UUID. During an approval or voice reply the board defers the latest live arrival. Silent replay and duplicate deliveries do not take focus.
 
+## Codex desktop startup
+
+The default Mac installation registers a bundled LaunchAgent through `SMAppService` when both launch at login and desktop sync are enabled. The same executable handles `--prepare-codex-login` before AppKit starts. It checks the main login item and delegates to `configure-codex-dock.js prepare-login` to restore the managed shim in the user's GUI environment. The bell still handles app relocation, legacy migration and normal startup. Disabling either option or uninstalling unregisters the agent.
+
+A matching live proxy and child PID pair identifies a connection. A direct stdio app server under the selected desktop bundle indicates a missed connection. Command-line tools and the bell's own hook checks do not trigger a restart reminder. See [desktop sync](menu-and-updates.md#codex).
+
 ## Codex voice preview
 
 Passport 0.3.49+ and Waveshare 0.3.36+ negotiate session replies. A confirmed recording continues the original Codex thread at its current end, even from a read or earlier completion. Each confirmation has a fresh attempt ID. Older boards retain the single-use local offer. Opening, reading or restoring a card never submits a turn.

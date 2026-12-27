@@ -18,6 +18,8 @@ Connect only one board when flashing. When the Waveshare USB port is missing, ho
 
 If the bell cannot reach the local service, choose **Add device…** to see the problem and retry. If the board missed a local test, wake it and reconnect paired USB. In setup, send a test to just that board. A Mac update and a firmware write are separate steps. For this version check **SmartReminder 0.6.18**, **AI Passport 0.3.64** and **Waveshare 0.3.48**.
 
+**Codex works but desktop sync is disconnected after login.** Check **Launch at login** and **Sync desktop approvals and questions**. Allow SmartReminder in the background in **System Settings → Login Items & Extensions** if requested. If the desktop app started before sync was ready, save your work and choose [Settings → Codex → Reconnect… → Restart Now](menu-and-updates.md#codex). The bell leaves the running app open until you confirm.
+
 **Question missing or read-only.** Open **Settings → Codex** and check the connection under **Sync desktop approvals and questions**. Save your work and reopen ChatGPT after a service update. Handle any earlier approval first. Middle opens Details. Check the option number before pressing middle again. If you see Continue on Mac, answer in the original chat. Check that chat before retrying an uncertain submission.
 
 ### Switching Macs and signing in from a board

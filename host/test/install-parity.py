@@ -129,6 +129,16 @@ def snapshot(home, env, info, revision, pinned):
     def run(*args):
         return subprocess.check_output(args, cwd=home, env=env)
     run("codesign", "--verify", "--strict", bundle.parent)
+    label = "io.github.popomars.agentreminder.codex-login"
+    plist = bundle / "Library/LaunchAgents" / (label + ".plist")
+    check(plist.read_bytes() == (ROOT / "host/menu-bar" / plist.name).read_bytes(), "Codex login agent mismatch")
+    agent = plistlib.loads(plist.read_bytes())
+    check(agent == {"Label": label, "BundleProgram": "Contents/MacOS/AgentReminder",
+                    "ProgramArguments": ["AgentReminder", "--prepare-codex-login"],
+                    "LimitLoadToSessionType": "Aqua", "RunAtLoad": True}, "Unexpected login agent behavior")
+    # Custom installs must exit without opening the bell or changing the GUI session.
+    subprocess.run([bundle.parent / agent["BundleProgram"], *agent["ProgramArguments"][1:]],
+                   cwd=home, env=env, timeout=5, check=True)
     mesh = app / "host/smart-mesh"
     run("codesign", "--verify", "--strict", mesh)
     # Invalid input exits before enrollment. Exercise the native loader with no developer PATH.
@@ -156,8 +166,8 @@ def snapshot(home, env, info, revision, pinned):
             output = run(config["node"], cli, "help", topic, "--lang", lang).decode()
             check(output.startswith(topic + " "), f"CLI help {lang} {topic}")
             if topic == "04":
-                terms = (("Settings → Codex", "Check hook trust", "Reconnect") if lang == "en"
-                         else ("设置 → Codex", "检查信任状态", "重新连接"))
+                terms = (("Settings → Codex", "Check hook trust", "Reconnect", "Launch at login", "Login Items & Extensions")
+                         if lang == "en" else ("设置 → Codex", "检查信任状态", "重新连接", "登录时启动", "登录项与扩展"))
                 check(all(term in output for term in terms), f"Missing Codex settings in {name}")
             if topic == "05":
                 terms = ("Scroll speed", "2×", "4×") if lang == "en" else ("滚动速度", "2 倍速", "4 倍速")
