@@ -6,6 +6,12 @@
 
 [SmartReminder 0.6.18](release-0.6.18.md) (build 65) includes Passport 0.3.64 and Waveshare 0.3.48. Reopen ChatGPT after upgrading from [0.6.17](release-0.6.17.md) (build 64, Passport 0.3.59 and Waveshare 0.3.45). Older boards keep the existing binary controls. Answer other questions in the original chat. Only new Hub accounts need email verification. Upgrades preserve the current account and key. Update the service and each board through the bell before adding another Mac. The original pairing becomes the first slot and existing networks remain. Older firmware sees only its legacy record and cannot use the new table or Hub copy. Verify the selected Mac after a downgrade. Real service and both board upgrade checks remain necessary before merging.
 
+## Application and command names
+
+Install `~/Applications/SmartReminder.app` with `Contents/MacOS/SmartReminder` and the existing signed bundle and login item identifiers. Migrate only an app belonging to the same state directory. An upgrade leaves a relative link at `AgentReminder.app`. If launch fails, restore the previous app and runtime. A fresh installation has one app. Keep `~/.agentreminder`, `AGENTREMINDER_HOME`, keychain access, device identities and wire formats unchanged.
+
+New hooks call `host/smartreminder.js`. The old `host/agentreminder.js` forwards to it without starting a second Node process. Preserve the exact text of a valid existing Codex hook. Keep both archive names byte-identical and the legacy checksum entry for older clients. The default command is `~/.local/bin/smartreminder`. Leave unrelated commands and shell startup files in place. Uninstall removes only owned links.
+
 ## GitHub Actions
 
 Pull requests and pushes to main run **Verify and prepare release**. Its read-only jobs check the macOS service, both languages of the AppKit menu, isolated migration, both PlatformIO targets, native tests, fonts, board manifests and the release package. A candidate artifact containing notes, the installer archive and its compatibility alias, two firmware ZIPs and SHA256SUMS is available for seven days. Keep untrusted PR artifacts out of the publishing directory.

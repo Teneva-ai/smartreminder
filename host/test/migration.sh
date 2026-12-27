@@ -120,6 +120,11 @@ verify() {
   [[ $(node "$app/host/agentreminder.js" version) == "$1" ]]
   codesign --verify --strict "$bundle"
   if [[ $1 == 0.6.18 ]]; then
+    [[ -d "$app/SmartReminder.app" && ! -L "$app/SmartReminder.app" ]]
+    [[ -L "$bundle" && "$(readlink "$bundle")" == SmartReminder.app ]]
+    [[ "$bundle/Contents/MacOS/AgentReminder" -ef "$app/SmartReminder.app/Contents/MacOS/SmartReminder" ]]
+    [[ $("$app/host/smartreminder.js" --version) == "$1" ]]
+    [[ $(cat "$HOME/open.log") == "-n "*"SmartReminder.app --args --replace-existing"* ]]
     for lang in en zh; do
       cmp "$future_root/host/help.$lang.md" "$bundle/Contents/Resources/help.$lang.md"
       cmp "$future_root/host/help.$lang.md" "$app/host/help.$lang.md"
@@ -173,6 +178,7 @@ verify 0.5.45
 echo 'Rolling back after failed launch'
 if FAIL_OPEN=1 update 2>"$work/error"; then exit 1; fi
 grep 'previous app was restored' "$work/error"
+[[ -d "$bundle" && ! -L "$bundle" && ! -e "$app/SmartReminder.app" && ! -e "$app/host/smartreminder.js" ]]
 verify 0.5.45
 echo 'Installing through Pages after a corrupt chunk'
 site_result=$("$work/site-query" "$work/site" "$future_root")
@@ -206,8 +212,12 @@ grep 'Refusing stale update' "$work/error"
 verify 0.6.18
 echo 'Rejecting downgrade via legacy arguments'
 export REPO=popomars/agentreminder SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa FIXTURE=$root ASSET=$original VERSION=0.5.45
+# The original installer checks the old app path before comparing versions.
+# The new alias must stop it there, without changing any installed file.
+shasum -a 256 "$app/host/"{smartreminder,agentreminder}.js "$app/SmartReminder.app/Contents/MacOS/SmartReminder" > "$work/installed.sha"
 if bash "$root/install.sh" --ref "$SHA" "${flags[@]}" 2>"$work/error"; then exit 1; fi
-grep 'Refusing stale update' "$work/error"
+grep -F "Another app link already exists at $(cd "$app" && pwd -P)/AgentReminder.app." "$work/error"
+shasum -a 256 -c "$work/installed.sha" >/dev/null
 verify 0.6.18
 echo 'Checking original 0.6.1 and 0.6.2 menus and installing over 0.6.2'
 export REPO=Teneva-ai/smartreminder SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FIXTURE=$future_root ASSET=$future VERSION=0.6.18

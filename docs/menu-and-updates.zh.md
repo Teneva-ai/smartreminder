@@ -10,7 +10,7 @@
 
 关闭窗口后，菜单栏图标仍可用。数字表示未读通知组数，待审批和可用更新有单独提示。将指针停在图标上可查看在线设备数。在「设备」中展开设备行即可重命名、配置 Wi-Fi 或更新固件。「设备 → 添加设备…」会打开设置向导，遇到待配对设备时显示「继续配对…」。
 
-菜单栏空间不足时，可从访达重新打开 `~/Applications/AgentReminder.app`，从 macOS 菜单栏选择 **设备 → Wi-Fi 设置…**，也可以在工具栏中打开 **设备**。
+菜单栏空间不足时，可从访达重新打开 `~/Applications/SmartReminder.app`，从 macOS 菜单栏选择 **设备 → Wi-Fi 设置…**，也可以在工具栏中打开 **设备**。
 
 在开发版中，点菜单栏图标或右键点程序坞图标，可直接打开或隐藏收件箱、搜索、刷新、查看待审批项和通知组。配对码、重试连接、Hooks 审核、Hub 加入申请和可用更新会在需要时出现。点 **设置…** 可打开完整设置页，也可在 **SmartReminder** 中快速调整。已发布版仍直接列出设备和更新检查，**Agent** 在旧版中叫「本地 Agent 接入」。
 
@@ -109,7 +109,7 @@ Codex 桌面端移到其他文件夹后，铃铛会从正在运行的应用和 m
 
 | Agent | 安装后要做什么 |
 | --- | --- |
-| Codex Hooks | 安装或更新后，若铃铛提示待审核，选 **Agent → Codex Hooks → 去授权**。也可在「查看状态与操作步骤」窗口点「去授权」。在 Codex 中文设置里搜索「钩子」，点「钩子 → 用户配置」，展开各事件下的「钩子 1」等条目。英文界面搜索 Hooks，点 Hooks → User config。启用本机接入、连接桌面双端审批都不会授予 Hooks 信任。到 Codex **设置 → 钩子（Hooks）** 或 CLI `/hooks`，核对命令中含 `agentreminder.js` 的任务完成通知（`Stop`）和审批请求（`PermissionRequest`），只信任你认可的命令。回到结果窗口点 **重新检查**。状态未变或读取失败也会显示结果，检查不会阻塞铃铛或自动授权。 |
+| Codex Hooks | 安装或更新后，若铃铛提示待审核，选 **Agent → Codex Hooks → 去授权**。也可在「查看状态与操作步骤」窗口点「去授权」。在 Codex 中文设置里搜索「钩子」，点「钩子 → 用户配置」，展开各事件下的「钩子 1」等条目。英文界面搜索 Hooks，点 Hooks → User config。启用本机接入、连接桌面双端审批都不会授予 Hooks 信任。到 Codex **设置 → 钩子（Hooks）** 或 CLI `/hooks`，核对命令中含 `smartreminder.js` 或旧版 `agentreminder.js` 的任务完成通知（`Stop`）和审批请求（`PermissionRequest`），只信任你认可的命令。回到结果窗口点 **重新检查**。状态未变或读取失败也会显示结果，检查不会阻塞铃铛或自动授权。 |
 | Codex 桌面端 | 从菜单栏图标选择 **Agent → Codex 双端审批（桌面端）→ 启用**，再选择「现在重启」或「稍后重开」。 |
 | Claude Code CLI | 开启新的 `claude` 会话。支持 `AskUserQuestion`，2.1.76 及更新版本还支持 `Elicitation`。 |
 | dsh | 在 profile 中安装 Claude Code hooks 桥接，合并 Cordis 示例，并将 `configPath` 指向 `~/.agentreminder/dsh-hooks.json` 的绝对路径。 [Cordis 配置示例](../integrations/dsh/cordis.patch.yml) |
@@ -119,7 +119,7 @@ Codex 桌面端移到其他文件夹后，铃铛会从正在运行的应用和 m
 
 ### 验证真实审批
 
-1. 从菜单栏图标选择「收件箱 → 发送测试通知」。也可以运行 `node ~/.agentreminder/app/host/agentreminder.js test`，在铃铛和已连接的设备中查看模拟审批。
+1. 从菜单栏图标选择「收件箱 → 发送测试通知」。也可以运行 `smartreminder test`，在铃铛和已连接的设备中查看模拟审批。
 2. 在项目目录打开新会话。Codex CLI 可用 `codex --sandbox read-only --ask-for-approval on-request` 测试，先在 `/hooks` 完成信任。Claude Code CLI 可用 `claude --permission-mode default`。请 Agent 执行一个需要批准的无害操作，例如创建临时测试文件。当前权限已允许的操作会直接执行。
 3. 收到真实审批卡后，在铃铛或设备上选择「同意」或「拒绝」。选「回原 Agent 处理」或等待超时后，可回原终端处理提示。手动审核时，CLI 先等待审批 hook 返回，再显示原生确认。同一时间也能在原窗口审批的功能由 Codex 桌面双端审批提供。
 4. 任务结束后，在「收件箱」菜单的「通知」查看完成卡。若 Codex 启动失败或没有 `/hooks`，先用 `codex --version` 检查 CLI，再安装支持 hooks 的版本。
@@ -151,10 +151,10 @@ Mac 更新中断后，重新点「SmartReminder → 检查更新」，确认安�
 
 ### 迁移、手动安装与卸载
 
-- **从 AgentReminder 迁移。** 0.5.44 和 0.5.45 可用「检查更新」直接升级。0.5.43 及更早版本需先安装原仓库的过渡版，再次检查更新。请保留 `AgentReminder.app`、Hooks 和 `~/.agentreminder`。迁移无需刷机。
+- **从 AgentReminder 迁移。** 0.5.44 和 0.5.45 可用「检查更新」直接升级。0.5.43 及更早版本需先安装原仓库的过渡版，再次检查更新。安装器会迁移到 `SmartReminder.app`，保留原路径的兼容链接、已授权且仍有效的 Hooks 和 `~/.agentreminder`。迁移无需刷机。
 - **手动更新。** 重新运行安装脚本。升级会保留配对、联机配置、手动保存的休眠选项和未变更的 Codex Hooks 信任记录。定义变化后，到「设置 → 钩子」或 `/hooks` 重新审核。其他编程助手的 Hooks 更新后请重开客户端。加 `--skip-hooks --no-pair` 只更新应用和主机组件，加 `--no-autostart` 可跳过注册登录启动。
 - **离线更新设备。** 本机已有固件时，可从检查结果或设备菜单打开刷写确认。只用 USB 连接目标设备。
-- **卸载。** 先结束正在进行的工作，再运行 `bash ~/.agentreminder/app/uninstall.sh --lang zh`。这会移除应用、主机程序和安装器管理的 Hooks，保留配对、日志和其他 Hooks。
+- **卸载。** 先结束正在进行的工作，再运行 `smartreminder uninstall --lang zh`。这会移除应用、主机程序和安装器管理的 Hooks，保留配对、日志和其他 Hooks。
 
 本机开发构建默认使用临时签名，更新后 macOS 可能要求重新授权定位。如有开发者签名证书，可在安装时指定环境变量 `AGENTREMINDER_SIGN_IDENTITY` 为证书完整的 40 位 SHA-1 指纹。安装器会核对并沿用选定的签名身份，签名失败会停止更新。首次切换签名后需重新确认系统授权。
 
@@ -162,7 +162,7 @@ Mac 更新中断后，重新点「SmartReminder → 检查更新」，确认安�
 
 单机模式可直接使用。跨电脑同步需要 Teneva 账户。
 
-Mac 安装包的 `smart-mesh` 已内置 tsnet，无需 Go、Tailscale 应用、命令行工具或 Tailscale 账号。打开 **Teneva Hub** 可查看故障提示。显示 1 个节点表示仅本机在线。联机失败时请检查登录状态，以及能否通过 HTTPS 和 WebSocket 访问 `hub.teneva.ai`。组件缺失或损坏时，请用完整安装包重新安装 SmartReminder。
+Mac 安装包的 `smartreminder-mesh` 已内置 tsnet，无需 Go、Tailscale 应用、命令行工具或 Tailscale 账号。打开 **Teneva Hub** 可查看故障提示。显示 1 个节点表示仅本机在线。联机失败时请检查登录状态，以及能否通过 HTTPS 和 WebSocket 访问 `hub.teneva.ai`。组件缺失或损坏时，请用完整安装包重新安装 SmartReminder。
 
 1. 在第一台 Mac 选择 **设备 → Teneva Hub → 注册账户 → 打开验证页**。在 `hub.teneva.ai` 输入邮箱，完成 Cloudflare Turnstile 人机验证，点「发送验证码」。回到该 Mac 上的 SmartReminder，在 10 分钟内输入最新邮件中的六位数字，点「注册」。可从「设备 → Teneva Hub → 输入邮箱验证码」找回输入窗口。请保存生成的账户密钥，邮箱验证无法替代密钥。
 2. 在其他 Mac 选择 **设备 → Teneva Hub → 用账户密钥登录**，粘贴同一把密钥，也可以按下文从 USB 设备登录。每个账户最多连接 8 台 Mac。
@@ -190,8 +190,11 @@ Mac 安装包的 `smart-mesh` 已内置 tsnet，无需 Go、Tailscale 应用、�
 
 Linux 运行同一安装脚本，通过 USB 使用。macOS 无图形会话或纯转发的场合可加 `--no-menu-bar`。远端只装 hooks 并转发至本机时，加 `--no-menu-bar --no-pair`。 [SSH 接入说明](protocol.md#ssh-远程-agent)
 
-- `node ~/.agentreminder/app/host/agentreminder.js pair` 通过 USB 手动配对。
-- `node ~/.agentreminder/app/host/agentreminder.js status` 检查连接。可在 `~/.agentreminder/config.json` 中调整 `approvalTimeoutSec`，再重跑对应 agent 的安装并重开 agent。
+默认安装提供 `~/.local/bin/smartreminder`。目录已在 `PATH` 中时，可直接运行 `smartreminder`。其他安装请使用安装器提示的命令。
+
+- `smartreminder open` 打开 Mac 应用。`start` 复用或启动后台服务，`restart` 在待办和固件升级完成后保留通知并重启服务。若要停止服务，先退出 Mac 应用再运行 `smartreminder stop`。新事件可能自动启动服务。
+- `smartreminder pair` 通过 USB 手动配对。
+- `smartreminder status` 检查连接。可在 `~/.agentreminder/config.json` 中调整 `approvalTimeoutSec`，再重跑对应 agent 的安装并重开 agent。
 - 从仓库运行 `bash flash.sh` 刷微雪或 `bash flash.sh --board folotoy-passport` 刷 Passport。加 `--check` 只校验镜像，加 `--port DEVICE` 指定串口。
 
 ## 开发

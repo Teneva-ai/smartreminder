@@ -169,7 +169,7 @@ In both orientations the idle screen shows Bluetooth, USB and Wi-Fi in one row. 
 
 1. 用 [FoloToy 官方桌面工具](https://ai-passport.folotoy.cn/tools/desktop-app/) 备份通行证当前的完整 Flash。备份可能包含设备身份及私有配置，请保存在本机。
 2. 从仓库根目录运行 `bash install.sh --flash --board folotoy-passport` 安装主机服务并刷机。已安装主机服务时，也可用 `bash flash.sh --board folotoy-passport` 只刷设备。脚本先校验镜像，再读取现有分区表。通过校验后，仅写入位于 `0x10000`、至少 3 MiB 的唯一工厂应用分区。
-3. 首次安装后，在配对卡出现时按中键确认。把 Passport 添加到已配对其他设备的主机时，接入通行证并执行 `node ~/.agentreminder/app/host/agentreminder.js pair`。
+3. 首次安装后，在配对卡出现时按中键确认。把 Passport 添加到已配对其他设备的主机时，接入通行证并执行 `~/.local/bin/smartreminder pair`。
 
 需要用 [官方本地玩法安装工具](https://ai-passport.folotoy.cn/tools/web-flasher/) 安装完整玩法时，选择 `AgentReminder-AI-Passport-full.bin`。它从 `0x0` 写入，范围止于 `0x310000` 前，并会写入新的分区表。首次启动会初始化 NVS。完整安装前，请根据当前玩法的实际分区表核对身份、配置和素材的存放位置。实测设备的素材区从 `0x310000` 开始，`cardid` 位于 `0x356000`。
 

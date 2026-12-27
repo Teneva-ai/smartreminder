@@ -105,6 +105,20 @@ Open SmartReminder in Finder, the Dock or **File → Open Inbox** (⌘O). The in
 
 Choose **Set up later** during installation. You can pair a board whenever you want.
 
+## App and command line
+
+Open `~/Applications/SmartReminder.app` or run `smartreminder open` on macOS. Installation adds `~/.local/bin/smartreminder` without changing your shell profile. Use that full path if the command is missing from `PATH`. Private installations use `$AGENTREMINDER_HOME/bin/smartreminder` and keep the default command unchanged. If a name is already taken, use the fallback shown by the installer.
+
+| Command | Action |
+|---|---|
+| `smartreminder start` | Start the background service or reuse the running instance. |
+| `smartreminder status` · `smartreminder inbox` | Check connections or read notifications and pending requests. |
+| `smartreminder restart` | Restart the local service and keep inbox notifications. Finish pending requests and firmware updates first. |
+| `smartreminder stop` | Stop the local service. Quit the Mac app first to keep it stopped. New hooks can start it again. |
+| `smartreminder help` · `smartreminder uninstall` | Read the offline guide or remove the installation while retaining settings, pairings and logs. |
+
+The background process is `smartreminderd`. Upgrades retain `~/.agentreminder` and compatible hook commands. Older packages that lack this CLI still use `node ~/.agentreminder/app/host/agentreminder.js status` and `~/Applications/AgentReminder.app`.
+
 ## Linux
 
 From the repository root, install as the user who runs your agents. Targets include Ubuntu 22.04 and 24.04, Debian 12, Rocky Linux 9 and compatible distributions on x86-64 and ARM64. Use Bash, Node.js 18 or newer and standard command-line utilities. Prefer a maintained Node.js LTS release.
@@ -112,17 +126,16 @@ From the repository root, install as the user who runs your agents. Targets incl
 ```bash
 bash install.sh --check-env --systemd
 bash install.sh --systemd --no-pair
-host="$HOME/.agentreminder/app/host/agentreminder.js"
-node "$host" status
-node "$host" inbox
+~/.local/bin/smartreminder status
+~/.local/bin/smartreminder inbox
 ```
 
 - Setup configures hooks for detected agents. Select one with `--agent codex` or `--agent claude`, or defer with `--skip-hooks`. Reopen the session and review and trust the hooks in Codex using `/hooks`. Finish a task and check `inbox`. When no device is available, approve in the original terminal.
-- `--systemd` uses the default directory and your systemd user session. It starts the service now and at login. Check `systemctl --user status smartreminder`. For boot startup and continued operation after logout, ask the administrator to enable lingering for your user. To upgrade, rerun setup and use `systemctl --user restart smartreminder` after pending work finishes. Restarting clears in-memory notifications.
-- **Without a systemd user session**, omit `--systemd` from both commands and run `node "$host" daemon` in the foreground or under another supervisor. Use `start` and `stop` for a detached process. Finish pending work and stop that process before switching to systemd.
-- For either board, check for `stty` and read/write access to `/dev/ttyACM*` (often the `dialout` group). Connect one board with firmware installed. Run `node "$host" pair`, compare the name and pairing code, confirm on the board, then run `node "$host" test`. A saved Wi-Fi network can work if the host resolves the board’s .local name or can reach its remembered address. The menu bar, Bluetooth, automatic Wi-Fi password lookup and embedded Hub sign-in require a Mac.
+- `--systemd` uses the default directory and your systemd user session. It starts the service now and at login. Check `systemctl --user status smartreminder`. For boot startup and continued operation after logout, ask the administrator to enable lingering for your user. To upgrade, rerun setup and use `smartreminder restart` after pending work finishes. A direct systemd restart can clear in-memory notifications.
+- **Without a systemd user session**, omit `--systemd` from both commands and run `smartreminder daemon` in the foreground or under another supervisor. Use `start` and `stop` for a detached process. Finish pending work and stop that process before switching to systemd.
+- For either board, check for `stty` and read/write access to `/dev/ttyACM*` (often the `dialout` group). Connect one board with firmware installed. Run `smartreminder pair`, compare the name and pairing code, confirm on the board, then run `smartreminder test`. A saved Wi-Fi network can work if the host resolves the board’s .local name or can reach its remembered address. The menu bar, Bluetooth, automatic Wi-Fi password lookup and embedded Hub sign-in require a Mac.
 - The default service listens on `127.0.0.1:47321`. Other local users may have access to notifications. Use a trusted host and keep this port private. If the board stays with your Mac, [SSH forwarding](docs/protocol.md) is still available. Leave the forwarded port free of local services.
-- Check `node "$host" log` for diagnostics. Run `bash ~/.agentreminder/app/uninstall.sh` to uninstall while keeping settings, pairings and logs.
+- Check `smartreminder log` for diagnostics. Run `smartreminder uninstall` to uninstall while keeping settings, pairings and logs.
 
 ## Supported agent integrations
 

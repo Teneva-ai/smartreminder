@@ -471,7 +471,7 @@ extension MenuBar {
         let views = manual.window!.contentView!.subviews
         let topics = views.compactMap { $0 as? NSPopUpButton }.first!
         let page = views.compactMap { $0 as? NSScrollView }.first!.documentView as! NSTextView
-        precondition(topics.numberOfItems == 10 && page.string.contains("AgentReminder.app") && !page.isEditable)
+        precondition(topics.numberOfItems == 10 && page.string.contains("SmartReminder.app") && !page.isEditable)
         precondition(page.string.contains(label("将所有通知组标为已读", "Mark All Groups as Read")))
         precondition(page.string.contains(label("收件箱 → 发送测试通知", "Inbox → Send test notification")))
         manual.filter(label("滚动速度", "Scroll speed"))
@@ -599,7 +599,7 @@ extension MenuBar {
         let unchanged = awaitHookResult()
         precondition(reads == 1 && hooksNeedReview)
         precondition(unchanged.messageText.contains(label("请在 Codex 中审核", "Review in Codex")))
-        for term in ["Stop", "PermissionRequest", "agentreminder.js", "/hooks", label("不会自动授权", "never grants trust")] {
+        for term in ["Stop", "PermissionRequest", "smartreminder.js", "agentreminder.js", "/hooks", label("不会自动授权", "never grants trust")] {
             precondition(unchanged.informativeText.contains(term))
         }
         precondition((unchanged.accessoryView as? NSButton)?.action == #selector(goToHookSettings))
@@ -974,8 +974,8 @@ extension MenuBar {
         network["tailnetError"] = true
         try render([wave, passport])
         precondition(active.title.contains(label("状态异常", "Unavailable")))
-        for (issue, hint) in [("mesh-missing", "smart-mesh"), ("mesh-start", "smart-mesh"),
-                              ("mesh-invalid", "smart-mesh"), ("mesh-timeout", "WebSocket"),
+        for (issue, hint) in [("mesh-missing", "smartreminder-mesh"), ("mesh-start", "smartreminder-mesh"),
+                              ("mesh-invalid", "smartreminder-mesh"), ("mesh-timeout", "WebSocket"),
                               ("session-socket", label("临时目录", "temporary folders")),
                               ("mesh-join", "WebSocket"), ("hub-session", "hub.teneva.ai"),
                               ("hub-unavailable", "hub.teneva.ai"), ("hub-limit", "hub.teneva.ai"),

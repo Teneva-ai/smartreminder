@@ -9,7 +9,7 @@ Open **Bell → Help** for offline instructions. Search by topic or message, the
 | Symptom | First step |
 | --- | --- |
 | No board or account | Choose Set up later and try Settings → Send test notification. Local use needs no sign-in. |
-| Bell missing after installation | Open `~/Applications/AgentReminder.app` in Finder. In the development build, use the desktop menus or right-click the Dock icon. Finish active device operations before quitting an older bell and retrying. |
+| Bell missing after installation | Open `~/Applications/SmartReminder.app` in Finder. In the development build, use the desktop menus or right-click the Dock icon. Finish active device operations before quitting an older bell and retrying. |
 | A message is missing from the desktop inbox | Select **All** and clear the search. Check **Settings → Keep notifications**. The Mac keeps 3 days by default. A longer period cannot restore expired or cleared messages. If a storage warning appears, check free space and whether only your user can read and write `~/.agentreminder/desktop-inbox/`. |
 | No reply box or no confirmation | Test and forwarded notifications are read-only. A pending question may accept only a choice. Update the local service and reopen ChatGPT after updating its bridge. For a busy or missing original chat, check that conversation in Codex. If delivery is uncertain, check it before sending again. |
 | New board only lights up, or a known board shows First firmware installation | Connect one board directly using a data cable. Wait about nine seconds. Reconnect known boards first. A first flash overwrites the existing program. Back it up and verify the model. |
@@ -72,6 +72,6 @@ From a checkout or an extracted release, run `bash install.sh --check-env`. Add 
 The default installation uses the path below. The CLI follows the menu language unless you specify `--lang en` or `--lang zh`. Use 02 for pairing, 03 for connectivity, 06 for voice and 08 for updates. Adjust the path for a custom install.
 
 ```bash
-node ~/.agentreminder/app/host/agentreminder.js help --lang en
-node ~/.agentreminder/app/host/agentreminder.js help 06 --lang en
+~/.local/bin/smartreminder help --lang en
+~/.local/bin/smartreminder help 06 --lang en
 ```

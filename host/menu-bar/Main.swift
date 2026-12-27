@@ -32,7 +32,7 @@ private struct Installation: Decodable {
 
     var loginItemMarker: URL { stateDirectory.appendingPathComponent("login-item-registered") }
     var configFile: URL { stateDirectory.appendingPathComponent("config.json") }
-    var host: URL { stateDirectory.appendingPathComponent("app/host/agentreminder.js") }
+    var host: URL { stateDirectory.appendingPathComponent("app/host/smartreminder.js") }
     var flashScript: URL { stateDirectory.appendingPathComponent("app/flash.sh") }
     var legacyApp: URL { stateDirectory.appendingPathComponent("app/AgentReminder.app") }
     var codexSetup: URL { stateDirectory.appendingPathComponent("app/host/configure-codex-dock.js") }
@@ -972,7 +972,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         let current = NSRunningApplication.current
         let bundle = Bundle.main.bundleURL.resolvingSymlinksInPath()
         let legacy = installation.legacyApp.resolvingSymlinksInPath()
-        let paths = [bundle, legacy]
+        // A separate profile may use the same bundle identifier. Do not
+        // terminate it or follow an unrelated alias when replacing the app.
+        let ownsLegacy = legacy != bundle &&
+            (try? installation.legacyApp.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false &&
+            Bundle(url: legacy)?.bundleIdentifier == bundleID &&
+            (try? Data(contentsOf: legacy.appendingPathComponent("Contents/Resources/Installation.json")))
+                .flatMap { try? JSONDecoder().decode(Installation.self, from: $0) }?
+                .stateDirectory.resolvingSymlinksInPath() == installation.stateDirectory.resolvingSymlinksInPath()
+        let paths = ownsLegacy ? [bundle, legacy] : [bundle]
         let previous = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter {
             $0.processIdentifier != current.processIdentifier &&
                 $0.bundleURL.map { paths.contains($0.resolvingSymlinksInPath()) } == true &&
@@ -985,7 +993,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
                     application.isTerminated || (kill(application.processIdentifier, 0) == -1 && errno == ESRCH)
                 }
                 if stopped {
-                    if legacy != bundle, Bundle(url: legacy)?.bundleIdentifier == bundleID {
+                    if ownsLegacy {
                         try? FileManager.default.removeItem(at: installation.legacyApp)
                     }
                     showMenu()
@@ -1158,7 +1166,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             return
         }
         process.executableURL = executable
-        var arguments = [installation.host.path, setupUsb ? "setup-usb" : "menu-start"]
+        var arguments = [installation.host.path, "start", "--menu"]
+        if setupUsb { arguments.append("--setup-usb") }
         if serviceNeedsStartup && ProcessInfo.processInfo.arguments.contains("--replace-existing") {
             arguments.append("--replace-existing")
         }
@@ -3572,8 +3581,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private func networkProblem(_ issue: String?) -> String {
         switch issue {
         case "mesh-missing", "mesh-start", "mesh-invalid":
-            return label("内置 smart-mesh 缺失或启动异常，请重新安装 SmartReminder",
-                         "Missing or faulty smart-mesh. Reinstall SmartReminder.")
+            return label("内置 smartreminder-mesh 缺失或启动异常，请重新安装 SmartReminder",
+                         "Missing or faulty smartreminder-mesh. Reinstall SmartReminder.")
         case "session-socket":
             return label("无法建立本机会话，请检查数据目录和临时目录的权限，再重启 SmartReminder",
                          "Check permissions on the data and temporary folders, then restart SmartReminder.")
@@ -3949,8 +3958,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             // Launch Services cannot tell us which section the app displayed.
             try await open(URL(string: "codex://settings/hooks-settings")!, app)
             banner.show(.hookSettings, title: label("在 Codex 中审核 Hooks", "Review hooks in Codex"),
-                        detail: hookSettingsPath + label("核对 agentreminder.js 命令后，回到 SmartReminder 点「重新检查」。",
-                                                        " Review the agentreminder.js commands, then return to SmartReminder and choose Recheck."))
+                        detail: hookSettingsPath + label("核对 smartreminder.js 或旧版 agentreminder.js 命令后，回到 SmartReminder 点「重新检查」。",
+                                                        " Review the smartreminder.js or legacy agentreminder.js commands, then return to SmartReminder and choose Recheck."))
         } catch {
             showAlert(label("无法打开 Codex 设置", "Could not open Codex settings"), hookReviewDetail)
         }
@@ -3966,8 +3975,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     }
 
     private var hookReviewDetail: String {
-        hookSettingsPath + label("也可在 CLI 输入 /hooks。展开待审核项，核对含 agentreminder.js 的命令，只信任你认可的命令。",
-                                 " Or enter /hooks in the CLI. Expand pending entries, review commands containing agentreminder.js and trust only commands you recognize.")
+        hookSettingsPath + label("也可在 CLI 输入 /hooks。展开待审核项，核对含 smartreminder.js 或旧版 agentreminder.js 的命令，只信任你认可的命令。",
+                                 " Or enter /hooks in the CLI. Expand pending entries, review commands containing smartreminder.js or the legacy agentreminder.js and trust only commands you recognize.")
     }
 
     private var hookNextSteps: String {

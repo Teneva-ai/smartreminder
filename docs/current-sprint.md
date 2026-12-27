@@ -1,5 +1,11 @@
 # Current Sprint
 
+## SmartReminder launch commands · Development
+
+The Mac app, login item, terminal and agent integrations now share one service entry point. The default install provides `SmartReminder.app` and `smartreminder`. Concurrent launches reuse one `smartreminderd` process. A guarded restart keeps inbox notifications. One native helper handles idle sleep prevention and Bluetooth across paired boards. Existing hook approvals, settings and pairing records remain in place.
+
+Mac 应用、登录项、终端和 Agent 接入共用一个服务入口。默认安装使用 `SmartReminder.app` 和 `smartreminder`。并发启动只创建一个 `smartreminderd` 后台进程。多台设备的蓝牙连接和防休眠共用一个辅助进程。重启前检查待办并保留收件箱通知，沿用仍有效的 Hook 授权、设置和配对。
+
 ## Mac desktop inbox · Development
 
 The menu bar icon and Dock share shortcuts for the inbox, search, refresh, approvals, notification groups, settings and help. Other commands follow the desktop categories. Pairing, reviews, recovery and update shortcuts appear as needed. The Dock uses the system Quit item.

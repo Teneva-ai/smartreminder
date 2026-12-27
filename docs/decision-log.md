@@ -1,5 +1,13 @@
 # Decision Log
 
+## 2026-12-27 · One app and one service entry point
+
+Install `SmartReminder.app` with the `SmartReminder` executable. Point the Mac login helper at that same executable. Keep the bundle and login item identifiers, pairing directory, device protocols and update catalog stable. On an upgrade, retain a relative link at the old app path. A failed launch restores the previous bundle and runtime.
+
+The terminal command `smartreminder` and the menu both call `host/smartreminder.js`. Hooks that already refer to the old path enter the same code in-process. Keep a valid previously approved Codex command unchanged. The service uses the process name `smartreminderd`. Concurrent starters coordinate in the state directory before launching a daemon or asking systemd to start the existing unit. Only a matching local service may restart, after checking active requests and firmware operations. New services save the inbox on shutdown for restart. Preserve the earlier handoff for old versions.
+
+Use one signed Mac helper for idle sleep prevention and all paired Bluetooth links. Give each connection a distinct channel, including after reconnect. The helper accepts the earlier single-device invocation while a previous daemon is running. No firmware, pairing or Bluetooth message format changes are needed. If activation fails after an installer hook change, restore the prior settings only where no one has edited the new contents.
+
 ## 2026-12-27 · Use desktop categories in the menu bar icon and Dock
 
 Keep common inbox actions, grouped notifications, approvals, settings and help directly accessible. Show time-sensitive reviews, pairing, retry and updates when relevant. Group other commands under the same names as the desktop app, reusing targets and availability. Preserve the scope of each bulk action at menu opening. Let the Dock supply its standard Quit item and keep the application's termination checks for both paths.

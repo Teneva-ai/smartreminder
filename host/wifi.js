@@ -2,7 +2,6 @@
 
 const { execFile } = require('node:child_process');
 const net = require('node:net');
-const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -44,15 +43,9 @@ function wireCredentials(value) {
 // Never include command output/errors in logs: security returns the password on stdout.
 function networkProbe() {
   const state = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
-  for (const app of [path.join(state, 'app', 'AgentReminder.app'), path.join(os.homedir(), 'Applications', 'AgentReminder.app')]) {
-    try {
-      if (fs.readFileSync(path.join(app, 'Contents', 'Info.plist'), 'utf8').includes('AgentReminderSupportsWifi')) {
-        const executable = path.join(app, 'Contents', 'MacOS', 'AgentReminder');
-        return fs.readFileSync(path.join(app, 'Contents', 'Info.plist'), 'utf8').includes('AgentReminderSupportsEnterpriseWifi')
-          ? { path: executable, enterprise: true } : executable;
-      }
-    } catch (_) { /* CLI-only installation */ }
-  }
+  const app = require('./launchers').installed(state);
+  if (!app?.info.AgentReminderSupportsWifi) return;
+  return app.info.AgentReminderSupportsEnterpriseWifi ? { path: app.executable, enterprise: true } : app.executable;
 }
 
 async function currentCredentials(execute = run, platform = process.platform, probe = networkProbe(), options = {}) {

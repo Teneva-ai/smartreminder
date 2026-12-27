@@ -1,10 +1,10 @@
 {
   "hooks": {
     "PermissionRequest": [
-      { "hooks": [ { "type": "command", "command": "node \"$PLUGIN_ROOT/host/agentreminder.js\" hook --agent codex --event permission", "timeout": 330, "statusMessage": "等待 SmartReminder 设备审批" } ] }
+      { "hooks": [ { "type": "command", "command": "node \"$PLUGIN_ROOT/host/smartreminder.js\" hook --agent codex --event permission", "timeout": 330, "statusMessage": "等待 SmartReminder 设备审批" } ] }
     ],
     "Stop": [
-      { "hooks": [ { "type": "command", "command": "node \"$PLUGIN_ROOT/host/agentreminder.js\" hook --agent codex --event stop", "timeout": 10 } ] }
+      { "hooks": [ { "type": "command", "command": "node \"$PLUGIN_ROOT/host/smartreminder.js\" hook --agent codex --event stop", "timeout": 10 } ] }
     ]
   }
 }

@@ -24,7 +24,7 @@ test('systemd uses absolute paths, escapes specifiers and rejects injected direc
 async function fixture(t, live = false) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sr linux-'));
   const state = path.join(home, '.agentreminder');
-  const host = path.join(state, 'app/host/agentreminder.js');
+  const host = path.join(state, 'app/host/smartreminder.js');
   const log = path.join(home, 'systemctl.log');
   const unit = path.join(home, '.config/systemd/user/smartreminder.service');
   fs.mkdirSync(state);
@@ -48,8 +48,8 @@ case "$*" in
   *"enable --now"*)
     if [ -f "$HOME/fail" ]; then exit 1; fi
     if [ -f "$HOME/mock-status" ]; then exit 0; fi
-    node "$HOME/.agentreminder/app/host/agentreminder.js" daemon </dev/null >/dev/null 2>&1 & ;;
-  *"disable --now"*) node "$HOME/.agentreminder/app/host/agentreminder.js" stop ;;
+    node "$HOME/.agentreminder/app/host/smartreminder.js" daemon </dev/null >/dev/null 2>&1 & ;;
+  *"disable --now"*) node "$HOME/.agentreminder/app/host/smartreminder.js" stop ;;
 esac`);
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   const env = { HOME: home, PATH: bin + ':/usr/bin:/bin', XDG_CONFIG_HOME: path.join(home, '.config') };
@@ -81,8 +81,8 @@ test('offline Linux install preserves language, config and unrelated hooks witho
   assert.match((await cli('help', '10', '--lang', 'en')).stdout, /On Linux/);
   assert.equal(JSON.parse(fs.readFileSync(settings)).hooks.Stop.length, 2);
   assert(!fs.existsSync(path.join(state, 'daemon.pid')));
-  assert(!fs.existsSync(path.join(state, 'app/host/smart-mesh')));
-  assert(!fs.existsSync(path.join(state, 'app/host/bluetooth/agentreminder-bluetooth')));
+  assert(!fs.existsSync(path.join(state, 'app/host/smartreminder-mesh')));
+  assert(!fs.existsSync(path.join(state, 'app/host/bluetooth/smartreminder-helper')));
   await uninstall();
   assert(!fs.existsSync(host));
   assert.deepEqual(JSON.parse(fs.readFileSync(settings)), other);
@@ -120,7 +120,7 @@ test('user service starts without agents and removes only its own unit', async t
   assert(!fs.existsSync(unit));
   await install('--systemd');
   assert.equal(fs.statSync(unit).mode & 0o777, 0o600);
-  assert.match(fs.readFileSync(unit, 'utf8'), /agentreminder\.js" daemon/);
+  assert.match(fs.readFileSync(unit, 'utf8'), /smartreminder\.js" daemon/);
   assert(JSON.parse((await cli('status')).stdout).pid > 1);
   await uninstall();
   assert(!fs.existsSync(unit));

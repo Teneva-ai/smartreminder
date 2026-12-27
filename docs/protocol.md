@@ -300,12 +300,12 @@ The device groups `done` notifications by `host`, `project`, and `sessionId`. Wh
 ssh -N -o ExitOnForwardFailure=yes -R 127.0.0.1:47331:127.0.0.1:47321 user@remote
 ```
 
-远程运行 `node ~/.agentreminder/app/host/agentreminder.js status`，检查是否看到
+远程运行 `~/.local/bin/smartreminder status`，检查是否看到
 本机 USB 设备。SSH 转发步骤仍待真实远程 agent 验证。
 
 ## Tailnet peer transport
 
-A confirmed enrollment starts the bundled smart-mesh helper over private Unix sockets. The helper exchanges a Teneva device credential for an ephemeral Headscale preauthorization key. It carries Noise control traffic over the authenticated WebSocket at `/v1/control` and publishes same-user IPv4 peers to the daemon. WireGuard connects nodes directly or via DERP on TCP service port 47323. The Hub does not receive application cards. Before a
+A confirmed enrollment starts the bundled smartreminder-mesh helper over private Unix sockets. The helper exchanges a Teneva device credential for an ephemeral Headscale preauthorization key. It carries Noise control traffic over the authenticated WebSocket at `/v1/control` and publishes same-user IPv4 peers to the daemon. WireGuard connects nodes directly or via DERP on TCP service port 47323. The Hub does not receive application cards. Before a
 card is sent, `POST /v1/peer` authenticates both ends using HMAC proofs bound
 to the two addresses. The receiving daemon gives the sender a single-use
 challenge for its signed `POST /v1/card` body. The key stays local.

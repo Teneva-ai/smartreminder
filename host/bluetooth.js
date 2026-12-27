@@ -1,18 +1,9 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const fs = require('node:fs');
-const path = require('node:path');
-const readline = require('node:readline');
-const { spawn } = require('node:child_process');
+const { available, MacHelper } = require('./mac-helper');
 
-const helper = path.join(__dirname, 'bluetooth', 'agentreminder-bluetooth');
 const nonceSize = 16, tagSize = 16, maxMessage = 16384;
-
-function available() {
-  if (process.platform !== 'darwin') return false;
-  try { fs.accessSync(helper, fs.constants.X_OK); return true; } catch (_) { return false; }
-}
 
 function frame(payload) {
   const header = Buffer.alloc(2);
@@ -89,23 +80,26 @@ function retryDelay(state, wasReady, receivedChallenge = false) {
   return state === 'helper-failed' ? 15000 : 1000;
 }
 
-function bluetoothDevice(id, key, hub, Link, log) {
+function bluetoothDevice(id, key, hub, Link, log, helper) {
   let active, retryAt = 0, state = 'scanning';
   const update = next => { if (state !== next) { state = next; log('bluetooth', id, state); } };
   const tick = () => {
     if (active || Date.now() < retryAt) return;
 
-    const child = spawn(helper, [id], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let link, started = false, authTimer, stopped = false;
-    const stop = () => {
+    let stream, link, started = false, authTimer, stopped = false;
+    const stop = reason => {
       if (stopped) return;
       stopped = true;
       clearTimeout(authTimer);
+      const wasReady = link?.ready;
+      if (reason) update(reason);
       link?.close();
-      child.kill();
+      stream?.close();
+      active = null;
+      retryAt = Date.now() + retryDelay(state, wasReady, !!link);
     };
     active = { stop };
-    const session = new Session(key, bytes => child.stdin.write(bytes), () => {
+    const session = new Session(key, bytes => stream.write(bytes), () => {
       link = new Link('ble', id, line => session.send(line), stop, hub);
       link.pairedDeviceId = id;
       link.verifiedKey = key;
@@ -114,37 +108,25 @@ function bluetoothDevice(id, key, hub, Link, log) {
       link.feed(line);
       if (link.ready) { clearTimeout(authTimer); update('connected'); }
     });
-    readline.createInterface({ input: child.stderr }).on('line', (line) => {
-      if (stopped || !/^[a-z-]{1,40}$/.test(line)) return;
-      if (line === 'ready' && !started) {
+    stream = helper.connect(id, ({ status, data, closed }) => {
+      if (stopped) return;
+      if (closed) return stop(status || 'disconnected');
+      if (status === 'ready' && !started) {
         started = true;
         update('authenticating');
-        authTimer = setTimeout(() => { update('authentication-timeout'); stop(); }, 5500);
+        authTimer = setTimeout(() => stop('authentication-timeout'), 5500);
         session.start();
-      } else update(line);
-    });
-    child.stdout.on('data', bytes => {
-      if (!started || stopped) return;
-      try { session.feed(bytes); } catch (_) { update('authentication-failed'); stop(); }
-    });
-    child.stdin.on('error', stop);
-    child.on('error', () => { update('helper-failed'); stop(); });
-    child.on('close', (code, signal) => {
-      if (!stopped) {
-        if (signal) update('helper-failed');
-        else if (!code || state === 'connected') update('disconnected');
-      }
-      stop();
-      active = null;
-      retryAt = Date.now() + retryDelay(state, link?.ready, !!link);
+      } else if (status && /^[a-z-]{1,40}$/.test(status)) update(status);
+      if (!started || typeof data !== 'string') return;
+      try { session.feed(Buffer.from(data, 'base64')); } catch { stop('authentication-failed'); }
     });
   };
   return { key, tick, stop: () => active?.stop(), status: () => state };
 }
 
-function startBluetooth(hub, Link, log) {
+function startBluetooth(hub, Link, log, helper = new MacHelper()) {
   const enabled = hub.cfg.bluetooth.enabled;
-  if (!enabled || !available()) {
+  if (!enabled || !helper.available()) {
     return { tick() {}, status: () => enabled ? 'unavailable' : 'disabled', states: () => [] };
   }
   const devices = new Map();
@@ -157,7 +139,7 @@ function startBluetooth(hub, Link, log) {
     }
     for (const { id, key } of pairings.values()) {
       if (!key || pairings.get(id).bluetooth === false || !/^[0-9a-f]{12}$/i.test(id)) continue;
-      if (!devices.has(id)) devices.set(id, bluetoothDevice(id, key, hub, Link, log));
+      if (!devices.has(id)) devices.set(id, bluetoothDevice(id, key, hub, Link, log, helper));
       devices.get(id).tick();
     }
   };

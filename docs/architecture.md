@@ -2,6 +2,12 @@
 
 > Purpose: explain the system shape and its constraints, not every implementation detail. ChatGPT should use it when comparing technical options. Codex should follow its boundaries and interfaces, then update it when an accepted change makes the diagram or contracts inaccurate.
 
+## App and service lifecycle
+
+The Mac executable `SmartReminder` handles application launch and login preparation. It runs `host/smartreminder.js start --menu` with the installed Node runtime. The terminal command, hooks and login path share one service per profile. A short-lived startup marker coordinates competing clients. Only the listener on the configured loopback port opens device transports. Linux can delegate the same service to `smartreminder.service`.
+
+The daemon is named `smartreminderd`. One on-demand `smartreminder-helper` handles idle sleep prevention and all Mac Bluetooth connections. Each board has its own channel, session and retry timer. The helper creates a Bluetooth manager only for a paired board and exits when its owner closes the pipe. If the helper cannot hold the assertion, macOS can still use `caffeinate`. The Codex desktop bridge (`smartreminder-codex`) and Hub transport (`smartreminder-mesh`) run only for their own connections. The installer keeps old paths usable through handoff. [Migration details](smartreminder-migration.md#application-and-command-names)
+
 ## Context
 
 [Describe where this system sits, who or what calls it, and the external systems it relies on.]

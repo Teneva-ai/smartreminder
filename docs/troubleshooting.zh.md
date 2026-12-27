@@ -9,7 +9,7 @@
 | 遇到的情况 | 先做什么 |
 | --- | --- |
 | 没有设备或暂时不想注册 | 选择「稍后设置」，在「设置 → 发送测试通知」验证铃铛。单机直接使用。 |
-| 安装后找不到铃铛 | 从访达打开 `~/Applications/AgentReminder.app`。开发版也可用桌面菜单或右键点程序坞图标。确认没有旧铃铛正在执行设备操作，再重试连接。 |
+| 安装后找不到铃铛 | 从访达打开 `~/Applications/SmartReminder.app`。开发版也可用桌面菜单或右键点程序坞图标。确认没有旧铃铛正在执行设备操作，再重试连接。 |
 | 桌面收件箱找不到某条通知 | 选「全部」并清空搜索词。在「设置 → 通知保留时间」核对保留期限，默认 3 天。延长保留期无法找回已过期或已清除的消息。如有存储警告，请检查剩余空间和 `~/.agentreminder/desktop-inbox/` 是否仅允许当前用户读写。 |
 | 没有回复框或无法确认送达 | 测试通知和转发的消息只读，有些问题只能选择给出的答案。请更新本机服务，更新桌面桥接后重开 ChatGPT。原会话忙或找不到时请到 Codex 核对。无法确认送达时，请先检查原会话再决定是否重发。 |
 | 新板只亮屏，或已有设备被提示首次安装 | 换 USB 数据线并直连一台，等待约 9 秒。旧设备先重插核对。首次写入会覆盖原程序，先备份并确认型号。 |
@@ -72,6 +72,6 @@
 下方使用默认安装路径。命令行跟随铃铛语言，也可用 `--lang en` 或 `--lang zh` 指定。输入 02 查看配对，03 查看连接，06 查看语音，08 查看升级。自定义安装时请替换路径。
 
 ```bash
-node ~/.agentreminder/app/host/agentreminder.js help --lang zh
-node ~/.agentreminder/app/host/agentreminder.js help 06 --lang zh
+~/.local/bin/smartreminder help --lang zh
+~/.local/bin/smartreminder help 06 --lang zh
 ```

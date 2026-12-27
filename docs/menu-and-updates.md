@@ -10,7 +10,7 @@ New installs start in English. Close the setup guide and choose **SmartReminder 
 
 The menu bar icon stays available with the window closed. It shows unread groups as a number and flags pending approvals and updates separately. Hover over the icon for the online count. In **Devices**, open a device row to rename it, configure Wi-Fi or update firmware. **Devices → Add device…** opens the guide and changes to **Continue pairing…** when pairing is pending.
 
-If the menu bar is crowded, reopen `~/Applications/AgentReminder.app` in Finder. Choose **Devices → Wi-Fi Settings…** in the macOS menu bar or open **Devices** from the toolbar.
+If the menu bar is crowded, reopen `~/Applications/SmartReminder.app` in Finder. Choose **Devices → Wi-Fi Settings…** in the macOS menu bar or open **Devices** from the toolbar.
 
 In the development build, click the menu bar icon or right-click the Dock icon. Open or hide the inbox, search, refresh, review approvals and open notification groups directly. Pairing codes, connection retries, hook reviews, Hub join requests and available updates appear as needed. Choose **Settings…** for the full settings page or **SmartReminder** for quick changes. The released version lists devices and update checks directly and calls **Agents** “Local agent integrations”.
 
@@ -109,7 +109,7 @@ For a relocated Codex Desktop app, the bell looks through running apps and apps 
 
 | Agent | After installation |
 | --- | --- |
-| Codex Hooks | If the bell flags pending review after installation or an update, choose **Agents → Codex Hooks → Review in Codex**. The same shortcut appears under **View status and next steps**. In Codex Settings, search for **Hooks**, open **Hooks → User config** and expand each event’s hook entries. In Simplified Chinese, search for **钩子** and open **钩子 → 用户配置**. The local switch and a connected desktop approval channel do not grant trust. In Codex **Settings → Hooks** or CLI `/hooks`, inspect pending `agentreminder.js` commands for task notifications (`Stop`) and approval requests (`PermissionRequest`). Trust only commands you recognize. Choose **Recheck** in the result window. The check reports unchanged results and errors without blocking the bell or granting trust. |
+| Codex Hooks | If the bell flags pending review after installation or an update, choose **Agents → Codex Hooks → Review in Codex**. The same shortcut appears under **View status and next steps**. In Codex Settings, search for **Hooks**, open **Hooks → User config** and expand each event’s hook entries. In Simplified Chinese, search for **钩子** and open **钩子 → 用户配置**. The local switch and a connected desktop approval channel do not grant trust. In Codex **Settings → Hooks** or CLI `/hooks`, inspect pending `smartreminder.js` or legacy `agentreminder.js` commands for task notifications (`Stop`) and approval requests (`PermissionRequest`). Trust only commands you recognize. Choose **Recheck** in the result window. The check reports unchanged results and errors without blocking the bell or granting trust. |
 | Codex Desktop | Choose **Agents → Codex Desktop approvals → Enable** from the bell, then choose **Restart Now** or **Reopen Later**. |
 | Claude Code CLI | Start a new `claude` session. SmartReminder supports `AskUserQuestion` and, on version 2.1.76 or later, `Elicitation`. |
 | dsh | Install the Claude Code hooks bridge in your profile, merge the Cordis example, and set `configPath` to the absolute path of `~/.agentreminder/dsh-hooks.json`. [Cordis configuration](../integrations/dsh/cordis.patch.yml) |
@@ -119,7 +119,7 @@ With automatic review, Codex decides first. Only a supported request that still 
 
 ### Test a real request
 
-1. Choose **Inbox → Send test notification** from the menu bar icon. To send a sample approval to the bell and any connected boards, run `node ~/.agentreminder/app/host/agentreminder.js test`.
+1. Choose **Inbox → Send test notification** from the menu bar icon. To send a sample approval to the bell and any connected boards, run `smartreminder test`.
 2. Start a new session in your project. To test with Codex CLI, run `codex --sandbox read-only --ask-for-approval on-request` and complete the trust review in `/hooks`. For Claude Code, run `claude --permission-mode default`. Ask the agent to perform a harmless operation that requires permission, such as creating a temporary test file. Operations already allowed by the active policy run directly.
 3. Approve or deny from the bell or a board. If you hand the request back to the agent or the wait expires, handle it in the original terminal. With manual review, the CLI waits for the approval hook before showing its own prompt. Simultaneous prompts are available through Codex Desktop approvals.
 4. After the task finishes, look for its completion in the bell's **Notifications**. If Codex cannot start or has no `/hooks` command, check `codex --version` and install a version that supports hooks.
@@ -151,10 +151,10 @@ The bell checks updates.teneva.ai first and tries smartreminder-updates.pages.de
 
 ### Migration, manual installation and removal
 
-- **Moving from AgentReminder.** Versions 0.5.44 and 0.5.45 can upgrade directly via **Check for updates**. Versions through 0.5.43 first need the original transition release, then another update check. Keep `AgentReminder.app`, the hooks and `~/.agentreminder` in place. No board flash is required.
+- **Moving from AgentReminder.** Versions 0.5.44 and 0.5.45 can upgrade directly via **Check for updates**. Versions through 0.5.43 first need the original transition release, then another update check. The installer moves the app to `SmartReminder.app` and keeps the old path as a compatibility link. Existing valid hooks and `~/.agentreminder` remain in place. No board flash is required.
 - **Updating manually.** Rerun the installer. Upgrades preserve pairings, network settings, saved sleep preferences and trust for unchanged Codex hooks. Review changed hook definitions in **Settings → Hooks** or `/hooks`. Reopen other agents after their hooks change. Add `--skip-hooks --no-pair` to update only the app and host components, or `--no-autostart` to skip login registration.
 - **Firmware offline.** When the image is already on the Mac, use the check results or device menu to open the flash confirmation. Leave only the target connected by USB.
-- **Uninstalling.** Finish active work, then run `bash ~/.agentreminder/app/uninstall.sh --lang en`. This removes the app, host software and installer-managed hooks. Pairings, logs and unrelated hooks stay in place.
+- **Uninstalling.** Finish active work, then run `smartreminder uninstall --lang en`. This removes the app, host software and installer-managed hooks. Pairings, logs and unrelated hooks stay in place.
 
 Local builds use ad hoc signing by default, so macOS may ask for Location access again after updates. To opt into stable signing, set `AGENTREMINDER_SIGN_IDENTITY` to the full 40-digit SHA-1 fingerprint of a code signing certificate when installing. The installer verifies and reuses that identity for subsequent updates and stops if signing fails. Changing identities may require fresh consent.
 
@@ -162,7 +162,7 @@ Local builds use ad hoc signing by default, so macOS may ask for Location access
 
 Local use requires no account. To sync Macs, register with Teneva.
 
-The Mac installer includes tsnet in `smart-mesh`. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open **Teneva Hub** for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to `hub.teneva.ai`. If the component is missing or damaged, reinstall SmartReminder from a complete package.
+The Mac installer includes tsnet in `smartreminder-mesh`. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open **Teneva Hub** for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to `hub.teneva.ai`. If the component is missing or damaged, reinstall SmartReminder from a complete package.
 
 1. On the first Mac, choose **Devices → Teneva Hub → Register → Open verification page**. Enter your email at `hub.teneva.ai`, complete Cloudflare Turnstile, then select **Send code**. In SmartReminder on that Mac, enter the latest six digits within ten minutes and click **Register**. Reopen the input from **Devices → Teneva Hub → Enter email code**. Save the generated account key. Email verification cannot replace the key.
 2. On each additional Mac, choose **Devices → Teneva Hub → Sign in with key** or use a paired USB board as described below. Each account supports up to eight Macs.
@@ -190,8 +190,11 @@ Remote approvals are off by default. On the originating Mac, choose **Account de
 
 On Linux, run the same installer and connect by USB. Use `--no-menu-bar` for a headless macOS installation. For a remote host that only forwards hooks, use `--no-menu-bar --no-pair`. [SSH setup](protocol.md#ssh-远程-agent)
 
-- Use `node ~/.agentreminder/app/host/agentreminder.js pair` to pair manually over USB.
-- Use `node ~/.agentreminder/app/host/agentreminder.js status` to check connections. To change the approval wait, set `approvalTimeoutSec` in `~/.agentreminder/config.json`, rerun the installer for your agent, and reopen it.
+The default command is `~/.local/bin/smartreminder`. Use `smartreminder` if its directory is in `PATH`. For other installations use the command printed during setup.
+
+- `smartreminder open` opens the Mac app. `start` reuses or launches the background service. After pending work and firmware updates finish, `restart` preserves inbox notifications. To stop, quit the Mac app and run `smartreminder stop`. A new event can start the service again.
+- Use `smartreminder pair` to pair manually over USB.
+- Use `smartreminder status` to check connections. To change the approval wait, set `approvalTimeoutSec` in `~/.agentreminder/config.json`, rerun the installer for your agent, and reopen it.
 - From a checkout, run `bash flash.sh` for Waveshare or `bash flash.sh --board folotoy-passport` for Passport. Use `--check` to verify the images or `--port DEVICE` to select a specific serial port.
 
 ## Development

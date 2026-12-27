@@ -4,10 +4,10 @@
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
-const { describeSession } = require('../agentreminder');
+const { describeSession } = require('../smartreminder');
 const sessionId = process.env.AGENTREMINDER_TEST_SESSION_ID || '';
 const conversation = describeSession({ session_id: sessionId }, 'codex').conversation;
-const host = path.resolve(__dirname, '../agentreminder.js');
+const host = path.resolve(__dirname, '../smartreminder.js');
 const env = { ...process.env };
 delete env.AGENTREMINDER_CODEX_DUAL_APPROVAL;
 function hook(agent, event, data) {

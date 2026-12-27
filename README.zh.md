@@ -110,6 +110,20 @@ Mac 菜单栏应用将多个 Agent 的通知及支持的权限请求汇总到一
 
 安装时选择「稍后设置」即可开始使用，之后随时添加硬件设备。
 
+## 应用和命令行
+
+在 Mac 上打开 `~/Applications/SmartReminder.app`，或运行 `smartreminder open`。默认安装会创建 `~/.local/bin/smartreminder`，保留现有终端配置。如果 `PATH` 中没有这个目录，请使用完整路径。独立安装使用 `$AGENTREMINDER_HOME/bin/smartreminder`，保留默认命令。遇到同名命令时，请使用安装器显示的备用路径。
+
+| 命令 | 用途 |
+|---|---|
+| `smartreminder start` | 启动后台服务，已运行时直接复用。 |
+| `smartreminder status` · `smartreminder inbox` | 查看连接状态或读取通知和待处理请求。 |
+| `smartreminder restart` | 保留收件箱通知并重启本机服务。请先处理待办并等待固件升级完成。 |
+| `smartreminder stop` | 停止本机服务。需要保持停止时请先退出 Mac 应用。新的 Hook 事件可能再次启动服务。 |
+| `smartreminder help` · `smartreminder uninstall` | 查看离线指南或卸载程序。卸载保留设置、配对和日志。 |
+
+后台进程名为 `smartreminderd`。升级时保留 `~/.agentreminder` 和仍可用的 Hook 命令。尚未提供新命令的旧安装包仍使用 `node ~/.agentreminder/app/host/agentreminder.js status` 和 `~/Applications/AgentReminder.app`。
+
 ## Linux
 
 在运行 Agent 的 Linux 主机上，用普通用户从本仓库根目录安装。目标系统包括 Ubuntu 22.04 和 24.04、Debian 12、Rocky Linux 9 及兼容发行版，支持 x86-64 和 ARM64。需要 Bash、Node.js 18 或更高版本和常用命令行工具。建议使用仍在维护的 Node.js LTS。
@@ -117,17 +131,16 @@ Mac 菜单栏应用将多个 Agent 的通知及支持的权限请求汇总到一
 ```bash
 bash install.sh --check-env --systemd
 bash install.sh --systemd --no-pair --lang zh
-host="$HOME/.agentreminder/app/host/agentreminder.js"
-node "$host" status
-node "$host" inbox
+~/.local/bin/smartreminder status
+~/.local/bin/smartreminder inbox
 ```
 
 - 安装器会为检测到的 Agent 配置 hooks。可用 `--agent codex` 或 `--agent claude` 指定，也可用 `--skip-hooks` 暂不配置。重新打开会话，在 Codex 的 `/hooks` 中审核并信任相关 hooks。完成一次任务后，用 `inbox` 查看通知。没有可用设备时在原终端审批。
-- `--systemd` 使用默认目录和当前用户的 systemd 会话，立即启动服务，并在登录时自启。用 `systemctl --user status smartreminder` 查看状态。若需开机启动、退出登录后继续运行，可请管理员为该用户启用 linger。升级时重新运行安装命令，处理完待办后执行 `systemctl --user restart smartreminder`。重启会清空内存中的通知。
-- **没有 systemd 用户会话**时，两条安装命令都去掉 `--systemd`，再执行 `node "$host" daemon` 在前台运行。可交给其他进程管理器。手动后台运行用 `start` 和 `stop`。从手动运行切换到 systemd 前，先结束待办并停止原进程。
-- 两款设备均可通过 USB 配对。检查 `stty` 及当前用户对 `/dev/ttyACM*` 的读写权限（常见权限组为 `dialout`）。接入一台已有固件的设备，运行 `node "$host" pair`，核对设备名和配对码后在设备上确认，再运行 `node "$host" test`。可使用设备已保存的 Wi-Fi，主机需能解析设备的 .local 名称或访问已记录的地址。菜单栏、蓝牙、自动读取 Wi-Fi 密码和内置 Hub 登录仍需 Mac。
+- `--systemd` 使用默认目录和当前用户的 systemd 会话，立即启动服务，并在登录时自启。用 `systemctl --user status smartreminder` 查看状态。若需开机启动、退出登录后继续运行，可请管理员为该用户启用 linger。升级时重新运行安装命令，处理完待办后执行 `smartreminder restart`。直接通过 systemd 重启可能清空内存中的通知。
+- **没有 systemd 用户会话**时，两条安装命令都去掉 `--systemd`，再执行 `smartreminder daemon` 在前台运行。可交给其他进程管理器。手动后台运行用 `start` 和 `stop`。从手动运行切换到 systemd 前，先结束待办并停止原进程。
+- 两款设备均可通过 USB 配对。检查 `stty` 及当前用户对 `/dev/ttyACM*` 的读写权限（常见权限组为 `dialout`）。接入一台已有固件的设备，运行 `smartreminder pair`，核对设备名和配对码后在设备上确认，再运行 `smartreminder test`。可使用设备已保存的 Wi-Fi，主机需能解析设备的 .local 名称或访问已记录的地址。菜单栏、蓝牙、自动读取 Wi-Fi 密码和内置 Hub 登录仍需 Mac。
 - 服务默认监听 `127.0.0.1:47321`，本机其他用户也可能访问通知。仅在可信主机上使用，不要公开该端口。设备留在 Mac 时可沿用 [SSH 转发](docs/protocol.md)，转发端口不要再启动 Linux 服务。
-- 用 `node "$host" log` 排查故障。用 `bash ~/.agentreminder/app/uninstall.sh` 卸载，保留配置、配对和日志。
+- 用 `smartreminder log` 排查故障。用 `smartreminder uninstall` 卸载，保留配置、配对和日志。
 
 ## 支持的 AI 编程助手
 

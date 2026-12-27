@@ -604,7 +604,7 @@ function networkIssue(line) {
 
 // Only a confirmed Teneva enrollment can activate the embedded node.
 // stdin carries the device credential and closes when the daemon exits.
-function watchAccount(home, hub, log, update, executable = path.join(__dirname, 'smart-mesh')) {
+function watchAccount(home, hub, log, update, executable = path.join(__dirname, 'smartreminder-mesh')) {
   const file = path.join(home, 'teneva', 'account.json');
   let active, retryAt = 0;
 

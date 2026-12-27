@@ -38,7 +38,7 @@ test('SmartReminder plugin names, hook prompts and CLI help agree', async t => {
   assert.match(read('hooks/hooks.json').description, /SmartReminder/);
   const permission = read('hooks/codex.json').hooks.PermissionRequest[0].hooks[0];
   assert.match(permission.statusMessage, /SmartReminder/);
-  assert.match(permission.command, /host\/agentreminder\.js/);
+  assert.match(permission.command, /host\/smartreminder\.js/);
 
   const { env } = fixture(t);
   const cli = await run(process.execPath, ['host/agentreminder.js'], { cwd: root, env });
@@ -359,8 +359,9 @@ test('uninstall leaves an SSH-forwarded daemon alone', async t => {
   const httpPort = await listen(remote);
   fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({ httpPort }));
   fs.writeFileSync(path.join(state, 'daemon.pid'), '4321');
+  await assert.rejects(run(process.execPath, ['host/smartreminder.js', 'restart'], { cwd: root, env }), /forwarded/);
   await run('bash', ['uninstall.sh'], { cwd: root, env });
-  assert.deepEqual(seen, ['GET']);
+  assert.deepEqual(seen, ['GET', 'GET']);
 });
 
 test('Claude setup enables the elicitation hook only on supported versions', async t => {
@@ -495,8 +496,9 @@ test('macOS installs and launches the menu bar app by default',
   delete env.AGENTREMINDER_HOME;
   const applications = path.join(home, 'Applications');
   fs.mkdirSync(applications);
-  const bundle = path.join(applications, 'AgentReminder.app');
-  fs.symlinkSync(path.join(state, 'app', 'AgentReminder.app'), bundle);
+  const bundle = path.join(applications, 'SmartReminder.app');
+  const legacy = path.join(applications, 'AgentReminder.app');
+  fs.symlinkSync(path.join(state, 'app', 'AgentReminder.app'), legacy);
   const open = path.join(home, 'open');
   const launched = path.join(home, 'launched');
   fs.writeFileSync(open, '#!/bin/sh\nprintf "%s\\n" "$@" > "$LAUNCH_LOG"\nexit "${OPEN_STATUS:-0}"\n', { mode: 0o700 });
@@ -510,10 +512,28 @@ test('macOS installs and launches the menu bar app by default',
 
   const app = path.join(state, 'app');
   assert(fs.lstatSync(bundle).isDirectory());
+  assert.equal(fs.readlinkSync(legacy), 'SmartReminder.app');
+  const entry = path.join(bundle, 'Contents/MacOS/SmartReminder');
+  assert.equal(fs.realpathSync(path.join(legacy, 'Contents/MacOS/AgentReminder')), fs.realpathSync(entry));
+  assert.equal(require('../launchers').inspect(bundle, state)?.executable, entry);
+  assert.equal(require('../launchers').inspect(bundle, home), undefined);
+  const cli = path.join(home, '.local/bin/smartreminder');
+  assert.equal(fs.realpathSync(cli), fs.realpathSync(path.join(app, 'host/smartreminder.js')));
   assert.deepEqual(fs.readFileSync(launched, 'utf8').trimEnd().split('\n'), ['-n', fs.realpathSync(bundle), '--args', '--replace-existing', '--register-login']);
   await run('codesign', ['--verify', '--strict', bundle]);
   assert(fs.existsSync(path.join(app, 'flash.sh')));
   assert(fs.existsSync(path.join(app, 'firmware/release/waveshare-amoled-2.16/firmware.bin')));
+  // Capture the exact Launch Services call without opening the test app
+  // in the current login session.
+  const capture = path.join(home, 'capture-open.js');
+  fs.writeFileSync(capture, `const tools = require('node:child_process');
+const original = tools.execFileSync;
+tools.execFileSync = function(file, args, ...rest) {
+  if (file === '/usr/bin/open') return console.log(JSON.stringify(args));
+  return original(file, args, ...rest);
+};`);
+  const opened = await run(process.execPath, ['-r', capture, cli, 'open'], { env });
+  assert.deepEqual(JSON.parse(opened.stdout), [bundle]);
   const originalBundle = fs.statSync(bundle).ino;
   const metadata = JSON.parse(fs.readFileSync(path.join(bundle, 'Contents/Resources/Installation.json')));
   assert.equal(metadata.language, 'en');
@@ -525,14 +545,21 @@ test('macOS installs and launches the menu bar app by default',
     cwd: root, env: { ...env, AGENTREMINDER_SIGN_IDENTITY: 'ambiguous name' },
   }), /certificate fingerprint/);
   assert.equal(fs.statSync(bundle).ino, originalBundle);
-  await assert.rejects(run('bash', ['install.sh', '--skip-hooks', '--no-pair', '--no-autostart', '--lang', 'en'], {
+  const settings = path.join(env.CODEX_HOME, 'hooks.json');
+  fs.mkdirSync(env.CODEX_HOME, { recursive: true });
+  const before = '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo keep"}]}]}}';
+  fs.writeFileSync(settings, before);
+  fs.writeFileSync(settings + '.bak', 'previous backup');
+  await assert.rejects(run('bash', ['install.sh', '--agent', 'codex', '--no-pair', '--no-autostart', '--lang', 'en'], {
     cwd: root, env: { ...env, OPEN_STATUS: '1' },
   }), /previous app was restored/);
+  assert.equal(fs.readFileSync(settings, 'utf8'), before);
+  assert.equal(fs.readFileSync(settings + '.bak', 'utf8'), 'previous backup');
   assert.equal(fs.statSync(bundle).ino, originalBundle);
   await run('codesign', ['--verify', '--strict', bundle]);
   assert.deepEqual(fs.readFileSync(launched, 'utf8').trimEnd().split('\n'), ['-n', fs.realpathSync(bundle), '--args', '--replace-existing']);
-  await run('bash', [path.join(app, 'uninstall.sh')], { env });
-  assert(!fs.existsSync(bundle));
+  await run(cli, ['uninstall'], { env });
+  for (const removed of [legacy, bundle, cli]) assert(!fs.lstatSync(removed, { throwIfNoEntry: false }));
 });
 
 async function packageFixture(t) {
@@ -756,7 +783,8 @@ test('downloaded macOS installer uses two anonymous downloads for one SHA and la
   fs.mkdirSync(codex);
   fs.mkdirSync(path.join(home, '.workbuddy'));
   await run('bash', [downloaded, '--ref', revision, '--init-tailnet'], { cwd: home, env });
-  const bundle = path.join(state, 'app', 'AgentReminder.app');
+  const bundle = path.join(state, 'app', 'SmartReminder.app');
+  assert(!fs.lstatSync(path.join(state, 'app', 'AgentReminder.app'), { throwIfNoEntry: false }));
   assert.deepEqual(fs.readFileSync(opened, 'utf8').trimEnd().split('\n'),
     ['-n', fs.realpathSync(bundle), '--args', '--replace-existing', '--setup-usb', '--init-tailnet']);
   const fetched = fs.readFileSync(requests, 'utf8').trimEnd().split('\n');
@@ -785,6 +813,8 @@ test('downloaded macOS installer uses two anonymous downloads for one SHA and la
   assert(path.isAbsolute(installation.python));
   assert.equal(installation.revision, revision);
   assert.equal(installation.signingIdentity, undefined);
+  await run(path.join(home, '.local/bin/smartreminder'), ['uninstall'], { env });
+  assert(!fs.existsSync(bundle));
 });
 
 test('Codex CLI and other hook agents can be configured and paused independently from the menu', { timeout: 15000 }, async t => {
@@ -991,11 +1021,11 @@ test('Mac preflight rejects missing and damaged embedded networking before touch
     const script = path.join(home, 'install.sh');
     fs.copyFileSync(path.join(root, 'install.sh'), script);
     fs.mkdirSync(path.join(home, 'host/tsnet'), { recursive: true });
-    fs.writeFileSync(path.join(home, 'host/agentreminder.js'), '');
+    fs.writeFileSync(path.join(home, 'host/smartreminder.js'), '');
     for (const [language, hint, data] of [
-      ['en', /embedded smart-mesh/, null],
-      ['zh', /内置联机组件 smart-mesh/, 'broken'],
-      ['en', /embedded smart-mesh/, require('node:zlib').gzipSync(Buffer.alloc(64))],
+      ['en', /embedded smartreminder-mesh/, null],
+      ['zh', /内置联机组件 smartreminder-mesh/, 'broken'],
+      ['en', /embedded smartreminder-mesh/, require('node:zlib').gzipSync(Buffer.alloc(64))],
     ]) {
       if (data) for (const arch of ['arm64', 'amd64']) fs.writeFileSync(path.join(home, 'host/tsnet/darwin-' + arch + '.gz'), data);
       await assert.rejects(run('/bin/bash', [script, '--no-menu-bar', '--check-env', '--lang', language], { env }),

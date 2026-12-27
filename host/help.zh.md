@@ -5,7 +5,7 @@
 1. 在 Mac 桌面安装。需要 macOS 13 或更高版本、Node.js 18 或更高版本和 Xcode 命令行工具。安装和更新时在本机编译应用。写入设备固件才需要带 venv 的 Python 3，首次写入可能通过 pip 下载 esptool 4.9.0。首次安装完成后，点菜单栏的 SmartReminder 图标。
 2. 只在这台电脑上使用无需注册。没有设备也能看通知和审批。向导可选「稍后设置」，再从「设备」菜单点「添加设备」继续。
 3. 先在「收件箱 → 发送测试通知」检查本机。测试成功后，从「Agent」启用需要的客户端，重新打开会话，完成一次真实任务。新安装默认英文。切换前先关闭设备向导。点菜单栏图标，在 SmartReminder → Language 选择简体中文，或在「SmartReminder → 语言」选择 English。命令行帮助跟随此设置，可用 --lang zh 或 --lang en 临时切换。
-4. 找不到菜单栏图标时，从访达打开 ~/Applications/AgentReminder.app。升级后仍沿用这个文件名。显示「本机服务尚未就绪」时点「收件箱 → 重试连接」。若提示端口冲突，先完成正在进行的设备操作，退出旧版后再打开应用。
+4. 找不到菜单栏图标时，从访达打开 ~/Applications/SmartReminder.app，也可运行 smartreminder open。升级后原路径仍可用。显示「本机服务尚未就绪」时点「收件箱 → 重试连接」。若提示端口冲突，先完成正在进行的设备操作，退出旧版后再打开应用。
 
 从访达、程序坞或「文件 → 打开收件箱」（⌘O）进入 SmartReminder。「窗口 → 隐藏收件箱」会保留草稿。关闭窗口会丢弃草稿，菜单栏应用继续运行。选择「SmartReminder → 设置…」（⌘,）可更改语言、通知保留时间和「常驻程序坞」。
 
@@ -69,7 +69,7 @@ Mac 默认在本机逐条保存通知和正文 3 天。可从窗口左下角或�
 安装或更新后，若 Codex Hooks 需要审核，会短暂显示横幅，「Agent」菜单保留提醒，仍可正常操作。本机接入已启用、桌面双端审批已连接时，Codex 仍可能要求单独审核 Hooks。
 
 1. 打开「Agent → Codex Hooks → 查看状态与操作步骤」。Stop 用于任务完成通知，PermissionRequest 用于审批请求。
-2. 点「去授权」打开 Codex 设置。也可从「Agent → Codex Hooks」直接点「去授权」。在 Codex 中文设置里搜索「钩子」，点「钩子 → 用户配置」，展开各事件下的「钩子 1」等条目。英文界面搜索 Hooks，点 Hooks → User config。没有桌面端时，在 Codex CLI 输入 /hooks。找到命令中含 agentreminder.js 的待审核项，核对后只信任你认可的命令。
+2. 点「去授权」打开 Codex 设置。也可从「Agent → Codex Hooks」直接点「去授权」。在 Codex 中文设置里搜索「钩子」，点「钩子 → 用户配置」，展开各事件下的「钩子 1」等条目。英文界面搜索 Hooks，点 Hooks → User config。没有桌面端时，在 Codex CLI 输入 /hooks。找到命令中含 smartreminder.js 或旧版 agentreminder.js 的待审核项，核对后只信任你认可的命令。
 3. 在窗口中点「重新检查」，也可以从菜单点「重新检查信任状态」。状态未变也会显示结果，检查不会自动授权。缺少配置时选「启用本机接入」。若已在 Codex 停用，请到 Codex 启用。读取失败时，确认 Codex 可用后重试。
 
 测试正常但真实任务没提醒时，查看「Agent」。桌面双端审批配置后要重开 ChatGPT。Claude Code 和 WorkBuddy 也要重新打开，WorkBuddy 命令审批仍在电脑确认。dsh 还需配置 hooks 桥接。
@@ -147,7 +147,7 @@ SmartReminder 优先访问 updates.teneva.ai，网络错误时尝试 smartremind
 
 钥匙串等待授权时，本地通知、审批和设备设置仍可使用。如果无法读取原账户，请在「设备 → Teneva Hub → 重新读取账户」中重试。原账户会保留。
 
-Mac 安装包的 smart-mesh 已内置 tsnet，无需 Go、Tailscale 应用、命令行工具或 Tailscale 账号。打开 Teneva Hub 可查看故障提示。显示 1 个节点表示仅本机在线。联机失败时请检查登录状态，以及能否通过 HTTPS 和 WebSocket 访问 hub.teneva.ai。组件缺失或损坏时，请用完整安装包重新安装 SmartReminder。
+Mac 安装包的 smartreminder-mesh 已内置 tsnet，无需 Go、Tailscale 应用、命令行工具或 Tailscale 账号。打开 Teneva Hub 可查看故障提示。显示 1 个节点表示仅本机在线。联机失败时请检查登录状态，以及能否通过 HTTPS 和 WebSocket 访问 hub.teneva.ai。组件缺失或损坏时，请用完整安装包重新安装 SmartReminder。
 
 在「账户设备」核对双方在线状态。跨电脑审批默认关闭，由任务所在电脑为目标 Mac 单独授权。另一台电脑的通知可以查看，暂时不能语音回复。电脑离线期间可能错过通知。
 
@@ -161,12 +161,16 @@ Mac 安装包的 smart-mesh 已内置 tsnet，无需 Go、Tailscale 应用、命
 
 ## 10 · 命令行与卸载
 
-Linux 需要 Bash 和 Node.js 18 或更高版本。用 `bash install.sh --no-pair --systemd` 安装用户服务。没有 systemd 用户会话时去掉 `--systemd`，再用 `node ~/.agentreminder/app/host/agentreminder.js daemon` 在前台运行。在另一终端把 `daemon` 换成 `status`、`inbox`、`pair` 或 `test`。设备可用 USB 或配对后的 Wi-Fi。菜单栏应用、蓝牙和自动读取 Wi-Fi 凭据需要 macOS。
+Linux 需要 Bash 和 Node.js 18 或更高版本。用 `bash install.sh --no-pair --systemd` 安装用户服务。没有 systemd 用户会话时去掉 `--systemd`，再用 `smartreminder daemon` 在前台运行。在另一终端把 `daemon` 换成 `status`、`inbox`、`pair` 或 `test`。设备可用 USB 或配对后的 Wi-Fi。菜单栏应用、蓝牙和自动读取 Wi-Fi 凭据需要 macOS。
 
-查看单个主题可运行 node ~/.agentreminder/app/host/agentreminder.js help 06。
+默认安装会创建 ~/.local/bin/smartreminder。若 PATH 中没有这个目录，请使用完整路径。独立安装使用 $AGENTREMINDER_HOME/bin/smartreminder。遇到同名命令时，保留已有文件，请使用安装器显示的备用路径。
 
-默认路径下，在终端运行 node ~/.agentreminder/app/host/agentreminder.js help 查看帮助。将 help 换成 version、status 或 log 可查看版本、服务状态或日志。分享日志前请删去敏感内容。
+运行 smartreminder start 启动本机服务，status 查看状态，restart 重启，stop 停止。重复启动会复用现有服务。重启会保留收件箱通知，重启前请先处理待审批事项并等待固件升级完成。需要保持停止时请先退出 Mac 应用。新的 Agent 事件可能再次启动服务。
+
+查看单个主题可运行 smartreminder help 06。
+
+默认路径下，在终端运行 smartreminder help 查看帮助。将 help 换成 version、status 或 log 可查看版本、服务状态或日志。分享日志前请删去敏感内容。
 
 start 和 stop 启动、停止服务。pair 发起 USB 配对。test 会发送测试通知和模拟审批。install codex、install claude、install dsh 或 install workbuddy 配置相应集成。使用 Mac 时也可直接从 SmartReminder 菜单操作。
 
-卸载前完成当前操作，运行 bash ~/.agentreminder/app/uninstall.sh。卸载保留配对和日志。自定义了 AGENTREMINDER_HOME 时请使用对应目录。
+完成当前操作并退出 SmartReminder 后，运行 smartreminder uninstall。卸载保留配对和日志。自定义了 AGENTREMINDER_HOME 时请使用对应目录。

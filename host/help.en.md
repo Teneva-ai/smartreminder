@@ -5,7 +5,7 @@
 1. Install from a signed-in Mac desktop. You need macOS 13 or later, Node.js 18 or later and Xcode Command Line Tools. The app compiles locally during installation and updates. Writing firmware requires Python 3 with venv. The first write may download esptool 4.9.0 using pip. Click the SmartReminder icon in the menu bar.
 2. Local use requires no Teneva account. You can read notifications and handle approvals without a board. Choose Set up later and return through Devices → Add device.
 3. Choose Inbox → Send test notification. Then enable your client under Agents, reopen its session and finish a real task. The default is English. Close the setup guide before switching languages. Choose SmartReminder → Language → English or 简体中文 under the menu bar icon. CLI help follows this setting. Use --lang zh or --lang en to override it.
-4. If the menu bar icon is missing, open ~/Applications/AgentReminder.app in Finder. Upgrades keep this filename. If the local service is unavailable, choose Inbox → Retry connection. For a port conflict, finish any device operation and quit the previous app before reopening SmartReminder.
+4. If the menu bar icon is missing, open ~/Applications/SmartReminder.app in Finder or run smartreminder open. Upgrades keep the old path working. If the local service is unavailable, choose Inbox → Retry connection. For a port conflict, finish any device operation and quit the previous app before reopening SmartReminder.
 
 Open SmartReminder from Finder, the Dock or File → Open Inbox (⌘O). Window → Hide Inbox keeps your drafts. Closing the window discards them and leaves the menu bar app running. Choose SmartReminder → Settings… (⌘,) to change the language, notification history or Show in Dock when closed.
 
@@ -69,7 +69,7 @@ If even a test is missing, check the service, connection and pairing. If the Mac
 After installation or an update, a brief banner and an entry in Agents flag pending Codex hook reviews. The menu remains usable. A local integration can be enabled and desktop approvals connected while Codex still requires trust.
 
 1. Open Agents → Codex Hooks → View status and next steps. Stop sends task notifications. PermissionRequest handles approval requests.
-2. Choose Review in Codex in the report or directly in Agents → Codex Hooks. In Codex Settings, search for Hooks, open Hooks → User config and expand each event’s hook entries. In Simplified Chinese, search for 钩子 and open 钩子 → 用户配置. Without the desktop app, enter /hooks in the Codex CLI. Check the pending commands containing agentreminder.js. Trust only commands you recognize.
+2. Choose Review in Codex in the report or directly in Agents → Codex Hooks. In Codex Settings, search for Hooks, open Hooks → User config and expand each event’s hook entries. In Simplified Chinese, search for 钩子 and open 钩子 → 用户配置. Without the desktop app, enter /hooks in the Codex CLI. Check the pending commands containing smartreminder.js or the legacy agentreminder.js. Trust only commands you recognize.
 3. Choose Recheck in the window or Recheck hook trust in the menu. A result appears even when unchanged. This check never grants trust. If a hook is missing, choose Enable local integration. If Codex disabled it, enable it in Codex. If the check fails, confirm Codex is available and retry.
 
 If tests work but real tasks are silent, check Agents. Reopen ChatGPT after configuring desktop approvals. Reopen Claude Code or WorkBuddy after setup. WorkBuddy command approvals stay on the Mac. dsh also needs the hooks bridge.
@@ -147,7 +147,7 @@ The app and service automatically use a shorter local address when the data fold
 
 A Keychain prompt for an existing Hub account can remain open while you use local notifications, approvals and device settings. If access fails, choose **Devices → Teneva Hub → Retry account access**. The existing account is preserved.
 
-The Mac installer includes tsnet in smart-mesh. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open Teneva Hub for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to hub.teneva.ai. If the component is missing or damaged, reinstall SmartReminder from a complete package.
+The Mac installer includes tsnet in smartreminder-mesh. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open Teneva Hub for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to hub.teneva.ai. If the component is missing or damaged, reinstall SmartReminder from a complete package.
 
 Check both Macs in Account devices. Remote approvals are off by default. Grant access to a specific Mac from the originating computer. Remote messages are readable. Voice replies are local only. Offline computers can miss events.
 
@@ -161,12 +161,16 @@ Save the account key before signing out of the last Mac. If exposed, have the ma
 
 ## 10 · Command line and uninstall
 
-On Linux, use Bash and Node.js 18 or newer. Run `bash install.sh --no-pair --systemd` for a user service. Without a systemd user session, omit `--systemd` and run `node ~/.agentreminder/app/host/agentreminder.js daemon` in the foreground. Replace `daemon` with `status`, `inbox`, `pair` or `test` in another terminal. Use USB or paired Wi-Fi. The menu bar app, Bluetooth and automatic Wi-Fi credential lookup require macOS.
+On Linux, use Bash and Node.js 18 or newer. Run `bash install.sh --no-pair --systemd` for a user service. Without a systemd user session, omit `--systemd` and run `smartreminder daemon` in the foreground. Replace `daemon` with `status`, `inbox`, `pair` or `test` in another terminal. Use USB or paired Wi-Fi. The menu bar app, Bluetooth and automatic Wi-Fi credential lookup require macOS.
 
-For one topic, run node ~/.agentreminder/app/host/agentreminder.js help 06 --lang en.
+The default installer adds ~/.local/bin/smartreminder. If this directory is missing from PATH, use the full path. Private installations use $AGENTREMINDER_HOME/bin/smartreminder. If another command uses the same name, use the fallback printed by the installer.
 
-For a default installation, run node ~/.agentreminder/app/host/agentreminder.js help --lang en in Terminal. Replace help --lang en with version, status or log to check the version, service or recent logs. Redact sensitive data before sharing diagnostics.
+Run smartreminder start, status, restart or stop to manage the local service. Starting again reuses the running service. Restart keeps inbox notifications. Finish pending approvals and firmware updates before restarting. Quit the Mac app first if the service should stay stopped. A new agent event may start it again.
+
+For one topic, run smartreminder help 06 --lang en.
+
+For a default installation, run smartreminder help --lang en in Terminal. Replace help --lang en with version, status or log to check the version, service or recent logs. Redact sensitive data before sharing diagnostics.
 
 Use start and stop to manage the service, pair to start USB pairing or test for a notification and a simulated approval. Use install codex, install claude, install dsh or install workbuddy to set up an integration. On the Mac, you can also use the menus in SmartReminder.
 
-Finish active work before running bash ~/.agentreminder/app/uninstall.sh --lang en. Uninstall keeps pairings and logs. Use your own directory if you set AGENTREMINDER_HOME.
+Finish active work and quit SmartReminder before running smartreminder uninstall --lang en. Uninstall keeps pairings and logs. Use your own directory if you set AGENTREMINDER_HOME.

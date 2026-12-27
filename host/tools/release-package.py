@@ -10,7 +10,7 @@ import tarfile
 ROOT = Path(__file__).resolve().parents[2]
 FILES = """
 install.sh flash.sh uninstall.sh integrations/dsh/cordis.patch.yml
-host/help.zh.md host/help.en.md host/linux-service.js host/agentreminder.js host/desktop-inbox.js host/bluetooth.js host/bluetooth/agentreminder-bluetooth
+host/help.zh.md host/help.en.md host/linux-service.js host/smartreminder.js host/agentreminder.js host/launchers.js host/mac-helper.js host/desktop-inbox.js host/bluetooth.js host/bluetooth/smartreminder-helper
 host/codex-approval-cli host/codex-approval-proxy.js host/codex-hooks.js host/codex-voice.js host/voice-history.js host/voice-desktop.js
 host/configure-codex-dock.js host/open-codex.sh host/tools/hardware-check.js
 host/tsnet/darwin-arm64.gz host/tsnet/darwin-amd64.gz
@@ -85,7 +85,7 @@ def main():
                 or len(notes[lang]) > 400 or not notes[lang].isprintable() for lang in ('zh', 'en')):
             raise SystemExit(f'Missing or invalid bilingual notes for {component} {target}')
     if not re.fullmatch(r'[0-9]{1,9}(\.[0-9]{1,9}){2}', version) or (
-            f"const VERSION = '{version}';" not in (ROOT / 'host/agentreminder.js').read_text().splitlines()):
+            f"const VERSION = '{version}';" not in (ROOT / 'host/smartreminder.js').read_text().splitlines()):
         raise SystemExit('Invalid or inconsistent host and menu versions')
 
     # Plain USTAR avoids timestamps, host-specific extended attributes and
@@ -99,7 +99,7 @@ def main():
             data = path.read_bytes()
             entry = tarfile.TarInfo(name)
             entry.size = len(data)
-            if name.endswith(('.sh', 'codex-approval-cli', 'agentreminder-bluetooth')):
+            if name.endswith(('.sh', 'codex-approval-cli', 'smartreminder-helper', 'host/smartreminder.js')):
                 entry.mode = 0o755
             archive.addfile(entry, io.BytesIO(data))
     digest = hashlib.sha256(buffer.getvalue()).hexdigest()

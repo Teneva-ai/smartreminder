@@ -16,7 +16,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-BUNDLE = Path("AgentReminder.app/Contents")
+BUNDLE = Path("SmartReminder.app/Contents")
 
 
 def check(ok, message):
@@ -34,15 +34,15 @@ def verify_mesh(source):
     sdk = re.search(r"(?m)^\s*tailscale\.com\s+(v\S+)", module).group(1)
     for arch, cpu in [("arm64", 0x0100000C), ("amd64", 0x01000007)]:
         data = gzip.decompress((source / f"host/tsnet/darwin-{arch}.gz").read_bytes())
-        check(struct.unpack_from("<II", data) == (0xFEEDFACF, cpu), f"Wrong smart-mesh CPU for {arch}")
+        check(struct.unpack_from("<II", data) == (0xFEEDFACF, cpu), f"Wrong smartreminder-mesh CPU for {arch}")
         for marker in ["tailscale.com/tsnet", f"dep\ttailscale.com\t{sdk}\t", "build\tCGO_ENABLED=0",
                        "build\tGOOS=darwin", f"build\tGOARCH={arch}"]:
-            check(marker.encode() in data, f"Missing smart-mesh build metadata for {arch}: {marker}")
-        binary = source.parent / f"smart-mesh-{arch}"
+            check(marker.encode() in data, f"Missing smartreminder-mesh build metadata for {arch}: {marker}")
+        binary = source.parent / f"smartreminder-mesh-{arch}"
         binary.write_bytes(data)
         libs = subprocess.check_output(["otool", "-L", binary], text=True).splitlines()[1:]
         check(libs and all(line.strip().startswith(("/usr/lib/", "/System/Library/")) for line in libs),
-              f"Non-system smart-mesh dependency on {arch}")
+              f"Non-system smartreminder-mesh dependency on {arch}")
         commands = subprocess.check_output(["otool", "-l", binary], text=True)
         version = re.search(r"\bminos (\d+)\.(\d+)", commands)
         check(version and tuple(map(int, version.groups())) <= (13, 0), f"Unsupported macOS minimum on {arch}")
@@ -129,12 +129,12 @@ def snapshot(home, env, info, revision, pinned):
     def run(*args):
         return subprocess.check_output(args, cwd=home, env=env)
     run("codesign", "--verify", "--strict", bundle.parent)
-    mesh = app / "host/smart-mesh"
+    mesh = app / "host/smartreminder-mesh"
     run("codesign", "--verify", "--strict", mesh)
     # Invalid input exits before enrollment. Exercise the native loader with no developer PATH.
     probe = subprocess.run([mesh], input=b"!", capture_output=True, cwd=home,
                            env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, timeout=10)
-    check(probe.returncode == 1 and not probe.stdout and not probe.stderr, "smart-mesh failed startup probe")
+    check(probe.returncode == 1 and not probe.stdout and not probe.stderr, "smartreminder-mesh failed startup probe")
     probe_mesh(mesh, home)
     check(plistlib.loads((bundle / "Info.plist").read_bytes()) == info, "Changed installed plist")
     icon = info["CFBundleIconFile"]
@@ -149,7 +149,20 @@ def snapshot(home, env, info, revision, pinned):
               "Unexpected update source")
     expected = {"node", "language", "python"}
     check(config.keys() <= expected and config["language"] == "en", "Unexpected defaults or identity")
-    cli = app / "host/agentreminder.js"
+    cli = app / "host/smartreminder.js"
+    command = home / ".local/bin/smartreminder"
+    check(command.is_symlink() and command.samefile(cli), "Missing CLI launcher")
+    check(run(command, "--version") == run(config["node"], app / "host/agentreminder.js", "version"), "Legacy CLI mismatch")
+    check(info["CFBundleExecutable"] == "SmartReminder", "Wrong Mac app executable")
+    check((bundle / "MacOS/AgentReminder").samefile(bundle / "MacOS/SmartReminder"), "Legacy Mac command mismatch")
+    check((app / "host/smart-mesh").samefile(mesh), "Legacy mesh path mismatch")
+    helper = app / "host/bluetooth/smartreminder-helper"
+    run("codesign", "--verify", "--strict", helper)
+    check(set(run("lipo", "-archs", helper).split()) == {b"x86_64", b"arm64"}, "Mac helper architectures")
+    check((app / "host/bluetooth/agentreminder-bluetooth").samefile(helper), "Legacy Bluetooth path mismatch")
+    acknowledgements = subprocess.check_output([helper, "--shared"], cwd=home, env=env, timeout=5,
+        input=b'{"op":"power","channel":1,"enabled":true}\n{"op":"power","channel":2,"enabled":false}\n')
+    check([json.loads(line)["status"] for line in acknowledgements.splitlines()] == ["awake", "idle"], "Power control")
     check(run(config["node"], cli, "version").decode().strip() == info["CFBundleShortVersionString"], "CLI version")
     for lang in ("en", "zh"):
         name = f"help.{lang}.md"
@@ -183,7 +196,7 @@ def snapshot(home, env, info, revision, pinned):
         path = file.relative_to(app)
         if path == BUNDLE / "Resources/Installation.json" or "_CodeSignature" in path.parts:
             continue
-        if path == BUNDLE / "MacOS/AgentReminder":
+        if path in {BUNDLE / "MacOS/SmartReminder", BUNDLE / "MacOS/AgentReminder"}:
             fingerprint = run("lipo", "-archs", file).strip()
         else:
             fingerprint = sha256(file.read_bytes()).digest()

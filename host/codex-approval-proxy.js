@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const readline = require('node:readline');
-const { localize, call, ensureDaemon, loadConfig, describeSession, questionCard, formCard } = require('./agentreminder');
+const { localize, call, ensureDaemon, loadConfig, describeSession, questionCard, formCard } = require('./smartreminder');
 
 const { desktopBridge, validText } = require('./voice-desktop');
 
@@ -507,6 +507,7 @@ function run(args) {
   child.once('error', error => { console.error(error.message); process.exitCode = 1; });
   child.once('close', code => { process.exitCode = code ?? 1; });
   if (!mirror) return;
+  process.title = 'smartreminder-codex';
   report('started', { pid: process.pid });
   // Only a live app-server process counts, not the persistent Dock setting.
   const state = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
