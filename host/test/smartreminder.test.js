@@ -261,3 +261,37 @@ test('unpair cuts radio and USB access without deciding a shared approval', asyn
   assert.deepEqual(hub.readyLinks(), []);
   assert.equal(hub.notify({ title: 'private' }), 0);
 });
+
+test('Antigravity questions stay read-only during a shared Passport and Waveshare command approval', async () => {
+  const { eventFor, approval } = require('../antigravity');
+  const hub = new Hub({ codexVoiceReplies: true });
+  const boards = ['folotoy-passport', 'waveshare-amoled-2.16'].map((board, index) => {
+    const client = device(hub, board);
+    Object.assign(client.link.info, { id: 'board-' + index, board, interaction: true, questionPicker: 1,
+      notificationHistory: 10, voiceSessions: 1, voiceStream: 1 });
+    return client;
+  });
+  const session = { host: 'mac', sessionId: 'chat', project: 'demo' };
+  const input = { hookEventName: 'PreToolUse', cwd: '/tmp/demo', conversationId: 'chat' };
+  const en = text => text;
+  const command = approval({ ...input, toolCall: { name: 'run_command', args: { CommandLine: 'echo test' } } }, en);
+  const request = hub.requestApproval({ ...session, ...command, agent: 'antigravity' }, 1000);
+  const question = eventFor({ ...input, toolCall: { name: 'ask_question', id: 'q',
+    args: { questions: [{ question: 'Which?', options: ['Blue', 'Green'] }] } } }, 'pretool', session, loadConfig(), en);
+  assert.equal(hub.notify(question.info), 2);
+  for (const { messages } of boards) {
+    assert.match(messages.find(m => m.t === 'approval').reason, /echo test/);
+    const prompt = messages.at(-1);
+    assert.equal(prompt.kind, 'input');
+    assert.match(prompt.reason, /Which.*Blue.*Green/);
+    assert.equal(prompt.voiceReply, undefined);
+    assert.equal(prompt.questionOptions, undefined);
+  }
+  hub.onMessage(boards[1].link, { t: 'decision', id: request.id, decision: 'deny' });
+  hub.onMessage(boards[0].link, { t: 'decision', id: request.id, decision: 'allow' });
+  assert.equal((await request.promise).decision, 'deny');
+  for (const { link, messages } of boards) {
+    assert.equal(messages.filter(m => m.t === 'resolved').length, 1);
+    link.close();
+  }
+});
