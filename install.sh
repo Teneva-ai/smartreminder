@@ -39,15 +39,16 @@ if [[ -f "$preference" ]]; then
 fi
 agents=()
 auto_workbuddy=false
+auto_antigravity=false
 say() { if [[ "$lang" == en ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
 usage() {
-  say '用法：bash install.sh [--check-env] [--agent codex|claude|dsh|workbuddy] [--ref REF] [--flash [--board waveshare-amoled-2.16|folotoy-passport] [--port DEVICE] [--baud RATE]] [--menu-bar|--no-menu-bar] [--skip-hooks] [--refresh-codex-hooks] [--no-pair] [--init-tailnet] [--no-autostart|--systemd] [--lang zh|en]' \
-      'Usage: bash install.sh [--check-env] [--agent codex|claude|dsh|workbuddy] [--ref REF] [--flash [--board waveshare-amoled-2.16|folotoy-passport] [--port DEVICE] [--baud RATE]] [--menu-bar|--no-menu-bar] [--skip-hooks] [--refresh-codex-hooks] [--no-pair] [--init-tailnet] [--no-autostart|--systemd] [--lang zh|en]'
+  say '用法：bash install.sh [--check-env] [--agent codex|claude|dsh|workbuddy|antigravity] [--ref REF] [--flash [--board waveshare-amoled-2.16|folotoy-passport] [--port DEVICE] [--baud RATE]] [--menu-bar|--no-menu-bar] [--skip-hooks] [--refresh-codex-hooks] [--no-pair] [--init-tailnet] [--no-autostart|--systemd] [--lang zh|en]' \
+      'Usage: bash install.sh [--check-env] [--agent codex|claude|dsh|workbuddy|antigravity] [--ref REF] [--flash [--board waveshare-amoled-2.16|folotoy-passport] [--port DEVICE] [--baud RATE]] [--menu-bar|--no-menu-bar] [--skip-hooks] [--refresh-codex-hooks] [--no-pair] [--init-tailnet] [--no-autostart|--systemd] [--lang zh|en]'
 }
 while (( $# )); do
   case "$1" in
     --agent)
-      case "${2:-}" in codex|claude|dsh|workbuddy) agents+=("$2");; *) usage >&2; exit 2;; esac
+      case "${2:-}" in codex|claude|dsh|workbuddy|antigravity) agents+=("$2");; *) usage >&2; exit 2;; esac
       shift 2;;
     --repository)
       case "${2:-}" in "$primary_repo") repo=$2;; *) usage >&2; exit 2;; esac
@@ -187,6 +188,11 @@ if "$install_hooks" && (( ${#agents[@]} == 0 )); then
     -x "$HOME/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex" ]]; then agents+=(codex); fi
   if command -v claude >/dev/null || [[ -n ${CLAUDE_CONFIG_DIR:-} || -d "$HOME/.claude" ]]; then agents+=(claude); fi
   if command -v dsh >/dev/null; then agents+=(dsh); fi
+  if command -v agy >/dev/null || command -v antigravity >/dev/null ||
+    [[ -d "$HOME/.gemini/antigravity" || -d "$HOME/.gemini/antigravity-ide" || -d "$HOME/.gemini/antigravity-cli" ||
+       -d /Applications/Antigravity.app || -d "$HOME/Applications/Antigravity.app" ]]; then
+    auto_antigravity=true
+  fi
   if [[ -d "$HOME/.workbuddy" || -d /Applications/WorkBuddy.app || -d "$HOME/Applications/WorkBuddy.app" ]]; then
     auto_workbuddy=true
   fi
@@ -555,7 +561,7 @@ for file in "${files[@]}"; do
   cp "$source_dir/$file" "$stage/$file"
 done
 # Fetch runtime modules only when the selected revision uses them.
-for module in tailnet workbuddy codex-hooks codex-voice voice-history voice-desktop wifi device-pairing; do
+for module in tailnet workbuddy antigravity codex-hooks codex-voice voice-history voice-desktop wifi device-pairing; do
   if grep -Fq "require('./$module')" "$stage/host/agentreminder.js" ||
      { [[ ( "$module" == voice-history || "$module" == voice-desktop ) && -f "$stage/host/codex-voice.js" ]] &&
        grep -Fq "require('./$module')" "$stage/host/codex-voice.js"; }; then
@@ -571,9 +577,14 @@ if [[ "$platform" == Darwin ]] && grep -Fq 'tailnet.watchAccount(' "$stage/host/
   codesign --force --sign - "$mesh" && codesign --verify --strict "$mesh" || mesh_error
   files+=(host/smart-mesh)
 fi
+if "$auto_antigravity" && [[ -f "$stage/host/antigravity.js" ]]; then agents+=(antigravity); fi
 if "$auto_workbuddy" && [[ -f "$stage/host/workbuddy.js" ]]; then agents+=(workbuddy); fi
 if "$install_hooks"; then
   for agent in "${agents[@]+"${agents[@]}"}"; do
+    if [[ "$agent" == antigravity && ! -f "$stage/host/antigravity.js" ]]; then
+      say '所选版本不支持 Antigravity。' 'The selected revision does not support Antigravity.' >&2
+      exit 2
+    fi
     if [[ "$agent" == workbuddy && ! -f "$stage/host/workbuddy.js" ]]; then
       say '所选版本不支持 WorkBuddy。' 'The selected revision does not support WorkBuddy.' >&2
       exit 2
@@ -718,6 +729,13 @@ APPLESCRIPT
     done
   fi
   menu_sources=("$stage/menu-bar/Main.swift")
+  if grep -Fq 'CodexLogin.' "$stage/menu-bar/Main.swift"; then
+    login_plist=io.github.popomars.agentreminder.codex-login.plist
+    mkdir -p "$menu_contents/Library/LaunchAgents"
+    cp "$source_dir/host/menu-bar/$login_plist" "$menu_contents/Library/LaunchAgents/"
+    cp "$source_dir/host/menu-bar/CodexLogin.swift" "$stage/menu-bar/CodexLogin.swift"
+    menu_sources+=("$stage/menu-bar/CodexLogin.swift")
+  fi
   if grep -Fq 'CodexSettingsWindow' "$stage/menu-bar/Main.swift"; then
     cp "$source_dir/host/menu-bar/CodexSettings.swift" "$stage/menu-bar/CodexSettings.swift"
     menu_sources+=("$stage/menu-bar/CodexSettings.swift")
@@ -906,6 +924,8 @@ if "$install_hooks"; then
     elif [[ "$agent" == claude ]]; then
       say 'Claude Code hooks 已配置。重新打开 Claude Code 会话即可使用。' \
           'Claude Code hooks are installed. Open a new Claude Code session to use them.'
+    elif [[ "$agent" == antigravity ]]; then
+      say '请重开 Antigravity 加载提醒。命令审批可单独启用。' 'Reopen Antigravity for alerts. Command review is optional.'
     elif [[ "$agent" == workbuddy ]]; then
       say '请重开 WorkBuddy，以加载任务完成通知。命令审批仍在 WorkBuddy 确认。' \
           'Reopen WorkBuddy to load completion notifications. Confirm command approvals in WorkBuddy.'

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>io.github.popomars.agentreminder.codex-login</string>
+  <key>BundleProgram</key><string>Contents/MacOS/AgentReminder</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>AgentReminder</string>
+    <string>--prepare-codex-login</string>
+  </array>
+  <key>LimitLoadToSessionType</key><string>Aqua</string>
+  <key>RunAtLoad</key><true/>
+</dict>
+</plist>

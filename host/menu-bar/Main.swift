@@ -8,6 +8,12 @@ import CryptoKit
 import Security
 
 private struct Installation: Decodable {
+    static func bundled() -> Installation? {
+        guard let config = Bundle.main.url(forResource: "Installation", withExtension: "json"),
+              let data = try? Data(contentsOf: config) else { return nil }
+        return try? JSONDecoder().decode(Installation.self, from: data)
+    }
+
     var previousVersion: String? = nil
     let node: String
     let python: String?
@@ -31,13 +37,16 @@ private struct Installation: Decodable {
     }
 
     var loginItemMarker: URL { stateDirectory.appendingPathComponent("login-item-registered") }
+    var savedCodexSync: Bool {
+        FileManager.default.fileExists(atPath: stateDirectory.appendingPathComponent("codex-dock-enabled").path)
+    }
     var configFile: URL { stateDirectory.appendingPathComponent("config.json") }
     var host: URL { stateDirectory.appendingPathComponent("app/host/agentreminder.js") }
     var flashScript: URL { stateDirectory.appendingPathComponent("app/flash.sh") }
     var legacyApp: URL { stateDirectory.appendingPathComponent("app/AgentReminder.app") }
     var codexSetup: URL { stateDirectory.appendingPathComponent("app/host/configure-codex-dock.js") }
 
-    private static let codexBundleIDs = ["com.openai.codex", "com.openai.chat"]
+    static let codexBundleIDs = ["com.openai.codex", "com.openai.chat"]
     private var codexAppPreference: String { "CodexAppPath:" + statePath }
 
     func supportsCodexApp(_ app: URL) -> Bool {
@@ -373,6 +382,7 @@ private struct Inbox: Decodable {
     let tailnetIssue: String?
     let canManageIntegrations: Bool?
     var agentIntegrations: [String: String]?
+    var antigravityApprovals: Bool? = nil
     var codexVoiceReplies: Bool? = nil
     let canManageSleepPrevention: Bool?
     let sleepPrevention: SleepPrevention?
@@ -402,7 +412,10 @@ private struct CodexDockStatus: Decodable {
     let dockOverrideActive: Bool
     let bridgeRunning: Bool?
     var bridgeNeedsRestart: Bool? = nil
+    var directDesktop: Bool? = nil
     let shim: String
+
+    var needsReopen: Bool { dockOverrideActive && bridgeRunning == false && directDesktop == true }
 }
 
 private enum HookTrust: String, Decodable {
@@ -418,7 +431,7 @@ private struct CodexHookStatus: Decodable {
 }
 private struct AgentIntegrationResult: Decodable { let status: String; let installedHooks: Bool? }
 private enum AgentIntegration: String, CaseIterable {
-    case codex, claude, dsh, workbuddy
+    case codex, claude, dsh, workbuddy, antigravity
 
     struct Action {
         let agent: AgentIntegration
@@ -663,7 +676,7 @@ private final class InformationWindow: NSObject, NSWindowDelegate {
 // The corresponding bell entry remains available after the banner disappears.
 @MainActor
 private final class BellBanner {
-    enum Topic { case hooks, checkingHooks, hookSettings, join }
+    enum Topic { case hooks, checkingHooks, hookSettings, join, codexReopen }
     private(set) var topic: Topic?
     private(set) var panel: NSPanel?
     private var expiry: Task<Void, Never>?
@@ -858,6 +871,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var changingSleepPrevention = false
     private var codexDockStatus: CodexDockStatus?
     private var codexStatusCheck: Task<Void, Never>?
+    private var codexLaunchCheck: Task<Void, Never>?
+    private var codexLoginUnavailable = false
+    private var showedCodexReopen = false
     private var codexSettings: CodexSettingsWindow?
     private weak var codexIntegrationItem: NSMenuItem?
     private var codexHookStatus: CodexHookStatus?
@@ -981,6 +997,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                               String(decoding: result.output, as: UTF8.self))
                     }
                 } catch { NSLog("SmartReminder could not run Codex Dock setup: %@", error.localizedDescription) }
+                syncCodexLogin()
+                let center = NSWorkspace.shared.notificationCenter
+                for event in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+                    center.addObserver(self, selector: #selector(codexApplicationChanged(_:)), name: event, object: nil)
+                }
+                if installation.savedCodexSync, let app = installation.codexApp,
+                   NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL == app }) {
+                    checkCodexAfterLaunch()
+                }
             }
             refreshCodexStatus()
         }
@@ -1551,7 +1576,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let count = inbox.approvals.count
             if count > 0 { parts.append(label("待审批 \(count)", count == 1 ? "1 approval" : "\(count) approvals")) }
         }
-        let hasNotice = hooksNeedReview || hubAccess?.requests.isEmpty == false
+        let hasNotice = hooksNeedReview || codexDockStatus?.needsReopen == true || hubAccess?.requests.isEmpty == false
         let symbol = parts.isEmpty && !hasNotice ? "bell" : "bell.badge"
         if bellSymbol != symbol {
             bellSymbol = symbol
@@ -1633,6 +1658,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(action(label("添加设备…", "Add device…"), #selector(showGuide), enabled: !deviceBusy))
         }
         menu.addItem(.separator())
+        if codexDockStatus?.needsReopen == true {
+            let notice = action(codexReopenTitle + "…", #selector(showCodexSettings))
+            notice.toolTip = codexReopenDetail
+            menu.addItem(notice)
+        }
         if hooksNeedReview {
             let review = action(hookReviewTitle + "…", #selector(showHookInstructions))
             review.toolTip = hookReviewDetail
@@ -1819,6 +1849,23 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func syncCodexLogin() {
+        guard installation.usesDefaultStateDirectory else { return }
+        let login = SMAppService.mainApp.status == .enabled
+        let desktop = installation.savedCodexSync
+        // Older installs can have an enabled login item without the uninstall marker.
+        if login && desktop && !FileManager.default.fileExists(atPath: installation.loginItemMarker.path) {
+            FileManager.default.createFile(atPath: installation.loginItemMarker.path, contents: nil)
+        }
+        do {
+            let status = try CodexLogin.reconcile(launchAtLogin: login, desktopSync: desktop)
+            codexLoginUnavailable = login && desktop && status != .enabled
+        } catch {
+            codexLoginUnavailable = login && desktop
+            NSLog("SmartReminder could not update Codex login preparation: %@", error.localizedDescription)
+        }
+    }
+
     @objc private func toggleLoginItem() {
         let service = SMAppService.mainApp
         switch service.status {
@@ -1841,6 +1888,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                 "Allow SmartReminder in System Settings under Login Items & Extensions."))
             }
         }
+        syncCodexLogin()
+        updateCodexSettings()
         redraw()
     }
 
@@ -2950,6 +2999,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .codex: return "Codex Hooks"
         case .claude: return "Claude Code"
         case .dsh: return "dsh"
+        case .antigravity: return "Antigravity"
         case .workbuddy: return "WorkBuddy"
         }
     }
@@ -2982,16 +3032,47 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 option.state = state == (enabled ? .enabled : .disabled) ? .on : .off
                 options.addItem(option)
             }
+            if agent == .antigravity, let enabled = inbox?.antigravityApprovals {
+                options.addItem(.separator())
+                let approvals = action(label("执行前审批命令", "Review commands before execution"), #selector(toggleAntigravityApprovals),
+                                       enabled: ready && state == .enabled)
+                approvals.state = enabled ? .on : .off
+                options.addItem(approvals)
+            }
             let hint: String?
             switch agent {
             case .codex, .claude: hint = nil
             case .dsh: hint = label("需在 dsh profile 中加载 hooks 桥接", "Requires the hooks bridge in the dsh profile")
+            case .antigravity: hint = label("问题和原生确认请回 Antigravity 处理", "Answer questions and native prompts in Antigravity")
             case .workbuddy: hint = label("命令审批请回 WorkBuddy 确认", "Confirm command approvals in WorkBuddy")
             }
             if let hint {
                 options.addItem(.separator())
                 options.addItem(action(hint, enabled: false))
             }
+        }
+    }
+
+    @objc private func toggleAntigravityApprovals() {
+        guard let enabled = inbox?.antigravityApprovals, inbox?.agentIntegrations?["antigravity"] == "enabled" else { return }
+        if !enabled {
+            let alert = NSAlert()
+            alert.messageText = label("执行前审批 Antigravity 命令？", "Review Antigravity commands before execution?")
+            alert.informativeText = label("即使原本无需确认，支持的命令也会暂停。审批卡会显示命令和目录，请留意敏感信息。同意仅授权本次执行，拒绝会阻止执行。跳过或超时后沿用 Antigravity 的规则。",
+                "Supported commands pause even if Antigravity would run them immediately. Approval cards show the command and directory, which may contain sensitive information. Approve once or deny execution. Skip or timeout leaves Antigravity’s rules in control.")
+            alert.addButton(withTitle: label("取消", "Cancel"))
+            alert.addButton(withTitle: label("启用", "Enable"))
+            guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
+        }
+        guard updatingHookAgents.insert(.antigravity).inserted else { return }
+        redraw()
+        Task {
+            defer { updatingHookAgents.remove(.antigravity); refresh(); redraw() }
+            do {
+                let body = try JSONEncoder().encode(["enabled": !enabled])
+                let result: ReadResult = try await request("antigravity/approvals", method: "POST", body: body, requireSetup: true)
+                guard result.ok else { throw URLError(.badServerResponse) }
+            } catch { showAlert("Antigravity", error.localizedDescription) }
         }
     }
 
@@ -3037,6 +3118,27 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         label("同步桌面端审批与提问", "Sync desktop approvals and questions")
     }
 
+    private var codexReopenTitle: String {
+        label("重开桌面应用以连接 Codex", "Reopen the desktop app to connect Codex")
+    }
+
+    private var codexReopenDetail: String {
+        label("桌面端审批与提问尚未同步。请先保存工作，再到「设置 → Codex」点「重新连接…」。",
+              "Desktop approvals and questions are not syncing. Save your work, then choose Settings → Codex → Reconnect…")
+    }
+
+    private func updateCodexReopenNotice() {
+        guard codexDockStatus?.needsReopen == true else {
+            banner.hide(.codexReopen)
+            if codexDockStatus?.bridgeRunning == true { showedCodexReopen = false }
+            return
+        }
+        guard !showedCodexReopen, banner.topic == nil, guide == nil, !trackingMenu,
+              !installingUpdate, !configuringCodex, NSApp.modalWindow == nil else { return }
+        showedCodexReopen = true
+        banner.show(.codexReopen, title: codexReopenTitle, detail: codexReopenDetail)
+    }
+
     private func desktopStatus(app: URL?) -> String {
         guard app != nil else { return integrationStatusLabel(.notInstalled) }
         guard let dock = codexDockStatus else { return integrationStatusLabel(.unavailable) }
@@ -3046,8 +3148,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if dock.bridgeRunning == true {
             return dock.dockOverrideActive ? label("已连接", "Connected") : label("重启后停用", "Disable on restart")
         }
+        if dock.needsReopen {
+            return label("未连接。请保存工作后重开桌面应用。", "Disconnected. Save your work and reopen the desktop app.")
+        }
         if dock.dockOverrideActive {
-            return dock.bridgeRunning == false ? label("已配置，未连接", "Configured, disconnected")
+            return dock.bridgeRunning == false ? label("已配置，等待桌面端连接", "Configured, waiting for the desktop app")
                                                : label("已配置，连接未知", "Configured, connection unknown")
         }
         return integrationStatusLabel(.disabled)
@@ -3091,7 +3196,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let desktopReady = editable && !configuringCodex
         let desktopOn = codexDockStatus?.dockOverrideActive
-        let appStatus = [app.map { oneLine($0.lastPathComponent, limit: 36) }, connection].compactMap { $0 }.joined(separator: " · ")
+        var appStatus = [app.map { oneLine($0.lastPathComponent, limit: 36) }, connection].compactMap { $0 }.joined(separator: " · ")
+        if desktopOn == true && codexLoginUnavailable {
+            appStatus += label("\n无法提前准备同步。请在系统设置的「登录项与扩展」中允许 SmartReminder 在后台运行。",
+                               "\nEarly sync is unavailable. Allow SmartReminder in the background in System Settings → Login Items & Extensions.")
+        }
         panel.desktop.display(desktopOn, editable: desktopReady,
             message: configuringCodex ? label("正在更新桌面设置…", "Updating desktop settings…") : appStatus)
         panel.desktop.status.toolTip = app?.path ?? connection
@@ -3161,6 +3270,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     case .dsh:
                         detail = label("已生成 dsh-hooks.json。请在 dsh profile 中配置 Claude Code hooks 桥接。",
                                        "dsh-hooks.json is ready. Configure the Claude Code hooks bridge in your dsh profile.")
+                    case .antigravity:
+                        detail = label("重开 Antigravity 后接收任务通知、问题和等待提醒。可在此菜单单独启用命令审批。",
+                                       "Reopen Antigravity for task alerts, questions and reminders. You can enable command review separately in this menu.")
                     case .workbuddy:
                         detail = label("请重开 WorkBuddy。设备会收到任务完成通知和命令待确认提醒。",
                                        "Reopen WorkBuddy to receive task completions and command approval reminders on your device.")
@@ -3420,15 +3532,44 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return try? JSONDecoder().decode(CodexDockStatus.self, from: result.output)
     }
 
-    private func refreshCodexStatus() {
-        refreshCodexHooks()
+    @objc private func codexApplicationChanged(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              let id = app.bundleIdentifier, Installation.codexBundleIDs.contains(id),
+              installation.savedCodexSync || codexDockStatus?.bridgeRunning == true else { return }
+        checkCodexAfterLaunch()
+    }
+
+    private func checkCodexAfterLaunch() {
+        // macOS can report launch before the desktop has started its app server.
+        codexLaunchCheck?.cancel()
+        codexLaunchCheck = Task {
+            for seconds in [1, 5, 10] {
+                do { try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000) }
+                catch { return }
+                guard !configuringCodex else { return }
+                refreshCodexStatus(checkHooks: false)
+                await codexStatusCheck?.value
+                guard codexDockStatus?.dockOverrideActive == true, codexDockStatus?.bridgeRunning == false,
+                      codexDockStatus?.needsReopen != true else { return }
+            }
+        }
+    }
+
+    private func refreshCodexStatus(checkHooks: Bool = true) {
+        if checkHooks { refreshCodexHooks() }
         guard !configuringCodex else { return }
         let app = installation.codexApp
         codexStatusCheck?.cancel()
         codexStatusCheck = Task {
             let status = await readCodexStatus(app: app)
             guard !Task.isCancelled else { return }
+            if checkHooks && installation.usesDefaultStateDirectory && installation.savedCodexSync {
+                codexLoginUnavailable = SMAppService.mainApp.status == .enabled && CodexLogin.agent.status != .enabled
+            }
+            let previousNotice = codexDockStatus?.needsReopen == true
             codexDockStatus = status
+            updateCodexReopenNotice()
+            if previousNotice != (status?.needsReopen == true) { redraw() }
             updateCodexSettings()
         }
     }
@@ -3457,10 +3598,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !enabled || app != nil else { return }
         let command = enabled ? "install" : "uninstall"
         configuringCodex = true
+        codexLaunchCheck?.cancel()
         codexStatusCheck?.cancel()
         updateCodexSettings()
         Task {
-            defer { configuringCodex = false; updateCodexSettings() }
+            defer { configuringCodex = false; updateCodexSettings(); redraw() }
             do {
                 let result = try await runCodexCommand(command, app: app)
                 codexDockStatus = await readCodexStatus(app: app)
@@ -3470,6 +3612,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                               String(decoding: result.output, as: UTF8.self))
                     return
                 }
+                syncCodexLogin()
+                banner.hide(.codexReopen)
                 guard let app else { return }
 
                 let restart = NSAlert()
@@ -4319,6 +4463,16 @@ private final class WifiNetworkProbe: NSObject, CLLocationManagerDelegate {
 @main
 private struct SmartReminderApp {
     @MainActor static func main() {
+        // Keep the one-shot login agent independent of AppKit, service startup
+        // and the other login items. Never open or terminate a desktop client here.
+        if CommandLine.arguments.dropFirst().contains("--prepare-codex-login") {
+            guard let installation = Installation.bundled(), installation.usesDefaultStateDirectory,
+                  installation.savedCodexSync, SMAppService.mainApp.status == .enabled else { return }
+            do {
+                exit(try CodexLogin.prepare(node: installation.node, script: installation.codexSetup,
+                                            environment: installation.processEnvironment))
+            } catch { NSLog("SmartReminder could not prepare Codex at login: %@", error.localizedDescription); exit(1) }
+        }
         let app = NSApplication.shared
         let options = wifiProbeOptions(Array(CommandLine.arguments.dropFirst()))
         if !options.flags.isDisjoint(with: ["--wifi-state", "--wifi-ssid", "--wifi-credentials", "--wifi-radio", "--wifi-form-profile"]) {
@@ -4326,19 +4480,23 @@ private struct SmartReminderApp {
             let probe = WifiNetworkProbe()
             withExtendedLifetime(probe) { probe.run(flags: options.flags, target: options.target) }
         }
-        guard let config = Bundle.main.url(forResource: "Installation", withExtension: "json"),
-              let data = try? Data(contentsOf: config),
-              let installation = try? JSONDecoder().decode(Installation.self, from: data) else {
+        guard let installation = Installation.bundled() else {
             let error = NSAlert()
             error.messageText = "SmartReminder installation is incomplete."
             DialogDock.run(error)
             exit(1)
         }
         if options.flags.contains("--unregister-login") {
+            var failed = false
+            if installation.usesDefaultStateDirectory {
+                do { try CodexLogin.reconcile(launchAtLogin: false, desktopSync: false) }
+                catch { failed = true }
+            }
             let service = SMAppService.mainApp
             if service.status == .enabled || service.status == .requiresApproval {
-                do { try service.unregister() } catch { exit(1) }
+                do { try service.unregister() } catch { failed = true }
             }
+            if failed { exit(1) }
             try? FileManager.default.removeItem(at: installation.loginItemMarker)
             return
         }

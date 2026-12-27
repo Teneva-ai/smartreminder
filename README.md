@@ -83,7 +83,7 @@ repo=Teneva-ai/smartreminder
 
 In the Mac bell menu, open **Local agent integrations** and choose your agent.
 
-- **Codex** also opens from **Settings → Codex**. [Choose the features you need](docs/menu-and-updates.md#codex). Review hooks in Codex for task notifications and CLI approvals. To sync desktop approvals and questions, turn on desktop sync and reopen the app. Device voice replies are optional and off by default.
+- **Codex** also opens from **Settings → Codex**. [Choose the features you need](docs/menu-and-updates.md#codex). Review hooks in Codex for task notifications and CLI approvals. To sync desktop approvals and questions, turn on desktop sync and reopen the app. With **Launch at login** on, SmartReminder prepares sync early at sign-in. If the app opens first, the bell reminds you to reopen it when ready. Device voice replies are off by default.
 - **Claude Code CLI** needs a new session after setup.
 
 If you installed the Claude Code or Codex plugin separately, its new ID is `smartreminder`. Disable the previous plugin before enabling the new one to avoid duplicate notifications. Existing hooks installed by the Mac app can stay in place.
@@ -116,7 +116,7 @@ node "$host" status
 node "$host" inbox
 ```
 
-- Setup configures hooks for detected agents. Select one with `--agent codex` or `--agent claude`, or defer with `--skip-hooks`. Reopen the session and review and trust the hooks in Codex using `/hooks`. Finish a task and check `inbox`. When no device is available, approve in the original terminal.
+- Setup configures hooks for detected agents. Select one with `--agent codex`, `--agent claude` or `--agent antigravity`, or defer with `--skip-hooks`. Reopen the session and review and trust the hooks in Codex using `/hooks`. Finish a task and check `inbox`. When no device is available, approve in the original terminal.
 - `--systemd` uses the default directory and your systemd user session. It starts the service now and at login. Check `systemctl --user status smartreminder`. For boot startup and continued operation after logout, ask the administrator to enable lingering for your user. To upgrade, rerun setup and use `systemctl --user restart smartreminder` after pending work finishes. Restarting clears in-memory notifications.
 - **Without a systemd user session**, omit `--systemd` from both commands and run `node "$host" daemon` in the foreground or under another supervisor. Use `start` and `stop` for a detached process. Finish pending work and stop that process before switching to systemd.
 - For either board, check for `stty` and read/write access to `/dev/ttyACM*` (often the `dialout` group). Connect one board with firmware installed. Run `node "$host" pair`, compare the name and pairing code, confirm on the board, then run `node "$host" test`. A saved Wi-Fi network can work if the host resolves the board’s .local name or can reach its remembered address. The menu bar, Bluetooth, automatic Wi-Fi password lookup and embedded Hub sign-in require a Mac.
@@ -130,6 +130,7 @@ node "$host" inbox
 | Claude Code CLI | Completion alerts, permission requests, and supported questions |
 | OpenAI Codex CLI & Desktop | Completion alerts, permission requests, synchronized Desktop approvals |
 | DeepSeek dsh | Claude Code-compatible hooks bridge |
+| Google Antigravity App, CLI and IDE | [Setup](docs/menu-and-updates.md#antigravity) for completions, questions, reviews, errors, possible stalls and optional command approvals |
 | WorkBuddy (macOS) | Completion and approval reminders; approve in WorkBuddy |
 
 ## Connectivity and privacy

@@ -83,7 +83,7 @@ repo=Teneva-ai/smartreminder
 
 在 Mac 铃铛菜单中打开**本地 Agent 接入**，选择要使用的编程助手。
 
-- **Codex** 也可以从**设置 → Codex** 打开。[按需开启功能](docs/menu-and-updates.zh.md#codex)。接收任务通知和命令行审批需要在 Codex 中审核 Hooks。要同步桌面端审批与提问，开启同步后重开桌面应用。设备语音回复默认关闭。
+- **Codex** 也可以从**设置 → Codex** 打开。[按需开启功能](docs/menu-and-updates.zh.md#codex)。接收任务通知和命令行审批需要在 Codex 中审核 Hooks。要同步桌面端审批与提问，开启同步后重开桌面应用。开启**登录时启动**后，SmartReminder 会在登录时提前准备同步。如果桌面应用先打开，铃铛会提醒你在方便时重开。设备语音回复默认关闭。
 - **Claude Code CLI** 配置完成后需开启新会话。
 
 如果你单独安装过 Claude Code 或 Codex 插件，新插件的 ID 为 `smartreminder`。启用新插件前请先停用旧插件，以免重复收到通知。通过 Mac 应用安装的现有 hooks 可以保留。
@@ -118,7 +118,7 @@ node "$host" status
 node "$host" inbox
 ```
 
-- 安装器会为检测到的 Agent 配置 hooks。可用 `--agent codex` 或 `--agent claude` 指定，也可用 `--skip-hooks` 暂不配置。重新打开会话，在 Codex 的 `/hooks` 中审核并信任相关 hooks。完成一次任务后，用 `inbox` 查看通知。没有可用设备时在原终端审批。
+- 安装器会为检测到的 Agent 配置 hooks。可用 `--agent codex`、`--agent claude` 或 `--agent antigravity` 指定，也可用 `--skip-hooks` 暂不配置。重新打开会话，在 Codex 的 `/hooks` 中审核并信任相关 hooks。完成一次任务后，用 `inbox` 查看通知。没有可用设备时在原终端审批。
 - `--systemd` 使用默认目录和当前用户的 systemd 会话，立即启动服务，并在登录时自启。用 `systemctl --user status smartreminder` 查看状态。若需开机启动、退出登录后继续运行，可请管理员为该用户启用 linger。升级时重新运行安装命令，处理完待办后执行 `systemctl --user restart smartreminder`。重启会清空内存中的通知。
 - **没有 systemd 用户会话**时，两条安装命令都去掉 `--systemd`，再执行 `node "$host" daemon` 在前台运行。可交给其他进程管理器。手动后台运行用 `start` 和 `stop`。从手动运行切换到 systemd 前，先结束待办并停止原进程。
 - 两款设备均可通过 USB 配对。检查 `stty` 及当前用户对 `/dev/ttyACM*` 的读写权限（常见权限组为 `dialout`）。接入一台已有固件的设备，运行 `node "$host" pair`，核对设备名和配对码后在设备上确认，再运行 `node "$host" test`。可使用设备已保存的 Wi-Fi，主机需能解析设备的 .local 名称或访问已记录的地址。菜单栏、蓝牙、自动读取 Wi-Fi 密码和内置 Hub 登录仍需 Mac。
@@ -132,6 +132,7 @@ node "$host" inbox
 | Claude Code CLI | 任务完成通知、权限审批、支持的交互问题 |
 | OpenAI Codex CLI & Desktop | 任务完成通知、权限审批、桌面端多端同步 |
 | DeepSeek dsh | 通过兼容 Claude Code 的 Hooks 桥接接入 |
+| Google Antigravity 应用、CLI 和 IDE | [接入说明](docs/menu-and-updates.zh.md#antigravity)涵盖任务完成、问题、审阅、异常、长时间等待提醒及可选的命令审批 |
 | WorkBuddy（macOS） | 任务完成与审批提醒；审批操作在 WorkBuddy 内完成 |
 
 ## 连接方式与隐私

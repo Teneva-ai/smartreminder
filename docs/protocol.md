@@ -185,6 +185,8 @@ The host supplies a UTC clock anchor over USB. The device retains its latest kno
 
 ## Hook ↔ daemon (127.0.0.1:47321)
 
+- `POST /antigravity/event` accepts reduced hook events keyed by host, session and optional tool ID. It schedules or clears reminders and never answers a prompt.
+- `POST /antigravity/approvals {enabled}` uses the menu setup token to toggle pre-execution command review. For Antigravity only, `/approval` also takes a fresh 16-byte hex nonce. The hook checks a local HMAC over the nonce, original card and explicit decision before returning a native decision.
 - `POST /approval {timeoutSec, info}` → long-polls until it returns `{decision: "allow"|"deny"|null, reason}`
 - `POST /notify {info}` → `{delivered: n}`. Host 0.5.41 also
   accepts `{info, background: true}` from hooks. HTTP 202 with
@@ -197,7 +199,7 @@ The host supplies a UTC clock anchor over USB. The device retains its latest kno
 - `POST /inbox/test {lang: "zh"|"en"}` → delivers a sample card to the local menu and its connected devices. Uses the loopback inbox guard and omits Tailnet fan-out. Host 0.5.33 accepts an optional `deviceId` with the owner setup token for a one-off test sent only to the selected active board, without storing it for replay.
 - `POST /inbox/read {ids: [...]}` → marks the listed notifications read. Reads do not settle approvals or affect boards.
 - `POST /inbox/clear {notifications: [...], approvals: [...]}` → dismisses the listed notifications across connected devices and Tailnet peers and hands the listed pending approvals back to their originating clients. The app sends the IDs it displayed, so cards arriving after that snapshot stay in the inbox.
-- `POST /agent-integrations {agent:"codex"|"claude"|"dsh"|"workbuddy", enabled}` → changes forwarding for one local agent. Enabling installs its managed hooks when missing and returns `installedHooks: true` in that case. Disabling preserves hook files and leaves pending requests intact. The Codex switch applies to terminal hooks and the desktop proxy manages approvals independently. Uses the owner-only menu setup token.
+- `POST /agent-integrations {agent:"codex"|"claude"|"dsh"|"workbuddy"|"antigravity", enabled}` → changes forwarding for one local agent. Enabling installs its managed hooks when missing and returns `installedHooks: true` in that case. Disabling preserves hook files and leaves pending requests intact. The Codex switch applies to terminal hooks and the desktop proxy manages approvals independently. Uses the owner-only menu setup token.
 - `POST /tailnet/setup` returns 403. The legacy shared-key endpoint cannot activate online mode.
 - `POST /codex-voice {enabled}` changes local voice consent with the owner-only setup token. The default is off. The service accepts `peers: false` from earlier menus, rejects `peers: true` and omits `codexVoicePeers` from the inbox.
 - `POST /sleep-prevention {enabled: true|false}` → persists and applies macOS idle-sleep prevention. Requires a loopback request and the owner-only setup token. The `sleepPrevention` status reports support, preference, and whether the assertion helper is running.

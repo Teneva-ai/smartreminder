@@ -1,8 +1,18 @@
 # Decision Log
 
+## 2026-12-27 · Prepare Codex desktop sync at GUI login
+
+macOS can reopen ChatGPT before it launches the bell. The desktop inherits its CLI path at launch. With both launch at login and desktop sync enabled, register a one-shot agent inside the signed application using Service Management. It prepares only the existing SmartReminder launcher. This supplements the menu restore in ADR-0008 and keeps the old shell login item retired.
+
+macOS controls launch order. If the selected app already started its own unbridged server, show a passive reminder and keep the session running. Only the existing restart confirmation may quit the app. Leave third-party CLI paths and hook trust untouched.
+
 ## 2026-12-27 · Share one Codex settings window
 
 Settings and Local agent integrations open the same modeless window. The local hook preference, desktop connection and device voice consent have different owners and can change independently. Keep each choice separate and show unknown values without selecting Off. A single trust check shows the results and recovery steps. Only Codex can grant trust. Keep the bell reminder, manual recheck, desktop app picker, restart confirmation and voice consent.
+
+## 2026-12-27 · Separate Antigravity reminders from command decisions
+
+Use the [native hook contract](https://antigravity.google/docs/hooks/) shared by the app, CLI and IDE. A slow call does not prove that permission is pending. The daemon sends a tentative reminder and never authorizes a tool from that signal. Keep pre-execution command review opt-in because PreToolUse also runs for already allowed commands. Only an explicit decision bound to that request may return `auto_approve` or `deny`. The hook cannot submit a native question answer. Keep questions in their original conversation and do not synthesize replies through another client.
 
 ## 2026-12-25 · Run the same host under a Linux user manager
 

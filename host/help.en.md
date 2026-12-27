@@ -46,6 +46,10 @@ If both wireless links fail, reconnect paired USB. A live firmware check require
 
 A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
 
+**Antigravity.** Enable Local agent integrations → Antigravity and reopen the client. Check the smartreminder entry in /hooks in the CLI. Questions, reviews, errors and possible stalls appear in Notifications. A long task can still be running. Answer questions and handle native prompts in the original conversation.
+
+Review commands before execution is off by default. It pauses supported commands, even those normally allowed. Cards show the directory and command, which may contain sensitive information. Press middle to allow once, left to deny or right to use Antigravity’s own rules. Timeout and unavailable reviewers also fall back to those rules.
+
 **Codex permission requests.** Under Settings → Codex, turn on Sync desktop approvals and questions. Reopen ChatGPT after updating SmartReminder. Review the request on the active Mac’s board. Press middle to allow, left to deny or right to return to Codex. Waveshare also accepts a tap on the matching button. Tool consent applies once. Network and listed file permissions last only for the current turn. Use the computer for sign-in, typed input, unclear requests or permissions that do not fit on the card. Automatic review still runs first when enabled.
 
 If even a test is missing, check the service, connection and pairing. If the bell receives it but the board does not, reconnect USB and send a targeted test from the setup guide. Press once to wake a dark screen.
@@ -60,7 +64,9 @@ If tests arrive but real tasks do not, check Local agent integrations. For deskt
 
 Previously granted operations may proceed directly. Read each request before deciding. When unsure, continue on the computer. The first valid decision wins. Reading a card never grants permission.
 
-With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. To Mac leaves the choice with Codex. If desktop sync shows Configured, disconnected, save your work and choose Reconnect → Restart Now. Until the bridge connects, handle desktop requests in Codex.
+With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. To Mac leaves the choice with Codex.
+
+With Launch at login and desktop sync on, SmartReminder prepares sync early at sign-in. Turning either off stops this helper. If prompted, allow SmartReminder to run in the background in System Settings → Login Items & Extensions. If the bell is waiting for the desktop app, open Codex. If the app opened too early, the bell asks you to reopen it. It never quits the app automatically. Save your work first, then choose Settings → Codex → Reconnect → Restart Now. Until connected, handle desktop requests in Codex.
 
 ## 05 · Controls and notification history on both boards
 
@@ -151,6 +157,6 @@ For one topic, run node ~/.agentreminder/app/host/agentreminder.js help 06 --lan
 
 For a default installation, run node ~/.agentreminder/app/host/agentreminder.js help --lang en in Terminal. Replace help --lang en with version, status or log to check the version, service or recent logs. Redact sensitive data before sharing diagnostics.
 
-Use start and stop to manage the service, pair to start USB pairing or test for a notification and a simulated approval. Use install codex, install claude, install dsh or install workbuddy to set up an integration. Prefer the bell when using the menu app.
+Use start and stop to manage the service, pair to start USB pairing or test for a notification and a simulated approval. Use install codex, install claude, install dsh, install antigravity or install workbuddy to set up an integration. Prefer the bell when using the menu app.
 
 Finish active work before running bash ~/.agentreminder/app/uninstall.sh --lang en. Uninstall keeps pairings and logs. Use your own directory if you set AGENTREMINDER_HOME.

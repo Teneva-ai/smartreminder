@@ -7,6 +7,7 @@ const { randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { stopLocalDaemon, HOME_DIR, hookSettings, shellQuote, managedHookAgent } = require('./agentreminder');
 const { uninstallIfInstalled } = require('./configure-codex-dock');
+const antigravity = require('./antigravity');
 const defaultState = path.join(os.homedir(), '.agentreminder');
 const customInstallation = path.resolve(HOME_DIR) !== defaultState;
 const installedCommandPath = shellQuote(path.resolve(HOME_DIR, 'app', 'host', 'agentreminder.js'));
@@ -21,6 +22,11 @@ function hookEdits(agent, file) {
   let settings;
   try { settings = JSON.parse(fs.readFileSync(target, 'utf8')); }
   catch (error) { throw new Error(`无法读取 hook 配置 ${file}`, { cause: error }); }
+  if (agent === 'antigravity') {
+    const removed = antigravity.removeHooks(settings, hook => managedHookAgent(hook) === agent &&
+      (!customInstallation || hook.command.includes(` ${installedCommandPath} hook --agent `)));
+    return removed ? { target, mode, settings, removed } : null;
+  }
   const hooks = settings?.hooks;
   if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return null;
 
@@ -56,7 +62,7 @@ const installedFiles = [
   'language', 'device-guide-shown', 'host/help.zh.md', 'host/help.en.md',
   ...['help.zh.md', 'help.en.md', 'waveshare-amoled-2.16.sha256', 'folotoy-ai-passport.sha256', 'en.lproj/InfoPlist.strings', 'zh-Hans.lproj/InfoPlist.strings']
     .map(file => 'AgentReminder.app/Contents/Resources/' + file),
-  'host/agentreminder.js', 'host/linux-service.js', 'host/device-pairing.js', 'host/tailnet.js', 'host/smart-mesh', 'host/workbuddy.js',
+  'host/agentreminder.js', 'host/linux-service.js', 'host/device-pairing.js', 'host/tailnet.js', 'host/smart-mesh', 'host/workbuddy.js', 'host/antigravity.js',
   'host/bluetooth.js', 'host/wifi.js', 'host/bluetooth/agentreminder-bluetooth',
   'host/codex-hooks.js', 'host/codex-voice.js', 'host/voice-history.js', 'host/voice-desktop.js', 'host/codex-approval-proxy.js', 'host/codex-approval-cli', 'host/open-codex.sh', 'host/configure-codex-dock.js',
   'host/tools/hardware-check.js', 'integrations/dsh/cordis.patch.yml', 'flash.sh',
@@ -64,12 +70,14 @@ const installedFiles = [
     .map(file => `firmware/release/waveshare-amoled-2.16/${file}`),
   ...['AgentReminder-AI-Passport-app.bin', 'AgentReminder-AI-Passport-full.bin', 'SHA256SUMS']
     .map(file => `firmware/release/folotoy-ai-passport/${file}`),
-  ...['Info.plist', 'MacOS/AgentReminder', 'Resources/Installation.json', '_CodeSignature/CodeResources']
+  ...['Info.plist', 'MacOS/AgentReminder', 'Resources/Installation.json', '_CodeSignature/CodeResources',
+    'Library/LaunchAgents/io.github.popomars.agentreminder.codex-login.plist']
     .map(file => `AgentReminder.app/Contents/${file}`),
   'host/uninstall.js', 'uninstall.sh',
 ];
 const installedDirs = ['', 'host', 'host/bluetooth', 'host/tools', 'integrations', 'integrations/dsh',
   'AgentReminder.app', 'AgentReminder.app/Contents', 'AgentReminder.app/Contents/MacOS',
+  'AgentReminder.app/Contents/Library', 'AgentReminder.app/Contents/Library/LaunchAgents',
   'AgentReminder.app/Contents/Resources', 'AgentReminder.app/Contents/_CodeSignature',
   'AgentReminder.app/Contents/Resources/en.lproj', 'AgentReminder.app/Contents/Resources/zh-Hans.lproj',
   'firmware', 'firmware/release', 'firmware/release/waveshare-amoled-2.16', 'firmware/release/folotoy-ai-passport']
