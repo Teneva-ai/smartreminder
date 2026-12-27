@@ -286,6 +286,40 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   });
   assert.equal((await menuInbox()).canResolveApprovals, true);
   assert.equal((await menuInbox()).serviceVersion, '0.6.18');
+  const setReview = (enabled, headers = menuHeaders) => fetch(new URL('/antigravity/approvals', menuURL), {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ enabled }),
+  });
+  const agy = { hookEventName: 'PreToolUse', conversationId: 'agy-chat', cwd: '/tmp/项目',
+    toolCall: { id: 'tool-1', name: 'run_command', args: { CommandLine: 'echo test' } } };
+  assert.equal((await setReview(true, presence)).status, 403);
+  assert.equal((await setReview('no')).status, 400);
+  assert.equal((await menuInbox()).antigravityApprovals, false);
+  assert.equal(await hook('antigravity', 'pretool', agy), '');
+  assert.equal(received.some(m => m.agent === 'antigravity'), false);
+  assert.equal((await setReview(true)).status, 200);
+  assert.equal((await menuInbox()).antigravityApprovals, true);
+  for (decision of ['allow', 'deny', 'skip']) {
+    const out = await hook('antigravity', 'pretool', agy);
+    if (decision === 'skip') assert.equal(out, '');
+    else assert.equal(JSON.parse(out).decision, decision === 'allow' ? 'auto_approve' : 'deny');
+    const latest = received.filter(m => m.t === 'approval').at(-1);
+    assert.equal(latest.agent, 'antigravity');
+    assert.match(latest.reason, /项目\necho test/);
+    assert.equal(await hook('antigravity', 'posttool', { ...agy, hookEventName: 'PostToolUse' }), '');
+  }
+  decision = null;
+  assert.equal(await hook('antigravity', 'pretool', { ...agy, toolCall: { name: 'ask_question', id: 'q',
+    args: { questions: [{ question: '发布吗？', options: ['继续', '取消'] }] } } }), '');
+  await until(() => received.some(m => m.agent === 'antigravity' && m.kind === 'input'));
+  const prompt = received.filter(m => m.agent === 'antigravity').at(-1);
+  assert.equal(prompt.t, 'notify');
+  assert.match(prompt.reason, /发布吗？.*继续.*取消/);
+  assert.equal(prompt.voiceReply, undefined);
+  assert.equal((await menuInbox()).approvals.length, 0);
+  assert.equal((await setReview(false)).status, 200);
+  assert.equal(await hook('antigravity', 'stop', { ...agy, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', fullyIdle: true }), '');
+  await until(() => received.some(m => m.agent === 'antigravity' && m.kind === 'done'));
+  await clearInbox((await inbox()).notifications.map(note => note.id));
   const setVoice = (enabled, headers, peers) => fetch(new URL('/codex-voice', menuURL), {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify({ enabled, peers }),

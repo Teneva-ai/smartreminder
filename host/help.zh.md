@@ -46,6 +46,10 @@
 
 审批时按下中键会出现蓝框，在同一卡片上短按松手即可同意。长按或换卡会取消这次按压。微雪也可轻点「同意」并原地松开，滑出或混用触屏和实体键不会批准。
 
+**Antigravity。** 在「本地 Agent 接入 → Antigravity」启用并重开客户端。CLI 可在 /hooks 核对 smartreminder 项。问题、审阅、异常和长时间等待提醒会显示在「通知」中。长任务可能仍在正常运行。请回原会话回答问题和处理原生提示。
+
+「执行前审批命令」默认关闭。开启后会暂停支持的命令，包括原本会直接放行的命令。卡片显示目录和命令，可能含有敏感信息。中键同意一次、左键拒绝、右键沿用 Antigravity 的规则。超时或没有可用审批端时也沿用原规则。
+
 **Codex 权限申请。** 在铃铛的「设置 → Codex」中开启「同步桌面端审批与提问」。更新 SmartReminder 后请重开 ChatGPT。在当前电脑的设备上核对请求，短按中键同意、左键拒绝、右键回电脑。微雪也可轻点对应按钮。工具授权只同意这一次，联网和列出的文件权限只在本轮有效。登录、文字输入、内容不明确或卡片放不下的权限请在电脑处理。开启自动审核时仍由 Codex 先判断。
 
 测试通知都没有时，先检查本机服务，再核对设备连接、配对和屏幕。铃铛收到而设备没收到时，接回 USB，在向导里向这台设备发送测试通知。屏幕熄灭时先按一次唤醒。
@@ -151,6 +155,6 @@ Linux 需要 Bash 和 Node.js 18 或更高版本。用 `bash install.sh --no-pai
 
 默认路径下，在终端运行 node ~/.agentreminder/app/host/agentreminder.js help 查看帮助。将 help 换成 version、status 或 log 可查看版本、服务状态或日志。分享日志前请删去敏感内容。
 
-start 和 stop 启动、停止服务。pair 发起 USB 配对。test 会发送测试通知和模拟审批。install codex、install claude、install dsh 或 install workbuddy 配置相应集成。运行菜单版时优先使用铃铛操作。
+start 和 stop 启动、停止服务。pair 发起 USB 配对。test 会发送测试通知和模拟审批。install codex、install claude、install dsh、install antigravity 或 install workbuddy 配置相应集成。运行菜单版时优先使用铃铛操作。
 
 卸载前完成当前操作，运行 bash ~/.agentreminder/app/uninstall.sh。卸载保留配对和日志。自定义了 AGENTREMINDER_HOME 时请使用对应目录。

@@ -2,6 +2,10 @@
 
 > Purpose: explain the system shape and its constraints, not every implementation detail. ChatGPT should use it when comparing technical options. Codex should follow its boundaries and interfaces, then update it when an accepted change makes the diagram or contracts inaccurate.
 
+## Antigravity
+
+`host/antigravity.js` converts native invocation, tool and stop hooks to existing notification cards. The hook reads at most 64 KiB from the current local transcript tail for a fresh completed model response. It excludes prompts, internal reasoning, tool results and raw errors. One-shot timers live in the daemon and are cleared by progress, stop or disable. Optional command review uses the existing approval transport on both boards. See [protocol](protocol.md#hook--daemon-12700147321).
+
 ## Context
 
 [Describe where this system sits, who or what calls it, and the external systems it relies on.]

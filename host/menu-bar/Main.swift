@@ -373,6 +373,7 @@ private struct Inbox: Decodable {
     let tailnetIssue: String?
     let canManageIntegrations: Bool?
     var agentIntegrations: [String: String]?
+    var antigravityApprovals: Bool? = nil
     var codexVoiceReplies: Bool? = nil
     let canManageSleepPrevention: Bool?
     let sleepPrevention: SleepPrevention?
@@ -418,7 +419,7 @@ private struct CodexHookStatus: Decodable {
 }
 private struct AgentIntegrationResult: Decodable { let status: String; let installedHooks: Bool? }
 private enum AgentIntegration: String, CaseIterable {
-    case codex, claude, dsh, workbuddy
+    case codex, claude, dsh, workbuddy, antigravity
 
     struct Action {
         let agent: AgentIntegration
@@ -2950,6 +2951,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .codex: return "Codex Hooks"
         case .claude: return "Claude Code"
         case .dsh: return "dsh"
+        case .antigravity: return "Antigravity"
         case .workbuddy: return "WorkBuddy"
         }
     }
@@ -2982,16 +2984,47 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 option.state = state == (enabled ? .enabled : .disabled) ? .on : .off
                 options.addItem(option)
             }
+            if agent == .antigravity, let enabled = inbox?.antigravityApprovals {
+                options.addItem(.separator())
+                let approvals = action(label("执行前审批命令", "Review commands before execution"), #selector(toggleAntigravityApprovals),
+                                       enabled: ready && state == .enabled)
+                approvals.state = enabled ? .on : .off
+                options.addItem(approvals)
+            }
             let hint: String?
             switch agent {
             case .codex, .claude: hint = nil
             case .dsh: hint = label("需在 dsh profile 中加载 hooks 桥接", "Requires the hooks bridge in the dsh profile")
+            case .antigravity: hint = label("问题和原生确认请回 Antigravity 处理", "Answer questions and native prompts in Antigravity")
             case .workbuddy: hint = label("命令审批请回 WorkBuddy 确认", "Confirm command approvals in WorkBuddy")
             }
             if let hint {
                 options.addItem(.separator())
                 options.addItem(action(hint, enabled: false))
             }
+        }
+    }
+
+    @objc private func toggleAntigravityApprovals() {
+        guard let enabled = inbox?.antigravityApprovals, inbox?.agentIntegrations?["antigravity"] == "enabled" else { return }
+        if !enabled {
+            let alert = NSAlert()
+            alert.messageText = label("执行前审批 Antigravity 命令？", "Review Antigravity commands before execution?")
+            alert.informativeText = label("即使原本无需确认，支持的命令也会暂停。审批卡会显示命令和目录，请留意敏感信息。同意仅授权本次执行，拒绝会阻止执行。跳过或超时后沿用 Antigravity 的规则。",
+                "Supported commands pause even if Antigravity would run them immediately. Approval cards show the command and directory, which may contain sensitive information. Approve once or deny execution. Skip or timeout leaves Antigravity’s rules in control.")
+            alert.addButton(withTitle: label("取消", "Cancel"))
+            alert.addButton(withTitle: label("启用", "Enable"))
+            guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
+        }
+        guard updatingHookAgents.insert(.antigravity).inserted else { return }
+        redraw()
+        Task {
+            defer { updatingHookAgents.remove(.antigravity); refresh(); redraw() }
+            do {
+                let body = try JSONEncoder().encode(["enabled": !enabled])
+                let result: ReadResult = try await request("antigravity/approvals", method: "POST", body: body, requireSetup: true)
+                guard result.ok else { throw URLError(.badServerResponse) }
+            } catch { showAlert("Antigravity", error.localizedDescription) }
         }
     }
 
@@ -3161,6 +3194,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     case .dsh:
                         detail = label("已生成 dsh-hooks.json。请在 dsh profile 中配置 Claude Code hooks 桥接。",
                                        "dsh-hooks.json is ready. Configure the Claude Code hooks bridge in your dsh profile.")
+                    case .antigravity:
+                        detail = label("重开 Antigravity 后接收任务通知、问题和等待提醒。可在此菜单单独启用命令审批。",
+                                       "Reopen Antigravity for task alerts, questions and reminders. You can enable command review separately in this menu.")
                     case .workbuddy:
                         detail = label("请重开 WorkBuddy。设备会收到任务完成通知和命令待确认提醒。",
                                        "Reopen WorkBuddy to receive task completions and command approval reminders on your device.")

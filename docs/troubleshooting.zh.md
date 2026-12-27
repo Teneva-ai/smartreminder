@@ -44,6 +44,7 @@
 
 - 测试正常但实际任务没有通知时，检查「本地 Agent 接入」并重开客户端。使用 Codex 时，点「设置 → Codex → 检查信任状态…」。[审核 Hooks 与重连桌面应用](menu-and-updates.zh.md#codex)
 - Codex 可能已经自动处理了请求。桌面端同步连接成功后才能同时显示审批。使用 CLI 时，把请求交回原终端可查看原生确认。WorkBuddy 的命令需在 WorkBuddy 中确认。
+- **Antigravity** 的原生提示在原客户端处理。检查 `~/.gemini/config/hooks.json` 中的 `smartreminder` 项，重开客户端，CLI 还可以通过 `/hooks` 核对。需要直接审批命令时，开启[执行前审批命令](menu-and-updates.zh.md#antigravity)。长任务正常执行时也可能触发等待提醒。
 - 涉及另一台电脑时，检查两台 Mac 的「Teneva Hub → 账户设备」和发起端的授权。钥匙串读取失败时，点「重新读取账户」。请保留原账户和数据目录。[联机设置与连接检查](menu-and-updates.zh.md#多台电脑与多个设备)
 
 ## 注册邮件

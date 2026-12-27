@@ -25,7 +25,7 @@
 | **设备 → 配对设备并同步 Wi-Fi…** | 仅在检测到该设备的 USB 连接后显示，可重新配对或主动同步当前网络。 |
 | **设备 → 备用 Wi-Fi 设置…** | 核对所选网络、已保存的数量和服务连接状态。此项也可能显示为「Wi-Fi 设置…」。[通过已配对的蓝牙或 USB 同步](hardware-and-buttons.zh.md#wi-fi-和蓝牙)。 |
 | **设备 → 更新固件…** | 接入 USB 后自动读取固件版本，即使正在用蓝牙收通知，设备行也会显示 USB 上报的版本。有更新时显示「当前版本 → 可用版本」。未读到版本时请重插 USB。已配对的旧版 AI Passport（0.3.0–0.3.21）若支持蓝牙且没有 USB 验证，可点「升级旧固件…」打开向导。请开启蓝牙并保持单台 USB 连接，等向导核对设备后确认升级。只写入应用分区，重启后按屏幕提示确认配对。其他无法验证的设备不能直接更新。只用 USB 接入这一台，确认后才写入。同版本可重新刷写，设备版本更高时不降级。写入期间保持 USB 连接。 |
-| **本地 Agent 接入** | 管理本机的 Codex、Claude Code CLI、dsh 和 WorkBuddy。「Codex…」与「设置 → Codex…」打开同一窗口。 |
+| **本地 Agent 接入** | 管理本机的 Codex、Claude Code CLI、dsh、WorkBuddy 和 Antigravity。「Codex…」与「设置 → Codex…」打开同一窗口。 |
 | **Teneva Hub** | 单机免注册。注册或登录后可查看在线节点、复制账户密钥或退出登录。 |
 | **检查设备固件…** | 直接对比设备与本机固件包，无需联网。可同时查看多台设备，每次只刷一台。 |
 | **检查更新…** | 在线检查 Mac 服务和固件包。发现新版时，这一行会显示可用版本或「有新固件包…」。安装前可查看本版摘要。安装固件包会重开铃铛，保留配对和联机设置。设备固件需单独确认后才写入。 |
@@ -57,7 +57,7 @@
 
 ## 配置编程助手
 
-安装器会自动检测 Codex CLI、Claude Code CLI、dsh 和 WorkBuddy，并合并所需 hooks。CLI 装在自定义位置时，从能运行对应命令的终端执行安装。如果命令只在别名里可用，可以先把实际可执行文件所在目录加到 `PATH`，或用 `--agent codex`、`--agent claude`、`--agent dsh` 显式写入 hooks。安装器会记住找到的 Claude 可执行文件，菜单服务登录后也能用它检查版本。
+安装器会自动检测 Codex CLI、Claude Code CLI、dsh、Antigravity 和 WorkBuddy，并合并所需 hooks。CLI 装在自定义位置时，从能运行对应命令的终端执行安装。如果命令只在别名里可用，可以先把实际可执行文件所在目录加到 `PATH`，或用 `--agent codex`、`--agent claude`、`--agent dsh` 显式写入 hooks。安装器会记住找到的 Claude 可执行文件，菜单服务登录后也能用它检查版本。
 
 Codex CLI 默认使用 `~/.codex/hooks.json`，Claude Code 默认使用 `~/.claude/settings.json`。自定义路径时，只设置需要的环境变量。在[快速开始](../README.zh.md#快速开始)中展开「或免克隆直接安装」，用下面的命令替换最后一行。
 
@@ -93,7 +93,17 @@ WorkBuddy 搬动后，可先打开一次，再从「本地 Agent 接入」启用
 | --- | --- |
 | Claude Code CLI | 开启新的 `claude` 会话。支持 `AskUserQuestion`，2.1.76 及更新版本还支持 `Elicitation`。 |
 | dsh | 在 profile 中安装 Claude Code hooks 桥接，合并 Cordis 示例，并将 `configPath` 指向 `~/.agentreminder/dsh-hooks.json` 的绝对路径。 [Cordis 配置示例](../integrations/dsh/cordis.patch.yml) |
+| [Antigravity](#antigravity) | 重开应用、CLI 或 IDE 后接收提醒。命令审批需单独启用。 |
 | WorkBuddy（macOS） | 重开 WorkBuddy。任务完成自动通知。命令触发 WorkBuddy 本地安全审批时，设备会提醒回 WorkBuddy 确认。审批提醒显示在「通知」。 |
+
+### Antigravity
+
+在 **本地 Agent 接入 → Antigravity** 中启用，或运行 `node ~/.agentreminder/app/host/agentreminder.js install antigravity`，然后重开客户端。安装器也支持 `--agent antigravity`。应用、CLI 和 IDE 共用 `~/.gemini/config/hooks.json` 的 `smartreminder` 项。没有提醒时，在 CLI 的 `/hooks` 或客户端的 Hooks 设置中核对它是否已加载。停用接入会取消等待计时，保留配置。
+
+- 通知包括任务完成、后台仍在运行、问题和选项、审阅请求、工具失败、登录、权限、配额和执行上限。主动取消不报完成。请在原会话回答问题、审核文件和处理原生提示。
+- [Antigravity hooks](https://antigravity.google/docs/hooks/) 没有单独的原生审批弹窗事件。工具超过预计等待时间约 15 秒仍未返回时，可能收到一次提醒。模型调用中约 2 分钟或调用后约 30 秒没有后续事件也会提醒。长任务可能仍在正常运行。未产生 hook 的界面提示可能无法检测。
+- **执行前审批命令** 默认关闭。在同一菜单中开启后，即使原本无需确认，可完整展示的短单行 `run_command` 命令也会先暂停。核对目录、命令和沙箱提示后，中键同意一次、左键拒绝、右键交还 Antigravity。超时、没有审批端、内容过长或检测到敏感字段时沿用原生规则。显式权限规则仍生效。无菜单时可在 `~/.agentreminder/config.json` 设置 `"antigravityApprovals": true` 并重启服务。命令审批需使用本机服务。
+- 提醒可包含问题、选项和当前会话最新可见回答的短预览。命令审批卡还会显示目录和命令。内容可能敏感，启用前请核对设备和跨电脑转发范围。
 
 ### 验证真实审批
 
