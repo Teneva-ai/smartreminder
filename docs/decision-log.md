@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-27 · Share one Codex settings window
+
+Settings and Local agent integrations open the same modeless window. The local hook preference, desktop connection and device voice consent have different owners and can change independently. Keep each choice separate and show unknown values without selecting Off. A single trust check shows the results and recovery steps. Only Codex can grant trust. Keep the bell reminder, manual recheck, desktop app picker, restart confirmation and voice consent.
+
 ## 2026-12-25 · Run the same host under a Linux user manager
 
 Keep the existing Node daemon, loopback API and hook paths. Make systemd supervision opt-in so SSH forwarding, containers and manually supervised installations keep their current port ownership. Only manage the marked user unit for the default state directory. Use the installed Node path and compare the responding PID with the service manager before accepting activation. Leave the macOS bridge, menu and Keychain components on macOS.

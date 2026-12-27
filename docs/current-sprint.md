@@ -1,5 +1,11 @@
 # Current Sprint
 
+## Codex settings · Development
+
+The Mac bell opens [one Codex window](menu-and-updates.md#codex) from Settings or Local agent integrations. It separates task notifications and CLI approvals, desktop sync and device voice replies. A trust check includes recovery steps. Desktop sync offers a reconnect action. Existing preferences, hook definitions and both firmware packages are unchanged.
+
+Mac 铃铛的「设置」和「本地 Agent 接入」都可以打开[同一个 Codex 窗口](menu-and-updates.zh.md#codex)。任务通知与命令行审批、桌面端同步、设备语音回复分别设置。检查信任状态时会显示处理步骤，桌面端可直接重连。现有偏好、Hooks 定义和两款固件包保持不变。
+
 ## Linux host · Development
 
 [PR #21](https://github.com/Teneva-ai/smartreminder/pull/21) adds optional systemd user services and a read-only CLI inbox. [CI on 131df5e](https://github.com/Teneva-ai/smartreminder/actions/runs/51869197142) passed on Ubuntu x64 and ARM64, including stopping and starting the service. Debian 12 and Rocky Linux 9 passed the headless container tests. Run `bash host/tools/verify.sh linux` on Linux. Physical USB and Wi-Fi checks on both boards are pending. Released versions are unchanged.

@@ -81,7 +81,10 @@ repo=Teneva-ai/smartreminder
 
 ### 2. Connect your agent
 
-Enable the integrations you use from the Mac app. For Codex Desktop, enable the local Desktop approvals integration and restart the app. For Claude Code CLI, start a new session after setup.
+In the Mac bell menu, open **Local agent integrations** and choose your agent.
+
+- **Codex** also opens from **Settings → Codex**. [Choose the features you need](docs/menu-and-updates.md#codex). Review hooks in Codex for task notifications and CLI approvals. To sync desktop approvals and questions, turn on desktop sync and reopen the app. Device voice replies are optional and off by default.
+- **Claude Code CLI** needs a new session after setup.
 
 If you installed the Claude Code or Codex plugin separately, its new ID is `smartreminder`. Disable the previous plugin before enabling the new one to avoid duplicate notifications. Existing hooks installed by the Mac app can stay in place.
 
