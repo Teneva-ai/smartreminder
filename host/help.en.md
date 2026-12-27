@@ -64,7 +64,9 @@ If tests arrive but real tasks do not, check Local agent integrations. For deskt
 
 Previously granted operations may proceed directly. Read each request before deciding. When unsure, continue on the computer. The first valid decision wins. Reading a card never grants permission.
 
-With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. To Mac leaves the choice with Codex. If desktop sync shows Configured, disconnected, save your work and choose Reconnect → Restart Now. Until the bridge connects, handle desktop requests in Codex.
+With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. To Mac leaves the choice with Codex.
+
+With Launch at login and desktop sync on, SmartReminder prepares sync early at sign-in. Turning either off stops this helper. If prompted, allow SmartReminder to run in the background in System Settings → Login Items & Extensions. If the bell is waiting for the desktop app, open Codex. If the app opened too early, the bell asks you to reopen it. It never quits the app automatically. Save your work first, then choose Settings → Codex → Reconnect → Restart Now. Until connected, handle desktop requests in Codex.
 
 ## 05 · Controls and notification history on both boards
 

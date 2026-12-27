@@ -70,12 +70,14 @@ const installedFiles = [
     .map(file => `firmware/release/waveshare-amoled-2.16/${file}`),
   ...['AgentReminder-AI-Passport-app.bin', 'AgentReminder-AI-Passport-full.bin', 'SHA256SUMS']
     .map(file => `firmware/release/folotoy-ai-passport/${file}`),
-  ...['Info.plist', 'MacOS/AgentReminder', 'Resources/Installation.json', '_CodeSignature/CodeResources']
+  ...['Info.plist', 'MacOS/AgentReminder', 'Resources/Installation.json', '_CodeSignature/CodeResources',
+    'Library/LaunchAgents/io.github.popomars.agentreminder.codex-login.plist']
     .map(file => `AgentReminder.app/Contents/${file}`),
   'host/uninstall.js', 'uninstall.sh',
 ];
 const installedDirs = ['', 'host', 'host/bluetooth', 'host/tools', 'integrations', 'integrations/dsh',
   'AgentReminder.app', 'AgentReminder.app/Contents', 'AgentReminder.app/Contents/MacOS',
+  'AgentReminder.app/Contents/Library', 'AgentReminder.app/Contents/Library/LaunchAgents',
   'AgentReminder.app/Contents/Resources', 'AgentReminder.app/Contents/_CodeSignature',
   'AgentReminder.app/Contents/Resources/en.lproj', 'AgentReminder.app/Contents/Resources/zh-Hans.lproj',
   'firmware', 'firmware/release', 'firmware/release/waveshare-amoled-2.16', 'firmware/release/folotoy-ai-passport']

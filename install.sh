@@ -729,6 +729,13 @@ APPLESCRIPT
     done
   fi
   menu_sources=("$stage/menu-bar/Main.swift")
+  if grep -Fq 'CodexLogin.' "$stage/menu-bar/Main.swift"; then
+    login_plist=io.github.popomars.agentreminder.codex-login.plist
+    mkdir -p "$menu_contents/Library/LaunchAgents"
+    cp "$source_dir/host/menu-bar/$login_plist" "$menu_contents/Library/LaunchAgents/"
+    cp "$source_dir/host/menu-bar/CodexLogin.swift" "$stage/menu-bar/CodexLogin.swift"
+    menu_sources+=("$stage/menu-bar/CodexLogin.swift")
+  fi
   if grep -Fq 'CodexSettingsWindow' "$stage/menu-bar/Main.swift"; then
     cp "$source_dir/host/menu-bar/CodexSettings.swift" "$stage/menu-bar/CodexSettings.swift"
     menu_sources+=("$stage/menu-bar/CodexSettings.swift")

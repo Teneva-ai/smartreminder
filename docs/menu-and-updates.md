@@ -81,7 +81,11 @@ Open **Settings → Codex…** or **Local agent integrations → Codex…**. The
 
 **Review hooks.** Choose **Check hook trust…** for the status of task notifications (`Stop`) and approvals (`PermissionRequest`), the source of the check and next steps. Choose **Install missing hooks** if offered. For a pending review, choose **Review in Codex…** in the window or report. Search Codex Settings for **Hooks → User config** or **钩子 → 用户配置** in Simplified Chinese. Without the desktop app, enter `/hooks` in the Codex CLI. Expand each event and trust only the `agentreminder.js` commands you recognize. Re-enable disabled hooks in Codex. Choose **Recheck** in the report. It shows unchanged results and errors too. The local setting, desktop connection and checks never grant trust.
 
-**Connect the desktop app.** SmartReminder looks for running apps and apps registered with macOS. If the app moved or you have multiple copies, use **Choose Desktop App…** to select the right `.app`. If desktop sync shows **Configured, disconnected** or needs a restart, save your work and choose **Reconnect… → Restart Now**. Handle requests in Codex until connected.
+**Connect the desktop app.** SmartReminder looks for running apps and apps registered with macOS. If the app moved or you have multiple copies, use **Choose Desktop App…** to select the right `.app`. When you see **Configured, waiting for the desktop app**, open Codex in the selected app.
+
+**At login.** With **Launch at login** and **Sync desktop approvals and questions** on, a helper prepares sync before the bell window is needed. Turning either off removes the helper from startup. If macOS requests approval, allow SmartReminder to run in the background under **System Settings → Login Items & Extensions**.
+
+If the desktop app opens too early, the bell shows **Reopen the desktop app to connect Codex**. SmartReminder never quits the app automatically. When you’re ready, save your work and choose **Settings → Codex → Reconnect… → Restart Now**. You can also quit the app completely and reopen it from the Dock. Use the same steps after an update if prompted. Handle requests in Codex until connected.
 
 With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. **To Mac** leaves the choice with Codex.
 
