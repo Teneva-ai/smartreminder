@@ -10,7 +10,7 @@ New installs start in English. Close the setup guide and choose **Settings → L
 
 Only the bell appears when idle. It shows unread groups as a number and flags pending approvals and updates separately. Hover over the bell for the online count. Open a device row to rename it, configure Wi-Fi or update firmware. **Add device…** opens the guide and changes to **Continue pairing…** when pairing is pending.
 
-If the menu bar is crowded, reopen `~/Applications/AgentReminder.app` in Finder. Click the bell in the upper right of Wi-Fi settings for the same menu.
+If the menu bar is crowded, reopen `~/Applications/AgentReminder.app` in Finder. If SmartReminder is already running, reopening it brings an existing window forward or shows the bell menu at the pointer. You can also open the same menu with the bell in the upper right of Wi-Fi settings.
 
 The bell groups approvals and notifications first, followed by devices, agent integrations and Teneva Hub, the two update checks, then Settings, Help and About. Quit sits at the bottom. In older versions, open Settings for the two checks and About.
 

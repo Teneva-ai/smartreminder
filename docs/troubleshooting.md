@@ -9,7 +9,7 @@ Open **Bell → Help** for offline instructions. Search by topic or message, the
 | Symptom | First step |
 | --- | --- |
 | No board or account | Choose Set up later and try Settings → Send test notification. Local use needs no sign-in. |
-| Bell missing after installation | Open `~/Applications/AgentReminder.app` in Finder. Click the bell in the upper right of Wi-Fi settings. Finish active device operations before quitting an older bell and retrying. |
+| Bell missing after installation | Open `~/Applications/AgentReminder.app` in Finder. If SmartReminder is already running, reopening it brings an existing window forward or shows the bell menu at the pointer. Finish active device operations before quitting an older bell and retrying. |
 | New board only lights up, or a known board shows First firmware installation | Connect one board directly using a data cable. Wait about nine seconds. Reconnect known boards first. A first flash overwrites the existing program. Back it up and verify the model. |
 | Two boards attached | Compare versions together. Use the last four characters of the device ID and leave only the target attached for pairing or flashing. With no pairings, Check device firmware links to setup. |
 | Firmware version unconfirmed | Keep the board powered, reconnect the original device, complete pairing and check its version before considering another flash. |

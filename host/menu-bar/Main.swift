@@ -4044,7 +4044,20 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if let modal = sender.modalWindow {
+        // Finish the reopen event before popUp enters its menu tracking loop.
+        // The status item can be hidden when the menu bar is crowded.
+        let point = NSEvent.mouseLocation
+        reopen { menu in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !trackingMenu, NSApp.modalWindow == nil else { return }
+                menu.popUp(positioning: nil, at: point, in: nil)
+            }
+        }
+        return false
+    }
+
+    private func reopen(showBell: (NSMenu) -> Void) {
+        if let modal = NSApp.modalWindow {
             modal.makeKeyAndOrderFront(nil)
         } else if let notice = InformationWindow.open.last {
             notice.bringForward()
@@ -4056,10 +4069,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DialogDock.present(window)
         } else if helpController != nil {
             openHelp()
-        } else {
-            showWifiSettings()
+        } else if let registrationWindow {
+            registrationWindow.show()
+        } else if codexSettings != nil {
+            showCodexSettings()
+        } else if !trackingMenu {
+            showBell(menu)
         }
-        return false
     }
 
     // Process at most one verified attachment at a time. Keep other boards

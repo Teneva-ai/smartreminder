@@ -5,7 +5,7 @@
 1. Install from a signed-in Mac desktop. You need macOS 13 or later, Node.js 18 or later and Xcode Command Line Tools. The bell compiles locally during installation and updates. Writing firmware requires Python 3 with venv. The first write may download esptool 4.9.0 using pip. Open the bell in the menu bar.
 2. Local use requires no Teneva account. You can read notifications and handle approvals without a board. Choose Set up later and return through Add device.
 3. Choose Settings → Send test notification. Then enable your client under Local agent integrations, reopen its session and finish a real task. The default is English. Close the setup guide before switching languages. Choose Settings → Language → English or 简体中文 on the Mac. CLI help follows this setting. Use --lang zh or --lang en to override it.
-4. If the bell is missing, open ~/Applications/AgentReminder.app in Finder. Upgrades keep this filename. For the same menu, click the bell in the upper right of Wi-Fi settings. If the local service is unavailable, choose Retry connection. For a port conflict, finish any device operation and quit the previous bell before reopening the app.
+4. If the bell is missing, open ~/Applications/AgentReminder.app in Finder. Upgrades keep this filename. If SmartReminder is already running, reopening it brings an existing window forward or shows the bell menu at the pointer. You can also open the same menu with the bell in the upper right of Wi-Fi settings. If the local service is unavailable, choose Retry connection. For a port conflict, finish any device operation and quit the previous bell before reopening the app.
 
 ## 02 · New devices, USB pairing and switching Macs
 

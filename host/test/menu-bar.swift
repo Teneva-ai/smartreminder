@@ -155,6 +155,13 @@ extension MenuBar {
         redraw()
         verifyGroups(check)
         precondition(menu.item(withTitle: help)?.isEnabled == true)
+        // Reopening a running bell must never start Wi-Fi setup or a location request.
+        var reopenedMenu: NSMenu?
+        reopen { reopenedMenu = $0 }
+        precondition(reopenedMenu === menu && wifiSettings == nil)
+        trackingMenu = true
+        reopen { _ in fatalError("Nested bell menu") }
+        trackingMenu = false
         let integrationsTitle = label("本地 Agent 接入", "Local agent integrations")
         let integrations = menu.item(withTitle: integrationsTitle)!.submenu!
         let codexEntry = menu.item(withTitle: settings)!.submenu!.item(withTitle: "Codex…")!
@@ -168,6 +175,9 @@ extension MenuBar {
         precondition(NSApp.sendAction(codexEntry.action!, to: codexEntry.target, from: codexEntry))
         let panel = codexSettings!
         precondition(panel.window.isVisible && DialogDock.codex === panel.window && NSApp.modalWindow == nil)
+        panel.window.orderOut(nil)
+        reopen { _ in fatalError("Expected Codex settings") }
+        precondition(panel.window.isVisible && codexSettings === panel && wifiSettings == nil)
         precondition(NSApp.sendAction(shortcuts[0].action!, to: shortcuts[0].target, from: shortcuts[0]))
         precondition(codexSettings === panel)
         // Supply all subsequent app states ourselves, independent of installed applications.
@@ -670,7 +680,9 @@ extension MenuBar {
         var pages: [URL] = []
         startRegistration(approval: true, open: { pages.append($0); return true })
         let pin = registrationWindow!
-        precondition(pin.window.isVisible && NSApp.modalWindow == nil)
+        pin.window.orderOut(nil)
+        reopen { _ in fatalError("Expected email verification") }
+        precondition(pin.window.isVisible && registrationWindow === pin && wifiSettings == nil && NSApp.modalWindow == nil)
         precondition(pin.submit.keyEquivalent == "\r" && pin.submit.title == label("注册", "Register"))
         precondition(pages.count == 1 && pages[0].fragment?.hasPrefix(installation.language + ".") == true)
         pin.open()

@@ -1,5 +1,11 @@
 # Current Sprint
 
+## Reopening the Mac bell · Development
+
+Reopening SmartReminder brings an existing window forward or opens the bell menu at the pointer. Wi-Fi settings remain available from each device and through pairing and sync requests.
+
+重新打开 SmartReminder 时，已有窗口会回到前台。没有打开的窗口时，鼠标指针旁会展开铃铛菜单。仍可从设备菜单、配对流程和同步请求进入 Wi-Fi 设置。
+
 ## Codex desktop startup · Development
 
 With launch at login and desktop sync enabled, the Mac prepares [Codex sync](menu-and-updates.md#codex) at sign-in. If the desktop opens first, the bell offers a reminder and keeps the current session running. Existing settings, hook trust and firmware versions stay in place.
