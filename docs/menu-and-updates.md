@@ -16,7 +16,7 @@ The bell groups approvals and notifications first, followed by devices, agent in
 
 | Item | What it does |
 | --- | --- |
-| **Pending approvals** | Shows approvals and questions even when the board is offline. Open a card to approve, deny, answer a two-choice question, or hand it back to its agent. With Codex Desktop approvals enabled, settling a request in Codex, the menu, or on a board clears the other copies. **Hand back all approvals and clear notifications…** asks for confirmation before returning approvals to the originating clients and clearing notifications locally and on connected boards. |
+| **Pending approvals** | Shows approvals and questions even when the board is offline. Open a card to approve, deny, answer a two-choice question, or hand it back to its agent. With Codex desktop sync enabled, settling a request in Codex, the menu, or on a board clears the other copies. **Hand back all approvals and clear notifications…** asks for confirmation before returning approvals to the originating clients and clearing notifications locally and on connected boards. |
 | **Notifications** | Keeps the latest notice per host, project, and conversation with its receipt time. Opening a notice marks it read, and the bell counts unread groups. The boards keep cards after marking them read. Use the submenu to mark all as read or clear notifications. On older boards with a Clear action, clearing a card also removes it from the bell and other devices. Bulk actions apply to cards listed when you opened the menu. Clearing a current group also removes older turns from local device history. Later arrivals stay unread. |
 | **Device status** | Shows each paired device, ID suffix, active connection, USB attachment and available battery percentage. A bolt and Charging indicate charge on Waveshare. Passport reports USB host presence only. Sleeping boards keep their last reading. Offline rows hide battery data. |
 | **Add device…** | Detects USB boards, guides firmware download, verification and installation when needed, and shows pairing progress. |
@@ -25,12 +25,12 @@ The bell groups approvals and notifications first, followed by devices, agent in
 | **Device → Pair device and sync Wi-Fi…** | Appears when this device is detected over USB. Pair again or sync its backup network. |
 | **Device → Backup Wi-Fi settings…** | Review the selected network, the saved count and the service link. The item can also read **Wi-Fi settings…**. [Sync over paired Bluetooth or USB](hardware-and-buttons.md#wi-fi-and-bluetooth). |
 | **Device → Update firmware…** | Connecting USB automatically shows the firmware version reported over USB, even when notifications use Bluetooth. The device row shows “installed → available” for updates. Reconnect USB if the version is unknown. On a paired pre-Wi-Fi AI Passport (0.3.0–0.3.21) without USB verification, select **Upgrade legacy firmware…**. Enable Bluetooth, leave just this board connected by USB and confirm the upgrade in the guide. Only the application partition is written. Confirm pairing after restart if prompted. Other unverified devices cannot update directly. Connect only that device over USB and confirm before flashing. You can reinstall the same version. Downgrades are disabled. Keep USB connected during the update. |
-| **Local agent integrations** | Manages integrations on this Mac only. Shows Codex hook trust and provides independent controls for Codex Hooks, Codex Desktop approvals, Claude Code CLI, dsh, and WorkBuddy. Codex Desktop changes apply after reopening ChatGPT. |
+| **Local agent integrations** | Manage Codex, Claude Code CLI, dsh and WorkBuddy on this Mac. **Codex…** opens the same window as **Settings → Codex…**. |
 | **Teneva Hub** | Register or sign in for multi-Mac sync, view online nodes, copy the account key or sign out. |
 | **Check device firmware…** | Compare devices with the firmware on this Mac without an online catalog request. More than one board can be checked. Flash only one at a time. |
 | **Check for updates…** | Check online for Mac and firmware packages. When available, the version number or **Firmware update available…** appears in this same row. Review the summary before installation. Installing a package reopens the bell and keeps pairings and network settings. Flashing a board requires separate confirmation. |
 | **Settings → Language** | Switch between English and Simplified Chinese for the bell and offline Help. Board settings stay independent. |
-| **Settings → Codex voice replies (preview)** | Allow local replies on AI Passport and Waveshare. Off by default. Requires the Codex runtime bundled with ChatGPT and a model that accepts audio. |
+| **Settings → Codex…** | [Choose what to receive](#codex), check hook trust, connect the desktop app or allow voice replies from paired devices. |
 | **Settings → Launch at login** | Appears as SmartReminder in macOS Login Items & Extensions. It starts the bell and local service, and restores the Codex Dock configuration when enabled. |
 | **Settings → Prevent idle sleep** | Defaults to on when the macOS service starts and keeps the system awake while the Mac is locked or the display is off. Turning it off is remembered across restarts. |
 | **Settings → Automatically check for updates** | Enabled by default. Checks the Mac service and both firmware packages at first launch and 24 hours after success. Failures retry after one hour. Connecting a supported USB board also refreshes the catalog if the last check was at least an hour ago. Turning this off still allows local comparisons against bundled and cached versions. An ↑ beside the bell indicates an update. No device information is uploaded. |
@@ -43,7 +43,7 @@ The bell groups approvals and notifications first, followed by devices, agent in
 
 The board shows one approval at a time with a five-minute default deadline. For a question with two preset answers, use the indicated buttons. Return to the original conversation for extra choices, text input, or authentication. Press right (bottom in portrait) on either current build to hand a question back.
 
-**Codex permission requests.** After updating SmartReminder, reopen ChatGPT with Codex Desktop approvals enabled. Review the request on the active Mac’s board. Press middle to allow, left to deny or right to return to Codex. Waveshare also accepts a tap on the matching button. Tool consent applies once. Network and listed file permissions last only for the current turn. Use the computer for sign-in, typed input, unclear requests or permissions that do not fit on the card. Automatic review still runs first when enabled.
+**Codex permission requests.** Under Settings → Codex, turn on Sync desktop approvals and questions. Reopen ChatGPT after updating SmartReminder. Review the request on the active Mac’s board. Press middle to allow, left to deny or right to return to Codex. Waveshare also accepts a tap on the matching button. Tool consent applies once. Network and listed file permissions last only for the current turn. Use the computer for sign-in, typed input, unclear requests or permissions that do not fit on the card. Automatic review still runs first when enabled.
 
 Synced dismissal requires host 0.5.11, Waveshare firmware 0.3.17, and Passport firmware 0.3.21 or later. It also works across hosts with the Tailnet service enabled.
 
@@ -69,23 +69,37 @@ bash smartreminder-install.sh --ref "$revision"
 
 When installing from a checkout, keep the same environment variables and use `bash install.sh` as the final line. Use **Local agent integrations** to enable agents installed later.
 
-For a relocated Codex Desktop app, the bell looks through running apps and apps registered with macOS. If there are multiple copies or none is detected, use **Local agent integrations → Codex Desktop approvals → Choose Desktop App…** and select the `.app` you use. After relocating WorkBuddy, open it once and enable its integration from the bell. Configure the dsh profile you actually use as shown below.
+### Codex
+
+Open **Settings → Codex…** or **Local agent integrations → Codex…**. The three settings work independently. Opening the window keeps your current choices.
+
+| Setting | When to use it |
+| --- | --- |
+| **Task notifications and CLI approvals** | Receive task completions and handle terminal requests. Choose **On** to install missing hooks. **Off** keeps existing hooks. A connected desktop app can still send task notifications through trusted hooks. |
+| **Sync desktop approvals and questions** | Respond in Codex, the bell or on a paired board. Choose **On**, then **Restart Now** or **Reopen Later**. A change takes effect when the desktop app reopens. |
+| **Device voice replies (preview)** | Allow AI Passport and Waveshare to reply to the original chat on this Mac. Off by default. Confirm separately, enable Show Details on the board and use an audio-capable model with the Codex runtime bundled with ChatGPT. [Voice instructions](passport-voice.md) |
+
+**Review hooks.** Choose **Check hook trust…** for the status of task notifications (`Stop`) and approvals (`PermissionRequest`), the source of the check and next steps. Choose **Install missing hooks** if offered. For a pending review, choose **Review in Codex…** in the window or report. Search Codex Settings for **Hooks → User config** or **钩子 → 用户配置** in Simplified Chinese. Without the desktop app, enter `/hooks` in the Codex CLI. Expand each event and trust only the `agentreminder.js` commands you recognize. Re-enable disabled hooks in Codex. Choose **Recheck** in the report. It shows unchanged results and errors too. The local setting, desktop connection and checks never grant trust.
+
+**Connect the desktop app.** SmartReminder looks for running apps and apps registered with macOS. If the app moved or you have multiple copies, use **Choose Desktop App…** to select the right `.app`. If desktop sync shows **Configured, disconnected** or needs a restart, save your work and choose **Reconnect… → Restart Now**. Handle requests in Codex until connected.
+
+With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. **To Mac** leaves the choice with Codex.
+
+### Other agents
+
+After relocating WorkBuddy, open it once and enable it from **Local agent integrations**. Configure the dsh profile you actually use.
 
 | Agent | After installation |
 | --- | --- |
-| Codex Hooks | If the bell flags pending review after installation or an update, choose **Local agent integrations → Codex Hooks → Review in Codex**. The same shortcut appears under **View status and next steps**. In Codex Settings, search for **Hooks**, open **Hooks → User config** and expand each event’s hook entries. In Simplified Chinese, search for **钩子** and open **钩子 → 用户配置**. The local switch and a connected desktop approval channel do not grant trust. In Codex **Settings → Hooks** or CLI `/hooks`, inspect pending `agentreminder.js` commands for task notifications (`Stop`) and approval requests (`PermissionRequest`). Trust only commands you recognize. Choose **Recheck** in the result window. The check reports unchanged results and errors without blocking the bell or granting trust. |
-| Codex Desktop | Choose **Local agent integrations → Codex Desktop approvals → Enable** from the bell, then choose **Restart Now** or **Reopen Later**. |
 | Claude Code CLI | Start a new `claude` session. SmartReminder supports `AskUserQuestion` and, on version 2.1.76 or later, `Elicitation`. |
 | dsh | Install the Claude Code hooks bridge in your profile, merge the Cordis example, and set `configPath` to the absolute path of `~/.agentreminder/dsh-hooks.json`. [Cordis configuration](../integrations/dsh/cordis.patch.yml) |
 | WorkBuddy (macOS) | Reopen WorkBuddy. Task completions are forwarded automatically. When a command triggers WorkBuddy's local security approval, the device prompts you to return to WorkBuddy to confirm. Approval reminders appear under **Notifications**. |
-
-With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. **To Mac** leaves the choice with Codex. If the bell shows Configured, disconnected, save your work, choose Enable again and select Restart Now. Until the bridge connects, handle desktop requests in Codex.
 
 ### Test a real request
 
 1. Choose **Settings → Send test notification** from the bell. To send a sample approval to the bell and any connected boards, run `node ~/.agentreminder/app/host/agentreminder.js test`.
 2. Start a new session in your project. To test with Codex CLI, run `codex --sandbox read-only --ask-for-approval on-request` and complete the trust review in `/hooks`. For Claude Code, run `claude --permission-mode default`. Ask the agent to perform a harmless operation that requires permission, such as creating a temporary test file. Operations already allowed by the active policy run directly.
-3. Approve or deny from the bell or a board. If you hand the request back to the agent or the wait expires, handle it in the original terminal. With manual review, the CLI waits for the approval hook before showing its own prompt. Simultaneous prompts are available through Codex Desktop approvals.
+3. Approve or deny from the bell or a board. If you hand the request back to the agent or the wait expires, handle it in the original terminal. With manual review, the CLI waits for the approval hook before showing its own prompt. Turn on **Sync desktop approvals and questions** to keep the prompt available in Codex Desktop at the same time.
 4. After the task finishes, look for its completion in the bell's **Notifications**. If Codex cannot start or has no `/hooks` command, check `codex --version` and install a version that supports hooks.
 
 [Codex hooks documentation](https://learn.chatgpt.com/docs/hooks) · [Claude Code hooks documentation](https://code.claude.com/docs/en/hooks)

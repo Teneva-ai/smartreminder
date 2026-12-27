@@ -110,7 +110,7 @@ extension MenuBar {
             ])
             let options = menu.item(withTitle: settings)!.submenu!
             let preferences = groups(options)
-            precondition(preferences.count == 3 && preferences[0].first == label("语言", "Language"))
+            precondition(preferences.count == 3 && preferences[0] == [label("语言", "Language"), "Codex…"])
             precondition(preferences[1] == [label("登录时启动", "Launch at login"), label("阻止闲置睡眠", "Prevent idle sleep"),
                                             label("自动检查更新", "Automatically check for updates")])
             precondition(preferences[2] == [label("发送测试通知", "Send test notification")])
@@ -127,17 +127,59 @@ extension MenuBar {
         redraw()
         verifyGroups(check)
         precondition(menu.item(withTitle: help)?.isEnabled == true)
+        let integrationsTitle = label("本地 Agent 接入", "Local agent integrations")
+        let integrations = menu.item(withTitle: integrationsTitle)!.submenu!
+        let codexEntry = menu.item(withTitle: settings)!.submenu!.item(withTitle: "Codex…")!
+        let shortcuts = integrations.items.filter { $0.title.hasPrefix("Codex") }
+        precondition(shortcuts.count == 1 && shortcuts[0].title == codexEntry.title && codexEntry.action == #selector(showCodexSettings))
+        for agent in AgentIntegration.allCases where agent != .codex {
+            let row = integrations.items.first { $0.title.hasPrefix(integrationTitle(agent) + " · ") }
+            let actions = row?.submenu?.items.compactMap { $0.representedObject as? AgentIntegration.Action }
+            precondition(actions?.map(\.agent) == [agent, agent] && actions?.map(\.enabled) == [true, false])
+        }
+        precondition(NSApp.sendAction(codexEntry.action!, to: codexEntry.target, from: codexEntry))
+        let panel = codexSettings!
+        precondition(panel.window.isVisible && DialogDock.codex === panel.window && NSApp.modalWindow == nil)
+        precondition(NSApp.sendAction(shortcuts[0].action!, to: shortcuts[0].target, from: shortcuts[0]))
+        precondition(codexSettings === panel)
+        // Supply all subsequent app states ourselves, independent of installed applications.
+        panel.onFocus = nil
+        codexStatusCheck?.cancel()
+        codexHookCheck?.cancel()
+        codexHookCheck = nil
+        let selectedApp = URL(fileURLWithPath: "/fixture/Selected ChatGPT.app")
+        renderCodexSettings(app: nil)
+        precondition(!panel.voice.choice.isEnabled && !panel.hooks.choice.isEnabled)
+        precondition(panel.voice.choice.selectedSegment == -1 && panel.voice.status.stringValue == connectionTitle)
+        precondition(panel.chooseApp.isEnabled && !panel.desktop.choice.isEnabled(forSegment: 1))
+        precondition(panel.desktop.choice.isEnabled(forSegment: 0) && panel.reconnect.isHidden)
+        precondition(panel.review.title.contains("Hooks") || panel.review.title.contains("hooks"))
+        precondition(panel.hooks.choice.action == #selector(changeCodexHooks(_:)))
+        precondition(panel.desktop.choice.action == #selector(changeCodexDesktop(_:)))
+        precondition(panel.chooseApp.action == #selector(chooseCodexApp))
+        precondition(panel.reconnect.action == #selector(reconnectCodex))
+        precondition(panel.voice.choice.action == #selector(toggleVoiceReplies(_:)))
         for connected in [false, true] {
             codexDockStatus = CodexDockStatus(dockOverrideActive: true, bridgeRunning: connected, shim: "/fixture")
-            let row = NSMenuItem()
-            updateAgentMenuItem(row, agent: .codexDesktop)
+            renderCodexSettings(app: selectedApp)
             let expected = connected ? label("已连接", "Connected") : label("已配置，未连接", "Configured, disconnected")
-            precondition(row.title.hasSuffix(expected))
+            precondition(panel.desktop.status.stringValue.hasSuffix(expected))
+            precondition(panel.desktop.choice.selectedSegment == 1 && panel.desktop.choice.isEnabled(forSegment: 1))
+            precondition(panel.chooseApp.toolTip == selectedApp.path && !panel.reconnect.isHidden)
+            precondition(panel.reconnect.title == label("重新连接…", "Reconnect…"))
         }
         codexDockStatus = CodexDockStatus(dockOverrideActive: true, bridgeRunning: true, bridgeNeedsRestart: true, shim: "/fixture")
-        let staleRow = NSMenuItem()
-        updateAgentMenuItem(staleRow, agent: .codexDesktop)
-        precondition(staleRow.title.hasSuffix(label("重启 ChatGPT 以应用更新", "Restart ChatGPT to apply update")))
+        renderCodexSettings(app: selectedApp)
+        precondition(panel.desktop.status.stringValue.hasSuffix(label("更新后需重启桌面应用", "Restart the app to finish updating")))
+        codexDockStatus = CodexDockStatus(dockOverrideActive: false, bridgeRunning: true, shim: "/fixture")
+        renderCodexSettings(app: selectedApp)
+        precondition(panel.desktop.choice.selectedSegment == 0 && !panel.reconnect.isHidden)
+        precondition(panel.desktop.status.stringValue.hasSuffix(label("重启后停用", "Disable on restart")))
+        precondition(panel.reconnect.title == label("重启应用…", "Restart app…"))
+        configuringCodex = true
+        renderCodexSettings(app: selectedApp)
+        precondition(!panel.desktop.choice.isEnabled && !panel.chooseApp.isEnabled && !panel.reconnect.isEnabled)
+        configuringCodex = false
         codexDockStatus = nil
         let original = installation.language
         try FileManager.default.createDirectory(at: installation.languageFile.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -149,6 +191,8 @@ extension MenuBar {
             precondition(item.isEnabled && item.state == .off)
             chooseLanguage(item)
             precondition(installation.language == code && menu.item(withTitle: label("帮助…", "Help…")) != nil)
+            precondition(codexSettings === panel && panel.desktop.title.stringValue == desktopTitle)
+            precondition(panel.voice.choice.label(forSegment: 1) == label("开启", "On"))
             var reopened = installation
             reopened.language = "invalid"
             reopened.loadLanguage()
@@ -159,6 +203,11 @@ extension MenuBar {
         let topics = views.compactMap { $0 as? NSPopUpButton }.first!
         let page = views.compactMap { $0 as? NSScrollView }.first!.documentView as! NSTextView
         precondition(topics.numberOfItems == 10 && page.string.contains("AgentReminder.app") && !page.isEditable)
+        manual.filter(panel.hooks.title.stringValue)
+        precondition(page.string.hasPrefix("04 · ") && page.string.contains(panel.desktop.title.stringValue))
+        precondition(page.string.contains(label("检查信任状态", "Check hook trust")) && page.string.contains("/hooks"))
+        manual.filter(panel.voice.title.stringValue)
+        precondition(page.string.hasPrefix("06 · ") && page.string.contains(label("设置 → Codex", "Settings → Codex")))
         manual.filter(label("滚动速度", "Scroll speed"))
         precondition(page.string.hasPrefix("05 · ") && page.string.contains(label("2 倍速", "2×")))
         precondition(page.string.contains(label("4 倍速", "4×")) && page.string.contains("5.5"))
@@ -256,16 +305,26 @@ extension MenuBar {
         // The local switch can be on while both Codex permissions are pending.
         let pendingTrust = CodexHookStatus(source: "desktop", stop: .untrusted, permissionRequest: .untrusted)
         codexHookStatus = pendingTrust
+        network["canManageIntegrations"] = true
         try render([])
-        let hooks = codexHookMenuItem!.submenu!
-        precondition(hooks.items.first?.action == #selector(goToHookSettings))
-        precondition(hooks.items.first?.title == label("去授权…", "Review in Codex…"))
-        precondition(hooks.items.contains { $0.action == #selector(showHookInstructions) })
-        precondition(hooks.item(withTitle: label("启用本机接入", "Enable local integration"))?.state == .on)
-        precondition(hooks.item(withTag: 1)!.title.contains(label("任务完成通知", "Task notifications")))
-        precondition(hooks.item(withTag: 2)!.title.contains(label("审批请求", "Approval requests")))
-        precondition(hooks.item(withTag: 3)!.title.contains(label("桌面端", "Desktop")))
-        let recheck = hooks.items.first { $0.action == #selector(checkCodexHooks) }!
+        renderCodexSettings(app: selectedApp)
+        precondition(panel.review.action == #selector(goToHookSettings))
+        precondition(panel.review.title == label("在 Codex 中审核…", "Review in Codex…"))
+        precondition(panel.hooks.choice.selectedSegment == 1 && panel.hooks.choice.isEnabled)
+        precondition(panel.hooks.status.stringValue.contains(label("任务完成", "Task completion")))
+        precondition(panel.hooks.status.stringValue.contains(label("审批请求", "Approvals")))
+        precondition(panel.hooks.status.stringValue.contains(label("待信任", "Needs review")))
+        precondition(panel.repair.isHidden && !panel.voice.choice.isEnabled)
+        panel.window.layoutIfNeeded()
+        let content = panel.window.contentView!
+        precondition(!content.hasAmbiguousLayout && content.bounds.height > 300 && content.bounds.height < 600)
+        for section in [panel.hooks, panel.desktop, panel.voice] {
+            precondition(section.title.frame.width >= section.title.intrinsicContentSize.width)
+            precondition(content.bounds.contains(section.choice.convert(section.choice.bounds, to: content)))
+            precondition(section.detail.bounds.height >= section.detail.fittingSize.height)
+        }
+        let recheck = panel.check
+        precondition(recheck.action == #selector(checkCodexHooks))
         func awaitHookResult() -> NSAlert {
             let deadline = Date().addingTimeInterval(3)
             while codexHookCheck != nil && Date() < deadline {
@@ -289,7 +348,6 @@ extension MenuBar {
         }
         precondition((unchanged.accessoryView as? NSButton)?.action == #selector(goToHookSettings))
         // Navigating is not authorization. A successful open can still land on Settings home.
-        let selectedApp = URL(fileURLWithPath: "/fixture/Selected ChatGPT.app")
         var navigationFinished = false
         Task {
             await openHookSettings(in: selectedApp) { url, app in
@@ -318,46 +376,83 @@ extension MenuBar {
         unchanged.buttons[1].performClick(nil)
         let success = awaitHookResult()
         precondition(success.accessoryView == nil)
-        precondition(codexHookMenuItem?.submenu?.items.first?.title == label("打开 Hooks 设置…", "Open hook settings…"))
+        renderCodexSettings(app: selectedApp)
+        precondition(panel.review.title == label("打开 Hooks 设置…", "Open hook settings…") && panel.check.isEnabled)
         precondition(!hooksNeedReview && success.messageText.contains(label("两项均已信任", "Both hooks trusted")))
         precondition(success.informativeText.contains("CLI") && success.informativeText.contains(label("无需操作", "No action")))
         precondition(!menu.items.contains { $0.action == #selector(showHookInstructions) })
         success.buttons[0].performClick(nil)
-        // A failed read clears stale trusted state. The fixture has no Node executable.
+        // A new app selection supersedes the pending check. Only its result
+        // should be reported, even if the replacement reader fails to start.
+        refreshCodexHooks(force: true) { pendingTrust }
         checkCodexHooks()
+        invalidateCodexHooks()
         let failure = awaitHookResult()
         precondition(failure.informativeText.contains(label("无法读取完整状态", "Could not read all trust settings")))
         precondition(codexHookStatus == nil && hookSource == nil)
         failure.buttons[0].performClick(nil)
         codexHookStatus = CodexHookStatus(source: "cli", stop: .missing, permissionRequest: .disabled)
         precondition(codexHookSummary() == label("未配置", "Not configured"))
-        precondition(hookNextSteps.contains(label("启用本机接入", "Enable local integration")))
+        renderCodexSettings(app: selectedApp)
+        precondition(!panel.repair.isHidden && panel.repair.isEnabled && panel.repair.action == #selector(repairCodexHooks))
+        precondition(hookNextSteps.contains(panel.repair.title))
         precondition(hookNextSteps.contains(label("已停用的项目", "disabled entries")))
+        network["agentIntegrations"] = ["codex": "unconfigured"]
+        try render([])
+        precondition(panel.repair.isHidden && panel.hooks.choice.selectedSegment == -1 && panel.hooks.choice.isEnabled)
+        precondition(panel.hooks.status.stringValue.contains(label("开启", "On")) && hookNextSteps.contains(panel.hooks.title.stringValue))
+        network["agentIntegrations"] = ["codex": "enabled"]
+        try render([])
         codexHookStatus = CodexHookStatus(source: "cli", stop: .untrusted, permissionRequest: .trusted)
         notifyHookReviewIfNeeded()
         precondition(banner.panel == nil && hooksNeedReview)
         network["agentIntegrations"] = ["codex": "disabled"]
+        codexDockStatus = CodexDockStatus(dockOverrideActive: true, bridgeRunning: true, shim: "/fixture")
         try render([])
+        renderCodexSettings(app: selectedApp)
         precondition(!hooksNeedReview && !menu.items.contains { $0.action == #selector(showHookInstructions) })
+        precondition(panel.hooks.choice.selectedSegment == 0 && hookNextSteps.contains(panel.hooks.title.stringValue))
+        precondition(panel.desktop.choice.selectedSegment == 1 && panel.hooks.status.stringValue.contains(label("桌面端仍可", "desktop app can still")))
+        codexDockStatus = nil
         network["agentIntegrations"] = ["codex": "enabled"]
         codexHookStatus = CodexHookStatus(source: "cli", stop: .trusted, permissionRequest: .trusted)
         try render([])
         precondition(!hooksNeedReview)
         codexHookStatus = nil
         network.removeValue(forKey: "agentIntegrations")
+        network.removeValue(forKey: "canManageIntegrations")
         try render([])
-        let voiceLabel = label("Codex 语音回复（试用）", "Codex voice replies (preview)")
         network["codexVoicePeers"] = true  // Older preview daemon
         for enabled in [false, true] {
             network["codexVoiceReplies"] = enabled
             try render([])
             verifyGroups(check)
-            precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: voiceLabel)?.state == (enabled ? .on : .off))
+            precondition(panel.voice.choice.selectedSegment == (enabled ? 1 : 0) && panel.voice.choice.isEnabled)
+            precondition(!panel.hooks.choice.isEnabled && panel.voice.status.isHidden)
+            // Re-selecting the current choice must never invert an opt-in.
+            precondition(NSApp.sendAction(panel.voice.choice.action!, to: panel.voice.choice.target, from: panel.voice.choice))
+            precondition(!changingVoiceReplies && inbox?.codexVoiceReplies == enabled)
+            if !enabled {
+                let cancel = Timer(timeInterval: 0.02, repeats: false) { _ in
+                    MainActor.assumeIsolated { NSApp.stopModal(withCode: .alertFirstButtonReturn) }
+                }
+                RunLoop.main.add(cancel, forMode: .modalPanel)
+                panel.voice.choice.selectedSegment = 1
+                precondition(NSApp.sendAction(panel.voice.choice.action!, to: panel.voice.choice.target, from: panel.voice.choice))
+                precondition(!cancel.isValid && !changingVoiceReplies && inbox?.codexVoiceReplies == false)
+                precondition(panel.voice.choice.selectedSegment == 0)
+            }
             let remoteLabel = label("允许跨电脑语音回复", "Allow voice replies across computers")
             precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: remoteLabel) == nil)
         }
         network.removeValue(forKey: "codexVoicePeers")
         network.removeValue(forKey: "codexVoiceReplies")
+        trackingMenu = true
+        try render([])
+        precondition(!panel.voice.choice.isEnabled && !panel.voice.status.isHidden && panel.voice.choice.selectedSegment == -1)
+        trackingMenu = false
+        panel.window.close()
+        precondition(codexSettings == nil && DialogDock.codex == nil)
         trackingMenu = true
         try render([], usb: [["id": waveID, "board": "unknown", "phase": "waiting"]])
         precondition(guideHint?.isHidden == true)
@@ -718,7 +813,7 @@ extension MenuBar {
         wifi.refreshDeviceTitle()
         precondition(wifi.window?.title.contains("办公桌") == false)
         precondition(deviceNames.name(for: passportID) == nil)
-        precondition(menu.item(withTitle: agents)?.submenu?.items.count == 5)
+        precondition(menu.item(withTitle: agents)?.submenu?.items.count == AgentIntegration.allCases.count)
         func waveUSB(_ version: String) -> [[String: String]] {
             [["id": waveID, "board": FirmwareBoard.waveshare.rawValue, "phase": "paired", "fw": version]]
         }

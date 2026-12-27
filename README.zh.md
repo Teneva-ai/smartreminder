@@ -81,10 +81,10 @@ repo=Teneva-ai/smartreminder
 
 ### 2. 接入 AI 编程助手
 
-打开 Mac 应用，启用你需要的 Agent 集成。
+在 Mac 铃铛菜单中打开**本地 Agent 接入**，选择要使用的编程助手。
 
-- Codex 桌面端：启用本地桌面审批集成并重启应用。
-- Claude Code CLI：完成配置后，开启一个新的会话。
+- **Codex** 也可以从**设置 → Codex** 打开。[按需开启功能](docs/menu-and-updates.zh.md#codex)。接收任务通知和命令行审批需要在 Codex 中审核 Hooks。要同步桌面端审批与提问，开启同步后重开桌面应用。设备语音回复默认关闭。
+- **Claude Code CLI** 配置完成后需开启新会话。
 
 如果你单独安装过 Claude Code 或 Codex 插件，新插件的 ID 为 `smartreminder`。启用新插件前请先停用旧插件，以免重复收到通知。通过 Mac 应用安装的现有 hooks 可以保留。
 

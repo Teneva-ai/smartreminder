@@ -155,6 +155,10 @@ def snapshot(home, env, info, revision, pinned):
         for topic in (f"{i:02}" for i in range(1, 11)):
             output = run(config["node"], cli, "help", topic, "--lang", lang).decode()
             check(output.startswith(topic + " "), f"CLI help {lang} {topic}")
+            if topic == "04":
+                terms = (("Settings → Codex", "Check hook trust", "Reconnect") if lang == "en"
+                         else ("设置 → Codex", "检查信任状态", "重新连接"))
+                check(all(term in output for term in terms), f"Missing Codex settings in {name}")
             if topic == "05":
                 terms = ("Scroll speed", "2×", "4×") if lang == "en" else ("滚动速度", "2 倍速", "4 倍速")
                 check(all(term in output for term in terms), f"Missing scroll speeds in {name}")
@@ -162,6 +166,8 @@ def snapshot(home, env, info, revision, pinned):
                 check(all(term in output for term in controls), f"Missing question controls in {name}")
             if topic == "06":
                 check(("original" if lang == "en" else "原会话") in output, f"Missing voice target in {name}")
+                path = "Settings → Codex → Device voice replies" if lang == "en" else "设置 → Codex → 设备语音回复"
+                check(path in output, f"Missing voice setting in {name}")
     for board in info["AgentReminderFirmwareVersions"]:
         run("/bin/bash", app / "flash.sh", "--check", "--board", board)
     # Code signatures and compiler output can encode absolute build paths.

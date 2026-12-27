@@ -46,21 +46,21 @@ If both wireless links fail, reconnect paired USB. A live firmware check require
 
 A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
 
-**Codex permission requests.** After updating SmartReminder, reopen ChatGPT with Codex Desktop approvals enabled. Review the request on the active Mac’s board. Press middle to allow, left to deny or right to return to Codex. Waveshare also accepts a tap on the matching button. Tool consent applies once. Network and listed file permissions last only for the current turn. Use the computer for sign-in, typed input, unclear requests or permissions that do not fit on the card. Automatic review still runs first when enabled.
+**Codex permission requests.** Under Settings → Codex, turn on Sync desktop approvals and questions. Reopen ChatGPT after updating SmartReminder. Review the request on the active Mac’s board. Press middle to allow, left to deny or right to return to Codex. Waveshare also accepts a tap on the matching button. Tool consent applies once. Network and listed file permissions last only for the current turn. Use the computer for sign-in, typed input, unclear requests or permissions that do not fit on the card. Automatic review still runs first when enabled.
 
 If even a test is missing, check the service, connection and pairing. If the bell receives it but the board does not, reconnect USB and send a targeted test from the setup guide. Press once to wake a dark screen.
 
-After installation or an update, a brief banner and a bell entry flag pending Codex hook reviews. The menu remains usable. A local integration can be enabled and desktop approvals connected while Codex still requires trust.
+Settings → Codex and Local agent integrations → Codex open the same window. Choose task notifications and CLI approvals, desktop sync or device voice replies independently. Voice is off by default (topic 06). The bell flags hooks that need review with a brief banner and a menu entry.
 
-1. Open Local agent integrations → Codex Hooks → View status and next steps. Stop sends task notifications. PermissionRequest handles approval requests.
-2. Choose Review in Codex in the report or directly in Local agent integrations → Codex Hooks. In Codex Settings, search for Hooks, open Hooks → User config and expand each event’s hook entries. In Simplified Chinese, search for 钩子 and open 钩子 → 用户配置. Without the desktop app, enter /hooks in the Codex CLI. Check the pending commands containing agentreminder.js. Trust only commands you recognize.
-3. Choose Recheck in the window or Recheck hook trust in the menu. A result appears even when unchanged. This check never grants trust. If a hook is missing, choose Enable local integration. If Codex disabled it, enable it in Codex. If the check fails, confirm Codex is available and retry.
+1. Under Task notifications and CLI approvals, choose On to install missing hooks. Off keeps the hook definitions. A connected desktop app can still send task notifications through trusted hooks. Choose Check hook trust for the status of task notifications (Stop) and approval requests (PermissionRequest), the source of the check and next steps. Use Install missing hooks if offered.
+2. Choose Review in Codex in the window or report. In Codex Settings, search for Hooks, open Hooks → User config and expand each event. In Simplified Chinese, search for 钩子 and open 钩子 → 用户配置. Without the desktop app, use /hooks in the Codex CLI. Inspect commands containing agentreminder.js and trust only those you recognize. Enable disabled entries in Codex.
+3. Choose Recheck in the report. You get a result even when unchanged. If it fails, check that Codex is available and retry. The local setting, desktop connection and checks never grant trust.
 
-If tests work but real tasks are silent, check Local agent integrations. Reopen ChatGPT after configuring desktop approvals. Reopen Claude Code or WorkBuddy after setup. WorkBuddy command approvals stay on the Mac. dsh also needs the hooks bridge.
+If tests arrive but real tasks do not, check Local agent integrations. For desktop requests, turn on Sync desktop approvals and questions and reopen ChatGPT. Choose Desktop App lets you select a different copy. Reopen Claude Code or WorkBuddy after setup. WorkBuddy command approvals stay on the Mac. dsh also needs the hooks bridge.
 
 Previously granted operations may proceed directly. Read each request before deciding. When unsure, continue on the computer. The first valid decision wins. Reading a card never grants permission.
 
-With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. To Mac leaves the choice with Codex. If the bell shows Configured, disconnected, save your work, choose Enable again and select Restart Now. Until the bridge connects, handle desktop requests in Codex.
+With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. To Mac leaves the choice with Codex. If desktop sync shows Configured, disconnected, save your work and choose Reconnect → Restart Now. Until the bridge connects, handle desktop requests in Codex.
 
 ## 05 · Controls and notification history on both boards
 
@@ -84,7 +84,7 @@ Read the question, then press the middle button (Details) to see the options wit
 
 ## 06 · Codex voice replies and recording problems
 
-1. You need AI Passport 0.3.50+ or Waveshare 0.3.36+, an audio-capable model and the Codex runtime bundled with ChatGPT on this Mac. Enable Show Details on the device and Settings → Codex voice replies (preview) on the Mac. Voice is off by default.
+1. You need AI Passport 0.3.50+ or Waveshare 0.3.36+, an audio-capable model and the Codex runtime bundled with ChatGPT on this Mac. Enable Show Details on the device and Settings → Codex → Device voice replies (preview) on the Mac. Voice is off by default.
 2. When you see “进入详情可回复” (open details to reply), press middle to open the local Codex completion, press middle again for Reply and verify the destination. Left cancels before recording. Hold right, or bottom in portrait. Speak once recording starts. Release to send. Capture stops at 30 seconds. Release promptly when full. Later speech will be lost.
 3. Audio is appended to the original conversation and may stay in its history. The turn runs read-only. No new thread is created. If the older Record and Stop controls appear, follow the confirmation prompt.
 
@@ -92,7 +92,7 @@ For a live Codex question, open Details and select **Write your own reply** when
 
 Press middle on a gray Reply to see why it is unavailable. Test notifications, remote messages and older cards with no trusted destination are read-only. Try a fresh local Codex completion.
 
-If no voice is detected, speak a full sentence near the microphone and watch the level meter. Short or silent clips are discarded. If ChatGPT keeps the original chat open, enable Local agent integrations → Codex Desktop approvals and reopen ChatGPT after updating. SmartReminder can then reply through the open chat once it is idle. It never creates a new chat or switches models. If the chat stays busy, wait for the task to finish or continue in its original window. If resuming fails, check the original conversation, model and voice setting. Check the conversation before resending after an uncertain result.
+If no voice is detected, speak a full sentence near the microphone and watch the level meter. Short or silent clips are discarded. If ChatGPT keeps the original chat open, enable Settings → Codex → Sync desktop approvals and questions and reopen ChatGPT after updating. SmartReminder can then reply through the open chat once it is idle. It never creates a new chat or switches models. If the chat stays busy, wait for the task to finish or continue in its original window. If resuming fails, check the original conversation, model and voice setting. Check the conversation before resending after an uncertain result.
 
 ## 07 · Waveshare 2.16-inch touch and buttons
 

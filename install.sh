@@ -718,6 +718,10 @@ APPLESCRIPT
     done
   fi
   menu_sources=("$stage/menu-bar/Main.swift")
+  if grep -Fq 'CodexSettingsWindow' "$stage/menu-bar/Main.swift"; then
+    cp "$source_dir/host/menu-bar/CodexSettings.swift" "$stage/menu-bar/CodexSettings.swift"
+    menu_sources+=("$stage/menu-bar/CodexSettings.swift")
+  fi
   if grep -Fq 'PortableKey.' "$stage/menu-bar/Main.swift"; then
     cp "$source_dir/host/menu-bar/PortableKey.swift" "$stage/menu-bar/PortableKey.swift"
     menu_sources+=("$stage/menu-bar/PortableKey.swift")

@@ -18,7 +18,7 @@ Connect only one board when flashing. When the Waveshare USB port is missing, ho
 
 If the bell cannot reach the local service, choose **Add device…** to see the problem and retry. If the board missed a local test, wake it and reconnect paired USB. In setup, send a test to just that board. A Mac update and a firmware write are separate steps. For this version check **SmartReminder 0.6.18**, **AI Passport 0.3.64** and **Waveshare 0.3.48**.
 
-**Question missing or read-only.** Check the Codex Desktop approvals connection. Save your work and reopen ChatGPT after a service update. Handle any earlier approval first. Middle opens Details. Check the option number before pressing middle again. If you see Continue on Mac, answer in the original chat. Check that chat before retrying an uncertain submission.
+**Question missing or read-only.** Open **Settings → Codex** and check the connection under **Sync desktop approvals and questions**. Save your work and reopen ChatGPT after a service update. Handle any earlier approval first. Middle opens Details. Check the option number before pressing middle again. If you see Continue on Mac, answer in the original chat. Check that chat before retrying an uncertain submission.
 
 ### Switching Macs and signing in from a board
 
@@ -42,8 +42,8 @@ If the bell cannot reach the local service, choose **Add device…** to see the 
 
 ## Missing notifications or approvals
 
-- If a test arrives but tasks do not, check **Local agent integrations**, review hook trust in Codex and reopen the agent. [Review hooks and reconnect the desktop app](menu-and-updates.md#agent-setup).
-- Codex may handle an action automatically. Desktop approvals require a connected bridge for simultaneous prompts. In the CLI, hand the request back to see the native prompt. WorkBuddy confirms its own commands.
+- If a test arrives but tasks do not, check **Local agent integrations** and reopen the agent. For Codex, use **Settings → Codex → Check hook trust…**. [Review hooks and reconnect the desktop app](menu-and-updates.md#codex).
+- Codex may handle an action automatically. Desktop sync must be connected for simultaneous prompts. In the CLI, hand the request back to see the native prompt. WorkBuddy confirms its own commands.
 - For a second Mac, check **Teneva Hub → Account devices** on both Macs and the grant on the originating Mac. After a Keychain failure choose **Retry account access**. Keep your account and data folder in place. [Hub setup and connection checks](menu-and-updates.md#multiple-computers-and-devices)
 
 ## Registration email

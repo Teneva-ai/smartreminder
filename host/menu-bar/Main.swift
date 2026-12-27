@@ -372,7 +372,7 @@ private struct Inbox: Decodable {
     let tailnetError: Bool?
     let tailnetIssue: String?
     let canManageIntegrations: Bool?
-    let agentIntegrations: [String: String]?
+    var agentIntegrations: [String: String]?
     var codexVoiceReplies: Bool? = nil
     let canManageSleepPrevention: Bool?
     let sleepPrevention: SleepPrevention?
@@ -418,7 +418,7 @@ private struct CodexHookStatus: Decodable {
 }
 private struct AgentIntegrationResult: Decodable { let status: String; let installedHooks: Bool? }
 private enum AgentIntegration: String, CaseIterable {
-    case codex, codexDesktop, claude, dsh, workbuddy
+    case codex, claude, dsh, workbuddy
 
     struct Action {
         let agent: AgentIntegration
@@ -730,6 +730,7 @@ private enum DialogDock {
     private static var modalDepth = 0
     private static weak var settings: NSWindow?
     static weak var help: NSWindow?
+    static weak var codex: NSWindow?
     static weak var registration: NSWindow?
 
     private static let bellIcon: NSImage = {
@@ -748,7 +749,8 @@ private enum DialogDock {
     static func update(presenting: Bool = false) {
         // A headless AppKit test must not promote its command-line process to a Dock app.
         guard NSApp.activationPolicy() != .prohibited else { return }
-        let visible = presenting || !InformationWindow.open.isEmpty || registration != nil || help?.isVisible == true || help?.isMiniaturized == true || WifiSetupPresentation.showDock(modal: modalDepth > 0,
+        let visible = presenting || !InformationWindow.open.isEmpty || registration != nil || help?.isVisible == true || help?.isMiniaturized == true ||
+            codex?.isVisible == true || codex?.isMiniaturized == true || WifiSetupPresentation.showDock(modal: modalDepth > 0,
             visible: settings?.isVisible == true, minimized: settings?.isMiniaturized == true)
         let policy: NSApplication.ActivationPolicy = visible ? .regular : .accessory
         if NSApp.activationPolicy() != policy {
@@ -852,11 +854,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var shownUSBWifiOffers: [String: String] = [:]
     private var setupUsb = ProcessInfo.processInfo.arguments.contains("--setup-usb")
     private var configuringCodex = false
+    private var changingVoiceReplies = false
     private var changingSleepPrevention = false
     private var codexDockStatus: CodexDockStatus?
     private var codexStatusCheck: Task<Void, Never>?
-    private var codexMenuItem: NSMenuItem?
-    private var codexHookMenuItem: NSMenuItem?
+    private var codexSettings: CodexSettingsWindow?
+    private weak var codexIntegrationItem: NSMenuItem?
     private var codexHookStatus: CodexHookStatus?
     private var codexHookCheck: Task<Void, Never>?
     private var showHookCheckResult = false
@@ -1252,7 +1255,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        firmwareUpdate == nil && !downloadingFirmware && !pairing && !configuringCodex && !hubBusy ? .terminateNow : .terminateCancel
+        firmwareUpdate == nil && !downloadingFirmware && !pairing && !configuringCodex &&
+            !changingVoiceReplies && !updatingHookAgents.contains(.codex) && !hubBusy ? .terminateNow : .terminateCancel
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -1572,6 +1576,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func redraw() {
         updateBell()
+        if trackingMenu || installingUpdate { updateCodexSettings() }
         if let inbox, let activeApproval, !inbox.approvals.contains(where: { $0.id == activeApproval.id }),
            NSApp.modalWindow === activeApproval.alert.window {
             NSApp.abortModal()
@@ -1611,8 +1616,6 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         boardRows.removeAll()
         guideHint = nil
         tailnetMenuItem = nil
-        codexMenuItem = nil
-        codexHookMenuItem = nil
         notificationMenuItem = nil
         approvalMenuItem = nil
         if installingUpdate {
@@ -1676,6 +1679,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         installation.language = code
+        codexSettings?.localize(label)
         banner.hide()
         let showingHelp = helpController?.window?.isVisible == true
         helpController?.close()
@@ -1692,11 +1696,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             choice.state = installation.language == code ? .on : .off
             languages.addItem(choice)
         }
-        if let enabled = inbox?.codexVoiceReplies {
-            let voice = action(label("Codex 语音回复（试用）", "Codex voice replies (preview)"), #selector(toggleVoiceReplies))
-            voice.state = enabled ? .on : .off
-            menu.addItem(voice)
-        }
+        menu.addItem(action("Codex…", #selector(showCodexSettings)))
         menu.addItem(.separator())
         let login = action(label("登录时启动", "Launch at login"), #selector(toggleLoginItem))
         switch SMAppService.mainApp.status {
@@ -1748,25 +1748,36 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func quit() { NSApp.terminate(nil) }
 
-    @objc private func toggleVoiceReplies() {
-        guard let enabled = inbox?.codexVoiceReplies else { return }
+    @objc private func toggleVoiceReplies(_ sender: NSSegmentedControl) {
+        guard sender.selectedSegment >= 0 else { return }
+        let requestEnable = sender.selectedSegment == 1
+        // Keep the saved choice visible while confirmation or the write is pending.
+        updateCodexSettings()
+        guard !installingUpdate, !changingVoiceReplies, let enabled = inbox?.codexVoiceReplies,
+              requestEnable != enabled else { return }
         if !enabled {
             let alert = NSAlert()
             alert.messageText = label("允许配对设备回复本机 Codex 会话？", "Allow paired devices to reply to Codex on this Mac?")
-            alert.informativeText = label("在设备上按住录音键时会将音频暂存到本机内存，松开即发送到原会话，以只读方式处理。此 Mac 保存最近 10 条通知中的 Codex 对话名称、编号和来源，关闭后删除。回复记录不保存录音或通知正文。", "Both devices stream audio to Mac memory while held. Releasing the key sends it to the original thread in read-only mode. This Mac saves Codex conversation names, IDs and sources from the last ten notifications until disabled. Reply history excludes audio and message bodies.")
+            alert.informativeText = label(
+                "在设备上按住录音，松开发送到原会话。录音暂存在本机内存中，发送后可能随会话保留。回复完成通知时使用只读模式，回答进行中的提问时发回原轮次。\n\n此 Mac 保存最近 10 条通知的会话名称、编号、来源等信息，以及防止重复提交的记录。回复记录不含录音和通知正文，关闭语音回复会删除本机保存的记录。",
+                "Hold to record on the device and release to send to the original chat. Audio is buffered in Mac memory and may stay in the chat. Replies to completed tasks use read-only mode. Answers to live questions go to the original turn.\n\nThis Mac saves chat details for the last ten notifications, including names, IDs and sources, plus IDs to prevent duplicate replies. The reply history excludes audio and message bodies. Turning voice off clears the saved history.")
             alert.addButton(withTitle: label("取消", "Cancel"))
-            alert.addButton(withTitle: label("启用", "Enable"))
-            guard DialogDock.run(alert) == .alertSecondButtonReturn else { return }
+            alert.addButton(withTitle: label("开启", "Turn On"))
+            guard DialogDock.run(alert) == .alertSecondButtonReturn, inbox?.codexVoiceReplies == false else { return }
         }
-        saveVoiceSettings(enabled: !enabled)
+        saveVoiceSettings(enabled: requestEnable)
     }
 
     private func saveVoiceSettings(enabled: Bool) {
+        changingVoiceReplies = true
+        updateCodexSettings()
         Task {
+            defer { changingVoiceReplies = false; updateCodexSettings() }
             do {
                 let body = try JSONEncoder().encode(["enabled": enabled])
                 let result: ReadResult = try await request("codex-voice", method: "POST", body: body)
                 guard result.ok else { throw URLError(.badServerResponse) }
+                if inbox?.codexVoiceReplies != nil { inbox?.codexVoiceReplies = enabled }
                 refresh()
             } catch { showAlert("Codex", error.localizedDescription) }
         }
@@ -2096,7 +2107,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func installUpdate(_ release: UpdateCheck.Release) async {
         guard !installingUpdate else { return }
-        guard !deviceBusy, !configuringCodex, !hubBusy,
+        guard !deviceBusy, !configuringCodex, !changingVoiceReplies, !hubBusy,
               updatingHookAgents.isEmpty, inbox?.approvals.isEmpty != false else {
             showAlert(label("暂时无法安装更新", "Update is temporarily unavailable"),
                       label("请先完成当前操作和待审批事项，再重试。", "Finish active operations and pending approvals, then try again."))
@@ -2937,7 +2948,6 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func integrationTitle(_ agent: AgentIntegration) -> String {
         switch agent {
         case .codex: return "Codex Hooks"
-        case .codexDesktop: return label("Codex 双端审批（桌面端）", "Codex Desktop approvals")
         case .claude: return "Claude Code"
         case .dsh: return "dsh"
         case .workbuddy: return "WorkBuddy"
@@ -2950,50 +2960,31 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .disabled: return label("已停用", "Disabled")
         case .unconfigured: return label("正在连接", "Connecting")
         case .unavailable: return label("状态不可用", "Status unavailable")
-        case .notInstalled: return label("未安装受支持的桌面端", "Supported app not installed")
+        case .notInstalled: return label("未找到支持 Codex 的桌面应用", "No supported desktop app found")
         }
     }
 
     private func addAgentIntegrations() {
         let agents = submenu(action(label("本地 Agent 接入", "Local agent integrations")), in: menu)
-        for agent in AgentIntegration.allCases {
-            let name = integrationTitle(agent)
-            let row = action(name)
+        let codex = action("Codex…", #selector(showCodexSettings))
+        agents.addItem(codex)
+        codexIntegrationItem = codex
+        updateCodexSettings()
+        for agent in AgentIntegration.allCases where agent != .codex {
+            let state = inbox?.agentIntegrations?[agent.rawValue].flatMap(IntegrationStatus.init(rawValue:)) ?? .unavailable
+            let ready = inbox?.canManageIntegrations == true && !updatingHookAgents.contains(agent)
+            let row = action("\(integrationTitle(agent)) · \(integrationStatusLabel(state))")
             let options = submenu(row, in: agents)
-            if agent == .codex {
-                let authorize = action(hookSettingsTitle, #selector(goToHookSettings))
-                authorize.toolTip = hookReviewDetail
-                options.addItem(authorize)
-                options.addItem(action(label("查看状态与操作步骤…", "View status and next steps…"), #selector(showHookInstructions)))
-                options.addItem(action(label("重新检查信任状态", "Recheck hook trust"), #selector(checkCodexHooks)))
-                options.addItem(.separator())
-                for tag in 1...3 {
-                    let status = action("", enabled: false)
-                    status.tag = tag
-                    options.addItem(status)
-                }
-                options.addItem(.separator())
-            }
             for enabled in [true, false] {
-                let title = agent == .codex
-                    ? (enabled ? label("启用本机接入", "Enable local integration") : label("停用本机接入", "Disable local integration"))
-                    : (enabled ? label("启用", "Enable") : label("停用", "Disable"))
-                let option = action(title, #selector(toggleAgent(_:)))
+                let title = enabled ? label("启用", "Enable") : label("停用", "Disable")
+                let option = action(title, #selector(toggleAgent(_:)), enabled: ready)
                 option.representedObject = AgentIntegration.Action(agent: agent, enabled: enabled)
+                option.state = state == (enabled ? .enabled : .disabled) ? .on : .off
                 options.addItem(option)
-            }
-            if agent == .codexDesktop {
-                options.addItem(.separator())
-                options.addItem(action(label("选择桌面应用…", "Choose Desktop App…"), #selector(chooseCodexApp)))
             }
             let hint: String?
             switch agent {
-            case .codex: hint = nil
-            case .codexDesktop:
-                hint = installation.codexApp == nil
-                    ? nil
-                    : label("未连接时请选择启用并立即重启 ChatGPT", "If disconnected, choose Enable and restart ChatGPT now")
-            case .claude: hint = nil
+            case .codex, .claude: hint = nil
             case .dsh: hint = label("需在 dsh profile 中加载 hooks 桥接", "Requires the hooks bridge in the dsh profile")
             case .workbuddy: hint = label("命令审批请回 WorkBuddy 确认", "Confirm command approvals in WorkBuddy")
             }
@@ -3001,62 +2992,147 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 options.addItem(.separator())
                 options.addItem(action(hint, enabled: false))
             }
-            updateAgentMenuItem(row, agent: agent)
-            if agent == .codexDesktop { codexMenuItem = row }
-            if agent == .codex { codexHookMenuItem = row }
-        }
-    }
-
-    private func updateAgentMenuItem(_ row: NSMenuItem, agent: AgentIntegration) {
-        let state: IntegrationStatus
-        let ready: Bool
-        let codexApp = agent == .codexDesktop ? installation.codexApp : nil
-        if agent == .codexDesktop {
-            state = codexApp == nil
-                ? .notInstalled : codexDockStatus.map { $0.dockOverrideActive ? .enabled : .disabled } ?? .unavailable
-            ready = !configuringCodex
-        } else {
-            state = inbox?.agentIntegrations?[agent.rawValue].flatMap(IntegrationStatus.init(rawValue:)) ?? .unavailable
-            ready = inbox?.canManageIntegrations == true && !updatingHookAgents.contains(agent)
-        }
-        var status = agent == .codex ? codexHookSummary() : integrationStatusLabel(state)
-        if agent == .codexDesktop, let dock = codexDockStatus {
-            if dock.dockOverrideActive && dock.bridgeNeedsRestart == true {
-                status = label("重启 ChatGPT 以应用更新", "Restart ChatGPT to apply update")
-            } else if dock.bridgeRunning == true {
-                status = dock.dockOverrideActive ? label("已连接", "Connected") : label("重启后停用", "Disable on restart")
-            } else if dock.dockOverrideActive {
-                status = dock.bridgeRunning == false ? label("已配置，未连接", "Configured, disconnected")
-                                                     : label("已配置，连接未知", "Configured, connection unknown")
-            }
-        }
-        row.title = "\(integrationTitle(agent)) · \(status)"
-        if agent == .codex, let options = row.submenu {
-            options.items.first { $0.action == #selector(goToHookSettings) }?.title = hookSettingsTitle
-            options.item(withTag: 1)?.title = hookCompletionStatus
-            options.item(withTag: 2)?.title = hookApprovalStatus
-            options.item(withTag: 3)?.title = hookSource ?? ""
-            options.item(withTag: 3)?.isHidden = hookSource == nil
-            if let check = options.items.first(where: { $0.action == #selector(checkCodexHooks) }) {
-                check.title = showHookCheckResult ? checkingHooksTitle : label("重新检查信任状态", "Recheck hook trust")
-                check.isEnabled = !showHookCheckResult
-            }
-        }
-        for option in row.submenu?.items ?? [] {
-            if option.action == #selector(chooseCodexApp) {
-                option.isEnabled = ready
-                option.toolTip = codexApp?.path
-            }
-            guard let action = option.representedObject as? AgentIntegration.Action else { continue }
-            option.state = state == (action.enabled ? .enabled : .disabled) ? .on : .off
-            option.isEnabled = ready && (agent != .codexDesktop || !action.enabled || state != .notInstalled)
         }
     }
 
     @objc private func toggleAgent(_ sender: NSMenuItem) {
         guard let action = sender.representedObject as? AgentIntegration.Action else { return }
-        if action.agent == .codexDesktop { configureCodex(enabled: action.enabled) }
-        else { toggleHookAgent(action) }
+        toggleHookAgent(action)
+    }
+
+    @objc private func showCodexSettings() {
+        let panel = codexSettings ?? CodexSettingsWindow()
+        if codexSettings == nil {
+            codexSettings = panel
+            panel.localize(label)
+            panel.onClose = { [weak self] in
+                self?.codexSettings = nil
+                DialogDock.codex = nil
+                DispatchQueue.main.async { DialogDock.update() }
+            }
+            panel.onFocus = { [weak self] in self?.refreshCodexStatus() }
+            func bind(_ control: NSControl, _ selector: Selector) {
+                control.target = self
+                control.action = selector
+            }
+            bind(panel.hooks.choice, #selector(changeCodexHooks(_:)))
+            bind(panel.review, #selector(goToHookSettings))
+            bind(panel.check, #selector(checkCodexHooks))
+            bind(panel.repair, #selector(repairCodexHooks))
+            bind(panel.desktop.choice, #selector(changeCodexDesktop(_:)))
+            bind(panel.chooseApp, #selector(chooseCodexApp))
+            bind(panel.reconnect, #selector(reconnectCodex))
+            bind(panel.voice.choice, #selector(toggleVoiceReplies(_:)))
+            updateCodexSettings()
+            panel.window.layoutIfNeeded()
+            panel.window.center()
+        }
+        DialogDock.codex = panel.window
+        DialogDock.update(presenting: true)
+        if panel.window.isMiniaturized { panel.window.deminiaturize(nil) }
+        panel.window.makeKeyAndOrderFront(nil)
+    }
+
+    private var desktopTitle: String {
+        label("同步桌面端审批与提问", "Sync desktop approvals and questions")
+    }
+
+    private func desktopStatus(app: URL?) -> String {
+        guard app != nil else { return integrationStatusLabel(.notInstalled) }
+        guard let dock = codexDockStatus else { return integrationStatusLabel(.unavailable) }
+        if dock.dockOverrideActive && dock.bridgeNeedsRestart == true {
+            return label("更新后需重启桌面应用", "Restart the app to finish updating")
+        }
+        if dock.bridgeRunning == true {
+            return dock.dockOverrideActive ? label("已连接", "Connected") : label("重启后停用", "Disable on restart")
+        }
+        if dock.dockOverrideActive {
+            return dock.bridgeRunning == false ? label("已配置，未连接", "Configured, disconnected")
+                                               : label("已配置，连接未知", "Configured, connection unknown")
+        }
+        return integrationStatusLabel(.disabled)
+    }
+
+    private func updateCodexSettings() {
+        guard codexSettings != nil || codexIntegrationItem != nil else { return }
+        renderCodexSettings(app: installation.codexApp)
+    }
+
+    private func renderCodexSettings(app: URL?) {
+        let connection = desktopStatus(app: app)
+        codexIntegrationItem?.toolTip = "Hooks · \(codexHookSummary())\n\(desktopTitle) · \(connection)"
+        guard let panel = codexSettings else { return }
+        let editable = !installingUpdate
+        let hooksReady = editable && inbox?.canManageIntegrations == true && !updatingHookAgents.contains(.codex)
+        let hooksOn: Bool? = hookIntegration == .enabled ? true : hookIntegration == .disabled ? false : nil
+        let trust: String
+        if inbox == nil {
+            trust = connectionTitle
+        } else if updatingHookAgents.contains(.codex) {
+            trust = label("正在保存…", "Saving…")
+        } else if hookIntegration == .disabled && codexDockStatus?.bridgeRunning == true {
+            trust = label("已关闭。桌面端仍可通过已信任的 Hooks 发送任务通知。",
+                          "Off. The desktop app can still send task notifications through trusted hooks.")
+        } else if hookIntegration == .enabled, let status = codexHookStatus {
+            trust = label("任务完成", "Task completion") + " · " + hookTrustLabel(status.stop)
+                + "     " + label("审批请求", "Approvals") + " · " + hookTrustLabel(status.permissionRequest)
+        } else {
+            trust = codexHookSummary()
+        }
+        panel.hooks.display(hooksOn, editable: hooksReady, message: trust)
+        panel.review.title = app == nil ? label("如何审核 Hooks…", "How to review hooks…") : hookSettingsTitle
+        panel.review.toolTip = hookReviewDetail
+        panel.review.isEnabled = editable
+        panel.check.title = showHookCheckResult ? label("正在检查…", "Checking…") : label("检查信任状态…", "Check hook trust…")
+        panel.check.isEnabled = editable && !showHookCheckResult
+        panel.repair.isHidden = hookIntegration != .enabled ||
+            !(codexHookStatus?.stop == .missing || codexHookStatus?.permissionRequest == .missing)
+        panel.repair.isEnabled = hooksReady
+
+        let desktopReady = editable && !configuringCodex
+        let desktopOn = codexDockStatus?.dockOverrideActive
+        let appStatus = [app.map { oneLine($0.lastPathComponent, limit: 36) }, connection].compactMap { $0 }.joined(separator: " · ")
+        panel.desktop.display(desktopOn, editable: desktopReady,
+            message: configuringCodex ? label("正在更新桌面设置…", "Updating desktop settings…") : appStatus)
+        panel.desktop.status.toolTip = app?.path ?? connection
+        panel.desktop.choice.setEnabled(app != nil, forSegment: 1)
+        panel.chooseApp.isEnabled = desktopReady
+        panel.chooseApp.toolTip = app?.path
+        let pendingDisable = desktopOn == false && codexDockStatus?.bridgeRunning == true
+        panel.reconnect.title = pendingDisable ? label("重启应用…", "Restart app…") : label("重新连接…", "Reconnect…")
+        panel.reconnect.isHidden = app == nil || (desktopOn != true && !pendingDisable)
+        panel.reconnect.isEnabled = desktopReady
+
+        let voice = inbox?.codexVoiceReplies
+        let voiceHint = inbox == nil ? connectionTitle :
+            label("语音不可用。请检查本机服务和 ChatGPT 内置的 Codex。",
+                  "Check the local service and the Codex runtime bundled with ChatGPT.")
+        panel.voice.display(voice, editable: editable && voice != nil && !changingVoiceReplies,
+                            message: voice == nil ? voiceHint : "")
+    }
+
+    @objc private func changeCodexHooks(_ sender: NSSegmentedControl) {
+        guard sender.selectedSegment >= 0 else { return }
+        let enabled = sender.selectedSegment == 1
+        guard !installingUpdate, hookIntegration != (enabled ? .enabled : .disabled) else { return }
+        toggleHookAgent(.init(agent: .codex, enabled: enabled))
+    }
+
+    @objc private func repairCodexHooks() {
+        guard !installingUpdate, hookIntegration == .enabled else { return }
+        toggleHookAgent(.init(agent: .codex, enabled: true))
+    }
+
+    @objc private func changeCodexDesktop(_ sender: NSSegmentedControl) {
+        guard sender.selectedSegment >= 0 else { return }
+        let enabled = sender.selectedSegment == 1
+        guard !installingUpdate, codexDockStatus?.dockOverrideActive != enabled else { return }
+        configureCodex(enabled: enabled)
+    }
+
+    @objc private func reconnectCodex() {
+        guard !installingUpdate, let dock = codexDockStatus, dock.dockOverrideActive || dock.bridgeRunning == true else { return }
+        configureCodex(enabled: dock.dockOverrideActive)
     }
 
     private func toggleHookAgent(_ action: AgentIntegration.Action) {
@@ -3073,12 +3149,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard result.status == (action.enabled ? "enabled" : "disabled") else {
                     throw URLError(.badServerResponse)
                 }
+                inbox?.agentIntegrations?[agent.rawValue] = result.status
+                if agent == .codex && action.enabled { invalidateCodexHooks() }
                 if action.enabled && (result.installedHooks ?? firstSetup) {
                     let detail: String
                     switch agent {
                     case .codex:
                         detail = hookReviewDetail
-                        refreshCodexHooks(force: true)
                     case .claude:
                         detail = label("Hooks 已写入。请开启新的 Claude Code 会话。", "Hooks are installed. Start a new Claude Code session.")
                     case .dsh:
@@ -3087,7 +3164,6 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     case .workbuddy:
                         detail = label("请重开 WorkBuddy。设备会收到任务完成通知和命令待确认提醒。",
                                        "Reopen WorkBuddy to receive task completions and command approval reminders on your device.")
-                    case .codexDesktop: return
                     }
                     let status = agent == .codex ? label("Hooks 已配置", "Hooks configured") : integrationStatusLabel(.enabled)
                     showAlert("\(name) · \(status)", detail)
@@ -3098,10 +3174,6 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                 "Check the local service and the agent’s hook configuration, then try again."))
             }
         }
-    }
-
-    private func updateCodexMenuState() {
-        if let codexMenuItem { updateAgentMenuItem(codexMenuItem, agent: .codexDesktop) }
     }
 
     private func hookTrustLabel(_ trust: HookTrust?) -> String {
@@ -3139,10 +3211,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func codexHookSummary() -> String {
         switch hookIntegration {
-        case .disabled: return label("本机接入已停用", "Local integration off")
-        case .unconfigured: return label("请启用本机接入", "Enable local integration")
+        case .disabled: return label("已关闭，保留已有 Hooks 配置", "Off. Existing hooks are kept.")
+        case .unconfigured: return label("尚未配置。选择「开启」安装 Hooks。", "Choose On to install the hooks.")
         case .enabled: break
-        default: return label("本机接入状态未知", "Local integration unknown")
+        default: return label("无法读取本机 Hooks 配置", "Local hook settings unavailable")
         }
         guard let status = codexHookStatus else {
             return codexHookCheck == nil ? hookTrustLabel(nil) : checkingHooksTitle
@@ -3161,7 +3233,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if hookReport?.isVisible == true { hookReport?.close() }
         banner.show(.checkingHooks, title: checkingHooksTitle,
                     detail: label("正在读取任务完成通知和审批请求的授权状态。", "Reading trust for task notifications and approval requests."))
-        if let row = codexHookMenuItem { updateAgentMenuItem(row, agent: .codex) }
+        updateCodexSettings()
         refreshCodexHooks(force: true)
     }
 
@@ -3171,12 +3243,22 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return try? JSONDecoder().decode(CodexHookStatus.self, from: result.output)
     }
 
+    // An in-flight check belongs to the previous app or hook definitions.
+    private func invalidateCodexHooks() {
+        codexHookCheck?.cancel()
+        codexHookCheck = nil
+        codexHookStatus = nil
+        refreshCodexHooks(force: true)
+    }
+
     private func refreshCodexHooks(force: Bool = false, read: (@MainActor () async -> CodexHookStatus?)? = nil) {
         // A user click joins the in-flight menu refresh and still gets a visible result.
         guard codexHookCheck == nil, force || Date().timeIntervalSince(lastCodexHookCheck) >= 3 else { return }
         lastCodexHookCheck = Date()
         codexHookCheck = Task {
-            codexHookStatus = await (read ?? readHookStatus)()
+            let result = await (read ?? readHookStatus)()
+            guard !Task.isCancelled else { return }
+            codexHookStatus = result
             codexHookCheck = nil
             if showHookCheckResult {
                 showHookCheckResult = false
@@ -3185,7 +3267,6 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else {
                 notifyHookReviewIfNeeded()
             }
-            if let row = codexHookMenuItem { updateAgentMenuItem(row, agent: .codex) }
             redraw()
         }
     }
@@ -3196,7 +3277,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var hookSettingsTitle: String {
-        hooksNeedReview ? label("去授权…", "Review in Codex…") : label("打开 Hooks 设置…", "Open hook settings…")
+        hooksNeedReview ? label("在 Codex 中审核…", "Review in Codex…") : label("打开 Hooks 设置…", "Open hook settings…")
     }
 
     @objc private func goToHookSettings() {
@@ -3214,8 +3295,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         banner.hide(.hooks)
         guard let app else {
             showAlert(label("未找到 Codex 桌面端", "Codex desktop app not found"),
-                      label("在「本地 Agent 接入 → Codex 双端审批（桌面端）→ 选择桌面应用」中选择包含 Codex 的应用，或在 Codex CLI 输入 /hooks。",
-                            "Choose an app under Local agent integrations → Codex Desktop approvals → Choose Desktop App, or enter /hooks in the Codex CLI."))
+                      label("在 Codex CLI 输入 /hooks 审核。若已安装桌面应用，请在铃铛的「设置 → Codex → 选择桌面应用」中选取。",
+                            "Enter /hooks in the Codex CLI to review. If you have the desktop app, select it in the bell under Settings → Codex → Choose Desktop App."))
             return
         }
         do {
@@ -3246,13 +3327,17 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var hookNextSteps: String {
         if hookIntegration == .disabled {
-            return label("本机接入已停用。要恢复接收，请选择「启用本机接入」。",
-                         "Local integration is off. Choose Enable local integration to resume receiving events.")
+            return label("要恢复接收，请在铃铛的「设置 → Codex」中开启「任务通知与命令行审批」。",
+                         "To resume, turn on Task notifications and CLI approvals under Settings → Codex in the bell.")
         }
         var steps: [String] = []
         let states = [codexHookStatus?.stop, codexHookStatus?.permissionRequest]
-        if hookIntegration == .unconfigured || states.contains(.missing) {
-            steps.append(label("选择「启用本机接入」补齐配置，再到 Codex 审核。", "Choose Enable local integration to configure missing hooks, then review them in Codex."))
+        if hookIntegration == .unconfigured {
+            steps.append(label("在铃铛的「设置 → Codex」中开启「任务通知与命令行审批」，再到 Codex 审核。",
+                               "Turn on Task notifications and CLI approvals under Settings → Codex in the bell, then review the hooks in Codex."))
+        } else if hookIntegration == .enabled && states.contains(.missing) {
+            steps.append(label("在铃铛的「设置 → Codex」中点「补全配置」，再到 Codex 审核。",
+                               "Choose Install missing hooks under Settings → Codex in the bell, then review the hooks in Codex."))
         }
         if states.contains(.disabled) {
             steps.append(label("在 Codex「设置 → 钩子（Hooks）」或 CLI /hooks 中启用已停用的项目。", "Enable disabled entries in Codex Settings → Hooks or CLI /hooks."))
@@ -3280,9 +3365,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.messageText = "Codex Hooks · " + codexHookSummary()
         let status = [hookCompletionStatus, hookApprovalStatus, hookSource].compactMap { $0 }.joined(separator: "\n")
         let localState = hookIntegration == .unconfigured ? hookTrustLabel(.missing) : integrationStatusLabel(hookIntegration)
-        let context = label("本机接入", "Local integration") + " · " + localState
+        let context = label("任务通知与命令行审批", "Task notifications and CLI approvals") + " · " + localState
         alert.informativeText = [context + "\n" + status, hookNextSteps,
-            label("桌面双端审批的连接状态与 Hooks 信任状态相互独立。", "Desktop approval connectivity and hook trust are checked separately.")].joined(separator: "\n\n")
+            label("桌面端连接和 Hooks 信任状态分别检查。", "Hook trust is separate from the desktop connection.")].joined(separator: "\n\n")
         alert.addButton(withTitle: label("好", "OK"))
         alert.addButton(withTitle: label("重新检查", "Recheck"))
         if hooksNeedReview {
@@ -3344,7 +3429,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let status = await readCodexStatus(app: app)
             guard !Task.isCancelled else { return }
             codexDockStatus = status
-            updateCodexMenuState()
+            updateCodexSettings()
         }
     }
 
@@ -3361,6 +3446,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         installation.selectCodexApp(app)
+        invalidateCodexHooks()
         if codexDockStatus?.dockOverrideActive == true { configureCodex(enabled: true) }
         else { refreshCodexStatus(); redraw() }
     }
@@ -3372,13 +3458,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let command = enabled ? "install" : "uninstall"
         configuringCodex = true
         codexStatusCheck?.cancel()
-        updateCodexMenuState()
+        updateCodexSettings()
         Task {
-            defer { configuringCodex = false; updateCodexMenuState() }
+            defer { configuringCodex = false; updateCodexSettings() }
             do {
                 let result = try await runCodexCommand(command, app: app)
                 codexDockStatus = await readCodexStatus(app: app)
-                updateCodexMenuState()
+                updateCodexSettings()
                 guard result.exitCode == 0 else {
                     showAlert(label("无法更新 Codex 配置", "Could not update Codex setup"),
                               String(decoding: result.output, as: UTF8.self))
@@ -3387,9 +3473,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let app else { return }
 
                 let restart = NSAlert()
-                restart.messageText = "\(integrationTitle(.codexDesktop)) · \(integrationStatusLabel(enabled ? .enabled : .disabled))"
-                restart.informativeText = label("重新打开 ChatGPT 后生效。可以稍后从 Dock 重开，或现在重启。退出可能中断正在运行的任务。",
-                                                "The setting takes effect when ChatGPT reopens. Reopen it later from the Dock, or restart now. Quitting may interrupt running tasks.")
+                restart.messageText = "\(desktopTitle) · \(integrationStatusLabel(enabled ? .enabled : .disabled))"
+                let name = app.deletingPathExtension().lastPathComponent
+                restart.informativeText = label("重新打开 \(name) 后生效。可以稍后从 Dock 重开，或现在重启。退出可能中断正在运行的任务。",
+                                                "The setting takes effect when \(name) reopens. Reopen it later from the Dock, or restart now. Quitting may interrupt running tasks.")
                 restart.addButton(withTitle: label("稍后重开", "Reopen Later"))
                 restart.addButton(withTitle: label("现在重启", "Restart Now"))
 
@@ -3405,8 +3492,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if enabled {
             guard let dock = codexDockStatus, dock.dockOverrideActive,
                   FileManager.default.isExecutableFile(atPath: dock.shim) else {
-                showAlert(label("双端审批未连接", "Desktop approvals disconnected"),
-                          label("请重新启用双端审批。", "Enable desktop approvals again."))
+                showAlert(label("桌面端未连接", "Desktop app disconnected"),
+                          label("请在「设置 → Codex」中重新连接桌面应用。", "Reconnect the desktop app under Settings → Codex."))
                 return
             }
             launch.environment = ["CODEX_CLI_PATH": dock.shim]
@@ -3419,13 +3506,20 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for _ in 0..<60 {
             if running.allSatisfy({ $0.isTerminated || (kill($0.processIdentifier, 0) == -1 && errno == ESRCH) }) {
                 _ = try await NSWorkspace.shared.openApplication(at: app, configuration: launch)
+                // The process can open before the new desktop connection is ready.
+                for delay: UInt64 in [250, 750, 1500] {
+                    try await Task.sleep(nanoseconds: delay * 1_000_000)
+                    codexDockStatus = await readCodexStatus(app: app)
+                    if codexDockStatus?.bridgeRunning == enabled && codexDockStatus?.bridgeNeedsRestart != true { break }
+                }
                 return
             }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
-        showAlert(label("ChatGPT 仍在运行", "ChatGPT is still running"),
-                  label("请处理 ChatGPT 的退出提示，或稍后从原来的 Dock 图标重开。设置已保存。",
-                        "Handle any quit prompt in ChatGPT, or reopen it later from its usual Dock icon. The setting is already saved."))
+        let name = app.deletingPathExtension().lastPathComponent
+        showAlert(label("\(name) 仍在运行", "\(name) is still running"),
+                  label("请处理 \(name) 的退出提示，或稍后从原来的 Dock 图标重开。设置已保存。",
+                        "Handle any quit prompt in \(name), or reopen it later from its usual Dock icon. The setting is already saved."))
     }
 
     @objc private func showCard(_ sender: NSMenuItem) {
