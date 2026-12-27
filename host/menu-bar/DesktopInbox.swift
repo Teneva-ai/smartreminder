@@ -46,9 +46,47 @@ struct Card: Decodable, Equatable {
         }
     }
 
+    // Apply the same presentation to old history, fresh arrivals and the bell.
+    // Never rewrite permission prompts, inline code or the stored notification.
+    var displayDetail: String? {
+        guard !isRequest, let detail, let first = detail.first(where: { !$0.isWhitespace }),
+              first == "<" || first == "\\" || first == "&" else { return detail }
+        var text = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix(#"\<heartbeat>"#) {
+            text = text.replacingOccurrences(of: #"\<"#, with: "<")
+        } else if text.hasPrefix("&lt;heartbeat&gt;") {
+            text = text.replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">")
+        }
+        let clipped = text.hasSuffix("…")
+        guard text.hasPrefix("<heartbeat>"), text.hasSuffix("</heartbeat>") || clipped,
+              !text.contains("<!DOCTYPE"), !text.contains("<!ENTITY") else { return detail }
+        // A shortened history card may end partway through a closing tag.
+        if clipped, let start = text.range(of: "<message>")?.upperBound {
+            let tail = text[start...]
+            if let end = tail.range(of: "</message>")?.upperBound {
+                text = text[..<end] + "</heartbeat>"
+            } else {
+                if let tag = tail.lastIndex(of: "<"), "</message>".hasPrefix(tail[tag...].dropLast()) {
+                    text = text[..<tag] + "…"
+                }
+                if tail.hasPrefix("<![CDATA[") && !tail.contains("]]>") { text += "]]>" }
+                text += "</message></heartbeat>"
+            }
+        }
+        if let document = try? XMLDocument(xmlString: text, options: [.nodeLoadExternalEntitiesNever, .nodePreserveWhitespace]),
+           let root = document.rootElement() {
+            return root.elements(forName: "message").first?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        // Some senders include literal ampersands in the message.
+        guard let start = text.range(of: "<message>")?.upperBound else { return nil }
+        let rest = text[start...]
+        let end = rest.range(of: "</message>")?.lowerBound ?? rest.range(of: "</heartbeat>")?.lowerBound ?? rest.endIndex
+        return rest[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func matches(_ term: String) -> Bool {
         if term.isEmpty { return true }
-        return ([source, title, detail, operation, host, project, conversation, question].compactMap { $0 } + options)
+        return ([source, title, displayDetail, operation, host, project, conversation, question].compactMap { $0 } + options)
             .contains { $0.localizedCaseInsensitiveContains(term) }
     }
 }
@@ -97,8 +135,22 @@ enum InboxOutcome: String, Decodable {
 final class DesktopInboxModel: ObservableObject {
     enum Filter: CaseIterable { case all, unread, pending }
     struct Section: Identifiable {
+        struct Origin: Hashable {
+            let source: String
+            let host: String
+        }
+
         let id: String
         let cards: [Card]
+        let origins: Set<Origin>
+
+        init(id: String, cards: [Card]) {
+            self.id = id
+            self.cards = cards
+            origins = Set(cards.lazy.map { Origin(source: $0.source, host: $0.hostKey) })
+        }
+
+        var sharedOrigin: Origin? { origins.count == 1 ? origins.first : nil }
     }
 
     @Published var english: Bool
@@ -178,6 +230,11 @@ final class DesktopInboxModel: ObservableObject {
 
     func hostName(_ key: String) -> String {
         key.isEmpty ? label("未知主机", "Unknown host") : key
+    }
+
+    func projectSource(_ group: Section) -> String {
+        if let origin = group.sharedOrigin { return origin.source + " · " + hostName(origin.host) }
+        return label("\(group.origins.count) 个来源", "\(group.origins.count) sources")
     }
 
     var counts: (notifications: Int, pending: Int, unread: [String]) {
@@ -482,7 +539,7 @@ private extension Card {
         return title
     }
     var preview: String {
-        let value = [question, detail, operation, title].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+        let value = [question, displayDetail, operation, title].compactMap { $0 }.first { !$0.isEmpty } ?? ""
         guard localImages == true, value.prefix(180).contains("](") else { return value }
         return InboxDetailPart.parse(String(value.prefix(2304)), local: true).map {
             switch $0 {
@@ -681,7 +738,9 @@ private struct DesktopInboxView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             if !model.groupByProject || !model.collapsed.contains(group.id) {
-                                ForEach(group.cards, id: \.key) { card in row(card).id(card.key) }
+                                ForEach(group.cards, id: \.key) { card in
+                                    row(card, showOrigin: !model.groupByProject || group.sharedOrigin == nil).id(card.key)
+                                }
                             }
                         }
                     }.padding(.horizontal, 9).padding(.bottom, 12)
@@ -702,27 +761,34 @@ private struct DesktopInboxView: View {
     private func projectHeader(_ group: DesktopInboxModel.Section) -> some View {
         let folded = model.collapsed.contains(group.id)
         let name = group.id.isEmpty ? label("未归类", "No project") : group.id
+        let source = model.projectSource(group)
         return Button {
             model.toggleProject(group.id)
         } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: 5) {
                 Image(systemName: folded ? "chevron.right" : "chevron.down").font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary).frame(width: 11)
                 Image(systemName: "folder").foregroundStyle(.secondary)
-                Text(name).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 2)
+                Text(name).lineLimit(1).allowsTightening(true).minimumScaleFactor(0.9).truncationMode(.middle)
                 Text("\(group.cards.count)").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Color.secondary.opacity(0.10), in: Capsule()).fixedSize()
+                Spacer(minLength: 2)
+                Text(source).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                    .lineLimit(1).allowsTightening(true).minimumScaleFactor(0.9).truncationMode(.middle)
             }
             .font(.system(size: 13, weight: .semibold))
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 11).padding(.top, 13).padding(.bottom, 7).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(name)
+        .help(name + " — " + source)
         .accessibilityValue(folded ? label("已折叠", "Collapsed") : label("已展开", "Expanded"))
     }
 
-    private func row(_ card: Card) -> some View {
+    private func row(_ card: Card, showOrigin: Bool) -> some View {
         let selected = model.selectedKey == card.key
+        let subject = Text(card.subject).font(.system(size: 14, weight: card.unread == true || card.isRequest ? .semibold : .medium))
         return Button {
             searching = false
             model.select(card)
@@ -734,10 +800,14 @@ private struct DesktopInboxView: View {
                 }.frame(width: 18).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text([card.source, model.groupByProject ? nil : card.project, model.hostName(card.hostKey)]
-                            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
-                            .font(.system(size: 12, weight: .medium)).foregroundStyle(selected ? Color.blue : Color.secondary)
-                            .truncationMode(.middle).help(model.hostName(card.hostKey))
+                        if showOrigin {
+                            Text([card.source, model.groupByProject ? nil : card.project, model.hostName(card.hostKey)]
+                                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.system(size: 12, weight: .medium)).foregroundStyle(selected ? Color.blue : Color.secondary)
+                                .truncationMode(.middle).help(model.hostName(card.hostKey))
+                        } else {
+                            subject
+                        }
                         Spacer(minLength: 6)
                         if let date = card.date {
                             if model.groupByProject && !Calendar.current.isDateInToday(date) {
@@ -749,7 +819,7 @@ private struct DesktopInboxView: View {
                             Text(time).font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                     }
-                    Text(card.subject).font(.system(size: 14, weight: card.unread == true || card.isRequest ? .semibold : .medium))
+                    if showOrigin { subject }
                     Text(card.preview.prefix(180).split(whereSeparator: \.isWhitespace).joined(separator: " "))
                         .font(.system(size: 13)).foregroundStyle(.secondary)
                 }.lineLimit(1)
@@ -819,7 +889,7 @@ private struct InboxReader: View {
                         }
                     }.textSelection(.enabled)
                     Divider()
-                    if let body = card.question ?? card.detail, !body.isEmpty {
+                    if let body = card.question ?? card.displayDetail, !body.isEmpty {
                         InboxDetail(text: body, local: card.localImages == true, english: model.english)
                     }
                     if let command = card.operation, !command.isEmpty {

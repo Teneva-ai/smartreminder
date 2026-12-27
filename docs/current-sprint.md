@@ -2,9 +2,9 @@
 
 ## Mac desktop inbox · Development
 
-The inbox now opens from Finder or the Dock with complete bell controls. Hide preserves drafts. The project list supports host filtering and date order. Verified local messages can show image previews. Users can dictate a draft on the Mac before sending. The app requires an independent matching local reply record to restore replies for older Codex completions.
+The inbox now opens from Finder or the Dock with complete bell controls. Hide preserves drafts. The list supports host filtering and date order. Each project shows its shared agent and host on the right. Automation heartbeat reports display the message text in both panes. Verified local messages can show image previews. Users can dictate a draft on the Mac before sending. The app requires an independent matching local reply record to restore replies for older Codex completions.
 
-收件箱支持从访达或程序坞打开，保留完整铃铛菜单。隐藏窗口可保留草稿。列表可按工程分组、按主机筛选或切回日期顺序。已核实的本机通知可显示图片预览。Mac 支持听写草稿，确认后才发送。旧版 Codex 完成通知需匹配独立的本机回复记录才能恢复回复入口。
+收件箱支持从访达或程序坞打开，保留完整铃铛菜单。隐藏窗口可保留草稿。列表可按工程分组、按主机筛选或切回日期顺序。工程名右侧显示共同的 Agent 和主机。自动巡检报告在列表和详情中都只显示消息正文。已核实的本机通知可显示图片预览。Mac 支持听写草稿，确认后才发送。旧版 Codex 完成通知需匹配独立的本机回复记录才能恢复回复入口。
 
 The bell opens a two-pane notification history. Search and filter individual messages, review details, answer live requests and type replies to verified local Codex completions in their original conversations. The Mac retains 1–7 days, initially 3. The grouped menu, Linux CLI and both boards keep their existing views. No release or firmware change.
 

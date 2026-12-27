@@ -9,7 +9,7 @@
 
 **Desktop inbox.** Open SmartReminder in Finder or the Dock, or choose Open inbox… in the bell. Hide inbox keeps drafts. Closing the window discards drafts and keeps the bell running. Settings → Show in Dock when closed keeps the icon visible while the bell runs. The Bell menu in the app and the Dock shortcut menu include the full set of controls.
 
-Select a host above the search field. Expand a project or turn off Group by project under … to list by date. You can combine a host with ⌘F, Unread and Pending. Selecting a message marks it read and shows its details. Click a local image to enlarge it. Remote images never load automatically. Choose and confirm an answer or type a reply if available. Approve, deny or hand back permissions separately.
+Select a host above the search field. Expand a project to see its notifications. Look for the agent and host on the right of the project name or on each row for projects with several sources. Turn off Group by project under … to list by date. You can combine a host with ⌘F, Unread and Pending. Selecting a message marks it read and shows its details. Click a local image to enlarge it. Remote images never load automatically. Choose and confirm an answer or type a reply if available. Approve, deny or hand back permissions separately.
 
 Dictate requests microphone and speech recognition access on first use. Speech is transcribed on this Mac in the app language. Check the draft and click Send or press ⌘Return. If on-device recognition is unavailable, type your reply or use macOS Dictation.
 

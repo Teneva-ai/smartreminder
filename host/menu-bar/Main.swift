@@ -3770,7 +3770,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if card.unread == true { markRead([card.id]) }
-        let message = [card.summary, card.detail ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let message = [card.summary, card.displayDetail ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
         showAlert(cardTitle(card, notification: card.unread != nil), message)
     }
 

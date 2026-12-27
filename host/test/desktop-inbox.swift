@@ -24,6 +24,36 @@ func verifyDesktopInbox(english: Bool) throws {
         "question": "Where?", "questionOptions": ["Here", "There", "Elsewhere"], "canReply": true])
     let binary = try card("binary", ["actionable": true, "interaction": true, "choices": ["No", "Yes"]])
     let status = DesktopInboxStatus(days: 3, revision: "1", warning: false)
+    let heartbeat = """
+        <heartbeat><automation_id>sample-job</automation_id><decision>DONT_NOTIFY</decision><message>  检查完成，状态正常。
+        A &amp; B &#x2713;  </message>
+
+          </heartbeat>
+        """
+    let report = try card("report", ["unread": false, "detail": heartbeat, "agent": "codex"])
+    precondition(report.displayDetail == "检查完成，状态正常。\nA & B ✓" && report.detail == heartbeat)
+    precondition(report.matches("检查完成") && !report.matches("DONT_NOTIFY") && !report.matches("sample-job"))
+    for (raw, expected) in [
+        (heartbeat.replacingOccurrences(of: "<", with: #"\<"#), report.displayDetail!),
+        ("&lt;heartbeat&gt;&lt;message&gt;Done&lt;/message&gt;&lt;/heartbeat&gt;", "Done"),
+        ("<heartbeat><message><![CDATA[Latency < 1s]]></message></heartbeat>", "Latency < 1s"),
+        ("<heartbeat><message>Partial message…", "Partial message…"),
+        ("<heartbeat><message>A &amp; B</mess…", "A & B…"),
+        ("<heartbeat><message>Done</message></hear…", "Done"),
+        ("<heartbeat><message><![CDATA[Latency < 1s…", "Latency < 1s…"),
+        ("<heartbeat><message>R&D</message></heartbeat>", "R&D"),
+        ("Some code\n" + heartbeat, "Some code\n" + heartbeat),
+        ("<message>ordinary XML</message>", "<message>ordinary XML</message>"),
+        ("<heartbeat><message>Example</message></heartbeat> inside code",
+         "<heartbeat><message>Example</message></heartbeat> inside code")
+    ] {
+        let notice = try card("example", ["unread": true, "detail": raw])
+        precondition(notice.displayDetail == expected)
+    }
+    let prompt = try card("review", ["detail": heartbeat, "actionable": true])
+    precondition(prompt.displayDetail == heartbeat)
+    let emptyMessage = try card("empty", ["unread": true, "detail": "<heartbeat><decision>DONT_NOTIFY</decision></heartbeat>"])
+    precondition(emptyMessage.displayDetail == nil)
     try verifyInboxImages()
     precondition(InboxDictation.draft(prefix: "Hello", speech: "again", english: true) == "Hello again")
     precondition(InboxDictation.draft(prefix: "继续", speech: "检查", english: false) == "继续检查")
@@ -38,12 +68,17 @@ func verifyDesktopInbox(english: Bool) throws {
     precondition(grouped.hosts == ["", "Air", "Studio"])
     precondition(grouped.sections.map(\.id) == ["Notes", "SmartReminder", ""])
     precondition(grouped.sections.map(\.cards) == [[live, two], [one, three], [test]])
+    precondition(grouped.sections[0].sharedOrigin == nil)
+    precondition(grouped.projectSource(grouped.sections[0]) == (english ? "2 sources" : "2 个来源"))
+    let mixed = DesktopInboxModel.Section(id: "Studio", cards: [live, try card("E", ["host": "Studio", "agent": "codex"])])
+    precondition(mixed.sharedOrigin == nil)
     grouped.toggleProject("Notes")
     precondition(grouped.collapsed.contains("Notes"))
     grouped.select(one)
     grouped.edit("Draft", for: one)
     grouped.hostFilter = "Air"
     precondition(grouped.selected == nil && grouped.collapsed.isEmpty && grouped.visible == [two, three])
+    precondition(grouped.sections.map(grouped.projectSource) == ["Codex · Air", "Codex · Air"])
     precondition(grouped.counts.notifications == 2 && grouped.counts.pending == 0 && grouped.counts.unread == ["B", "C"])
     grouped.filter = .unread
     grouped.query = "smart"
@@ -58,6 +93,7 @@ func verifyDesktopInbox(english: Bool) throws {
     grouped.hostFilter = ""
     grouped.filter = .all
     precondition(grouped.visible == [test])
+    precondition(grouped.hostName(test.hostKey) == (english ? "Unknown host" : "未知主机"))
     grouped.hostFilter = nil
     grouped.select(test)
     grouped.dictate(test)
