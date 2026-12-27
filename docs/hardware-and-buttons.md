@@ -8,11 +8,11 @@ Use SmartReminder **0.6.18** with [AI Passport **0.3.64**](../firmware/release/f
 
 ## Pairing
 
-**Device setup** opens once on first launch if no devices are paired. Choose **Set up later** to skip it and reopen it from **Add device…** in the bell menu. Macs with existing pairings skip automatic setup. If the local service is unavailable, open **Add device…** to see the issue and retry. Setup resumes when the service connects. Local pairing works without signing in to Teneva Hub.
+**Device setup** opens once on first launch if no devices are paired. Choose **Set up later** to skip it and reopen it from **Devices → Add device…** in the development build or **Add device…** in 0.6.18. Macs with existing pairings skip automatic setup. If the local service is unavailable, open **Add device…** to see the issue and retry. Setup resumes when the service connects. Local pairing works without signing in to Teneva Hub.
 
 1. Connect one board with a USB data cable. Choose your model during the nine-second check. Both boards share a USB identifier, so check the actual board. If existing firmware responds, setup goes straight to pairing. Back up the original firmware before the first write. Setup uses the bundled firmware or offers **Download and verify** if files are missing or damaged. Confirm the write and keep USB connected through restart.
 2. Check the Mac name and any pairing code before confirming on the board. If pairing times out, choose **Retry pairing** in the guide or **Continue pairing…** from the bell menu, then confirm on the board. Press middle on both current builds. On Waveshare 0.3.34 or 0.3.35 press right. Check the labels on screen.
-3. After pairing, choose **Send test notification** in the guide to test just that device. Check its screen. To test all local devices, choose **Settings → Send test notification**. Check **Notifications** in the bell menu and look for the same card on the board. This test goes to the local service and its connected devices.
+3. After pairing, choose **Send test notification** in the guide to test just that device. Check its screen. To test all local devices, choose **Inbox → Send test notification** or use **Settings → Send test notification** in 0.6.18. Check **Notifications** in the bell menu and look for the same card on the board. This test goes to the local service and its connected devices.
 
 **Pairing includes optional backup Wi-Fi.** When you confirm a pairing or start one manually, the service tries to sync the current 2.4 GHz network. If you need to choose a network or fill in missing details, one window opens. Choose Skip to use Bluetooth alone.
 
@@ -26,7 +26,7 @@ Both boards display battery status to the right of the computer name. A green bo
 
 **Free a slot.** Select the Mac on the board, open Forget Mac → Review and confirm its name and number. This removes that pairing and its local cards, returns to Auto and keeps other Macs, saved networks and the encrypted Hub key. No computer is evicted automatically. The bell’s Unpair action removes only this Mac’s copy. To remove both copies, use both controls. If a legacy USB service requests access with several Macs saved, check the selected Mac before allowing it. Update the service for automatic verification.
 
-**Unpairing.** On the bell’s device row, choose **Unpair…**, check the ID suffix and confirm. This works even offline. The Mac forgets this pairing and its local name. The board keeps its history and Wi-Fi settings. To pair again, connect USB and confirm on the board. If the cable is already attached, choose **Continue pairing… → Retry pairing**.
+**Unpairing.** In **Devices**, select the board and choose **Unpair…**, check the ID suffix and confirm. This works even offline. The Mac forgets this pairing and its local name. The board keeps its history and Wi-Fi settings. To pair again, connect USB and confirm on the board. If the cable is already attached, choose **Continue pairing… → Retry pairing**.
 
 ## Board controls
 

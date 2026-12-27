@@ -32,7 +32,7 @@ extension MenuBar {
         }, onChange: { changes += 1 })
         wifiAssociation.poll(read: { fatalError("overlapping Wi-Fi read") }, onChange: {})
         redraw()
-        precondition(menu.item(withTitle: check)?.isEnabled == true)
+        precondition(menu.item(withTitle: "SmartReminder")?.submenu?.item(withTitle: check)?.isEnabled == true)
         gate.signal()
         drainRead()
         precondition(changes == 0)
@@ -94,9 +94,19 @@ extension MenuBar {
             inbox = try JSONDecoder().decode(Inbox.self, from: JSONSerialization.data(withJSONObject: data))
             redraw()
         }
-        let help = label("帮助…", "Help…")
+        let help = label("SmartReminder 帮助", "SmartReminder Help")
         let firmware = label("检查设备固件…", "Check device firmware…")
-        let aboutTitle = label("关于", "About")
+        let aboutTitle = label("关于 SmartReminder", "About SmartReminder")
+        let agents = label("Agent", "Agents")
+        let inboxTitle = label("收件箱", "Inbox")
+        let viewTitle = label("显示", "View")
+        let windowTitle = label("窗口", "Window")
+        let devicesTitle = label("设备", "Devices")
+        let settingsTitle = label("设置…", "Settings…")
+        let quitTitle = label("退出 SmartReminder", "Quit SmartReminder")
+        var appShortcuts: NSMenu { menu.item(withTitle: "SmartReminder")!.submenu! }
+        var deviceShortcuts: NSMenu { menu.item(withTitle: devicesTitle)!.submenu! }
+        installApplicationMenus()
         func verifyGroups(_ updateTitle: String, busy: Bool = false, checking: Bool = false) {
             func groups(_ parent: NSMenu) -> [[String]] {
                 let rows = parent.items.filter { !$0.isHidden }
@@ -104,24 +114,45 @@ extension MenuBar {
                 precondition(sections.allSatisfy { !$0.isEmpty })
                 return sections.map { $0.map(\.title) }
             }
+            menuNeedsUpdate(menu)
             let main = groups(menu)
-            precondition(main.suffix(3) == [
-                [firmware, updateTitle], [settings, help, aboutTitle], [label("退出菜单栏应用", "Quit menu bar app")]
-            ])
-            let options = menu.item(withTitle: settings)!.submenu!
-            let preferences = groups(options)
-            precondition(preferences.count == 3 && preferences[0].first == label("语言", "Language"))
-            precondition(preferences[1] == [label("登录时启动", "Launch at login"), label("常驻程序坞", "Show in Dock when closed"),
+            var categories = ["SmartReminder", viewTitle, inboxTitle, devicesTitle, agents]
+            if (desktop?.pageCount ?? 0) > 0 { categories.append(windowTitle) }
+            precondition(main.suffix(3) == [categories, [settingsTitle, help], [quitTitle]])
+            precondition(menu.item(withTitle: settingsTitle)?.action == #selector(showSettings))
+            precondition(menu.item(withTitle: help)?.action == #selector(openHelp))
+            let alerts = menu.items.filter { $0.action == #selector(checkForUpdates) }
+            precondition(alerts.count == (updates.available != nil || updates.hasPackageUpdate ? 1 : 0))
+            precondition(alerts.allSatisfy { $0.title == updateTitle && $0.isEnabled == !checking })
+            precondition(menu.items.allSatisfy { $0.isHidden || $0.isSeparatorItem || $0.image != nil })
+            precondition(menu.item(withTitle: quitTitle)?.isEnabled == (applicationShouldTerminate(NSApp) == .terminateNow))
+            precondition(menu.item(withTitle: viewTitle)?.submenu?.items.map(\.title) ==
+                [label("按工程分组", "Group by Project"), label("筛选", "Filter"), label("主机", "Host")])
+            precondition(!menu.items.contains { $0.action == #selector(clearAllHistory) || $0.action == #selector(clearInbox(_:)) })
+            let preferences = groups(appShortcuts)
+            precondition(preferences.count == 3 && preferences[0] == [aboutTitle, updateTitle])
+            precondition(preferences[1].first == label("语言", "Language"))
+            precondition(preferences[2] == [label("登录时启动", "Launch at login"), label("常驻程序坞", "Show in Dock when closed"),
                                             label("阻止闲置睡眠", "Prevent idle sleep"),
                                             label("自动检查更新", "Automatically check for updates")])
-            precondition(preferences[2] == [label("发送测试通知", "Send test notification")])
-            for (title, action, enabled) in [(firmware, #selector(checkDeviceFirmware), !busy),
-                                             (updateTitle, #selector(checkForUpdates), !checking),
-                                             (aboutTitle, #selector(showAbout), true)] {
-                let rows = menu.items.filter { $0.action == action }
+            for (parent, title, action, enabled) in [(deviceShortcuts, firmware, #selector(checkDeviceFirmware), !busy),
+                                                      (appShortcuts, updateTitle, #selector(checkForUpdates), !checking),
+                                                      (appShortcuts, aboutTitle, #selector(showAbout), true)] {
+                let rows = parent.items.filter { $0.action == action }
                 precondition(rows.count == 1 && rows[0].title == title && rows[0].isEnabled == enabled)
                 precondition(rows[0].target === self && rows[0].submenu == nil)
-                precondition(!options.items.contains { $0.action == action })
+            }
+            let dock = applicationDockMenu(NSApp)!
+            precondition(groups(dock) == Array(main.dropLast()))
+            precondition(dock.items.allSatisfy { !$0.isHidden && $0.action != #selector(quit) })
+            precondition(dock.item(withTitle: settingsTitle)?.action == #selector(showSettings))
+            precondition(dock.item(withTitle: inboxTitle)?.submenu?.items.last?.isEnabled == canSendTest)
+            for section in DesktopWorkspace.Menu.allCases {
+                let title = section.title(english: installation.language == "en")
+                let native = applicationSections[section]!
+                menuNeedsUpdate(native)
+                checkCommands(dock.item(withTitle: title)!.submenu!, native)
+                checkCommands(native, menu.item(withTitle: title)!.submenu!)
             }
         }
         inbox = nil
@@ -129,17 +160,19 @@ extension MenuBar {
         verifyGroups(check)
         let open = label("打开收件箱", "Open Inbox")
         precondition(menu.item(withTitle: open)?.action == #selector(openInbox))
+        menuNeedsUpdate(inboxMenu)
+        precondition(inboxMenu.items.last?.action == #selector(retry))
+        precondition(applicationDockMenu(NSApp)?.items[1].action == #selector(retry))
         network["desktopInbox"] = ["days": 3, "revision": "test", "warning": false]
         try render([])
         precondition(menu.items.first?.title == open && menu.items.first?.isEnabled == true)
-        let durations = menu.item(withTitle: settings)?.submenu?.item(withTitle: label("通知保留时间", "Keep notifications"))?.submenu
+        let durations = appShortcuts.item(withTitle: label("通知保留时间", "Keep notifications"))?.submenu
         precondition(durations?.items.map(\.tag) == Array(1...7))
         precondition(durations?.items.filter { $0.state == .on }.map(\.tag) == [3])
         precondition(Self.launchesInbox(arguments: ["SmartReminder"], background: false))
         precondition(!Self.launchesInbox(arguments: [], background: true))
         precondition(!Self.launchesInbox(arguments: ["--replace-existing"], background: false))
         precondition(Self.launchesInbox(arguments: ["--replace-existing", "--show-inbox"], background: false))
-        installApplicationMenus()
         let titles = NSApp.mainMenu!.items.map(\.title)
         precondition(titles.dropFirst() == [
             label("文件", "File"), label("编辑", "Edit"), label("显示", "View"), label("收件箱", "Inbox"),
@@ -176,15 +209,24 @@ extension MenuBar {
         controller.model.select(draftCard)
         controller.model.edit("Unsent", for: draftCard)
         let dock = applicationDockMenu(NSApp)!
-        precondition(dock.items.map(\.title) == menu.items.map(\.title))
+        precondition(dock.items.map(\.title) == menu.items.filter { !$0.isHidden }.dropLast(2).map(\.title))
         precondition(dock.items.first?.action == #selector(hideInbox))
-        let settingsCopy = dock.item(withTitle: settings)!.submenu!
-        precondition(settingsCopy !== menu.item(withTitle: settings)!.submenu)
-        precondition(settingsCopy.items.map(\.title) == menu.item(withTitle: settings)!.submenu!.items.map(\.title))
+        precondition(dock.items[1].action == #selector(searchInbox) && dock.items[2].action == #selector(refreshInbox))
+        precondition(dock.item(withTitle: windowTitle) == nil)
+        let dockCommands = dock.item(withTitle: inboxTitle)!.submenu!
+        precondition(dockCommands.items.first?.action == #selector(replyToSelection) && dockCommands.items.first!.isEnabled)
+        precondition(dockCommands.items.first { $0.action == #selector(clearAllHistory) }?.representedObject as? String == "test")
+        precondition(!dockCommands.items.contains { $0.action == #selector(refreshInbox) })
+        let settingsCopy = dock.item(withTitle: "SmartReminder")!.submenu!
+        precondition(settingsCopy !== appShortcuts)
+        precondition(settingsCopy.items.map(\.title) == appShortcuts.items.map(\.title))
         precondition(settingsCopy.item(withTitle: label("常驻程序坞", "Show in Dock when closed"))?.target === self)
         hideInbox()
         precondition(!inboxVisible && menu.items.first?.action == #selector(openInbox))
-        openInbox()
+        let hiddenDock = applicationDockMenu(NSApp)!
+        precondition(hiddenDock.items.first?.action == #selector(openInbox))
+        precondition(hiddenDock.item(withTitle: inboxTitle)?.submenu?.items.first?.isEnabled == false)
+        hiddenDock.performActionForItem(at: 0)
         precondition(desktopInbox === controller && controller.model.draft(draftCard) == "Unsent")
         let workspace = desktop!
         precondition(workspace.isInbox && workspace.window === controller.window)
@@ -209,10 +251,16 @@ extension MenuBar {
         filterHost(hostMenu.items.last!)
         menuNeedsUpdate(hostMenu)
         precondition(hostMenu.items.last?.state == .on && controller.model.hostFilter == draftCard.hostKey)
+        let hostCopy = applicationDockMenu(NSApp)!.item(withTitle: viewTitle)!.submenu!.items.last!.submenu!
+        checkCommands(hostCopy, hostMenu)
+        precondition(hostCopy.items.last?.representedObject as? String == draftCard.hostKey)
         filterHost(hostMenu.items.first!)
         filterInbox(filterMenu.items[1])
         menuNeedsUpdate(filterMenu)
         precondition(controller.model.filter == .unread && filterMenu.items[1].state == .on)
+        let filterCopy = applicationDockMenu(NSApp)!.item(withTitle: viewTitle)!.submenu!.items[1].submenu!
+        checkCommands(filterCopy, filterMenu)
+        precondition(filterCopy.items[1].representedObject as? DesktopInboxModel.Filter == .unread)
         precondition(!workspace.validateToolbarItem(reply))
         filterInbox(filterMenu.items[0])
         controller.model.select(draftCard)
@@ -235,7 +283,7 @@ extension MenuBar {
             workspace.menuNeedsUpdate(quick)
             let native = applicationSections[section]!
             menuNeedsUpdate(native)
-            precondition(!quick.items.isEmpty && quick.items.map(\.title) == windowCommands[section]!.map(\.title))
+            precondition(!quick.items.isEmpty && quick.items.map(\.title) == windowCommands[section]!.items.map(\.title))
             checkCommands(quick, native)
         }
         let devices = applicationSections[.devices]!
@@ -255,6 +303,9 @@ extension MenuBar {
         let pageList = (tool("pages") as! NSMenuToolbarItem).menu
         workspace.menuNeedsUpdate(pageList)
         precondition(pageList.items.count == 2 && pageList.items.allSatisfy { !$0.isHidden })
+        let dockPages = applicationDockMenu(NSApp)!.item(withTitle: windowTitle)!.submenu!
+        checkCommands(dockPages, pagesMenu)
+        precondition(dockPages.items.last?.representedObject as? UUID == pageList.items.last?.representedObject as? UUID)
         let stalePage = pageList.items.last!
         let back = tool("back")
         precondition(NSApp.sendAction(back.action!, to: back.target, from: back))
@@ -269,6 +320,40 @@ extension MenuBar {
         precondition(workspace.current === settingsPage && workspace.pageCount == 1)
         commandKey("w", code: 13)
         precondition(workspace.isInbox && settingsController == nil && workspace.pageCount == 0)
+        // A Dock click can arrive after another poll. Only operate on IDs
+        // and the history revision shown when the menu opened.
+        do {
+            let model = controller.model
+            let oldRead = model.onRead, oldClear = model.onClear
+            defer {
+                model.onRead = oldRead
+                model.onClear = oldClear
+                model.hostFilter = nil
+                model.apply(DesktopHistory(revision: "test", notifications: [draftCard]))
+                model.select(draftCard)
+            }
+            let messages = try JSONDecoder().decode([Card].self, from: Data("""
+                [{"id":"before","title":"One","unread":true,"host":"Here"},
+                 {"id":"peer","title":"Two","unread":true,"host":"Away"},
+                 {"id":"after","title":"Three","unread":true,"host":"Here"}]
+                """.utf8))
+            var marked: [String] = [], cleared = ""
+            model.onRead = { marked = $0 }
+            model.onClear = { cleared = $0 }
+            model.apply(DesktopHistory(revision: "before", notifications: [draftCard] + messages.prefix(2)))
+            model.hostFilter = "Here"
+            let snapshot = applicationDockMenu(NSApp)!.item(withTitle: inboxTitle)!.submenu!
+            let mark = snapshot.indexOfItem(withTitle: label("将所选主机的通知标为已读", "Mark Selected Host as Read"))
+            let clear = snapshot.indexOfItem(withTitle: label("清除所有主机的通知历史…", "Clear History for All Hosts…"))
+            precondition(mark >= 0 && clear >= 0)
+            model.apply(DesktopHistory(revision: "after", notifications: [draftCard] + messages))
+            snapshot.performActionForItem(at: mark)
+            snapshot.performActionForItem(at: clear)
+            precondition(marked == ["before"] && cleared == "before")
+            menuNeedsUpdate(menu)
+            precondition(shortcutInbox?.items[mark].representedObject as? [String] == ["before", "after"])
+            precondition(shortcutInbox?.items[clear].representedObject as? String == "after")
+        }
         precondition(NSApp.sendAction(stalePage.action!, to: stalePage.target, from: stalePage))
         precondition(workspace.isInbox && workspace.pageCount == 0)
         menuNeedsUpdate(fileMenu)
@@ -371,12 +456,12 @@ extension MenuBar {
         try FileManager.default.createDirectory(at: installation.languageFile.deletingLastPathComponent(), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: installation.languageFile) }
         for code in [original == "en" ? "zh" : "en", original] {
-            let settings = menu.item(withTitle: label("设置", "Settings"))!.submenu!
+            let settings = appShortcuts
             let options = settings.item(withTitle: label("语言", "Language"))!.submenu!
             let item = options.item(withTitle: code == "en" ? "English" : "简体中文")!
             precondition(item.isEnabled && item.state == .off)
             chooseLanguage(item)
-            precondition(installation.language == code && menu.item(withTitle: label("帮助…", "Help…")) != nil)
+            precondition(installation.language == code && menu.item(withTitle: label("SmartReminder 帮助", "SmartReminder Help")) != nil)
             var reopened = installation
             reopened.language = "invalid"
             reopened.loadLanguage()
@@ -387,6 +472,8 @@ extension MenuBar {
         let topics = views.compactMap { $0 as? NSPopUpButton }.first!
         let page = views.compactMap { $0 as? NSScrollView }.first!.documentView as! NSTextView
         precondition(topics.numberOfItems == 10 && page.string.contains("AgentReminder.app") && !page.isEditable)
+        precondition(page.string.contains(label("将所有通知组标为已读", "Mark All Groups as Read")))
+        precondition(page.string.contains(label("收件箱 → 发送测试通知", "Inbox → Send test notification")))
         manual.filter(label("滚动速度", "Scroll speed"))
         precondition(page.string.hasPrefix("05 · ") && page.string.contains(label("2 倍速", "2×")))
         precondition(page.string.contains(label("4 倍速", "4×")) && page.string.contains("5.5"))
@@ -444,7 +531,7 @@ extension MenuBar {
                      "• Visit teneva.ai for 0.6.16.\n• Read the changes.")
         precondition(notice.informativeText == notes.text(version: "1.0.0", english: installation.language == "en"))
         precondition(notice.buttons.last?.title == label("检查设备固件…", "Check device firmware…"))
-        precondition(menu.items.contains { $0.title.contains(label("本机服务已就绪", "Local service ready")) })
+        precondition(deviceShortcuts.items.contains { $0.title.contains(label("本机服务已就绪", "Local service ready")) })
         // A trust result can arrive before the daemon, or while a menu is open.
         showCodexHookReviewOnInstall = true
         codexHookStatus = CodexHookStatus(source: "desktop", stop: .trusted, permissionRequest: .modified)
@@ -474,7 +561,7 @@ extension MenuBar {
         precondition(InformationWindow.open.count == 2 && NSApp.modalWindow == nil)
         precondition(NSApp.activationPolicy() == .prohibited)
         redraw()
-        precondition(menu.item(withTitle: check)?.isEnabled == true)
+        precondition(menu.item(withTitle: "SmartReminder")?.submenu?.item(withTitle: check)?.isEnabled == true)
         let info = InformationWindow.open.last!.alert
         precondition(info.buttons.count == 2 && !info.window.isVisible && desktop?.contains(info.window) == true)
         info.buttons[0].performClick(nil)
@@ -580,9 +667,9 @@ extension MenuBar {
             network["codexVoiceReplies"] = enabled
             try render([])
             verifyGroups(check)
-            precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: voiceLabel)?.state == (enabled ? .on : .off))
+            precondition(appShortcuts.item(withTitle: voiceLabel)?.state == (enabled ? .on : .off))
             let remoteLabel = label("允许跨电脑语音回复", "Allow voice replies across computers")
-            precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: remoteLabel) == nil)
+            precondition(appShortcuts.item(withTitle: remoteLabel) == nil)
         }
         network.removeValue(forKey: "codexVoicePeers")
         network.removeValue(forKey: "codexVoiceReplies")
@@ -593,7 +680,7 @@ extension MenuBar {
         precondition(guideHint?.isHidden == false)
         trackingMenu = false
         let hubTitle = "Teneva Hub · " + label("单机模式", "Local mode")
-        let hubMenu = menu.item(withTitle: hubTitle)?.submenu
+        let hubMenu = deviceShortcuts.item(withTitle: hubTitle)?.submenu
         precondition(hubMenu?.item(withTitle: label("注册账户…", "Register…")) != nil)
         // Hold an account lookup while exercising the real local menu. A
         // denied read is recoverable and never starts a second prompt on poll.
@@ -608,7 +695,7 @@ extension MenuBar {
         let loading = NSMenu()
         addHubActions(to: loading)
         precondition(loading.items.isEmpty)
-        precondition(menu.item(withTitle: label("帮助…", "Help…"))?.isEnabled == true)
+        precondition(menu.item(withTitle: label("SmartReminder 帮助", "SmartReminder Help"))?.isEnabled == true)
         func waitForAccount() {
             let end = Date().addingTimeInterval(5)
             while hubRestore == .loading && Date() < end {
@@ -782,6 +869,14 @@ extension MenuBar {
         precondition(banner.topic == .join && NSApp.modalWindow == nil && !hubBusy)
         let reviewRow = tailnetMenuItem!.submenu!.items.first { $0.action == #selector(reviewHubJoin(_:)) }!
         precondition(reviewRow.title.contains(joinID.uuidString.prefix(8)))
+        let directReview = applicationDockMenu(NSApp)!.items.first { $0.action == #selector(reviewHubJoin(_:)) }!
+        precondition(directReview.target === self && directReview.representedObject as? UUID == joinID)
+        hubAccess?.requests.append(.init(id: remoteID, name: "Another Mac"))
+        redraw()
+        let reviews = menu.items.first { $0.submenu?.items.first?.action == #selector(reviewHubJoin(_:)) }
+        precondition(reviews?.submenu?.items.compactMap { $0.representedObject as? UUID } == [joinID, remoteID])
+        hubAccess = pendingAccess
+        redraw()
         applyHubAccess(pendingAccess)
         precondition(banner.inline === joinHint)
         // Return Later from the actual modal loop. No Hub decision should start.
@@ -801,6 +896,9 @@ extension MenuBar {
         reviewHubJoin(reviewRow)
         precondition(NSApp.modalWindow == nil && !hubBusy)
         precondition(!tailnetMenuItem!.submenu!.items.contains { $0.action == #selector(reviewHubJoin(_:)) })
+        precondition(!menu.items.contains { $0.action == #selector(reviewHubJoin(_:)) })
+        reviewHubJoin(directReview)
+        precondition(NSApp.modalWindow == nil && !hubBusy)
         for manager in [true, false] {
             let local = HubAccess.Device(id: localID, name: "Desk", online: true, manager: manager, revoking: false, canApprove: false)
             let peer = HubAccess.Device(id: remoteID, name: "Mac", online: false, manager: !manager, revoking: false, canApprove: true)
@@ -847,16 +945,15 @@ extension MenuBar {
         let restored = try HubAccount.load(from: hubFile)
         precondition(pendingMarker == "pending" && restored?.requestId == joinID)
         try HubAccount.remove(from: hubFile)
-        precondition(menu.item(withTitle: setup)?.isEnabled == true)
+        precondition(deviceShortcuts.item(withTitle: setup)?.isEnabled == true)
         precondition(approvalMenuItem == nil && item.button?.title == "")
         try render([wave, passport])
         verifyGroups(check)
         let service = "Teneva Hub"
-        let agents = label("本地 Agent 接入", "Local agent integrations")
-        let entry = menu.item(withTitle: hubTitle)!
-        precondition(menu.index(of: entry) == menu.indexOfItem(withTitle: agents) + 1)
+        let entry = deviceShortcuts.item(withTitle: hubTitle)!
+        precondition(deviceShortcuts.items.last === entry && menu.item(withTitle: hubTitle) == nil)
         precondition(entry.submenu?.items.filter { !$0.isHidden && $0.isEnabled }.count == 2)
-        precondition(menu.item(withTitle: settings)!.submenu!.items.allSatisfy { !$0.title.contains(service) })
+        precondition(appShortcuts.items.allSatisfy { !$0.title.contains(service) })
         hubAccount = account
         network = ["tailnetConfigured": true, "tailnetListening": true]
         try render([wave, passport])
@@ -895,10 +992,11 @@ extension MenuBar {
         trackingMenu = false
         network = ["tailnetConfigured": true, "tailnetListening": true, "tailnetNodeCount": 2]
         try render([wave, passport])
-        precondition(menu.item(withTitle: setup)?.isEnabled == true)
+        precondition(deviceShortcuts.item(withTitle: setup)?.isEnabled == true)
         let test = label("发送测试通知", "Send test notification")
         precondition(menu.item(withTitle: test) == nil)
-        precondition(menu.item(withTitle: settings)?.submenu?.item(withTitle: test)?.isEnabled == true)
+        menuNeedsUpdate(menu)
+        precondition(shortcutInbox?.item(withTitle: test)?.isEnabled == true)
         verifyWifiPolling(check: check)
         for id in [waveID, passportID] {
             let row = boardRows[id]!
@@ -994,6 +1092,17 @@ extension MenuBar {
         let list = notificationMenuItem!.submenu!
         let read = list.item(withTitle: mark)!
         precondition(menu.item(withTitle: mark) == nil && approvalMenuItem?.isEnabled == true)
+        let quickRead = menu.items.first { $0.action == #selector(markAll(_:)) }!
+        let dockWithRequests = applicationDockMenu(NSApp)!
+        let dockRead = dockWithRequests.items.first { $0.action == #selector(markAll(_:)) }!
+        precondition(quickRead.isEnabled && quickRead.representedObject as? [String] == ["n"])
+        precondition(dockRead.target === self && dockRead.representedObject as? [String] == ["n"])
+        let dockApproval = dockWithRequests.item(withTitle: approvalMenuItem!.title)!.submenu!
+        checkCommands(dockApproval, approvalMenuItem!.submenu!)
+        precondition((dockApproval.items.first?.representedObject as? Card)?.id == "a")
+        let dockNotices = dockWithRequests.item(withTitle: notificationMenuItem!.title)!.submenu!
+        checkCommands(dockNotices, list)
+        precondition((dockNotices.items.last?.representedObject as? [String: [String]])?["notifications"] == ["n"])
         let clear = approvalMenuItem!.submenu!.items.last!.representedObject as! [String: [String]]
         precondition(clear["approvals"] == ["a"] && clear["notifications"] == ["n"])
         trackingMenu = true
@@ -1009,6 +1118,8 @@ extension MenuBar {
         precondition(read.representedObject as? [String] == ["n"] && item.button?.title == "2")
         try render([wave, passport], notices: [next])
         precondition(!read.isEnabled && notificationMenuItem?.isEnabled == false)
+        precondition(!quickRead.isEnabled && quickRead.representedObject as? [String] == ["n"])
+        precondition(dockRead.representedObject as? [String] == ["n"])
         trackingMenu = false
         wave["transport"] = "usb"
         wave["fw"] = "0.0.1"
@@ -1016,7 +1127,7 @@ extension MenuBar {
         passport["bluetoothState"] = "bluetooth-off"
         passport["transport"] = "wifi"
         try render([wave, passport], notices: [next])
-        precondition(menu.items.filter { $0.title == label("打开蓝牙设置…", "Open Bluetooth settings…") }.count == 1)
+        precondition(deviceShortcuts.items.filter { $0.title == label("打开蓝牙设置…", "Open Bluetooth settings…") }.count == 1)
         precondition(item.button?.title.contains("↑") == true && notificationMenuItem?.isEnabled == true)
         let sha = String(repeating: "0", count: 40)
         let bundled = Dictionary(uniqueKeysWithValues: FirmwareBoard.allCases.map { ($0.rawValue, $0.version) })
@@ -1191,7 +1302,7 @@ extension MenuBar {
         var fetches = 0
         checkUpdates(manual: false) { _ in fetches += 1; return same }
         verifyGroups(check)
-        menu.performActionForItem(at: menu.indexOfItem(withTitle: check))
+        appShortcuts.performActionForItem(at: appShortcuts.indexOfItem(withTitle: check))
         verifyGroups(label("正在检查更新…", "Checking for updates…"), checking: true)
         checkUpdates(manual: true) { _ in fatalError("Duplicate update request") }
         let deadline = Date().addingTimeInterval(3)
@@ -1219,7 +1330,7 @@ extension MenuBar {
         // The secondary action should dismiss the summary and open the firmware result.
         let (localResult, availableActions) = firmwareSummary()
         precondition(availableActions.isEmpty)
-        menu.performActionForItem(at: menu.indexOfItem(withTitle: aboutTitle))
+        appShortcuts.performActionForItem(at: appShortcuts.indexOfItem(withTitle: aboutTitle))
         verifyAbout(InformationWindow.open[0].alert)
         InformationWindow.open[0].alert.buttons[0].performClick(nil)
         precondition(InformationWindow.open.isEmpty)
@@ -1249,12 +1360,15 @@ extension MenuBar {
         verifyGroups(label("发现新版 1.0.1…", "Version 1.0.1 available…"))
         wave["needsPairing"] = true
         try render([wave], usb: [["id": waveID, "board": FirmwareBoard.waveshare.rawValue, "phase": "retry"]])
-        precondition(menu.item(withTitle: label("继续配对…", "Continue pairing…"))?.isEnabled == true)
+        let resume = label("继续配对…", "Continue pairing…")
+        precondition(menu.item(withTitle: resume)?.isEnabled == true)
+        precondition(deviceShortcuts.item(withTitle: resume)?.action == #selector(showGuide))
+        precondition(applicationDockMenu(NSApp)?.item(withTitle: resume)?.action == #selector(showGuide))
         precondition(!boardRows[waveID]!.submenu!.items.last!.isEnabled)
         inbox = nil
         redraw()
         precondition(boardRows.isEmpty && menu.item(withTitle: label("重试连接", "Retry connection")) != nil)
-        precondition(menu.item(withTitle: setup)?.isEnabled == true)
+        precondition(deviceShortcuts.item(withTitle: setup)?.isEnabled == true)
         trackingMenu = true
         startService(force: true)
         redraw()

@@ -835,6 +835,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private var installation: Installation
     private lazy var item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
+    private var shortcutView: NSMenu?
+    private var shortcutInbox: NSMenu?
+    private var shortcutWindow: NSMenuItem?
+    private var updateMenuItem: NSMenuItem?
     private var appMenu = NSMenu()
     private var fileMenu = NSMenu()
     private var viewMenu = NSMenu()
@@ -846,7 +850,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private var settingsController: DesktopSettingsController?
     private var inboxMenu = NSMenu()
     private var desktop: DesktopWorkspace?
-    private var windowCommands: [DesktopWorkspace.Menu: [NSMenuItem]] = [:]
+    private var windowCommands: [DesktopWorkspace.Menu: NSMenu] = [:]
     private var dockPreference: String { "InboxInDock:" + installation.statePath }
     private var groupingPreference: String { "InboxGroupProjects:" + installation.statePath }
     private var openAtLaunch = false
@@ -1200,17 +1204,19 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         redraw()
     }
 
-    private func action(_ title: String, _ selector: Selector? = nil, enabled: Bool = true) -> NSMenuItem {
+    private func action(_ title: String, _ selector: Selector? = nil, enabled: Bool = true,
+                        symbol: String? = nil) -> NSMenuItem {
         let entry = NSMenuItem(title: title, action: selector, keyEquivalent: "")
         entry.target = self
         entry.isEnabled = enabled
+        if let symbol { entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
         return entry
     }
 
     // The menu bar and toolbar present the same device and agent commands.
     // Copy items only as a menu opens, retaining the live targets and payloads.
     private func copyCommands(_ section: DesktopWorkspace.Menu, to target: NSMenu) {
-        let entries = windowCommands[section] ?? Array(menu.items.prefix(1))
+        let entries = windowCommands[section]?.items ?? Array(menu.items.prefix(1))
         target.autoenablesItems = false
         target.removeAllItems()
         for entry in entries { target.addItem(entry.copy() as! NSMenuItem) }
@@ -1219,11 +1225,42 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         if let first = entries.first { target.items.first?.isHidden = first.isHidden }
     }
 
-    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+    // The Dock takes a snapshot and doesn't ask us to populate each submenu.
+    // Resolve desktop selections on open, without fetching history or opening
+    // a window. The status item keeps its menu stable while it's being tracked.
+    private func updateShortcuts() {
         updateInboxToggle(in: menu)
+        guard !trackingMenu, let shortcutView, let shortcutInbox, let shortcutWindow else { return }
+        menuNeedsUpdate(viewMenu)
+        menuNeedsUpdate(filterMenu)
+        menuNeedsUpdate(hostMenu)
+        shortcutView.removeAllItems()
+        for entry in viewMenu.items.prefix(while: { !$0.isSeparatorItem }) {
+            shortcutView.addItem(entry.copy() as! NSMenuItem)
+        }
+        shortcutInbox.removeAllItems()
+        for entry in inboxMenu.items.prefix(inboxCommandCount) {
+            let copy = entry.copy() as! NSMenuItem
+            // Refresh already has a shortcut at the top level.
+            if copy.action != #selector(refreshInbox) { shortcutInbox.addItem(copy) }
+        }
+        updateInboxSelection(in: shortcutInbox)
+        shortcutWindow.isHidden = (desktop?.pageCount ?? 0) == 0
+        if let pages = shortcutWindow.submenu {
+            pages.removeAllItems()
+            if !shortcutWindow.isHidden { desktop?.populatePages(pages) }
+        }
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        updateShortcuts()
         let dock = NSMenu()
         dock.autoenablesItems = false
-        for entry in menu.items { dock.addItem(entry.copy() as! NSMenuItem) }
+        // macOS supplies Quit, Hide and Options itself.
+        for entry in menu.items where !entry.isHidden && entry.action != #selector(quit) {
+            dock.addItem(entry.copy() as! NSMenuItem)
+        }
+        if dock.items.last?.isSeparatorItem == true { dock.removeItem(at: dock.numberOfItems - 1) }
         return dock
     }
 
@@ -1241,11 +1278,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         if menu === self.menu {
-            updateInboxToggle(in: menu)
+            updateShortcuts()
         } else if let section = applicationSections.first(where: { $0.value === menu })?.key {
             copyCommands(section, to: menu)
         } else if menu === appMenu {
-            if let status = self.menu.items.first(where: { $0.action == #selector(checkForUpdates) }),
+            if let status = updateMenuItem,
                let check = menu.items.first(where: { $0.action == #selector(checkForUpdates) }) {
                 check.title = status.title
                 check.toolTip = status.toolTip
@@ -1275,16 +1312,17 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             let all = action(label("全部主机", "All Hosts"), #selector(filterHost(_:)))
             all.state = model?.hostFilter == nil ? .on : .off
             menu.addItem(all)
-            if let model {
-                var hosts = model.hosts
-                if let current = model.hostFilter, !hosts.contains(current) { hosts.append(current) }
-                if !hosts.isEmpty { menu.addItem(.separator()) }
-                for host in hosts {
-                    let item = action(model.hostName(host), #selector(filterHost(_:)))
-                    item.state = model.hostFilter == host ? .on : .off
-                    item.representedObject = host
-                    menu.addItem(item)
-                }
+            // With no window the grouped status cards are already available.
+            var hosts = model?.hosts ?? Set(((inbox?.approvals ?? []) + (inbox?.notifications ?? [])).map(\.hostKey))
+                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            if let current = model?.hostFilter, !hosts.contains(current) { hosts.append(current) }
+            if !hosts.isEmpty { menu.addItem(.separator()) }
+            for host in hosts {
+                let name = host.isEmpty ? label("未知主机", "Unknown host") : host
+                let item = action(name, #selector(filterHost(_:)))
+                item.state = model?.hostFilter == host ? .on : .off
+                item.representedObject = host
+                menu.addItem(item)
             }
         } else if menu === pagesMenu {
             menu.removeAllItems()
@@ -1294,24 +1332,32 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         }
     }
 
-    private func updateInboxCommands() {
+    private func updateInboxSelection(in commands: NSMenu) {
         let model = desktopInbox?.model
         // Keep the selection-specific commands separate from the grouped
         // notifications, which can include other hosts and older services.
-        for entry in inboxMenu.items {
+        for entry in commands.items {
             switch entry.action {
             case #selector(replyToSelection):
                 entry.isEnabled = inboxVisible && model?.canCompose == true
             case #selector(readAllInHost):
                 entry.isEnabled = inboxVisible && model?.canMarkAllRead == true
+                entry.representedObject = entry.isEnabled ? model?.counts.unread : nil
                 entry.title = model?.hostFilter == nil ? label("全部标为已读", "Mark All as Read")
                     : label("将所选主机的通知标为已读", "Mark Selected Host as Read")
             case #selector(clearAllHistory):
                 entry.isEnabled = inboxVisible && model?.canClearHistory == true
+                entry.representedObject = entry.isEnabled ? model?.revision : nil
+            case #selector(sendTest):
+                entry.isEnabled = canSendTest
             default: break
             }
         }
+    }
+
+    private func updateInboxCommands() {
         while inboxMenu.numberOfItems > inboxCommandCount { inboxMenu.removeItem(at: inboxMenu.numberOfItems - 1) }
+        updateInboxSelection(in: inboxMenu)
         var live: [NSMenuItem] = []
         if let approvalMenuItem { live.append(approvalMenuItem) }
         if let notificationMenuItem { live.append(notificationMenuItem) }
@@ -1322,34 +1368,50 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         }
     }
 
-    @objc private func filterHost(_ item: NSMenuItem) {
+    private func bringInboxForward() {
         if !inboxVisible { openInbox() }
+        else if let window = desktop?.window, !window.isKeyWindow { DialogDock.reveal(window) }
+    }
+
+    @objc private func filterHost(_ item: NSMenuItem) {
+        bringInboxForward()
         desktopInbox?.model.hostFilter = item.representedObject as? String
     }
 
     @objc private func filterInbox(_ item: NSMenuItem) {
         guard let filter = item.representedObject as? DesktopInboxModel.Filter else { return }
-        if !inboxVisible { openInbox() }
+        bringInboxForward()
         desktopInbox?.model.filter = filter
     }
 
     @objc private func replyToSelection() {
-        if inboxVisible { desktopInbox?.model.focusReply() }
+        guard inboxVisible, desktopInbox?.model.canCompose == true else { return }
+        bringInboxForward()
+        desktopInbox?.model.focusReply()
     }
 
     @objc private func groupInbox() {
-        if !inboxVisible { openInbox() }
+        bringInboxForward()
         desktopInbox?.model.toggleGrouping()
     }
 
     @objc private func searchInbox() {
-        if !inboxVisible { openInbox() }
+        bringInboxForward()
         DispatchQueue.main.async { [weak self] in self?.desktopInbox?.model.findRequest += 1 }
     }
 
     @objc private func refreshInbox() { refresh() }
-    @objc private func readAllInHost() { if inboxVisible { desktopInbox?.model.markAllRead() } }
-    @objc private func clearAllHistory() { if inboxVisible { desktopInbox?.model.clearHistory() } }
+    @objc private func readAllInHost(_ item: NSMenuItem) {
+        guard inboxVisible, let model = desktopInbox?.model, model.canMarkAllRead,
+              let ids = item.representedObject as? [String] else { return }
+        model.onRead?(ids)
+    }
+
+    @objc private func clearAllHistory(_ item: NSMenuItem) {
+        guard inboxVisible, let model = desktopInbox?.model, model.canClearHistory,
+              let revision = item.representedObject as? String else { return }
+        model.onClear?(revision)
+    }
 
     @objc private func closeCurrentPage() {
         if let desktop, !desktop.isInbox { desktop.closePage() }
@@ -1440,6 +1502,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         inboxMenu.addItem(.separator())
         command(inboxMenu, label("全部标为已读", "Mark All as Read"), #selector(readAllInHost))
         command(inboxMenu, label("清除所有主机的通知历史…", "Clear History for All Hosts…"), #selector(clearAllHistory))
+        inboxMenu.addItem(.separator())
+        inboxMenu.addItem(testNotificationCommand())
         inboxCommandCount = inboxMenu.numberOfItems
         updateInboxCommands()
 
@@ -1488,7 +1552,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private func addCards(_ cards: [Card], notifications: Bool = false) {
         guard notifications || !cards.isEmpty else { return }
         let title = cardListTitle(cards, notifications: notifications)
-        let entry = action(title, enabled: !cards.isEmpty)
+        let entry = action(title, enabled: !cards.isEmpty, symbol: notifications ? "envelope" : "checkmark.shield")
         if notifications { notificationMenuItem = entry }
         else { approvalMenuItem = entry }
         if !cards.isEmpty {
@@ -1524,6 +1588,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             entry.submenu = list
         }
         menu.addItem(entry)
+        if notifications, let read = entry.submenu?.items.first, read.action == #selector(markAll(_:)) {
+            // Both shortcuts keep the exact group IDs present at open time.
+            let quick = action(label("将所有通知组标为已读", "Mark All Groups as Read"), #selector(markAll(_:)),
+                               symbol: "envelope.open")
+            quick.representedObject = read.representedObject
+            menu.addItem(quick)
+        }
     }
 
     private func cardListTitle(_ cards: [Card], notifications: Bool) -> String {
@@ -1552,6 +1623,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         entry.isHidden = !notifications && visible.isEmpty
         if let read = entry.submenu?.items.first, read.action == #selector(markAll(_:)) {
             read.isEnabled = visible.contains { $0.unread == true }
+            menu.items.first { $0.action == #selector(markAll(_:)) }?.isEnabled = read.isEnabled
         }
     }
 
@@ -1561,7 +1633,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
 
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === self.menu else { return }
-        updateInboxToggle(in: menu)
+        updateShortcuts()
         trackingMenu = true
         if inbox?.tailnetConfigured == true { refresh() }
         refreshCodexStatus()
@@ -1604,7 +1676,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
 
     private var deviceBusy: Bool { transferringKey || pairing || downloadingFirmware || firmwareUpdate != nil || verifyingFirmware != nil }
 
-    private func addDevices(_ inbox: Inbox) {
+    private func addDevices(_ inbox: Inbox, to menu: NSMenu) {
         let boards = inbox.boards ?? []
         for board in boards {
             let row = action("")
@@ -1625,7 +1697,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             add("", #selector(updateFirmware(_:)))
             updateBoardRow(row, board)
         }
-        if !deviceBusy { addBluetoothHelp(boards) }
+        if !deviceBusy { addBluetoothHelp(boards, to: menu) }
         if boards.isEmpty && inbox.setupDevices?.isEmpty == true {
             let hint = action(newDeviceHint, enabled: false)
             guideHint = hint
@@ -1652,8 +1724,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     }
 
     private func guideTitle(_ inbox: Inbox) -> String {
+        pairingPrompt(inbox) ?? label("添加设备…", "Add device…")
+    }
+
+    private func pairingPrompt(_ inbox: Inbox) -> String? {
         let pending = inbox.setupDevices?.filter { ["confirm", "retry", "waiting"].contains($0.phase) } ?? []
-        guard !pending.isEmpty else { return label("添加设备…", "Add device…") }
+        guard !pending.isEmpty else { return nil }
         var title = label("继续配对…", "Continue pairing…")
         if let target = pending.first(where: { $0.pairCode != nil }), let code = target.pairCode {
             return label("核对配对码 · ", "Compare pairing code · ") + code + "  ·  " + target.id.suffix(4)
@@ -1822,7 +1898,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         pair(deviceID: board.id)
     }
 
-    private func addBluetoothHelp(_ boards: [WirelessBoardStatus]) {
+    private func addBluetoothHelp(_ boards: [WirelessBoardStatus], to menu: NSMenu) {
         let fallback = boards.filter { $0.bluetooth && $0.transport != "ble" && $0.needsPairing != true && $0.bluetoothState != "board-off" }
         let permission = fallback.contains { $0.bluetoothState == "bluetooth-permission" }
         if permission || fallback.contains(where: { $0.bluetoothState == "bluetooth-off" }) {
@@ -1901,10 +1977,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
                 for row in boardRows.values { row.isHidden = true }
                 notificationMenuItem?.isEnabled = false
                 approvalMenuItem?.isEnabled = false
+                menu.items.first { $0.action == #selector(markAll(_:)) }?.isEnabled = false
+                menu.items.first { $0.action == #selector(showGuide) }?.isHidden = true
                 return
             }
-            if let guideItem = menu.items.first(where: { $0.action == #selector(showGuide) }) {
-                guideItem.title = guideTitle(inbox)
+            windowCommands[.devices]?.items.first { $0.action == #selector(showGuide) }?.title = guideTitle(inbox)
+            if let prompt = menu.items.first(where: { $0.action == #selector(showGuide) }) {
+                prompt.title = pairingPrompt(inbox) ?? ""
+                prompt.isHidden = prompt.title.isEmpty
+                prompt.isEnabled = !deviceBusy
             }
             for board in inbox.boards ?? [] {
                 if let row = boardRows[board.id] {
@@ -1916,7 +1997,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             refreshCards(approvalMenuItem, cards: inbox.approvals)
             return
         }
+        buildShortcuts()
+    }
+
+    private func buildShortcuts() {
         menu.removeAllItems()
+        shortcutView = nil
+        shortcutInbox = nil
+        shortcutWindow = nil
+        updateMenuItem = nil
         windowCommands.removeAll()
         boardRows.removeAll()
         guideHint = nil
@@ -1929,49 +2018,113 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             menu.addItem(action(label("正在安装 SmartReminder 更新…", "Installing SmartReminder update…"), enabled: false))
             return
         }
-        let open = inboxToggle()
+        if inbox == nil {
+            menu.addItem(action(connectionTitle, enabled: false, symbol: "exclamationmark.triangle"))
+            menu.addItem(action(label("重试连接", "Retry connection"), #selector(retry), symbol: "arrow.clockwise"))
+            menu.addItem(.separator())
+        }
+        menu.addItem(inboxToggle())
+        menu.addItem(action(label("搜索通知", "Find Notifications"), #selector(searchInbox), symbol: "magnifyingglass"))
         if let inbox {
-            menu.addItem(open)
+            menu.addItem(action(label("刷新收件箱", "Refresh Inbox"), #selector(refreshInbox), symbol: "arrow.clockwise"))
+            menu.addItem(.separator())
             addCards(inbox.approvals)
             addCards(inbox.notifications, notifications: true)
-            menu.addItem(.separator())
-            let start = menu.numberOfItems
-            addDevices(inbox)
-            windowCommands[.devices] = Array(menu.items.dropFirst(start))
-        } else {
-            menu.addItem(action(connectionTitle, enabled: false))
-            menu.addItem(action(label("重试连接", "Retry connection"), #selector(retry)))
-            menu.addItem(open)
-            menu.addItem(action(label("添加设备…", "Add device…"), #selector(showGuide), enabled: !deviceBusy))
-            windowCommands[.devices] = [menu.items.last!]
         }
+        // Keep a live slot for a pairing code that arrives with the menu open.
+        let prompt = action(inbox.flatMap(pairingPrompt) ?? "", #selector(showGuide), enabled: !deviceBusy,
+                            symbol: "link")
+        prompt.isHidden = prompt.title.isEmpty
+        menu.addItem(prompt)
+        let attentionIndex = menu.numberOfItems
         menu.addItem(.separator())
-        var agents: [NSMenuItem] = []
+        addShortcutCategories()
+        addAttentionShortcuts(at: attentionIndex)
+        menu.addItem(.separator())
+        menu.addItem(action(label("设置…", "Settings…"), #selector(showSettings), symbol: "gearshape"))
+        menu.addItem(action(label("SmartReminder 帮助", "SmartReminder Help"), #selector(openHelp), symbol: "questionmark.circle"))
+        menu.addItem(.separator())
+        menu.addItem(action(label("退出 SmartReminder", "Quit SmartReminder"), #selector(quit),
+                            enabled: applicationShouldTerminate(NSApp) == .terminateNow, symbol: "power"))
+    }
+
+    private func addShortcutCategories() {
+        let app = submenu(action("SmartReminder", symbol: "app"), in: menu)
+        app.addItem(action(label("关于 SmartReminder", "About SmartReminder"), #selector(showAbout)))
+        let check = updateCheck()
+        updateMenuItem = check
+        app.addItem(check)
+        app.addItem(.separator())
+        let controls = addSettings(to: app)
+        settingsController?.update(english: installation.language == "en", commands: controls)
+
+        shortcutView = submenu(action(label("显示", "View"), symbol: "rectangle.split.2x1"), in: menu)
+        shortcutInbox = submenu(action(label("收件箱", "Inbox"), symbol: "tray.full"), in: menu)
+        let devices = shortcutSection(.devices, symbol: "externaldrive")
+        if let inbox {
+            addDevices(inbox, to: devices)
+        } else {
+            devices.addItem(action(label("添加设备…", "Add device…"), #selector(showGuide), enabled: !deviceBusy))
+        }
+        devices.addItem(.separator())
+        devices.addItem(action(label("Wi-Fi 设置…", "Wi-Fi Settings…"), #selector(showWifiSettings), enabled: !deviceBusy))
+        let firmware = action(label("检查设备固件…", "Check device firmware…"), #selector(checkDeviceFirmware),
+                              enabled: !deviceBusy)
+        devices.addItem(firmware)
+        devices.addItem(.separator())
+        addTailnetMenu(to: devices)
+
+        let agents = shortcutSection(.agents, symbol: "terminal")
         if hooksNeedReview {
             let review = action(hookReviewTitle + "…", #selector(showHookInstructions))
             review.toolTip = hookReviewDetail
-            menu.addItem(review)
-            agents += [review, .separator()]
+            agents.addItem(review)
+            agents.addItem(.separator())
         }
-        windowCommands[.agents] = agents + addAgentIntegrations().items
-        addTailnetMenu()
-        menu.addItem(.separator())
-        addUpdateChecks()
-        let wifi = action(label("Wi-Fi 设置…", "Wi-Fi Settings…"), #selector(showWifiSettings), enabled: !deviceBusy)
-        windowCommands[.devices]?.append(contentsOf: [.separator(), wifi])
-        if let firmware = menu.items.first(where: { $0.action == #selector(checkDeviceFirmware) }) {
-            windowCommands[.devices]?.append(firmware)
+        addAgentIntegrations(to: agents)
+        let windows = action(label("窗口", "Window"), symbol: "macwindow")
+        shortcutWindow = windows
+        _ = submenu(windows, in: menu)
+        windows.isHidden = (desktop?.pageCount ?? 0) == 0
+    }
+
+    // Keep stable copies in the normal categories. Only promote a specific
+    // review or update while there is something for the user to act on.
+    private func addAttentionShortcuts(at index: Int) {
+        func highlight(_ source: NSMenuItem, symbol: String) {
+            let shortcut = source.copy() as! NSMenuItem
+            shortcut.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            menu.insertItem(shortcut, at: index)
         }
-        if let tailnetMenuItem { windowCommands[.devices]?.append(contentsOf: [.separator(), tailnetMenuItem]) }
-        menu.addItem(.separator())
-        let preferences = submenu(action(label("设置", "Settings")), in: menu)
-        let controls = addSettings(to: preferences)
-        settingsController?.update(english: installation.language == "en", commands: controls)
-        menu.addItem(action(label("帮助…", "Help…"), #selector(openHelp)))
-        menu.addItem(action(label("关于", "About"), #selector(showAbout)))
-        menu.addItem(.separator())
-        menu.addItem(action(label("退出菜单栏应用", "Quit menu bar app"), #selector(quit),
-                            enabled: applicationShouldTerminate(NSApp) == .terminateNow))
+        if let check = updateMenuItem, updates.available != nil || updates.hasPackageUpdate {
+            highlight(check, symbol: "arrow.down.circle")
+        }
+        if inbox?.boards?.contains(where: { updates.target(for: $0) != nil }) == true,
+           let firmware = windowCommands[.devices]?.items.first(where: { $0.action == #selector(checkDeviceFirmware) }) {
+            highlight(firmware, symbol: "cpu")
+        }
+        if let review = windowCommands[.agents]?.items.first, review.action == #selector(showHookInstructions) {
+            highlight(review, symbol: "checkmark.shield")
+        }
+        let requests = tailnetMenuItem?.submenu?.items.filter { $0.action == #selector(reviewHubJoin(_:)) } ?? []
+        if requests.count == 1 {
+            highlight(requests[0], symbol: "person.badge.plus")
+        } else if !requests.isEmpty {
+            let title = label("审核加入申请（\(requests.count)）", "Review Join Requests (\(requests.count))")
+            let group = action(title, symbol: "person.badge.plus")
+            let list = NSMenu(title: title)
+            list.autoenablesItems = false
+            for request in requests { list.addItem(request.copy() as! NSMenuItem) }
+            group.submenu = list
+            menu.insertItem(group, at: index)
+        }
+    }
+
+    private func shortcutSection(_ section: DesktopWorkspace.Menu, symbol: String) -> NSMenu {
+        let title = section.title(english: installation.language == "en")
+        let group = submenu(action(title, symbol: symbol), in: menu)
+        windowCommands[section] = group
+        return group
     }
 
     private var inboxVisible: Bool {
@@ -2273,22 +2426,23 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         let automatic = action(label("自动检查更新", "Automatically check for updates"), #selector(toggleAutomaticUpdates))
         automatic.state = updates.enabled ? .on : .off
         menu.addItem(automatic)
-        menu.addItem(.separator())
-        let test = action(label("发送测试通知", "Send test notification"), #selector(sendTest),
-                          enabled: inbox?.canSendTest == true && firmwareUpdate == nil)
-        test.toolTip = label("只发送到本机和本机连接的设备", "Only this Mac and its connected devices receive the test")
-        menu.addItem(test)
         controls[.login] = login
         controls[.dock] = dock
         controls[.sleep] = sleep
         controls[.updates] = automatic
-        controls[.test] = test
+        controls[.test] = testNotificationCommand()
         return controls
     }
 
-    private func addUpdateChecks() {
-        menu.addItem(action(label("检查设备固件…", "Check device firmware…"), #selector(checkDeviceFirmware),
-                            enabled: !deviceBusy && !installingUpdate))
+    private var canSendTest: Bool { inbox?.canSendTest == true && firmwareUpdate == nil && !installingUpdate }
+
+    private func testNotificationCommand() -> NSMenuItem {
+        let test = action(label("发送测试通知", "Send test notification"), #selector(sendTest), enabled: canSendTest)
+        test.toolTip = label("只发送到本机和本机连接的设备", "Only this Mac and its connected devices receive the test")
+        return test
+    }
+
+    private func updateCheck() -> NSMenuItem {
         let title = updates.available.map { label("发现新版 \($0)…", "Version \($0) available…") }
             ?? (updates.hasPackageUpdate ? label("有新固件包…", "Firmware update available…") : label("检查更新…", "Check for updates…"))
         let check = action(updateRequest == .manual ? label("正在检查更新…", "Checking for updates…") : title,
@@ -2300,7 +2454,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         }
         if updates.failedAt != nil { details.append(label("最近一次检查失败", "Last attempt failed") + " · " + UpdateRepository.host) }
         check.toolTip = details.joined(separator: " · ")
-        menu.addItem(check)
+        return check
     }
 
     @objc private func retry() {
@@ -2743,6 +2897,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     }
 
     @objc private func sendTest() {
+        guard canSendTest else { return }
         Task {
             do {
                 let body = try JSONEncoder().encode(["lang": installation.language])
@@ -3496,7 +3651,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         }
     }
 
-    private func addTailnetMenu() {
+    private func addTailnetMenu(to menu: NSMenu) {
         let entry = action("")
         tailnetMenuItem = entry
         let options = submenu(entry, in: menu)
@@ -3526,8 +3681,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         }
     }
 
-    private func addAgentIntegrations() -> NSMenu {
-        let agents = submenu(action(label("本地 Agent 接入", "Local agent integrations")), in: menu)
+    private func addAgentIntegrations(to agents: NSMenu) {
         for agent in AgentIntegration.allCases {
             let name = integrationTitle(agent)
             let row = action(name)
@@ -3577,7 +3731,6 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             if agent == .codexDesktop { codexMenuItem = row }
             if agent == .codex { codexHookMenuItem = row }
         }
-        return agents
     }
 
     private func updateAgentMenuItem(_ row: NSMenuItem, agent: AgentIntegration) {
@@ -3787,8 +3940,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         banner.hide(.hooks)
         guard let app else {
             showAlert(label("未找到 Codex 桌面端", "Codex desktop app not found"),
-                      label("在「本地 Agent 接入 → Codex 双端审批（桌面端）→ 选择桌面应用」中选择包含 Codex 的应用，或在 Codex CLI 输入 /hooks。",
-                            "Choose an app under Local agent integrations → Codex Desktop approvals → Choose Desktop App, or enter /hooks in the Codex CLI."))
+                      label("在「Agent → Codex 双端审批（桌面端）→ 选择桌面应用」中选择包含 Codex 的应用，或在 Codex CLI 输入 /hooks。",
+                            "Choose an app under Agents → Codex Desktop approvals → Choose Desktop App, or enter /hooks in the Codex CLI."))
             return
         }
         do {

@@ -2,13 +2,17 @@
 
 ## Mac desktop inbox · Development
 
+The menu bar icon and Dock share shortcuts for the inbox, search, refresh, approvals, notification groups, settings and help. Other commands follow the desktop categories. Pairing, reviews, recovery and update shortcuts appear as needed. The Dock uses the system Quit item.
+
+菜单栏图标和程序坞共用收件箱、搜索、刷新、待审批项、通知组、设置和帮助等快捷入口。其他命令沿用桌面菜单分类。配对、审核、重连和更新入口按需出现。程序坞使用系统的退出项。
+
 The inbox, help, device setup and reports share one window and Dock icon. The Mac menu bar and native toolbar provide task-specific commands. Use ⌘, to open Settings in the same window. Mac updates appear in the app menu and firmware checks in Devices. Hide preserves drafts. The list supports host filtering and date order. Each project shows its shared agent and host on the right. Automation heartbeat reports display the message text in both panes. Verified local messages can show image previews. Users can dictate a draft on the Mac before sending. The app requires an independent matching local reply record to restore replies for older Codex completions.
 
 收件箱、帮助、设备设置和结果提示共用一个窗口和程序坞图标。macOS 菜单栏按用途分类，窗口使用原生工具栏。按 ⌘, 在同一窗口打开设置，应用更新和固件检查分别在「SmartReminder」和「设备」菜单中。隐藏窗口可保留草稿。列表可按工程分组、按主机筛选或切回日期顺序。工程名右侧显示共同的 Agent 和主机。自动巡检报告在列表和详情中都只显示消息正文。已核实的本机通知可显示图片预览。Mac 支持听写草稿，确认后才发送。旧版 Codex 完成通知需匹配独立的本机回复记录才能恢复回复入口。
 
-The bell opens a two-pane notification history. Search and filter individual messages, review details, answer live requests and type replies to verified local Codex completions in their original conversations. The Mac retains 1–7 days, initially 3. The grouped menu, Linux CLI and both boards keep their existing views. No release or firmware change.
+The bell opens a two-pane notification history. Search and filter individual messages, review details, answer live requests and type replies to verified local Codex completions in their original conversations. The Mac retains 1–7 days, initially 3. The menu still groups by conversation. The Linux CLI and both boards retain their existing views. No release or firmware change.
 
-铃铛新增双栏收件箱。可逐条搜索和筛选通知、查看详情、处理待办请求，并向已核实的本机 Codex 完成通知所属的原会话发送文字回复。Mac 保留 1–7 天，默认 3 天。分组菜单、Linux 命令行和两款设备保留原有视图。本次未发布版本，未修改固件。
+铃铛新增双栏收件箱。可逐条搜索和筛选通知、查看详情、处理待办请求，并向已核实的本机 Codex 完成通知所属的原会话发送文字回复。Mac 保留 1–7 天，默认 3 天。菜单仍按会话分组，Linux 命令行和两款设备保留原有视图。本次未发布版本，未修改固件。
 
 Isolated Mac checks covered 3,000 notifications across seven days, retention and read state after restart, same-version handoff, bilingual menu and window controls, and delivery to a simulated original Codex thread. Mixed questions kept their single board notification. Live Codex submission and physical upgrade acceptance remain unverified.
 

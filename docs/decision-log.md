@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-27 · Use desktop categories in the menu bar icon and Dock
+
+Keep common inbox actions, grouped notifications, approvals, settings and help directly accessible. Show time-sensitive reviews, pairing, retry and updates when relevant. Group other commands under the same names as the desktop app, reusing targets and availability. Preserve the scope of each bulk action at menu opening. Let the Dock supply its standard Quit item and keep the application's termination checks for both paths.
+
 ## 2026-12-27 · Use the macOS menu bar and title bar for commands
 
 This supersedes the earlier choice of a complete command list inside the desktop window. Keep the full shortcut menu available from the status item and Dock. Place settings and Mac updates in the app menu, view controls in View, notifications in Inbox, firmware in Devices and integrations directly in Agents. The toolbar contains common actions and navigation. Settings reuses the same commands as the status item so confirmation, eligibility and service checks remain consistent.

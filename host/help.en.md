@@ -3,13 +3,15 @@
 ## 01 · First install and local use
 
 1. Install from a signed-in Mac desktop. You need macOS 13 or later, Node.js 18 or later and Xcode Command Line Tools. The app compiles locally during installation and updates. Writing firmware requires Python 3 with venv. The first write may download esptool 4.9.0 using pip. Click the SmartReminder icon in the menu bar.
-2. Local use requires no Teneva account. You can read notifications and handle approvals without a board. Choose Set up later and return through Add device.
-3. Choose Settings → Send test notification. Then enable your client under Local agent integrations, reopen its session and finish a real task. The default is English. Close the setup guide before switching languages. Choose Settings → Language → English or 简体中文 on the Mac. CLI help follows this setting. Use --lang zh or --lang en to override it.
+2. Local use requires no Teneva account. You can read notifications and handle approvals without a board. Choose Set up later and return through Devices → Add device.
+3. Choose Inbox → Send test notification. Then enable your client under Agents, reopen its session and finish a real task. The default is English. Close the setup guide before switching languages. Choose SmartReminder → Language → English or 简体中文 under the menu bar icon. CLI help follows this setting. Use --lang zh or --lang en to override it.
 4. If the menu bar icon is missing, open ~/Applications/AgentReminder.app in Finder. Upgrades keep this filename. If the local service is unavailable, choose Inbox → Retry connection. For a port conflict, finish any device operation and quit the previous app before reopening SmartReminder.
 
 Open SmartReminder from Finder, the Dock or File → Open Inbox (⌘O). Window → Hide Inbox keeps your drafts. Closing the window discards them and leaves the menu bar app running. Choose SmartReminder → Settings… (⌘,) to change the language, notification history or Show in Dock when closed.
 
-Use View to group by project, filter by host or show the toolbar. Inbox includes Refresh Inbox (⌘R), Reply, read and clear actions, notifications and approvals. Reply focuses the draft. Only Send or ⌘Return submits it. Devices includes Wi-Fi settings, firmware and Teneva Hub. Agents lists each integration. Choose SmartReminder → Check for updates… for Mac updates. The menu bar icon and Dock shortcut menu are available even when the toolbar is hidden.
+Use View to group by project, filter by host or show the toolbar. Inbox includes Refresh Inbox (⌘R), Reply, read and clear actions, notifications and approvals. Reply focuses the draft. Only Send or ⌘Return submits it. Devices includes Wi-Fi settings, firmware and Teneva Hub. Agents lists each integration. Choose SmartReminder → Check for updates… for Mac updates. Click the menu bar icon or right-click the Dock icon for shortcuts.
+
+Open or hide the inbox, find or refresh notifications, review requests and open notification groups directly. Mark All Groups as Read covers the groups listed when the menu opened. For the current host, use Inbox in the open window. Retry, pairing codes, reviews and available updates appear when needed. Use SmartReminder for About, updates and quick settings, Settings… for the full page, and Window to switch between open pages. The Dock provides its own Quit command.
 
 Setup, Wi-Fi, email verification, settings, help and reports open in the same window. Choose Back to Inbox to resume a draft. Use Window → Open Pages to revisit an open page. Press ⌘W to close the current page or, in the inbox, close the window. Minimize and reopen from the Dock to return to the same page. Confirmations and file pickers attach to this window.
 
@@ -23,7 +25,7 @@ The Mac saves individual notifications including message text locally for 3 days
 
 ## 02 · New devices, USB pairing and switching Macs
 
-1. Choose Add device or Continue pairing. Connect one board using a USB data cable. If only the screen lights up, try another cable or a direct Mac port. For an unresponsive Waveshare, hold BOOT/− while connecting, then release.
+1. Choose Devices → Add device or Continue pairing. Connect one board using a USB data cable. If only the screen lights up, try another cable or a direct Mac port. For an unresponsive Waveshare, hold BOOT/− while connecting, then release.
 2. Wait about nine seconds. Existing firmware should proceed to pairing. If the board worked before, reconnect and check again. A first flash replaces the existing application. Back it up and check the physical model first. Both boards share a USB identifier. Cancel if the model looks wrong.
 3. Check the Mac name and any six-digit pairing code. Press middle on AI Passport and Waveshare 0.3.36 or later. On Waveshare 0.3.34 or 0.3.35 press right. Follow the screen labels. Reconnecting to the paired Mac normally needs no confirmation.
 4. Leave USB connected and send a test notification from the guide. You can use both boards together after setup. Identify them by the last four ID characters. Pair or flash one at a time.
@@ -66,11 +68,11 @@ If even a test is missing, check the service, connection and pairing. If the Mac
 
 After installation or an update, a brief banner and an entry in Agents flag pending Codex hook reviews. The menu remains usable. A local integration can be enabled and desktop approvals connected while Codex still requires trust.
 
-1. Open Local agent integrations → Codex Hooks → View status and next steps. Stop sends task notifications. PermissionRequest handles approval requests.
-2. Choose Review in Codex in the report or directly in Local agent integrations → Codex Hooks. In Codex Settings, search for Hooks, open Hooks → User config and expand each event’s hook entries. In Simplified Chinese, search for 钩子 and open 钩子 → 用户配置. Without the desktop app, enter /hooks in the Codex CLI. Check the pending commands containing agentreminder.js. Trust only commands you recognize.
+1. Open Agents → Codex Hooks → View status and next steps. Stop sends task notifications. PermissionRequest handles approval requests.
+2. Choose Review in Codex in the report or directly in Agents → Codex Hooks. In Codex Settings, search for Hooks, open Hooks → User config and expand each event’s hook entries. In Simplified Chinese, search for 钩子 and open 钩子 → 用户配置. Without the desktop app, enter /hooks in the Codex CLI. Check the pending commands containing agentreminder.js. Trust only commands you recognize.
 3. Choose Recheck in the window or Recheck hook trust in the menu. A result appears even when unchanged. This check never grants trust. If a hook is missing, choose Enable local integration. If Codex disabled it, enable it in Codex. If the check fails, confirm Codex is available and retry.
 
-If tests work but real tasks are silent, check Local agent integrations. Reopen ChatGPT after configuring desktop approvals. Reopen Claude Code or WorkBuddy after setup. WorkBuddy command approvals stay on the Mac. dsh also needs the hooks bridge.
+If tests work but real tasks are silent, check Agents. Reopen ChatGPT after configuring desktop approvals. Reopen Claude Code or WorkBuddy after setup. WorkBuddy command approvals stay on the Mac. dsh also needs the hooks bridge.
 
 Previously granted operations may proceed directly. Read each request before deciding. When unsure, continue on the computer. The first valid decision wins. Reading a card never grants permission.
 
@@ -106,7 +108,7 @@ For a live Codex question, open Details and select **Write your own reply** when
 
 Press middle on a gray Reply to see why it is unavailable. Test notifications, remote messages and older cards with no trusted destination are read-only. Try a fresh local Codex completion.
 
-If no voice is detected, speak a full sentence near the microphone and watch the level meter. Short or silent clips are discarded. If ChatGPT keeps the original chat open, enable Local agent integrations → Codex Desktop approvals and reopen ChatGPT after updating. SmartReminder can then reply through the open chat once it is idle. It never creates a new chat or switches models. If the chat stays busy, wait for the task to finish or continue in its original window. If resuming fails, check the original conversation, model and voice setting. Check the conversation before resending after an uncertain result.
+If no voice is detected, speak a full sentence near the microphone and watch the level meter. Short or silent clips are discarded. If ChatGPT keeps the original chat open, enable Agents → Codex Desktop approvals and reopen ChatGPT after updating. SmartReminder can then reply through the open chat once it is idle. It never creates a new chat or switches models. If the chat stays busy, wait for the task to finish or continue in its original window. If resuming fails, check the original conversation, model and voice setting. Check the conversation before resending after an uncertain result.
 
 ## 07 · Waveshare 2.16-inch touch and buttons
 
@@ -135,15 +137,15 @@ SmartReminder checks updates.teneva.ai first and tries smartreminder-updates.pag
 
 ## 09 · Multiple Macs and account safety
 
-Local use requires no sign-in. For a new account, choose **Teneva Hub → Register → Open verification page**. Enter your email at hub.teneva.ai, complete the Cloudflare check and select **Send code**. In Devices, choose **Teneva Hub → Enter email code**, enter the latest six digits within 10 minutes and click **Register**. Save your account key. Email cannot recover a lost key.
+Local use requires no sign-in. For a new account, choose **Devices → Teneva Hub → Register → Open verification page**. Enter your email at hub.teneva.ai, complete the Cloudflare check and select **Send code**. In Devices, choose **Teneva Hub → Enter email code**, enter the latest six digits within 10 minutes and click **Register**. Save your account key. Email cannot recover a lost key.
 
 If no message arrives, check spam for noreply@notify.teneva.ai. Use **Reopen email page** and request another code after a minute. Five mistakes invalidate a code. Closing the code window before verification cancels this attempt. Keep keys and codes out of chat and logs. To use an existing key, close the email code window first. Then paste the key or import it from a paired USB device.
 
-Existing accounts and other Macs use **Sign in with key**. If join approval is enabled, open Teneva Hub → Review join request on a signed-in Mac. Compare the eight-character codes on both Macs before allowing access. Later keeps the request pending for the rest of its ten-minute lifetime.
+Existing accounts and other Macs use **Sign in with key**. If join approval is enabled, open Devices → Teneva Hub → Review join request on a signed-in Mac. Compare the eight-character codes on both Macs before allowing access. Later keeps the request pending for the rest of its ten-minute lifetime.
 
 The app and service automatically use a shorter local address when the data folder path is long. Keep your data folder and account in place. If the local session still fails, check your Mac user’s permissions on the data and temporary folders and restart SmartReminder.
 
-A Keychain prompt for an existing Hub account can remain open while you use local notifications, approvals and device settings. If access fails, choose **Teneva Hub → Retry account access**. The existing account is preserved.
+A Keychain prompt for an existing Hub account can remain open while you use local notifications, approvals and device settings. If access fails, choose **Devices → Teneva Hub → Retry account access**. The existing account is preserved.
 
 The Mac installer includes tsnet in smart-mesh. No Go toolchain, Tailscale app, CLI or Tailscale account is needed. Open Teneva Hub for diagnostics. One node means only this Mac is online. For connection failures, check sign-in and HTTPS and WebSocket access to hub.teneva.ai. If the component is missing or damaged, reinstall SmartReminder from a complete package.
 

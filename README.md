@@ -87,7 +87,7 @@ If you installed the Claude Code or Codex plugin separately, its new ID is `smar
 
 ### 3. Pair your device
 
-Connect a supported board via USB, choose **Add Device** from the menu bar, and follow the firmware and pairing instructions. Back up the device's original firmware before flashing it for the first time.
+Connect a supported board via USB, choose **Devices → Add device…** in the development build or **Add device…** in the released menu bar app, and follow the firmware and pairing instructions. Back up the device's original firmware before flashing it for the first time.
 
 [Hardware setup and controls](docs/hardware-and-buttons.md)
 
@@ -99,7 +99,9 @@ Send a test notification from Settings to verify the connection. Test notificati
 
 SmartReminder also works without an ESP32. The Mac app provides a unified inbox for agent notifications and supported approvals.
 
-In the development build, open SmartReminder in Finder, the Dock or **File → Open Inbox** (⌘O). The inbox, settings, setup, help and reports share one window. Use **View** to group and filter messages, **Devices** for Wi-Fi and firmware, and **Agents** for integrations. Choose **Back to Inbox** to resume a draft. Filter by host and expand a project on the left. The agent and host appear beside the project name or on each notification if sources differ. Select a message to view details and local image previews, review a request or type or dictate a reply. Replies to verified local Codex notifications stay in the original conversation. **Window → Hide Inbox** preserves drafts. The Mac keeps notifications for **3 days** by default. Press **⌘,** to open **SmartReminder → Settings…** and choose 1–7 days. [Desktop inbox and privacy](docs/menu-and-updates.md#desktop-inbox)
+Click the menu bar icon or right-click the Dock icon in the development build to open or hide the inbox, find or refresh notifications, review requests and mark unread groups as read. **SmartReminder** includes Mac updates and quick settings. **Devices** includes firmware and Teneva Hub. **Agents** lists the integrations.
+
+Open SmartReminder in Finder, the Dock or **File → Open Inbox** (⌘O). The inbox, settings, setup, help and reports share one window. Use **View** to group and filter messages, **Devices** for Wi-Fi and firmware, and **Agents** for integrations. Choose **Back to Inbox** to resume a draft. Filter by host and expand a project on the left. The agent and host appear beside the project name or on each notification if sources differ. Select a message to view details and local image previews, review a request or type or dictate a reply. Replies to verified local Codex notifications stay in the original conversation. **Window → Hide Inbox** preserves drafts. The Mac keeps notifications for **3 days** by default. Press **⌘,** to open **SmartReminder → Settings…** and choose 1–7 days. [Desktop inbox and privacy](docs/menu-and-updates.md#desktop-inbox)
 
 Choose **Set up later** during installation. You can pair a board whenever you want.
 
