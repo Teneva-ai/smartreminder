@@ -162,7 +162,8 @@ func verifyDesktopInbox(english: Bool) throws {
     precondition(model.query.isEmpty && model.filter == .all && model.selected == question)
     precondition(model.visible.count == others.count + 6 && read.last == test.id)
     model.select(approval)
-    precondition(model.command(for: approval) == nil)
+    model.focusReply()
+    precondition(model.command(for: approval) == nil && !model.canCompose && model.replyRequest == 0)
     for value in ["allow", "deny", "skip"] {
         precondition(model.command(for: approval, decision: value) == .decision(approval.id, value))
     }
@@ -175,10 +176,15 @@ func verifyDesktopInbox(english: Bool) throws {
     model.choose(2, for: question)
     precondition(model.command(for: question) == .option(question.id, 2))
     precondition(model.command(for: question, decision: "allow") == nil)
+    let sentBeforeReply = sent.count
+    model.focusReply()
+    precondition(model.canCompose && model.replyRequest == 1 && model.choice(question) == nil)
+    precondition(sent.count == sentBeforeReply && model.command(for: question) == nil)
     model.edit("Custom", for: question)
     precondition(model.choice(question) == nil && model.command(for: question) == .answer(question.id, "Custom"))
     model.offline()
-    precondition(model.command(for: question) == nil && model.draft(question) == "Custom")
+    model.focusReply()
+    precondition(!model.canCompose && model.replyRequest == 1 && model.command(for: question) == nil && model.draft(question) == "Custom")
     model.update(status: status, requests: [], canResolve: true, fallback: [])
     precondition(model.selected == nil && model.draft(question).isEmpty && model.command(for: question) == nil)
     model.filter = .all

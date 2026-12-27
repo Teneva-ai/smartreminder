@@ -105,10 +105,6 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     private let changeButton = NSButton()
     private let firmwareButton = NSButton()
     var onCheckFirmware: (() -> Void)?
-    private let bellButton = NSButton()
-    var onShowBell: ((NSButton) -> Void)? {
-        didSet { bellButton.isHidden = onShowBell == nil }
-    }
     private let checkmark = NSImageView()
     private var changeRequestedID: String?
     private var headerLabel: NSTextField?
@@ -181,22 +177,6 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         super.init(window: window)
         window.title = text("Wi-Fi 设置", "Wi-Fi settings")
         window.delegate = self
-        // Reopening the app can be the only way to reach the bell on a
-        // crowded or notched display. Keep the network form and its defaults.
-        bellButton.image = NSImage(systemSymbolName: "bell", accessibilityDescription: "SmartReminder")
-        bellButton.imagePosition = .imageOnly
-        bellButton.bezelStyle = .texturedRounded
-        bellButton.toolTip = text("打开 SmartReminder 菜单", "Open the SmartReminder menu")
-        bellButton.setAccessibilityLabel("SmartReminder")
-        bellButton.target = self
-        bellButton.action = #selector(openBell)
-        bellButton.isHidden = true
-        bellButton.frame = NSRect(x: 0, y: 2, width: 36, height: 24)
-        let accessory = NSTitlebarAccessoryViewController()
-        accessory.layoutAttribute = .right
-        accessory.view = NSView(frame: NSRect(x: 0, y: 0, width: 44, height: 28))
-        accessory.view.addSubview(bellButton)
-        window.addTitlebarAccessoryViewController(accessory)
         window.center()
         build()
         let args = ProcessInfo.processInfo.arguments
@@ -205,11 +185,6 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unsupported") }
     private func text(_ zh: String, _ en: String) -> String { english ? en : zh }
-
-    @objc private func openBell() {
-        guard !busy, !saving else { return }
-        onShowBell?(bellButton)
-    }
 
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
@@ -520,8 +495,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         } else if let id = pairingDeviceID {
             headerLabel?.stringValue = text("设备已配对", "Device paired")
             let target = (deviceName?(id).map { $0 + " " } ?? "") + id.suffix(4)
-            descriptionLabel?.stringValue = text("为设备 " + target + " 设置备用 Wi-Fi（可选）。优先使用蓝牙，也可以跳过，稍后从主菜单设置。",
-                                                  "Set up optional backup Wi-Fi for " + target + ". Bluetooth takes priority. You can skip this and use the main menu later.")
+            descriptionLabel?.stringValue = text("为设备 " + target + " 设置备用 Wi-Fi（可选）。优先使用蓝牙，也可以跳过，稍后在「设备」中设置。",
+                                                  "Set up optional backup Wi-Fi for " + target + ". Bluetooth takes priority. You can skip this and set it up later in Devices.")
         }
         if !firmwareButton.isHidden {
             noteLabel?.stringValue = text("当前固件只保存一个网络。建议先更新固件，验证成功后再保存，并保留原网络。",
@@ -621,7 +596,6 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     }
     private func setBusy(_ value: Bool) {
         busy = value; scanButton.isEnabled = !value; readButton.isEnabled = !value
-        bellButton.isEnabled = !value
         saveButton.isEnabled = !value && !ids.isEmpty; updateFields()
     }
 
@@ -730,7 +704,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                 saveButton.isEnabled = false
                 status.textColor = .secondaryLabelColor
                 status.stringValue = text("请先在设备上确认重新配对。", "Confirm pairing on your device first.")
-                feedback.stringValue = text("若设备没有提示，请从主菜单重新配对。", "If you see no prompt, pair again from the main menu.")
+                feedback.stringValue = text("若设备没有提示，请在「设备」菜单中重新配对。", "If you see no prompt, pair again in Devices.")
                 return
             }
             if profilePhase == "pair-first" { clearLoadedSecrets() }
@@ -1120,7 +1094,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                     case "wifi-sync-timeout":
                         feedback.stringValue = text("未收到设备确认，请先查看设备网络状态。", "No confirmation received. Check Status on the board before retrying.")
                     case "wifi-password-required": feedback.stringValue = text("未能确认这是免密网络，请输入 Wi-Fi 密码。", "The network could not be confirmed as open. Enter its Wi-Fi password.")
-                    case "pair-first": feedback.stringValue = text("请先从主菜单重新配对。", "Pair again from the main menu first.")
+                    case "pair-first": feedback.stringValue = text("请先在「设备」菜单中重新配对。", "Pair again in Devices first.")
                     case "paired-usb-required": feedback.stringValue = text("请连接选中的已配对设备。", "Connect the selected paired device via Bluetooth or USB.")
                     case "wifi-setup-busy": feedback.stringValue = text("请先完成审批、配对或刷机，再保存 Wi-Fi。", "Finish pending approvals, pairing or flashing before saving Wi-Fi.")
                     case "wifi-firmware-update-required": feedback.stringValue = text("请先更新设备固件以支持企业 Wi-Fi。", "Update the device firmware for enterprise Wi-Fi first.")

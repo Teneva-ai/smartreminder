@@ -160,6 +160,7 @@ final class DesktopInboxModel: ObservableObject {
     @Published var groupByProject = true { didSet { visibleCache = nil } }
     @Published private(set) var collapsed: Set<String> = []
     @Published var findRequest = 0
+    @Published var replyRequest = 0
     @Published private(set) var notices: [Card] = [] {
         didSet {
             visibleCache = nil
@@ -202,8 +203,6 @@ final class DesktopInboxModel: ObservableObject {
     var onRead: (([String]) -> Void)?
     var onClear: ((String) -> Void)?
     var onRefresh: (() -> Void)?
-    var onBell: (() -> Void)?
-    var onWifi: (() -> Void)?
     var onDays: ((Int) -> Void)?
     var onGrouping: ((Bool) -> Void)?
     var onSubmit: ((InboxCommand) async -> InboxOutcome)?
@@ -421,6 +420,17 @@ final class DesktopInboxModel: ObservableObject {
             (!card.isRequest || (canResolve && card.actionable == true && outcomes[card.key] != .submitted))
     }
 
+    var canCompose: Bool {
+        guard let card = selected, card.canReply == true, !card.isRequest || card.interaction == true else { return false }
+        return enabled(card)
+    }
+
+    func focusReply() {
+        guard canCompose, let card = selected else { return }
+        if let index = choice(card) { choose(index, for: card) }
+        replyRequest += 1
+    }
+
     func dictate(_ card: Card) {
         guard card.canReply == true, enabled(card), choice(card) == nil else { return }
         dictation.start(english: english, prefix: draft(card)) { [weak self] text in
@@ -464,7 +474,7 @@ final class DesktopInboxModel: ObservableObject {
     }
 }
 
-// Also support shortcuts while macOS is switching the bell's activation policy.
+// Also support shortcuts while the app is changing its Dock visibility.
 private final class InboxWindow: NSWindow {
     weak var model: DesktopInboxModel?
     weak var owner: DesktopInboxController?
@@ -630,11 +640,6 @@ private struct DesktopInboxView: View {
                             .accessibilityLabel(label("\(count) 条未读", "\(count) unread"))
                     }
                     Spacer()
-                    Button { model.onBell?() } label: {
-                        Image(systemName: "bell").font(.system(size: 16))
-                    }.buttonStyle(.plain).foregroundStyle(.secondary)
-                    .help(label("打开主菜单", "Open main menu"))
-                    .accessibilityLabel(label("打开主菜单", "Open main menu"))
                     Menu {
                         Button {
                             model.toggleGrouping()
@@ -643,7 +648,6 @@ private struct DesktopInboxView: View {
                                 Label(label("按工程分组", "Group by project"), systemImage: "checkmark")
                             } else { Text(label("按工程分组", "Group by project")) }
                         }
-                        Button(label("Wi-Fi 设置…", "Wi-Fi settings…")) { model.onWifi?() }
                         Divider()
                         Button(label("全部标为已读", "Mark all as read")) { model.markAllRead() }
                             .disabled(!model.canMarkAllRead)
@@ -943,6 +947,7 @@ private struct InboxReader: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28)
             }
             footer.padding(.horizontal, 26).padding(.vertical, 20)
+                .onChange(of: model.replyRequest) { _ in composing = true }
         }
     }
 

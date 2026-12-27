@@ -724,7 +724,7 @@ APPLESCRIPT
   if grep -Fq 'DesktopInboxController' "$stage/menu-bar/Main.swift"; then
     cp "$source_dir/host/menu-bar/DesktopInbox.swift" "$stage/menu-bar/DesktopInbox.swift"
     menu_sources+=("$stage/menu-bar/DesktopInbox.swift")
-    for part in InboxImages InboxDictation DesktopWorkspace; do
+    for part in InboxImages InboxDictation DesktopWorkspace DesktopSettings; do
       if [[ -f "$source_dir/host/menu-bar/$part.swift" ]]; then
         cp "$source_dir/host/menu-bar/$part.swift" "$stage/menu-bar/$part.swift"
         menu_sources+=("$stage/menu-bar/$part.swift")

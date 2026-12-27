@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-27 · Use the macOS menu bar and title bar for commands
+
+This supersedes the earlier choice of a complete command list inside the desktop window. Keep the full shortcut menu available from the status item and Dock. Place settings and Mac updates in the app menu, view controls in View, notifications in Inbox, firmware in Devices and integrations directly in Agents. The toolbar contains common actions and navigation. Settings reuses the same commands as the status item so confirmation, eligibility and service checks remain consistent.
+
 ## 2026-12-27 · Use one Mac desktop window
 
 Keep the inbox and unsent drafts alive while switching between modeless tools. Reuse each controller’s view and normal close callback so leaving a page and closing it have distinct meanings. Attach explicit decisions and file pickers as sheets. A minimized desktop reopens from the application icon without creating a separate window tile. Background probes remain accessory processes. A side-by-side preview yields the Dock icon to a visible primary installation.

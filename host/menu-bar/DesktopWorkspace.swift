@@ -4,18 +4,13 @@ import AppKit
 /// content view, leaving its original window off screen for the lifetime of
 /// the page. Closing it still runs the controller's normal cleanup.
 @MainActor
-final class DesktopWorkspace: NSObject {
-    enum Menu: Int {
-        case full, devices, agents, updates, settings, inbox
-        static let sections: [Menu] = [.devices, .agents, .updates, .settings]
+final class DesktopWorkspace: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenuDelegate {
+    enum Menu: String, CaseIterable {
+        case devices, agents
         func title(english: Bool) -> String {
             switch self {
-            case .full: return english ? "Main Menu" : "主菜单"
             case .devices: return english ? "Devices" : "设备"
             case .agents: return english ? "Agents" : "Agent"
-            case .updates: return english ? "Updates" : "更新"
-            case .settings: return english ? "Settings" : "设置"
-            case .inbox: return english ? "Inbox" : "收件箱"
             }
         }
     }
@@ -23,20 +18,26 @@ final class DesktopWorkspace: NSObject {
     let window: NSWindow
     private let inbox: NSView
     private let body = Background()
-    private let header = Background()
-    private let navigation = NSStackView()
-    private let commands = NSStackView()
-    private let home = NSButton()
-    private let switcher = NSButton()
-    private let close = NSButton()
+    // AppKit synchronizes items across toolbars with the same identifier.
+    // A just-closed desktop can still be alive when the next one is opened.
+    private let toolbar = NSToolbar(identifier: "SmartReminderDesktop." + UUID().uuidString)
     private var pages: [Page] = []
     private var previous: [NSWindow] = []
     private(set) var current: NSWindow?
     private var english: Bool
     private var closing = false
-    var onMenu: ((Menu) -> NSMenu?)?
+    var onMenu: ((Menu, NSMenu) -> Void)? {
+        didSet {
+            for case let button as NSMenuToolbarItem in toolbar.items { menuNeedsUpdate(button.menu) }
+        }
+    }
+    var onReveal: (() -> Void)?
     var onHelp: (() -> Void)?
+    var onSettings: (() -> Void)?
     var onInbox: (() -> Void)?
+    var onRefresh: (() -> Void)?
+    var onReply: (() -> Void)?
+    var canReply: (() -> Bool)?
     var onChange: (() -> Void)?
     var onLeaveInbox: (() -> Void)?
     var isInbox: Bool { current == nil }
@@ -50,148 +51,137 @@ final class DesktopWorkspace: NSObject {
         inbox = window.contentView!
         super.init()
         window.tabbingMode = .disallowed
-        let root = NSView(frame: inbox.bounds)
-        window.contentView = root
-        root.addSubview(header)
-        root.addSubview(body)
-        header.addSubview(navigation)
-        header.addSubview(commands)
-        let divider = NSBox()
-        divider.boxType = .separator
-        root.addSubview(divider)
-        for view in [header, navigation, commands, divider, body] as [NSView] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-        }
-        for stack in [commands, navigation] {
-            stack.orientation = .horizontal
-            stack.spacing = 10
-            stack.alignment = .centerY
-            stack.detachesHiddenViews = true
-        }
-        NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: root.topAnchor),
-            header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            header.heightAnchor.constraint(equalToConstant: 43),
-            navigation.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -12),
-            navigation.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            commands.trailingAnchor.constraint(lessThanOrEqualTo: navigation.leadingAnchor, constant: -10),
-            commands.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 12),
-            commands.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            divider.topAnchor.constraint(equalTo: header.bottomAnchor),
-            divider.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            divider.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            body.topAnchor.constraint(equalTo: divider.bottomAnchor),
-            body.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            body.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            body.bottomAnchor.constraint(equalTo: root.bottomAnchor)
-        ])
-        window.contentMinSize = NSSize(width: 830, height: 564)
-        if root.frame.height < 564 { window.setContentSize(NSSize(width: max(830, root.frame.width), height: 564)) }
-        root.layoutSubtreeIfNeeded()
+        body.frame = inbox.bounds
+        window.contentView = body
         inbox.autoresizingMask = [.width, .height]
         inbox.frame = body.bounds
         body.addSubview(inbox)
-        configure(home, icon: "tray.fill", action: #selector(goHome))
-        home.identifier = NSUserInterfaceItemIdentifier("desktop.inbox")
-        configure(switcher, icon: "chevron.down", action: #selector(choosePage))
-        switcher.imagePosition = .imageTrailing
-        switcher.lineBreakMode = .byTruncatingMiddle
-        switcher.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        switcher.widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
-        configure(close, icon: "xmark", action: #selector(closePage))
-        close.imagePosition = .imageOnly
-        for button in [home, switcher, close] { navigation.addArrangedSubview(button) }
-        localize(english)
+        window.contentMinSize = NSSize(width: 830, height: 520)
+        toolbar.displayMode = .iconOnly
+        toolbar.delegate = self
+        window.toolbarStyle = .unified
+        window.toolbar = toolbar
+        refreshNavigation()
         NotificationCenter.default.addObserver(self, selector: #selector(pageClosed(_:)),
                                                 name: NSWindow.willCloseNotification, object: nil)
     }
 
-    private func configure(_ button: NSButton, icon: String?, action: Selector) {
-        if let icon {
-            button.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
-            button.imagePosition = .imageLeading
+    private enum Tool: String, CaseIterable {
+        case back, pages, refresh, reply, devices, agents, settings, help, close
+        var id: NSToolbarItem.Identifier { .init("desktop." + rawValue) }
+    }
+
+    private var layout: [NSToolbarItem.Identifier] {
+        var items = [NSToolbarItem.Identifier]()
+        if !isInbox { items.append(Tool.back.id) }
+        if !pages.isEmpty { items.append(Tool.pages.id) }
+        items.append(.flexibleSpace)
+        if isInbox { items += [Tool.refresh.id, Tool.reply.id, .space] }
+        items += [Tool.devices.id, Tool.agents.id, Tool.settings.id, Tool.help.id]
+        if !isInbox { items += [.space, Tool.close.id] }
+        return items
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { layout }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        Tool.allCases.map(\.id) + [.flexibleSpace, .space]
+    }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        guard let tool = Tool.allCases.first(where: { $0.id == identifier }) else { return nil }
+        let title: String
+        let image: String
+        var action: Selector?
+        switch tool {
+        case .back: title = label("返回收件箱", "Back to Inbox"); image = "chevron.backward"; action = #selector(goHome)
+        case .pages: title = label("打开的页面", "Open Pages"); image = "square.on.square"
+        case .refresh: title = label("刷新收件箱", "Refresh Inbox"); image = "arrow.clockwise"; action = #selector(refresh)
+        case .reply: title = label("回复", "Reply"); image = "arrowshape.turn.up.left"; action = #selector(reply)
+        case .devices: title = Menu.devices.title(english: english); image = "display"
+        case .agents: title = Menu.agents.title(english: english); image = "cpu"
+        case .settings: title = label("设置", "Settings"); image = "gearshape"; action = #selector(settings)
+        case .help: title = label("SmartReminder 帮助", "SmartReminder Help"); image = "questionmark.circle"; action = #selector(help)
+        case .close: title = label("关闭页面", "Close Page"); image = "xmark.circle"; action = #selector(closePage)
         }
-        button.target = self
-        button.action = action
-        button.bezelStyle = .texturedRounded
-        button.showsBorderOnlyWhileMouseInside = true
-        button.contentTintColor = .secondaryLabelColor
-        button.font = .systemFont(ofSize: 13, weight: .medium)
-        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let item: NSToolbarItem
+        if let action {
+            item = NSToolbarItem(itemIdentifier: identifier)
+            item.target = self
+            item.action = action
+        } else {
+            let dropdown = NSMenuToolbarItem(itemIdentifier: identifier)
+            let menu = NSMenu(title: title)
+            menu.autoenablesItems = false
+            menu.identifier = NSUserInterfaceItemIdentifier(tool.rawValue)
+            menu.delegate = self
+            menuNeedsUpdate(menu)
+            dropdown.menu = menu
+            dropdown.autovalidates = false
+            item = dropdown
+        }
+        item.isNavigational = tool == .back
+        item.label = title
+        item.paletteLabel = title
+        item.toolTip = title
+        item.image = NSImage(systemSymbolName: image, accessibilityDescription: title)
+        return item
+    }
+
+    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        guard window.attachedSheet == nil else { return false }
+        if item.itemIdentifier == Tool.reply.id { return isInbox && canReply?() == true }
+        return true
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let name = menu.identifier?.rawValue else { return }
+        if let section = Menu(rawValue: name) { onMenu?(section, menu) }
+        else if name == Tool.pages.rawValue { populatePages(menu) }
     }
 
     func localize(_ english: Bool) {
         self.english = english
-        close.toolTip = label("关闭当前页面", "Close current page")
-        close.setAccessibilityLabel(close.toolTip)
-        for view in commands.arrangedSubviews { view.removeFromSuperview() }
-        func add(_ menu: Menu?, _ title: String, _ icon: String? = nil) {
-            let button = NSButton()
-            configure(button, icon: icon, action: menu == nil ? #selector(help) : #selector(popUp(_:)))
-            button.title = title
-            button.tag = menu?.rawValue ?? -1
-            if menu == .full { button.contentTintColor = .controlAccentColor }
-            button.identifier = NSUserInterfaceItemIdentifier("desktop." + (menu.map { String(describing: $0) } ?? "help"))
-            button.setAccessibilityLabel(title)
-            if icon == nil && menu != nil {
-                button.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
-                    .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
-                button.imagePosition = .imageTrailing
-            }
-            commands.addArrangedSubview(button)
-        }
-        add(.full, Menu.full.title(english: english), "line.3.horizontal")
-        for section in Menu.sections { add(section, section.title(english: english)) }
-        add(nil, label("帮助", "Help"))
-        refreshNavigation()
+        refreshNavigation(rebuild: true)
     }
 
-    private func refreshNavigation() {
-        home.title = isInbox ? label("收件箱操作", "Inbox actions") : label("返回收件箱", "Back to inbox")
-        home.image = NSImage(systemSymbolName: isInbox ? "ellipsis.circle" : "chevron.backward", accessibilityDescription: nil)
-        home.contentTintColor = .controlAccentColor
-        close.isHidden = isInbox
-        switcher.isHidden = pages.isEmpty
-        switcher.title = current?.title ?? (pages.count == 1 ? pages[0].source.title : label("其他页面", "Other pages"))
-        if pages.count > 1 { switcher.title += " (\(pages.count))" }
-        switcher.toolTip = switcher.title
-        window.title = "SmartReminder"
+    private func refreshNavigation(rebuild: Bool = false) {
+        window.title = current?.title ?? "SmartReminder"
+        let wanted = layout
+        guard rebuild || toolbar.items.map(\.itemIdentifier) != wanted else { return }
+        // Keep the same toolbar, including the user's visibility and display mode.
+        for index in toolbar.items.indices.reversed() { toolbar.removeItem(at: index) }
+        for (index, id) in wanted.enumerated() { toolbar.insertItem(withItemIdentifier: id, at: index) }
     }
 
-    @objc private func popUp(_ button: NSButton) {
-        guard let section = Menu(rawValue: button.tag), let menu = onMenu?(section) else { return }
-        show(menu, at: button)
-    }
-    private func show(_ menu: NSMenu, at button: NSButton) {
-        guard !menu.items.isEmpty, window.attachedSheet == nil else { return }
-        let right = button.convert(button.bounds, to: nil).midX > window.frame.width / 2
-        let x = right ? min(0, button.bounds.width - menu.size.width) : 0
-        menu.popUp(positioning: nil, at: NSPoint(x: x, y: -4), in: button)
-    }
     @objc private func help() { onHelp?() }
-    @objc private func goHome() {
-        if isInbox {
-            if let menu = onMenu?(.inbox) { show(menu, at: home) }
-        } else { onInbox?() }
-    }
+    @objc private func settings() { onSettings?() }
+    @objc private func refresh() { onRefresh?() }
+    @objc private func reply() { onReply?() }
+    @objc private func goHome() { onInbox?() }
     @objc func closePage() {
         guard window.attachedSheet == nil else { return }
         current?.close()
     }
-    @objc private func choosePage() {
-        if pages.count == 1 && isInbox { select(pages[0].source); return }
-        let list = NSMenu()
+
+    func populatePages(_ list: NSMenu) {
+        list.removeAllItems()
+        let home = list.addItem(withTitle: label("收件箱", "Inbox"), action: #selector(goHome), keyEquivalent: "")
+        home.target = self
+        home.state = isInbox ? .on : .off
         for page in pages.reversed() {
             let item = list.addItem(withTitle: page.source.title, action: #selector(switchTo(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = page.source
             item.state = current === page.source ? .on : .off
         }
-        show(list, at: switcher)
     }
     @objc private func switchTo(_ item: NSMenuItem) {
-        if let source = item.representedObject as? NSWindow, contains(source) { select(source) }
+        if let source = item.representedObject as? NSWindow, contains(source) {
+            select(source)
+            onReveal?()
+        }
     }
 
     func present(_ source: NSWindow, flexible: Bool = false, selectNow: Bool = true) {

@@ -127,7 +127,7 @@ extension MenuBar {
         inbox = nil
         redraw()
         verifyGroups(check)
-        let open = label("打开收件箱…", "Open inbox…")
+        let open = label("打开收件箱", "Open Inbox")
         precondition(menu.item(withTitle: open)?.action == #selector(openInbox))
         network["desktopInbox"] = ["days": 3, "revision": "test", "warning": false]
         try render([])
@@ -141,13 +141,21 @@ extension MenuBar {
         precondition(Self.launchesInbox(arguments: ["--replace-existing", "--show-inbox"], background: false))
         installApplicationMenus()
         let titles = NSApp.mainMenu!.items.map(\.title)
-        precondition(!titles.contains("铃铛") && !titles.contains("Bell"))
-        for expected in [label("文件", "File"), label("编辑", "Edit"), label("收件箱", "Inbox"),
-                         label("设备", "Devices"), label("Agent", "Agents"), label("更新", "Updates"),
-                         label("设置", "Settings"), label("窗口", "Window"), label("帮助", "Help")] {
-            precondition(titles.contains(expected))
-        }
-        precondition(applicationMain.title == label("主菜单", "Main Menu"))
+        precondition(titles.dropFirst() == [
+            label("文件", "File"), label("编辑", "Edit"), label("显示", "View"), label("收件箱", "Inbox"),
+            label("设备", "Devices"), label("Agent", "Agents"), label("窗口", "Window"), label("帮助", "Help")])
+        let forbidden = ["主菜单", "Main Menu", "铃铛", "Bell"]
+        precondition(!appMenu.items.contains { forbidden.contains($0.title) })
+        let preferences = appMenu.item(withTitle: label("设置…", "Settings…"))!
+        precondition(preferences.keyEquivalent == "," && preferences.keyEquivalentModifierMask == .command)
+        precondition(preferences.action == #selector(showSettings) && preferences.submenu == nil)
+        precondition(appMenu.items.first?.action == #selector(showAbout))
+        menuNeedsUpdate(appMenu)
+        precondition(appMenu.item(withTitle: check)?.action == #selector(checkForUpdates))
+        precondition(viewMenu.items.contains { $0.action == #selector(NSWindow.toggleFullScreen(_:)) })
+        precondition(viewMenu.items.contains { $0.action == #selector(NSWindow.toggleToolbarShown(_:)) })
+        precondition(NSApp.windowsMenu?.items.contains { $0.action == #selector(NSWindow.performMiniaturize(_:)) } == true)
+        precondition(NSApp.helpMenu?.items.contains { $0.action == #selector(openHelp) } == true)
         let previousRefresh = refreshing
         refreshing = true
         let automaticChecks = updates.enabled
@@ -167,40 +175,98 @@ extension MenuBar {
         controller.model.apply(DesktopHistory(revision: "test", notifications: [draftCard]))
         controller.model.select(draftCard)
         controller.model.edit("Unsent", for: draftCard)
-        menuNeedsUpdate(applicationMain)
         let dock = applicationDockMenu(NSApp)!
-        for copy in [applicationMain, dock] {
-            precondition(copy.items.map(\.title) == menu.items.map(\.title))
-            precondition(copy.items.first?.action == #selector(hideInbox))
-            let settingsCopy = copy.item(withTitle: settings)!.submenu!
-            precondition(settingsCopy !== menu.item(withTitle: settings)!.submenu)
-            precondition(settingsCopy.items.map(\.title) == menu.item(withTitle: settings)!.submenu!.items.map(\.title))
-            precondition(settingsCopy.item(withTitle: label("常驻程序坞", "Show in Dock when closed"))?.target === self)
-        }
+        precondition(dock.items.map(\.title) == menu.items.map(\.title))
+        precondition(dock.items.first?.action == #selector(hideInbox))
+        let settingsCopy = dock.item(withTitle: settings)!.submenu!
+        precondition(settingsCopy !== menu.item(withTitle: settings)!.submenu)
+        precondition(settingsCopy.items.map(\.title) == menu.item(withTitle: settings)!.submenu!.items.map(\.title))
+        precondition(settingsCopy.item(withTitle: label("常驻程序坞", "Show in Dock when closed"))?.target === self)
         hideInbox()
         precondition(!inboxVisible && menu.items.first?.action == #selector(openInbox))
         openInbox()
         precondition(desktopInbox === controller && controller.model.draft(draftCard) == "Unsent")
         let workspace = desktop!
         precondition(workspace.isInbox && workspace.window === controller.window)
-        precondition(windowMenu(.full) === menu)
-        let inboxActions = windowMenu(.inbox)!
-        precondition(inboxActions.items.map(\.title) == inboxMenu.items.map(\.title))
-        precondition(inboxActions.items.first { $0.action == #selector(readAllInHost) }?.isEnabled == false)
-        precondition(inboxActions.items.first { $0.action == #selector(clearAllHistory) }?.isEnabled == true)
-        precondition(inboxActions.items.first { $0.action == #selector(groupInbox) }?.state == .on)
-        for section in [DesktopWorkspace.Menu.devices, .agents, .updates, .settings] {
-            let quick = windowMenu(section)!
-            let native = applicationSections[section]!
-            menuNeedsUpdate(native)
-            let entries = windowCommands[section]!
-            precondition(!entries.isEmpty && quick.items.map(\.title) == entries.map(\.title))
-            precondition(quick.items.map(\.title) == native.items.map(\.title))
-            for (copy, live) in zip(quick.items, entries) {
-                precondition(copy !== live && copy.action == live.action && copy.target === live.target)
-                precondition(copy.isEnabled == live.isEnabled && copy.state == live.state)
+        let toolbar = workspace.window.toolbar!
+        precondition(workspace.window.toolbarStyle == .unified && toolbar.isVisible)
+        precondition(!toolbar.items.contains { forbidden.contains($0.label) })
+        func tool(_ name: String) -> NSToolbarItem {
+            toolbar.items.first { $0.itemIdentifier.rawValue == "desktop." + name }!
+        }
+        menuNeedsUpdate(inboxMenu)
+        precondition(inboxMenu.items.first { $0.action == #selector(readAllInHost) }?.isEnabled == false)
+        precondition(inboxMenu.items.first { $0.action == #selector(clearAllHistory) }?.isEnabled == true)
+        precondition(inboxMenu.items.first { $0.action == #selector(replyToSelection) }?.isEnabled == true)
+        precondition(workspace.validateToolbarItem(tool("reply")))
+        let reply = tool("reply")
+        precondition(NSApp.sendAction(reply.action!, to: reply.target, from: reply))
+        precondition(controller.model.replyRequest == 1 && controller.model.draft(draftCard) == "Unsent")
+        menuNeedsUpdate(viewMenu)
+        precondition(viewMenu.items.first { $0.action == #selector(groupInbox) }?.state == .on)
+        menuNeedsUpdate(hostMenu)
+        precondition(hostMenu.items.first?.state == .on && hostMenu.items.last?.representedObject as? String == draftCard.hostKey)
+        filterHost(hostMenu.items.last!)
+        menuNeedsUpdate(hostMenu)
+        precondition(hostMenu.items.last?.state == .on && controller.model.hostFilter == draftCard.hostKey)
+        filterHost(hostMenu.items.first!)
+        filterInbox(filterMenu.items[1])
+        menuNeedsUpdate(filterMenu)
+        precondition(controller.model.filter == .unread && filterMenu.items[1].state == .on)
+        precondition(!workspace.validateToolbarItem(reply))
+        filterInbox(filterMenu.items[0])
+        controller.model.select(draftCard)
+        precondition(controller.model.hostFilter == nil && controller.model.draft(draftCard) == "Unsent")
+        func checkCommands(_ quick: NSMenu, _ live: NSMenu) {
+            precondition(quick !== live && quick.items.map(\.title) == live.items.map(\.title))
+            for (copy, source) in zip(quick.items, live.items) {
+                precondition(copy !== source, "Menu item shared between surfaces: \(copy.title)")
+                // NSMenuToolbarItem installs its own default action on informational rows.
+                if source.action != nil && source.submenu == nil {
+                    precondition(copy.action == source.action && copy.target === source.target, "Action mismatch: \(copy.title)")
+                }
+                precondition(copy.isEnabled == source.isEnabled && copy.state == source.state)
+                if let sub = copy.submenu { checkCommands(sub, source.submenu!) }
             }
         }
+        for section in DesktopWorkspace.Menu.allCases {
+            let button = tool(section.rawValue) as! NSMenuToolbarItem
+            let quick = button.menu
+            workspace.menuNeedsUpdate(quick)
+            let native = applicationSections[section]!
+            menuNeedsUpdate(native)
+            precondition(!quick.items.isEmpty && quick.items.map(\.title) == windowCommands[section]!.map(\.title))
+            checkCommands(quick, native)
+        }
+        let devices = applicationSections[.devices]!
+        precondition(devices.item(withTitle: firmware)?.action == #selector(checkDeviceFirmware))
+        precondition(devices.items.contains { $0.action == #selector(showWifiSettings) })
+        precondition(applicationSections[.agents]?.items.contains { $0.title.hasPrefix("Codex Hooks") } == true)
+
+        let settingsButton = tool("settings")
+        precondition(NSApp.sendAction(settingsButton.action!, to: settingsButton.target, from: settingsButton))
+        let settingsPage = settingsController!.window!
+        precondition(workspace.current === settingsPage && settingsPage.title == settings && !settingsPage.isVisible)
+        precondition(!toolbar.items.contains { $0.itemIdentifier.rawValue == "desktop.reply" })
+        menuNeedsUpdate(fileMenu)
+        precondition(fileMenu.item(withTitle: label("关闭页面", "Close Page"))?.keyEquivalent == "w")
+        menuNeedsUpdate(pagesMenu)
+        precondition(pagesMenu.items.count == 2 && pagesMenu.items.last?.state == .on)
+        let back = tool("back")
+        precondition(NSApp.sendAction(back.action!, to: back.target, from: back))
+        precondition(workspace.isInbox && controller.model.draft(draftCard) == "Unsent")
+        func commandKey(_ character: String, code: UInt16) {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: workspace.window.windowNumber,
+                context: nil, characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: code)!
+            precondition(NSApp.mainMenu!.performKeyEquivalent(with: event))
+        }
+        commandKey(",", code: 43)
+        precondition(workspace.current === settingsPage && workspace.pageCount == 1)
+        commandKey("w", code: 13)
+        precondition(workspace.isInbox && settingsController == nil && workspace.pageCount == 0)
+        menuNeedsUpdate(fileMenu)
+        precondition(fileMenu.items.filter { !$0.isHidden && $0.title == label("关闭窗口", "Close Window") }.count == 1)
         precondition(DialogDock.shouldShowIcon(wantsIcon: true, otherOwnsDock: false))
         precondition(!DialogDock.shouldShowIcon(wantsIcon: true, otherOwnsDock: true))
         precondition(!DialogDock.shouldShowIcon(wantsIcon: false, otherOwnsDock: false))
@@ -250,6 +316,9 @@ extension MenuBar {
         precondition(DialogDock.run(confirmation) == .alertFirstButtonReturn && workspace.window.attachedSheet == nil)
         precondition(controller.model.draft(draftCard) == "Unsent")
         try render([], pending: true)
+        menuNeedsUpdate(inboxMenu)
+        let pendingRow = inboxMenu.items.first { $0.title == approvalMenuItem?.title }
+        precondition(pendingRow?.submenu?.items.first?.action == #selector(showApproval(_:)))
         let approvalEntry = NSMenuItem()
         approvalEntry.representedObject = inbox?.approvals.first
         openHelp()
@@ -260,6 +329,19 @@ extension MenuBar {
         openHelp()
         controller.close()
         precondition(desktopInbox == nil && desktop == nil && helpController == nil && workspace.pageCount == 0)
+        // Keep the old window alive while rebuilding the desktop. AppKit must
+        // not synchronize a new page's temporary controls to the closed toolbar.
+        let previousItems = toolbar.items.map(\.itemIdentifier)
+        let reopenedInbox = DesktopInboxController(english: installation.language == "en")
+        reopenedInbox.window?.alphaValue = 0
+        reopenedInbox.model.apply(DesktopHistory(revision: "test", notifications: []))
+        desktopInbox = reopenedInbox
+        openInbox()
+        showSettings()
+        precondition(desktop?.window !== workspace.window && settingsController != nil)
+        precondition(toolbar.items.map(\.itemIdentifier) == previousItems)
+        reopenedInbox.close()
+        precondition(desktop == nil && settingsController == nil)
         try FileManager.default.removeItem(at: installation.host)
         if automaticChecks { updates.toggle() }
         refreshing = previousRefresh
@@ -310,7 +392,7 @@ extension MenuBar {
         precondition(topics.numberOfItems == 10 && page.isSelectable)
         topics.selectItem(at: 7)
         topics.sendAction(topics.action, to: topics.target)
-        precondition(page.string.hasPrefix("08 · ") && page.string.contains(label("主菜单 → 关于", "Main Menu → About")))
+        precondition(page.string.hasPrefix("08 · ") && page.string.contains(label("SmartReminder → 关于 SmartReminder", "SmartReminder → About SmartReminder")))
         manual.window?.makeFirstResponder(page)
         page.setSelectedRange(NSRange(location: 0, length: 12))
         let board = NSPasteboard.withUniqueName()

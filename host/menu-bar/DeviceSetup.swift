@@ -567,8 +567,8 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
             } else if let summary = pairedBoard?.wifiSummary(english: english), !offerBackup || pairedBoard?.wifiChecking == true {
                 message = summary + "\n" + message
             } else if offerBackup {
-                message = text("蓝牙连上后就可以拔线。备用 Wi-Fi 尚未配置，可现在设置，也可稍后在主菜单设置。",
-                               "Unplug once Bluetooth connects. You can set up backup Wi-Fi now or later in the main menu.")
+                message = text("蓝牙连上后就可以拔线。备用 Wi-Fi 尚未配置，可现在设置，也可稍后在「设备」中设置。",
+                               "Unplug once Bluetooth connects. You can set up backup Wi-Fi now or later in Devices.")
             }
             if let migrationID, let board = pairedBoard, board.id == migrationID, board.model == .passport,
                board.usbUpdateSupported != false, device?.reportedFirmware == FirmwareBoard.passport.version {
