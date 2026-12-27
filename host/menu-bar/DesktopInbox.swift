@@ -34,6 +34,22 @@ struct Card: Decodable, Equatable {
     var key: String { (isRequest ? "request/" : "notification/") + id }
     var options: [String] { questionOptions ?? choices ?? [] }
     var date: Date? { ts.map { Date(timeIntervalSince1970: $0 / 1000) } }
+
+    enum TimeLocation { case projectList, dateList, detail }
+
+    func inboxTime(_ location: TimeLocation, english: Bool) -> String? {
+        // Older cards without a timestamp already carry MM-DD HH:mm from the host.
+        guard let date else { return receivedTime }
+        let calendar = Calendar.current
+        // Use local wall-clock components so the Mac's 12-hour preference cannot
+        // turn 00:05 into 12:05 or 14:30 into 2:30.
+        let clock = String(format: "%02d:%02d", calendar.component(.hour, from: date),
+                           calendar.component(.minute, from: date))
+        if location == .dateList || (location == .projectList && calendar.isDateInToday(date)) { return clock }
+        let day = date.formatted(.dateTime.month().day().locale(Locale(identifier: english ? "en" : "zh-Hans")))
+        return "\(day) \(clock)"
+    }
+
     var source: String {
         switch agent {
         case "codex": return "Codex"
@@ -837,14 +853,8 @@ private struct DesktopInboxView: View {
                             subject
                         }
                         Spacer(minLength: 6)
-                        if let date = card.date {
-                            if model.groupByProject && !Calendar.current.isDateInToday(date) {
-                                Text(date, format: .dateTime.month().day()).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize()
-                            } else {
-                                Text(date, style: .time).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize()
-                            }
-                        } else if let time = card.receivedTime {
-                            Text(time).font(.system(size: 11)).foregroundStyle(.secondary)
+                        if let time = card.inboxTime(model.groupByProject ? .projectList : .dateList, english: model.english) {
+                            Text(time).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                         }
                     }
                     if showOrigin { subject }
@@ -905,10 +915,9 @@ private struct InboxReader: View {
                             if !origin.isEmpty { Text(origin).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2) }
                         }
                         Spacer(minLength: 4)
-                        if let date = card.date {
-                            Text(date, format: .dateTime.month().day().hour().minute())
-                                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize()
-                        } else if let time = card.receivedTime { Text(time).foregroundStyle(.secondary) }
+                        if let time = card.inboxTime(.detail, english: model.english) {
+                            Text(time).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                        }
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         Text(card.subject).font(.system(size: 24, weight: .bold))

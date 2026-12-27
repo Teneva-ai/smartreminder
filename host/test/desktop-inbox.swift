@@ -10,6 +10,28 @@ func verifyDesktopInbox(english: Bool) throws {
         return try JSONDecoder().decode(Card.self, from: JSONSerialization.data(withJSONObject: entry))
     }
 
+    // Exercise both grouping modes, live requests and the reader under either
+    // language, including midnight, noon and hours ambiguous on a 12-hour clock.
+    var gregorian = Calendar(identifier: .gregorian)
+    gregorian.timeZone = .current
+    for (hour, minute, expected) in [(0, 5, "00:05"), (9, 3, "09:03"), (12, 0, "12:00"),
+                                     (14, 30, "14:30"), (23, 59, "23:59")] {
+        let date = gregorian.date(from: DateComponents(year: 2024, month: 4, day: 16, hour: hour, minute: minute))!
+        let example = try card("clock", ["ts": date.timeIntervalSince1970 * 1000, "receivedTime": "01-01 00:00"])
+        let detail = example.inboxTime(.detail, english: english)!
+        precondition(detail.hasSuffix(" " + expected) && detail.count > expected.count + 1)
+        precondition(example.inboxTime(.projectList, english: english) == detail)
+        precondition(example.inboxTime(.dateList, english: english) == expected)
+    }
+    let today = try card("today", ["unread": false, "ts": Date().timeIntervalSince1970 * 1000])
+    let time = today.inboxTime(.dateList, english: english)!
+    precondition(time.count == 5 && today.inboxTime(.projectList, english: english) == time)
+    precondition(today.inboxTime(.detail, english: english)!.hasSuffix(" " + time))
+    let legacy = try card("legacy", ["receivedTime": "12-31 23:59"])
+    precondition(legacy.inboxTime(.detail, english: english) == "12-31 23:59")
+    let undated = try card("undated", [:])
+    precondition(undated.inboxTime(.dateList, english: english) == nil)
+
     let controller = DesktopInboxController(english: english)
     defer { controller.close() }
     let model = controller.model

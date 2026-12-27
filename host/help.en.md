@@ -9,7 +9,7 @@
 
 Open SmartReminder from Finder, the Dock or File → Open Inbox (⌘O). Window → Hide Inbox keeps your drafts. Closing the window discards them and leaves the menu bar app running. Choose SmartReminder → Settings… (⌘,) to change the language, notification history or Show in Dock when closed.
 
-Use View to group by project, filter by host or show the toolbar. Inbox includes Refresh Inbox (⌘R), Reply, read and clear actions, notifications and approvals. Reply focuses the draft. Only Send or ⌘Return submits it. Devices includes Wi-Fi settings, firmware and Teneva Hub. Agents lists each integration. Choose SmartReminder → Check for updates… for Mac updates. Click the menu bar icon or right-click the Dock icon for shortcuts.
+Use View to group by project, filter by host or show the toolbar. The list and details show local time in 24-hour format. Inbox includes Refresh Inbox (⌘R), Reply, read and clear actions, notifications and approvals. Reply focuses the draft. Only Send or ⌘Return submits it. Devices includes Wi-Fi settings, firmware and Teneva Hub. Agents lists each integration. Choose SmartReminder → Check for updates… for Mac updates. Click the menu bar icon or right-click the Dock icon for shortcuts.
 
 Open or hide the inbox, find or refresh notifications, review requests and open notification groups directly. Mark All Groups as Read covers the groups listed when the menu opened. For the current host, use Inbox in the open window. Retry, pairing codes, reviews and available updates appear when needed. Use SmartReminder for About, updates and quick settings, Settings… for the full page, and Window to switch between open pages. The Dock provides its own Quit command.
 
