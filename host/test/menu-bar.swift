@@ -225,7 +225,7 @@ extension MenuBar {
                 if source.action != nil && source.submenu == nil {
                     precondition(copy.action == source.action && copy.target === source.target, "Action mismatch: \(copy.title)")
                 }
-                precondition(copy.isEnabled == source.isEnabled && copy.state == source.state)
+                precondition(copy.isEnabled == source.isEnabled && copy.state == source.state && copy.isHidden == source.isHidden)
                 if let sub = copy.submenu { checkCommands(sub, source.submenu!) }
             }
         }
@@ -252,6 +252,10 @@ extension MenuBar {
         precondition(fileMenu.item(withTitle: label("关闭页面", "Close Page"))?.keyEquivalent == "w")
         menuNeedsUpdate(pagesMenu)
         precondition(pagesMenu.items.count == 2 && pagesMenu.items.last?.state == .on)
+        let pageList = (tool("pages") as! NSMenuToolbarItem).menu
+        workspace.menuNeedsUpdate(pageList)
+        precondition(pageList.items.count == 2 && pageList.items.allSatisfy { !$0.isHidden })
+        let stalePage = pageList.items.last!
         let back = tool("back")
         precondition(NSApp.sendAction(back.action!, to: back.target, from: back))
         precondition(workspace.isInbox && controller.model.draft(draftCard) == "Unsent")
@@ -265,6 +269,8 @@ extension MenuBar {
         precondition(workspace.current === settingsPage && workspace.pageCount == 1)
         commandKey("w", code: 13)
         precondition(workspace.isInbox && settingsController == nil && workspace.pageCount == 0)
+        precondition(NSApp.sendAction(stalePage.action!, to: stalePage.target, from: stalePage))
+        precondition(workspace.isInbox && workspace.pageCount == 0)
         menuNeedsUpdate(fileMenu)
         precondition(fileMenu.items.filter { !$0.isHidden && $0.title == label("关闭窗口", "Close Window") }.count == 1)
         precondition(DialogDock.shouldShowIcon(wantsIcon: true, otherOwnsDock: false))

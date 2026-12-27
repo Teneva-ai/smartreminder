@@ -1214,6 +1214,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         target.autoenablesItems = false
         target.removeAllItems()
         for entry in entries { target.addItem(entry.copy() as! NSMenuItem) }
+        // The pull-down cell behind NSMenuToolbarItem hides the first item
+        // when a live menu is refilled. Our button already has its own label.
+        if let first = entries.first { target.items.first?.isHidden = first.isHidden }
     }
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {

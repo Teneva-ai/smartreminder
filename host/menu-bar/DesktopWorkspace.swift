@@ -173,13 +173,15 @@ final class DesktopWorkspace: NSObject, NSToolbarDelegate, NSToolbarItemValidati
         for page in pages.reversed() {
             let item = list.addItem(withTitle: page.source.title, action: #selector(switchTo(_:)), keyEquivalent: "")
             item.target = self
-            item.representedObject = page.source
+            item.representedObject = page.id
             item.state = current === page.source ? .on : .off
         }
+        // The toolbar's pull-down cell treats the first row as its title.
+        home.isHidden = false
     }
     @objc private func switchTo(_ item: NSMenuItem) {
-        if let source = item.representedObject as? NSWindow, contains(source) {
-            select(source)
+        if let id = item.representedObject as? UUID, let page = pages.first(where: { $0.id == id }) {
+            select(page.source)
             onReveal?()
         }
     }
@@ -259,6 +261,7 @@ final class DesktopWorkspace: NSObject, NSToolbarDelegate, NSToolbarItemValidati
     /// Fixed-size setup forms and notices scroll when the inbox is short.
     /// The searchable Help view uses the entire area and its own scroll view.
     private final class Page: NSView {
+        let id = UUID()
         let source: NSWindow
         let content: NSView
         var size: NSSize
