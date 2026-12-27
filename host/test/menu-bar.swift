@@ -141,10 +141,13 @@ extension MenuBar {
         precondition(Self.launchesInbox(arguments: ["--replace-existing", "--show-inbox"], background: false))
         installApplicationMenus()
         let titles = NSApp.mainMenu!.items.map(\.title)
+        precondition(!titles.contains("铃铛") && !titles.contains("Bell"))
         for expected in [label("文件", "File"), label("编辑", "Edit"), label("收件箱", "Inbox"),
-                         label("铃铛", "Bell"), label("窗口", "Window"), label("帮助", "Help")] {
+                         label("设备", "Devices"), label("Agent", "Agents"), label("更新", "Updates"),
+                         label("设置", "Settings"), label("窗口", "Window"), label("帮助", "Help")] {
             precondition(titles.contains(expected))
         }
+        precondition(applicationMain.title == label("主菜单", "Main Menu"))
         let previousRefresh = refreshing
         refreshing = true
         let automaticChecks = updates.enabled
@@ -164,9 +167,9 @@ extension MenuBar {
         controller.model.apply(DesktopHistory(revision: "test", notifications: [draftCard]))
         controller.model.select(draftCard)
         controller.model.edit("Unsent", for: draftCard)
-        menuNeedsUpdate(applicationBell)
+        menuNeedsUpdate(applicationMain)
         let dock = applicationDockMenu(NSApp)!
-        for copy in [applicationBell, dock] {
+        for copy in [applicationMain, dock] {
             precondition(copy.items.map(\.title) == menu.items.map(\.title))
             precondition(copy.items.first?.action == #selector(hideInbox))
             let settingsCopy = copy.item(withTitle: settings)!.submenu!
@@ -178,8 +181,85 @@ extension MenuBar {
         precondition(!inboxVisible && menu.items.first?.action == #selector(openInbox))
         openInbox()
         precondition(desktopInbox === controller && controller.model.draft(draftCard) == "Unsent")
+        let workspace = desktop!
+        precondition(workspace.isInbox && workspace.window === controller.window)
+        precondition(windowMenu(.full) === menu)
+        let inboxActions = windowMenu(.inbox)!
+        precondition(inboxActions.items.map(\.title) == inboxMenu.items.map(\.title))
+        precondition(inboxActions.items.first { $0.action == #selector(readAllInHost) }?.isEnabled == false)
+        precondition(inboxActions.items.first { $0.action == #selector(clearAllHistory) }?.isEnabled == true)
+        precondition(inboxActions.items.first { $0.action == #selector(groupInbox) }?.state == .on)
+        for section in [DesktopWorkspace.Menu.devices, .agents, .updates, .settings] {
+            let quick = windowMenu(section)!
+            let native = applicationSections[section]!
+            menuNeedsUpdate(native)
+            let entries = windowCommands[section]!
+            precondition(!entries.isEmpty && quick.items.map(\.title) == entries.map(\.title))
+            precondition(quick.items.map(\.title) == native.items.map(\.title))
+            for (copy, live) in zip(quick.items, entries) {
+                precondition(copy !== live && copy.action == live.action && copy.target === live.target)
+                precondition(copy.isEnabled == live.isEnabled && copy.state == live.state)
+            }
+        }
+        precondition(DialogDock.shouldShowIcon(wantsIcon: true, otherOwnsDock: false))
+        precondition(!DialogDock.shouldShowIcon(wantsIcon: true, otherOwnsDock: true))
+        precondition(!DialogDock.shouldShowIcon(wantsIcon: false, otherOwnsDock: false))
+        openHelp()
+        let manualPage = helpController!.window!
+        precondition(!manualPage.isVisible && workspace.current === manualPage && !inboxVisible)
+        openHelp()
+        precondition(workspace.pageCount == 1 && menu.items.first?.action == #selector(openInbox))
+        showAbout()
+        let aboutPage = InformationWindow.open[0].alert
+        precondition(workspace.pageCount == 2 && workspace.current === aboutPage.window && !aboutPage.window.isVisible)
+        precondition(aboutPage.buttons[0].window === workspace.window)
+        closeCurrentPage()
+        precondition(workspace.current === manualPage && InformationWindow.open.isEmpty)
+        workspace.window.miniaturize(nil)
+        precondition(!workspace.window.isVisible && !workspace.window.isMiniaturized && DialogDock.minimized)
+        _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+        precondition(workspace.window.isVisible && workspace.current === manualPage && !DialogDock.minimized)
+        openInbox()
+        precondition(workspace.isInbox && workspace.pageCount == 1 && controller.model.draft(draftCard) == "Unsent")
+        showAbout()
+        closeCurrentPage()
+        precondition(workspace.isInbox && workspace.contains(manualPage))
+        openHelp()
+        closeCurrentPage()
+        precondition(workspace.isInbox && helpController == nil && controller.model.selectedKey == draftCard.key)
+        let device = DeviceGuideController(english: installation.language == "en")
+        let deviceContent = device.window!.contentView!
+        DialogDock.present(device.window!)
+        precondition(!device.window!.isVisible && deviceContent.window === workspace.window)
+        device.close()
+        precondition(workspace.pageCount == 0 && deviceContent.window === device.window)
+        let form = WifiSettingsController(endpoint: installation.endpoint, tokenFile: installation.configFile,
+            helper: installation.host, language: installation.language)
+        form.verifyEmbeddedForm(workspace)
+        let confirmation = NSAlert()
+        confirmation.messageText = "Test confirmation"
+        confirmation.addButton(withTitle: "Cancel")
+        confirmation.addButton(withTitle: "Proceed")
+        let cancel = Timer(timeInterval: 0.15, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                precondition(confirmation.window.sheetParent === workspace.window && NSApp.modalWindow === confirmation.window)
+                confirmation.buttons[0].performClick(nil)
+            }
+        }
+        RunLoop.main.add(cancel, forMode: .modalPanel)
+        precondition(DialogDock.run(confirmation) == .alertFirstButtonReturn && workspace.window.attachedSheet == nil)
+        precondition(controller.model.draft(draftCard) == "Unsent")
+        try render([], pending: true)
+        let approvalEntry = NSMenuItem()
+        approvalEntry.representedObject = inbox?.approvals.first
+        openHelp()
+        showApproval(approvalEntry)
+        precondition(workspace.isInbox && NSApp.modalWindow == nil && controller.model.selected?.isRequest == true)
+        precondition(controller.model.draft(draftCard) == "Unsent" && activeApproval == nil)
+        try render([])
+        openHelp()
         controller.close()
-        precondition(desktopInbox == nil)
+        precondition(desktopInbox == nil && desktop == nil && helpController == nil && workspace.pageCount == 0)
         try FileManager.default.removeItem(at: installation.host)
         if automaticChecks { updates.toggle() }
         refreshing = previousRefresh
@@ -230,7 +310,7 @@ extension MenuBar {
         precondition(topics.numberOfItems == 10 && page.isSelectable)
         topics.selectItem(at: 7)
         topics.sendAction(topics.action, to: topics.target)
-        precondition(page.string.hasPrefix("08 · ") && page.string.contains(label("铃铛 → 关于", "Bell → About")))
+        precondition(page.string.hasPrefix("08 · ") && page.string.contains(label("主菜单 → 关于", "Main Menu → About")))
         manual.window?.makeFirstResponder(page)
         page.setSelectedRange(NSRange(location: 0, length: 12))
         let board = NSPasteboard.withUniqueName()
@@ -308,9 +388,9 @@ extension MenuBar {
         redraw()
         precondition(menu.item(withTitle: check)?.isEnabled == true)
         let info = InformationWindow.open.last!.alert
-        precondition(info.buttons.count == 2 && info.window.isVisible)
+        precondition(info.buttons.count == 2 && !info.window.isVisible && desktop?.contains(info.window) == true)
         info.buttons[0].performClick(nil)
-        precondition(InformationWindow.open.count == 1 && !info.window.isVisible)
+        precondition(InformationWindow.open.count == 1 && desktop?.contains(info.window) == false)
         InformationWindow.open[0].alert.buttons[0].performClick(nil)
         precondition(InformationWindow.open.isEmpty && NSApp.modalWindow == nil)
         // The local switch can be on while both Codex permissions are pending.
@@ -333,7 +413,7 @@ extension MenuBar {
             }
             precondition(codexHookCheck == nil && !showHookCheckResult && banner.topic != .checkingHooks)
             precondition(NSApp.modalWindow == nil && InformationWindow.open.count == 1)
-            precondition(InformationWindow.open[0].alert.window.isVisible)
+            precondition(desktop?.current === InformationWindow.open[0].alert.window && !InformationWindow.open[0].alert.window.isVisible)
             return InformationWindow.open[0].alert
         }
         var reads = 0
@@ -355,7 +435,7 @@ extension MenuBar {
             await openHookSettings(in: selectedApp) { url, app in
                 precondition(app == selectedApp && url.absoluteString == "codex://settings/hooks-settings")
             }
-            precondition(banner.topic == .hookSettings && hooksNeedReview && unchanged.window.isVisible)
+            precondition(banner.topic == .hookSettings && hooksNeedReview && desktop?.current === unchanged.window)
             banner.hide(.hookSettings)
             await openHookSettings(in: nil) { _, _ in fatalError("Unexpected default application") }
             precondition(InformationWindow.open.count == 2)
@@ -563,7 +643,7 @@ extension MenuBar {
         var pages: [URL] = []
         startRegistration(approval: true, open: { pages.append($0); return true })
         let pin = registrationWindow!
-        precondition(pin.window.isVisible && NSApp.modalWindow == nil)
+        precondition(!pin.window.isVisible && desktop?.current === pin.window && pin.input.window === desktop?.window && NSApp.modalWindow == nil)
         precondition(pin.submit.keyEquivalent == "\r" && pin.submit.title == label("注册", "Register"))
         precondition(pages.count == 1 && pages[0].fragment?.hasPrefix(installation.language + ".") == true)
         pin.open()
@@ -609,20 +689,24 @@ extension MenuBar {
         let request = HubAccess.Join(id: joinID, name: "New Mac")
         let pendingAccess = HubAccess(devices: [], deviceId: localID, requests: [request], requireApproval: true)
         applyHubAccess(pendingAccess)
-        let joinHint = banner.panel
-        precondition(joinHint != nil && banner.topic == .join && NSApp.modalWindow == nil && !hubBusy)
+        let joinHint = banner.inline
+        precondition(joinHint != nil && joinHint?.window === desktop?.window && banner.panel == nil)
+        precondition(banner.topic == .join && NSApp.modalWindow == nil && !hubBusy)
         let reviewRow = tailnetMenuItem!.submenu!.items.first { $0.action == #selector(reviewHubJoin(_:)) }!
         precondition(reviewRow.title.contains(joinID.uuidString.prefix(8)))
         applyHubAccess(pendingAccess)
-        precondition(banner.panel === joinHint)
+        precondition(banner.inline === joinHint)
         // Return Later from the actual modal loop. No Hub decision should start.
         let later = Timer(timeInterval: 0.02, repeats: false) { _ in
-            MainActor.assumeIsolated { NSApp.stopModal(withCode: .alertThirdButtonReturn) }
+            MainActor.assumeIsolated {
+                guard let sheet = NSApp.modalWindow, let parent = sheet.sheetParent else { fatalError("Expected decision sheet") }
+                parent.endSheet(sheet, returnCode: .alertThirdButtonReturn)
+            }
         }
         RunLoop.main.add(later, forMode: .modalPanel)
         reviewHubJoin(reviewRow)
         later.invalidate()
-        precondition(!hubBusy && NSApp.modalWindow == nil && banner.panel == nil)
+        precondition(!hubBusy && NSApp.modalWindow == nil && banner.panel == nil && banner.inline == nil)
         precondition(hubAccess?.requests == [request])
         applyHubAccess(HubAccess(devices: [], deviceId: localID, requests: [], requireApproval: true))
         precondition(banner.panel == nil)
@@ -1106,6 +1190,8 @@ extension MenuBar {
         precondition(menu.items.first?.title == label("本机服务启动超时，正在自动重试", "Local service startup timed out. Retrying automatically."))
         startService(force: true)
         precondition(connectionTitle.contains("Node.js"))
+        desktopInbox?.close()
+        precondition(InformationWindow.open.isEmpty && DialogDock.desktop == nil)
         print("Menu checks passed", installation.language)
     }
 }

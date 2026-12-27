@@ -1,6 +1,31 @@
 
 // Appended to WiFiSettings.swift by menu-bar.sh. No live USB or network writes.
 extension WifiSettingsController {
+    func verifyEmbeddedForm(_ workspace: DesktopWorkspace) {
+        let source = window!
+        let size = workspace.window.frame.size
+        onPageSize = { [weak workspace] page, size in workspace?.resize(page, to: size) }
+        workspace.present(source)
+        updateFields()
+        precondition(!source.isVisible && formVisible && network.window === workspace.window)
+        let form = network.window!
+        password.stringValue = "fixture"
+        toggleAdvanced()
+        form.contentView!.layoutSubtreeIfNeeded()
+        precondition(form.frame.size == size && advanced && certificateButton.window === form)
+        workspace.showInbox()
+        precondition(!formVisible && workspace.contains(source))
+        workspace.present(source)
+        precondition(formVisible && password.stringValue == "fixture")
+        serviceConnected = true
+        editingConfiguration = false
+        updateFields()
+        precondition(doneButton.window === form && form.defaultButtonCell === doneButton.cell)
+        close()
+        precondition(password.stringValue.isEmpty && !workspace.contains(source) && !formVisible)
+        precondition(workspace.isInbox && network.window === source && form.defaultButtonCell == nil)
+    }
+
     func verifyCompletion() {
         let id = "00112233ABCD"
         var opened = 0

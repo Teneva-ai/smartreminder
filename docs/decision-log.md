@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-27 · Use one Mac desktop window
+
+Keep the inbox and unsent drafts alive while switching between modeless tools. Reuse each controller’s view and normal close callback so leaving a page and closing it have distinct meanings. Attach explicit decisions and file pickers as sheets. A minimized desktop reopens from the application icon without creating a separate window tile. Background probes remain accessory processes. A side-by-side preview yields the Dock icon to a visible primary installation.
+
+Build window shortcuts and native menus from the same live commands used by the menu bar icon. Name menus by task and use Main Menu for the complete command list.
+
 ## 2026-12-27 · Keep desktop media and drafts local
 
 The inbox can read local images only for authenticated local notices. During an upgrade an older Codex completion can regain local previews and reply eligibility when its notification, thread, host, time, sequence and conversation metadata match a separate owner-only local reply record. Never use the handoff alone as authority.

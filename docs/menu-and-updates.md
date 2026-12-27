@@ -1,27 +1,27 @@
-# The bell menu, updates and multiple Macs
+# Main menu, updates and multiple Macs
 
 [SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.18 release notes](release-0.6.18.md) · [Offline help](../host/help.en.md)
 
-[Bell menu](#use-the-bell-menu) · [Agents](#agent-setup) · [Updates](#update-or-uninstall) · [Teneva Hub](#multiple-computers-and-devices) · [Command line](#linux-ssh-and-command-line)
+[Main menu](#use-the-main-menu) · [Agents](#agent-setup) · [Updates](#update-or-uninstall) · [Teneva Hub](#multiple-computers-and-devices) · [Command line](#linux-ssh-and-command-line)
 
-New installs start in English. Close the setup guide and choose **Settings → Language → English / 简体中文** in the bell menu. CLI help follows the Mac setting. Pass `--lang zh` or `--lang en` for a specific language.
+New installs start in English. Close the setup guide and choose **Settings → Language → English / 简体中文** in the main menu. CLI help follows the Mac setting. Pass `--lang zh` or `--lang en` for a specific language.
 
-## Use the bell menu
+## Use the main menu
 
-Only the bell appears when idle. It shows unread groups as a number and flags pending approvals and updates separately. Hover over the bell for the online count. Open a device row to rename it, configure Wi-Fi or update firmware. **Add device…** opens the guide and changes to **Continue pairing…** when pairing is pending.
+The menu bar icon stays available with the window closed. It shows unread groups as a number and flags pending approvals and updates separately. Hover over the icon for the online count. Open a device row to rename it, configure Wi-Fi or update firmware. **Add device…** opens the guide and changes to **Continue pairing…** when pairing is pending.
 
-If the menu bar is crowded, reopen `~/Applications/AgentReminder.app` in Finder. The bell in the inbox or Wi-Fi settings opens the same menu. The … menu beside the inbox title also opens Wi-Fi settings.
+If the menu bar is crowded, reopen `~/Applications/AgentReminder.app` in Finder. Use **Main Menu** at the top of the window or click the bell icon in the inbox. **Inbox actions** and the … menu beside the inbox title also open Wi-Fi settings.
 
-The bell starts with the inbox, approvals and notifications, followed by devices, agent integrations and Teneva Hub, the two update checks, then Settings, Help and About. Quit sits at the bottom. In older versions, open Settings for the two checks and About.
+The main menu starts with the inbox, approvals and notifications, followed by devices, agent integrations and Teneva Hub, the two update checks, then Settings, Help and About. Quit sits at the bottom. In older versions, open Settings for the two checks and About.
 
 | Item | What it does |
 | --- | --- |
-| **Open inbox… / Hide inbox** | Show the [desktop inbox](#desktop-inbox) or hide it with drafts intact. Closing the window leaves the bell running. |
+| **Open inbox… / Hide inbox** | Show the [desktop inbox](#desktop-inbox) or hide it with drafts intact. Closing the window leaves the menu bar app running. |
 | **Pending approvals** | Shows approvals and questions even when the board is offline. Open a card to approve, deny, answer a two-choice question, or hand it back to its agent. Questions with more options or a text field open in the inbox. With Codex Desktop approvals enabled, settling a request in Codex, the menu, or on a board clears the other copies. **Hand back all approvals and clear notifications…** asks for confirmation before returning approvals to the originating clients and clearing notifications locally and on connected boards. |
 | **Notifications** | Keeps the latest notice per host, project, and conversation with its receipt time. Opening a notice marks it read, and the bell counts unread groups. The boards keep cards after marking them read. Use the submenu to mark all as read or clear notifications. On older boards with a Clear action, clearing a card also removes it from the bell and other devices. Bulk actions apply to cards listed when you opened the menu. After confirmation, clearing a group also removes its earlier notifications from this Mac’s inbox and device history. Later arrivals stay unread. |
 | **Device status** | Shows each paired device, ID suffix, active connection, USB attachment and available battery percentage. A bolt and Charging indicate charge on Waveshare. Passport reports USB host presence only. Sleeping boards keep their last reading. Offline rows hide battery data. |
 | **Add device…** | Detects USB boards, guides firmware download, verification and installation when needed, and shows pairing progress. |
-| **Device → Unpair…** | Choose **Unpair…** on a device row in the bell, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose **Continue pairing… → Retry pairing**. |
+| **Device → Unpair…** | Choose **Unpair…** on a device row under Devices, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose **Continue pairing… → Retry pairing**. |
 | **Device → Rename…** | Set a local name of up to 24 characters. Clear it to restore the default. The ID suffix helps distinguish devices with identical names. |
 | **Device → Pair device and sync Wi-Fi…** | Appears when this device is detected over USB. Pair again or sync its backup network. |
 | **Device → Backup Wi-Fi settings…** | Review the selected network, the saved count and the service link. The item can also read **Wi-Fi settings…**. [Sync over paired Bluetooth or USB](hardware-and-buttons.md#wi-fi-and-bluetooth). |
@@ -29,22 +29,26 @@ The bell starts with the inbox, approvals and notifications, followed by devices
 | **Local agent integrations** | Manages integrations on this Mac only. Shows Codex hook trust and provides independent controls for Codex Hooks, Codex Desktop approvals, Claude Code CLI, dsh, and WorkBuddy. Codex Desktop changes apply after reopening ChatGPT. |
 | **Teneva Hub** | Register or sign in for multi-Mac sync, view online nodes, copy the account key or sign out. |
 | **Check device firmware…** | Compare devices with the firmware on this Mac without an online catalog request. More than one board can be checked. Flash only one at a time. |
-| **Check for updates…** | Check online for Mac and firmware packages. When available, the version number or **Firmware update available…** appears in this same row. Review the summary before installation. Installing a package reopens the bell and keeps pairings and network settings. Flashing a board requires separate confirmation. |
-| **Settings → Language** | Switch between English and Simplified Chinese for the bell, inbox and offline Help. Board settings stay independent. |
+| **Check for updates…** | Check online for Mac and firmware packages. When available, the version number or **Firmware update available…** appears in this same row. Review the summary before installation. Installing a package reopens SmartReminder and keeps pairings and network settings. Flashing a board requires separate confirmation. |
+| **Settings → Language** | Switch between English and Simplified Chinese for the main menu, inbox and offline Help. Board settings stay independent. |
 | **Settings → Keep notifications** | Keep 1–7 days of local Mac history. Defaults to 3 days. |
 | **Settings → Codex voice replies (preview)** | Allow local replies on AI Passport and Waveshare. Off by default. Requires the Codex runtime bundled with ChatGPT and a model that accepts audio. |
 | **Settings → Launch at login** | Starts the bell and local service in the background and restores the Codex Dock configuration when enabled. Look for SmartReminder in macOS Login Items & Extensions. |
-| **Settings → Show in Dock when closed** | Keep the icon in the Dock while the bell is running, even after the last window closes. Off by default. |
+| **Settings → Show in Dock when closed** | Keep the icon in the Dock while the menu bar app is running, even after the last window closes. Off by default. |
 | **Settings → Prevent idle sleep** | Defaults to on when the macOS service starts and keeps the system awake while the Mac is locked or the display is off. Turning it off is remembered across restarts. |
 | **Settings → Automatically check for updates** | Enabled by default. Checks the Mac service and both firmware packages at first launch and 24 hours after success. Failures retry after one hour. Connecting a supported USB board also refreshes the catalog if the last check was at least an hour ago. Turning this off still allows local comparisons against bundled and cached versions. An ↑ beside the bell indicates an update. No device information is uploaded. |
 | **Settings → Send test notification** | Checks delivery to the menu and local devices. |
 | **Help…** | Search offline instructions for setup, both boards, connectivity, voice replies, upgrades and troubleshooting. |
-| **About** | See the installed SmartReminder version, teneva.ai and one bullet per improvement. Use **Check device firmware** in the bell menu for device updates. |
-| **Quit menu bar app** | Close the bell. This action appears on its own at the bottom. |
+| **About** | See the installed SmartReminder version, teneva.ai and one bullet per improvement. Use **Check device firmware** in the main menu for device updates. |
+| **Quit menu bar app** | Quit the menu bar app. This action appears on its own at the bottom. |
 
 ### Desktop inbox
 
-Open SmartReminder from Finder, the Dock or **Bell → Open inbox…**. In the application menu bar, **Bell** includes the same commands as the status item. Right-click the Dock icon for the same controls. To keep the shortcut after quitting, use **Options → Keep in Dock** in macOS. **Hide inbox** preserves the current selection and unsent drafts. Closing the window discards drafts.
+Open SmartReminder from Finder, the Dock or **Main Menu → Open inbox…**. The window’s **Main Menu**, the menu bar icon and the Dock shortcut menu provide the same commands. The window and the macOS menu bar also group commands under **Devices**, **Agents**, **Updates** and **Settings**. Use **Inbox actions** to group messages, mark them read or clear history.
+
+Setup, Wi-Fi, email verification, help and reports open in the same window. Choose **Back to inbox** to resume a draft. Use the page selector to revisit an open page. Press **⌘W** to close the current page or, in the inbox, close the window. Minimize and reopen from the Dock to return to the same page. Confirmations and file pickers attach to this window.
+
+To keep the shortcut after quitting, use **Options → Keep in Dock** in macOS. **Hide inbox** preserves the current selection and unsent drafts. Closing the window discards drafts.
 
 Choose **All hosts** or one computer above the search box. Click a project to expand or collapse it. The agent and host appear to the right of the project name. If a project has several sources, each row shows its own agent and host. Live requests come first within a project. Turn off **… → Group by project** to return to date order. Use **⌘F**, **Unread** and **Pending** with the host filter. Selecting a notification marks just that item read. For automation heartbeat reports, the preview, details and search use the message text without the XML wrapper. New arrivals preserve your selection and draft. **Mark all as read** applies to the selected host. Clearing history covers every host.
 
@@ -72,7 +76,7 @@ Starting with host 0.5.13, Bluetooth reconnection restores pending approvals and
 
 Turning off **Prevent idle sleep** or stopping the host service releases the sleep assertion. macOS still manages lid closure, manual sleep, and low battery. To turn it off on a headless Mac, set `"preventIdleSleep": false` in `~/.agentreminder/config.json` and restart the service.
 
-Press **Control–Command–Q** to lock the screen while keeping the menu and agents in your signed-in session. **Shift–Command–Q** signs you out and closes the menu bar app. **Prevent idle sleep** only controls idle sleep. At the next login, **Launch at login** reopens the bell if macOS has granted permission. If the receiving host was offline when an approval was sent, check the originating agent for it. [Apple keyboard shortcuts](https://support.apple.com/102650)
+Press **Control–Command–Q** to lock the screen while keeping the menu and agents in your signed-in session. **Shift–Command–Q** signs you out and closes the menu bar app. **Prevent idle sleep** only controls idle sleep. At the next login, **Launch at login** reopens SmartReminder if macOS has granted permission. If the receiving host was offline when an approval was sent, check the originating agent for it. [Apple keyboard shortcuts](https://support.apple.com/102650)
 
 ## Agent setup
 
@@ -119,16 +123,16 @@ With automatic review, Codex decides first. Only a supported request that still 
 
 Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched.
 
-1. **Review the Mac changes.** Choose **Bell → Check for updates…** or open the new version in the main menu. Check the version and short feature summary. Use **Check device firmware** separately for device details. Choose **Later** to defer. If a check is already running, the bell shows its result without starting another download.
-2. **Verify the restart.** Once the new service responds and approvals are clear, the bell shows the changes once. You can keep that window open while using the menu. **Bell → About** reopens the summary. Review any hook trust prompts.
-3. **Check the actual board.** Open **Bell → Check device firmware**. Match the ID suffix and version on each row. If the version is unknown, reconnect with a data cable. A newer device is left alone. For an upgrade, connect just the target, review the features, and confirm. Keep USB connected through restart.
+1. **Review the Mac changes.** Choose **Updates → Check for updates…** or open the new version in the main menu. Check the version and short feature summary. Use **Check device firmware** separately for device details. Choose **Later** to defer. If a check is already running, the bell shows its result without starting another download.
+2. **Verify the restart.** Once the new service responds and approvals are clear, the bell shows the changes once. You can keep that window open while using the menu. **Main Menu → About** reopens the summary. Review any hook trust prompts.
+3. **Check the actual board.** Open **Updates → Check device firmware**. Match the ID suffix and version on each row. If the version is unknown, reconnect with a data cable. A newer device is left alone. For an upgrade, connect just the target, review the features, and confirm. Keep USB connected through restart.
 4. **Check the result.** For an existing paired board the bell waits for the same ID, model and target version over USB. If verification times out, reconnect the board, finish pairing if prompted and check again before considering another flash. Choose **Settings → Send test notification** to check delivery. Test notifications are read-only. Test voice with a real local Codex completion.
 
 **Older clients.** SmartReminder 0.6.1 and 0.6.2 discover updates through GitHub. AgentReminder 0.5.46 and SmartReminder from 0.6.3 use the signed update feed. On older clients the installer presents the change summary before replacement.
 
 ### Resuming a download
 
-If a Mac update stops, choose Bell → Check for updates again and confirm the same version. The installer rechecks saved chunks and resumes interrupted ones where supported. If the server ignores the requested range, only that chunk restarts. The installer clears the download cache after verification.
+If a Mac update stops, choose Updates → Check for updates again and confirm the same version. The installer rechecks saved chunks and resumes interrupted ones where supported. If the server ignores the requested range, only that chunk restarts. The installer clears the download cache after verification.
 
 The bell checks updates.teneva.ai first and tries smartreminder-updates.pages.dev on network errors. Only if neither host supplies a verified chunk can the installer download the complete matching archive from the official GitHub Release. A trusted signed manifest and installer are required. The updater verifies every chunk and the archive before installation.
 
@@ -165,7 +169,7 @@ Remote approvals are off by default. On the originating Mac, choose **Account de
 
 **Carry your Hub key on a board**
 
-1. On a signed-in Mac, connect a paired board by USB. Open the bell → Teneva Hub → Save encrypted key on the target board. Check the ID, set a separate passphrase of at least 12 characters twice and confirm on the board. Keep a separate backup of the account key.
+1. On a signed-in Mac, connect a paired board by USB. Open Main Menu → Teneva Hub → Save encrypted key on the target board. Check the ID, set a separate passphrase of at least 12 characters twice and confirm on the board. Keep a separate backup of the account key.
 2. On the new Mac, install SmartReminder and pair over USB first. After pairing and Wi-Fi setup, choose Sign in to Teneva Hub from this board in the guide or Sign in from the board in the Teneva Hub menu. Enter the passphrase and confirm on the board within 60 seconds. The Mac creates its own session. If join approval is enabled, compare the separate eight-character Hub code on a signed-in Mac and approve within ten minutes. Signing in leaves remote approval permissions unchanged.
 3. Each board holds one encrypted copy. Save, replace, sign in and erase require verified USB and board confirmation. Bluetooth and Wi-Fi cannot retrieve it. A signed-in Mac can replace the copy after key rotation or a forgotten passphrase. Erase the copy before handing over the board. Erasing it leaves existing sessions, pairings and networks intact. If you lose a board, remove local pairings and rotate the account key if it may have been exposed. The passphrase protects only the Hub copy. The board’s Wi-Fi and local pairing records remain in ordinary flash.
 

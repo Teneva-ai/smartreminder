@@ -247,6 +247,13 @@ final class DesktopInboxModel: ObservableObject {
         return totals
     }
 
+    var canMarkAllRead: Bool { connected && !loadFailed && !counts.unread.isEmpty }
+    var canClearHistory: Bool {
+        revision != nil && connected && !loadFailed && !notices.isEmpty && !loading && sending.isEmpty
+    }
+    func markAllRead() { if canMarkAllRead { onRead?(counts.unread) } }
+    func clearHistory() { if canClearHistory, let revision { onClear?(revision) } }
+
     var sections: [Section] {
         if let sectionsCache { return sectionsCache }
         // Preserve arrival order. Projects containing live requests come first.
@@ -460,12 +467,26 @@ final class DesktopInboxModel: ObservableObject {
 // Also support shortcuts while macOS is switching the bell's activation policy.
 private final class InboxWindow: NSWindow {
     weak var model: DesktopInboxModel?
+    weak var owner: DesktopInboxController?
+
+    override func miniaturize(_ sender: Any?) {
+        // Order the desktop out while keeping its existing Dock icon. A
+        // minimized window tile would otherwise appear beside the app.
+        if let minimize = owner?.onMinimize { minimize() }
+        else { super.miniaturize(sender) }
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
         if flags == .command, let key = event.charactersIgnoringModifiers {
-            if key == "w" { performClose(nil); return true }
-            if key == "f" { model?.findRequest += 1; return true }
+            if key == "w" {
+                if let closePage = owner?.onClosePage { closePage() } else { performClose(nil) }
+                return true
+            }
+            if key == "f" {
+                if let search = owner?.onSearch { search() } else { model?.findRequest += 1 }
+                return true
+            }
             if let editor = firstResponder as? NSTextView {
                 switch key {
                 case "a": editor.selectAll(nil)
@@ -491,6 +512,9 @@ private final class InboxWindow: NSWindow {
 final class DesktopInboxController: NSWindowController, NSWindowDelegate {
     let model: DesktopInboxModel
     var onClose: (() -> Void)?
+    var onMinimize: (() -> Void)?
+    var onClosePage: (() -> Void)?
+    var onSearch: (() -> Void)?
 
     init(english: Bool) {
         model = DesktopInboxModel(english: english)
@@ -501,6 +525,7 @@ final class DesktopInboxController: NSWindowController, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.delegate = self
         panel.model = model
+        panel.owner = self
         // The empty state must not shrink the window below the reply controls.
         let content = NSHostingView(rootView: DesktopInboxView(model: model).frame(minWidth: 830, minHeight: 520))
         content.sizingOptions = [.minSize]
@@ -608,8 +633,8 @@ private struct DesktopInboxView: View {
                     Button { model.onBell?() } label: {
                         Image(systemName: "bell").font(.system(size: 16))
                     }.buttonStyle(.plain).foregroundStyle(.secondary)
-                    .help(label("打开铃铛菜单", "Open bell menu"))
-                    .accessibilityLabel(label("打开铃铛菜单", "Open bell menu"))
+                    .help(label("打开主菜单", "Open main menu"))
+                    .accessibilityLabel(label("打开主菜单", "Open main menu"))
                     Menu {
                         Button {
                             model.toggleGrouping()
@@ -620,14 +645,13 @@ private struct DesktopInboxView: View {
                         }
                         Button(label("Wi-Fi 设置…", "Wi-Fi settings…")) { model.onWifi?() }
                         Divider()
-                        Button(label("全部标为已读", "Mark all as read")) {
-                            model.onRead?(model.counts.unread)
-                        }.disabled(count == 0 || !model.connected || model.loadFailed)
-                        if let revision = model.revision {
+                        Button(label("全部标为已读", "Mark all as read")) { model.markAllRead() }
+                            .disabled(!model.canMarkAllRead)
+                        if model.revision != nil {
                             Divider()
                             Button(label("清除所有主机的通知历史…", "Clear history for all hosts…"), role: .destructive) {
-                                model.onClear?(revision)
-                            }.disabled(!model.connected || model.loadFailed || model.notices.isEmpty || model.loading || !model.sending.isEmpty)
+                                model.clearHistory()
+                            }.disabled(!model.canClearHistory)
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle").font(.system(size: 17))
@@ -846,7 +870,7 @@ private struct DesktopInboxView: View {
                      (empty ? label("收件箱为空", "Your inbox is empty") : label("选择一条通知", "Select a notification")))
                     .font(.system(size: 18, weight: .semibold))
                 if empty {
-                    Text(label("可从铃铛的「设置」发送测试通知。", "Send a test notification from Settings in the bell menu."))
+                    Text(label("可从「设置」发送测试通知。", "Send a test notification from Settings."))
                         .foregroundStyle(.secondary)
                 }
             }.multilineTextAlignment(.center).padding()

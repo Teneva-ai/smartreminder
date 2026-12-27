@@ -80,6 +80,13 @@ func verifyDesktopInbox(english: Bool) throws {
     precondition(grouped.selected == nil && grouped.collapsed.isEmpty && grouped.visible == [two, three])
     precondition(grouped.sections.map(grouped.projectSource) == ["Codex · Air", "Codex · Air"])
     precondition(grouped.counts.notifications == 2 && grouped.counts.pending == 0 && grouped.counts.unread == ["B", "C"])
+    var bulkRead: [String] = []
+    var clearRevision: String?
+    grouped.onRead = { bulkRead = $0 }
+    grouped.onClear = { clearRevision = $0 }
+    grouped.markAllRead()
+    grouped.clearHistory()
+    precondition(bulkRead == ["B", "C"] && clearRevision == grouped.revision)
     grouped.filter = .unread
     grouped.query = "smart"
     precondition(grouped.sections.map(\.cards) == [[three]])

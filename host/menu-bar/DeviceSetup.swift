@@ -567,8 +567,8 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
             } else if let summary = pairedBoard?.wifiSummary(english: english), !offerBackup || pairedBoard?.wifiChecking == true {
                 message = summary + "\n" + message
             } else if offerBackup {
-                message = text("蓝牙连上后就可以拔线。备用 Wi-Fi 尚未配置，可现在设置，也可稍后在铃铛菜单设置。",
-                               "Unplug once Bluetooth connects. You can set up backup Wi-Fi now or later in the bell menu.")
+                message = text("蓝牙连上后就可以拔线。备用 Wi-Fi 尚未配置，可现在设置，也可稍后在主菜单设置。",
+                               "Unplug once Bluetooth connects. You can set up backup Wi-Fi now or later in the main menu.")
             }
             if let migrationID, let board = pairedBoard, board.id == migrationID, board.model == .passport,
                board.usbUpdateSupported != false, device?.reportedFirmware == FirmwareBoard.passport.version {
@@ -622,7 +622,7 @@ final class DeviceGuideController: NSWindowController, NSWindowDelegate {
         primary.title = button
         primary.isHidden = action == nil
         primary.keyEquivalent = action != nil ? "\r" : ""
-        window?.defaultButtonCell = action == nil ? nil : primary.cell as? NSButtonCell
+        (primary.window ?? window)?.defaultButtonCell = action == nil ? nil : primary.cell as? NSButtonCell
         let legacy = stage == .done && pairedBoard?.offersLegacyUpgrade == true
         later.isHidden = stage == .done && !offerBackup && !legacy
         later.isEnabled = !legacy || (attachmentID != nil && pairedBoard?.legacyUpgrade == "ready" && !downloading && testTask == nil)

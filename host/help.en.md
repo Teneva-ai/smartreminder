@@ -2,12 +2,16 @@
 
 ## 01 · First install and local use
 
-1. Install from a signed-in Mac desktop. You need macOS 13 or later, Node.js 18 or later and Xcode Command Line Tools. The bell compiles locally during installation and updates. Writing firmware requires Python 3 with venv. The first write may download esptool 4.9.0 using pip. Open the bell in the menu bar.
+1. Install from a signed-in Mac desktop. You need macOS 13 or later, Node.js 18 or later and Xcode Command Line Tools. The app compiles locally during installation and updates. Writing firmware requires Python 3 with venv. The first write may download esptool 4.9.0 using pip. Click the SmartReminder icon in the menu bar.
 2. Local use requires no Teneva account. You can read notifications and handle approvals without a board. Choose Set up later and return through Add device.
 3. Choose Settings → Send test notification. Then enable your client under Local agent integrations, reopen its session and finish a real task. The default is English. Close the setup guide before switching languages. Choose Settings → Language → English or 简体中文 on the Mac. CLI help follows this setting. Use --lang zh or --lang en to override it.
-4. If the bell is missing, open ~/Applications/AgentReminder.app in Finder. Upgrades keep this filename. The bell in the inbox or Wi-Fi settings opens the same menu. If the local service is unavailable, choose Retry connection. For a port conflict, finish any device operation and quit the previous bell before reopening the app.
+4. If the menu bar icon is missing, open ~/Applications/AgentReminder.app in Finder. Upgrades keep this filename. Open Main Menu at the top of the window. If the local service is unavailable, choose Retry connection. For a port conflict, finish any device operation and quit the previous app before reopening SmartReminder.
 
-**Desktop inbox.** Open SmartReminder in Finder or the Dock, or choose Open inbox… in the bell. Hide inbox keeps drafts. Closing the window discards drafts and keeps the bell running. Settings → Show in Dock when closed keeps the icon visible while the bell runs. The Bell menu in the app and the Dock shortcut menu include the full set of controls.
+Open SmartReminder from Finder or the Dock. In Main Menu, choose Open inbox… to view messages or Hide inbox to keep your drafts while you work elsewhere. Closing the window discards drafts and leaves the menu bar app running. Settings → Show in Dock when closed keeps the icon visible while the app runs.
+
+The window’s Main Menu, the menu bar icon and the Dock shortcut menu provide the same commands. The window and the macOS menu bar also group commands under Devices, Agents, Updates and Settings. Use Inbox actions to group messages, mark them read or clear history.
+
+Setup, Wi-Fi, email verification, help and reports open in the same window. Choose Back to inbox to resume a draft. Use the page selector to revisit an open page. Press ⌘W to close the current page or, in the inbox, close the window. Minimize and reopen from the Dock to return to the same page. Confirmations and file pickers attach to this window.
 
 Select a host above the search field. Expand a project to see its notifications. Look for the agent and host on the right of the project name or on each row for projects with several sources. Turn off Group by project under … to list by date. You can combine a host with ⌘F, Unread and Pending. Selecting a message marks it read and shows its details. Click a local image to enlarge it. Remote images never load automatically. Choose and confirm an answer or type a reply if available. Approve, deny or hand back permissions separately.
 
@@ -15,7 +19,7 @@ Dictate requests microphone and speech recognition access on first use. Speech i
 
 Typed replies to verified local Codex completions continue the original chat in read-only mode. The device voice switch is independent. For a missing or busy conversation or uncertain delivery, check the original chat before retrying. Test notifications and forwarded messages are read-only.
 
-The Mac saves individual notifications including message text locally for 3 days by default. Set 1–7 days in the lower left or Settings → Keep notifications. Shortening the period deletes older messages after confirmation. The … menu marks the selected host’s notifications as read or clears history across all hosts and corresponding cards on connected devices. Requests remain pending. Only the bell groups messages by conversation.
+The Mac saves individual notifications including message text locally for 3 days by default. Set 1–7 days in the lower left or Settings → Keep notifications. Shortening the period deletes older messages after confirmation. The … menu marks the selected host’s notifications as read or clears history across all hosts and corresponding cards on connected devices. Requests remain pending. The main menu groups messages by conversation.
 
 ## 02 · New devices, USB pairing and switching Macs
 
@@ -24,13 +28,13 @@ The Mac saves individual notifications including message text locally for 3 days
 3. Check the Mac name and any six-digit pairing code. Press middle on AI Passport and Waveshare 0.3.36 or later. On Waveshare 0.3.34 or 0.3.35 press right. Follow the screen labels. Reconnecting to the paired Mac normally needs no confirmation.
 4. Leave USB connected and send a test notification from the guide. You can use both boards together after setup. Identify them by the last four ID characters. Pair or flash one at a time.
 
-Choose Unpair… on a device row in the bell, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose Continue pairing… → Retry pairing.
+Choose Unpair… on a device row under Devices, check the ID and confirm. This works online or offline. Only this Mac forgets the pairing and local name. Other devices stay paired. The board keeps its history and Wi-Fi settings. To reconnect, use USB and confirm a new pairing. If the cable is still attached, choose Continue pairing… → Retry pairing.
 
-**Add another Mac.** Use SmartReminder 0.6.18 with AI Passport 0.3.64 or Waveshare 0.3.48. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
+**Add another Mac.** Use SmartReminder 0.6.18 with AI Passport 0.3.64 or Waveshare 0.3.48. Connect one board over USB. Compare the Mac name and six digits with the main menu, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
 
 **Switch computers.** On the board, use Settings → Mac → Switch. The header shows the Mac name. The number identifies its slot even for duplicate names. Each press selects the next Mac, then returns to Auto after one pass. Manual selection survives restart. In Auto, a verified USB connection can select a Mac. With no active link, the first authenticated Bluetooth or Wi-Fi connection selects one. Finish approvals, replies and network tests before switching. Both radios serve the same Mac. Bluetooth connects to one Mac at a time and can be off during USB pairing. A Mac can still use multiple boards.
 
-**Free a slot.** Select the Mac on the board, open Forget Mac → Review and confirm its name and number. This removes that pairing and its local cards, returns to Auto and keeps other Macs, saved networks and the encrypted Hub key. No computer is evicted automatically. The bell’s Unpair action removes only this Mac’s copy. To remove both copies, use both controls. If a legacy USB service requests access with several Macs saved, check the selected Mac before allowing it. Update the service for automatic verification.
+**Free a slot.** Select the Mac on the board, open Forget Mac → Review and confirm its name and number. This removes that pairing and its local cards, returns to Auto and keeps other Macs, saved networks and the encrypted Hub key. No computer is evicted automatically. The Devices menu’s Unpair action removes only this Mac’s copy. To remove both copies, use both controls. If a legacy USB service requests access with several Macs saved, check the selected Mac before allowing it. Update the service for automatic verification.
 
 ## 03 · Bluetooth, backup Wi-Fi and offline boards
 
@@ -43,10 +47,10 @@ Wi-Fi is optional. Pairing tries to sync once. Connect via paired Bluetooth or U
 - **Wi-Fi** switches On or Off independently of Bluetooth and USB. On automatically tries saved 2.4 GHz networks. Off keeps the saved settings. Previous Auto and Always settings both become On. Keeping both radios on can shorten battery life.
 - **Wi-Fi sync** copies the Mac’s network settings over paired Bluetooth or USB. On 5 or 6 GHz, the Mac checks for a compatible 2.4 GHz network with the exact same name. If you see Check Mac, review the preselected network or pick another 2.4 GHz network. When you request sync on the board, macOS may ask once to autofill the current personal network’s password from Keychain. If you decline or no password is available, enter it in the Mac window. Update Mac means the service needs updating.
 - **Testing** means the board is joining the selected network and checking that its IP address stays stable. **Saved** confirms storage. **Not saved** leaves the old networks available. Check the password, signal and router, then sync again. **Turn on** means the board holds the latest request in memory. Enable Wi-Fi before restarting to test and save it.
-- **Status** shows **Wi-Fi only** after joining the network and **Linked** after the paired Mac authenticates over Wi-Fi. If it stays on Wi-Fi only, wake the Mac, open the bell and check that both devices can reach each other on the LAN. With Wi-Fi on and a saved network, press **Retry** while disconnected to reconnect immediately. When connected, the middle button is hidden. If you see Sync first, choose Wi-Fi sync.
+- **Status** shows **Wi-Fi only** after joining the network and **Linked** after the paired Mac authenticates over Wi-Fi. If it stays on Wi-Fi only, wake the Mac, open the main menu and check that both devices can reach each other on the LAN. With Wi-Fi on and a saved network, press **Retry** while disconnected to reconnect immediately. When connected, the middle button is hidden. If you see Sync first, choose Wi-Fi sync.
 - **Bluetooth** toggles independently. Both switches survive a restart. With both off, use paired USB or turn a radio back on. Notifications and replies still go through the paired Mac.
 
-**After changing networks**, connect the paired board by USB with Wi-Fi on. If the Mac detects a different network and the board has no Wi-Fi link to the service, the bell offers to sync once per USB connection. Check the board ID and network, then choose **Sync** or **Skip**. Skip keeps your saved networks. If the name or security differs, choose a 2.4 GHz network manually. Bluetooth can stay connected.
+**After changing networks**, connect the paired board by USB with Wi-Fi on. If the Mac detects a different network and the board has no Wi-Fi link to the service, the app offers to sync once per USB connection. Check the board ID and network, then choose **Sync** or **Skip**. Skip keeps your saved networks. If the name or security differs, choose a 2.4 GHz network manually. Bluetooth can stay connected.
 
 **Adding another network.** Pair once, then sync at each location. The board keeps up to four distinct network names, including the existing one after an upgrade. A verified password change updates the same slot. A fifth network replaces the oldest written entry after verification. Large enterprise certificates can fill storage sooner. If the Mac is unavailable for about 45 seconds, the board tries other saved networks, then waits before repeating. Bluetooth stays independent.
 
@@ -58,9 +62,9 @@ A blue outline marks a press. Release middle promptly on the same card to approv
 
 **Codex permission requests.** After updating SmartReminder, reopen ChatGPT with Codex Desktop approvals enabled. Review the request on the active Mac’s board. Press middle to allow, left to deny or right to return to Codex. Waveshare also accepts a tap on the matching button. Tool consent applies once. Network and listed file permissions last only for the current turn. Use the computer for sign-in, typed input, unclear requests or permissions that do not fit on the card. Automatic review still runs first when enabled.
 
-If even a test is missing, check the service, connection and pairing. If the bell receives it but the board does not, reconnect USB and send a targeted test from the setup guide. Press once to wake a dark screen.
+If even a test is missing, check the service, connection and pairing. If the Mac receives it but the board does not, reconnect USB and send a targeted test from the setup guide. Press once to wake a dark screen.
 
-After installation or an update, a brief banner and a bell entry flag pending Codex hook reviews. The menu remains usable. A local integration can be enabled and desktop approvals connected while Codex still requires trust.
+After installation or an update, a brief banner and a main menu entry flag pending Codex hook reviews. The menu remains usable. A local integration can be enabled and desktop approvals connected while Codex still requires trust.
 
 1. Open Local agent integrations → Codex Hooks → View status and next steps. Stop sends task notifications. PermissionRequest handles approval requests.
 2. Choose Review in Codex in the report or directly in Local agent integrations → Codex Hooks. In Codex Settings, search for Hooks, open Hooks → User config and expand each event’s hook entries. In Simplified Chinese, search for 钩子 and open 钩子 → 用户配置. Without the desktop app, enter /hooks in the Codex CLI. Check the pending commands containing agentreminder.js. Trust only commands you recognize.
@@ -70,7 +74,7 @@ If tests work but real tasks are silent, check Local agent integrations. Reopen 
 
 Previously granted operations may proceed directly. Read each request before deciding. When unsure, continue on the computer. The first valid decision wins. Reading a card never grants permission.
 
-With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. To Mac leaves the choice with Codex. If the bell shows Configured, disconnected, save your work, choose Enable again and select Restart Now. Until the bridge connects, handle desktop requests in Codex.
+With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, SmartReminder and all connected, authorized boards. One decision clears the other copies. To Mac leaves the choice with Codex. If SmartReminder shows Configured, disconnected, save your work, choose Enable again and select Restart Now. Until the bridge connects, handle desktop requests in Codex.
 
 ## 05 · Controls and notification history on both boards
 
@@ -80,7 +84,7 @@ Battery status appears to the right of the computer name. A green bolt on Wavesh
 
 Home. Press middle for Settings or right to open the newest unread message among the last ten. New cards appear automatically. An active approval or reply takes priority.
 
-Notifications. Left returns, middle opens details and right advances. Opening details or viewing for two seconds marks a card read. A quick skip leaves it unread. The blue count on Home shows unread cards. The bell groups by conversation. The desktop inbox and the board keep separate messages.
+Notifications. Left returns, middle opens details and right advances. Opening details or viewing for two seconds marks a card read. A quick skip leaves it unread. The blue count on Home shows unread cards. The main menu groups by conversation. The desktop inbox and the board keep separate messages.
 
 **Volume.** In Settings → Volume, press Adjust to cycle through High → Low → Quiet → Mute. Each audible level plays a preview.
 
@@ -118,26 +122,26 @@ Press Return to install the Mac update or advance the pairing guide. Press Esc t
 
 With the installer on disk, run bash install.sh --check-env to check prerequisites without installing. If a download fails, check the exact domain shown in the alert or terminal, including any GitHub download host, then retry. A checksum failure requires a fresh verified download. Old GitHub updaters and the signed updates.teneva.ai feed use different hosts.
 
-1. Choose Bell → Check for updates and review the version and feature summary. On older clients the installer shows the summary. Choose Later to defer. The bell remains usable while the upgrade summary is open. Bell → About shows the installed version, teneva.ai and a bulleted list of improvements. Use Check device firmware to see device details after reconnection. Service upgrades preserve pairing and leave board firmware untouched.
-2. Bell → Check device firmware compares boards against local packages offline. Keep any newer firmware. Install the Mac update first for new firmware packages. On legacy Passport, keep Bluetooth connected and follow Upgrade legacy firmware.
+1. Choose Updates → Check for updates and review the version and feature summary. On older clients the installer shows the summary. Choose Later to defer. The main menu remains usable while the upgrade summary is open. Main Menu → About shows the installed version, teneva.ai and a bulleted list of improvements. Use Check device firmware to see device details after reconnection. Service upgrades preserve pairing and leave board firmware untouched.
+2. Updates → Check device firmware compares boards against local packages offline. Keep any newer firmware. Install the Mac update first for new firmware packages. On legacy Passport, keep Bluetooth connected and follow Upgrade legacy firmware.
 3. Finish approvals. Connect only the target and check the model, ID suffix, version and changes. Leave USB connected throughout writing and restart. Once the version is verified, send a test notification. If unconfirmed, reconnect and check the version before considering another flash.
 4. Retry failed online checks later. For missing or damaged firmware packages, follow Add device to download and verify them or reinstall the same service version. Keep your existing configuration and pairings.
 
-The bell uses macOS system proxy settings. If downloads stall, check the proxy or automatic configuration in System Settings → Network, then retry. An explicit HTTPS_PROXY or ALL_PROXY in the installer environment takes precedence for package downloads. Terminal bootstrap commands and headless installs use curl.
+SmartReminder uses macOS system proxy settings. If downloads stall, check the proxy or automatic configuration in System Settings → Network, then retry. An explicit HTTPS_PROXY or ALL_PROXY in the installer environment takes precedence for package downloads. Terminal bootstrap commands and headless installs use curl.
 
-If a Mac update stops, choose Bell → Check for updates again and confirm the same version. The installer rechecks saved chunks and resumes interrupted ones where supported. If the server ignores the requested range, only that chunk restarts. The installer clears the download cache after verification.
+If a Mac update stops, choose Updates → Check for updates again and confirm the same version. The installer rechecks saved chunks and resumes interrupted ones where supported. If the server ignores the requested range, only that chunk restarts. The installer clears the download cache after verification.
 
-The bell checks updates.teneva.ai first and tries smartreminder-updates.pages.dev on network errors. Only if neither host supplies a verified chunk can the installer download the complete matching archive from the official GitHub Release. A trusted signed manifest and installer are required. The updater verifies every chunk and the archive before installation.
+SmartReminder checks updates.teneva.ai first and tries smartreminder-updates.pages.dev on network errors. Only if neither host supplies a verified chunk can the installer download the complete matching archive from the official GitHub Release. A trusted signed manifest and installer are required. The updater verifies every chunk and the archive before installation.
 
 ## 09 · Multiple Macs and account safety
 
-Local use requires no sign-in. For a new account, choose **Teneva Hub → Register → Open verification page**. Enter your email at hub.teneva.ai, complete the Cloudflare check and select **Send code**. In the bell, choose **Teneva Hub → Enter email code**, enter the latest six digits within 10 minutes and click **Register**. Save your account key. Email cannot recover a lost key.
+Local use requires no sign-in. For a new account, choose **Teneva Hub → Register → Open verification page**. Enter your email at hub.teneva.ai, complete the Cloudflare check and select **Send code**. In Main Menu, choose **Teneva Hub → Enter email code**, enter the latest six digits within 10 minutes and click **Register**. Save your account key. Email cannot recover a lost key.
 
 If no message arrives, check spam for noreply@notify.teneva.ai. Use **Reopen email page** and request another code after a minute. Five mistakes invalidate a code. Closing the code window before verification cancels this attempt. Keep keys and codes out of chat and logs. To use an existing key, close the email code window first. Then paste the key or import it from a paired USB device.
 
 Existing accounts and other Macs use **Sign in with key**. If join approval is enabled, open Teneva Hub → Review join request on a signed-in Mac. Compare the eight-character codes on both Macs before allowing access. Later keeps the request pending for the rest of its ten-minute lifetime.
 
-The bell and service automatically use a shorter local address when the data folder path is long. Keep your data folder and account in place. If the local session still fails, check your Mac user’s permissions on the data and temporary folders and restart SmartReminder.
+The app and service automatically use a shorter local address when the data folder path is long. Keep your data folder and account in place. If the local session still fails, check your Mac user’s permissions on the data and temporary folders and restart SmartReminder.
 
 A Keychain prompt for an existing Hub account can remain open while you use local notifications, approvals and device settings. If access fails, choose **Teneva Hub → Retry account access**. The existing account is preserved.
 
@@ -149,18 +153,18 @@ Save the account key before signing out of the last Mac. If exposed, have the ma
 
 **Carry your Hub key on a board**
 
-1. On a signed-in Mac, connect a paired board by USB. Open the bell → Teneva Hub → Save encrypted key on the target board. Check the ID, set a separate passphrase of at least 12 characters twice and confirm on the board. Keep a separate backup of the account key.
+1. On a signed-in Mac, connect a paired board by USB. Open Main Menu → Teneva Hub → Save encrypted key on the target board. Check the ID, set a separate passphrase of at least 12 characters twice and confirm on the board. Keep a separate backup of the account key.
 2. On the new Mac, install SmartReminder and pair over USB first. After pairing and Wi-Fi setup, choose Sign in to Teneva Hub from this board in the guide or Sign in from the board in the Teneva Hub menu. Enter the passphrase and confirm on the board within 60 seconds. The Mac creates its own session. If join approval is enabled, compare the separate eight-character Hub code on a signed-in Mac and approve within ten minutes. Signing in leaves remote approval permissions unchanged.
 3. Each board holds one encrypted copy. Save, replace, sign in and erase require verified USB and board confirmation. Bluetooth and Wi-Fi cannot retrieve it. A signed-in Mac can replace the copy after key rotation or a forgotten passphrase. Erase the copy before handing over the board. Erasing it leaves existing sessions, pairings and networks intact. If you lose a board, remove local pairings and rotate the account key if it may have been exposed. The passphrase protects only the Hub copy. The board’s Wi-Fi and local pairing records remain in ordinary flash.
 
 ## 10 · Command line and uninstall
 
-On Linux, use Bash and Node.js 18 or newer. Run `bash install.sh --no-pair --systemd` for a user service. Without a systemd user session, omit `--systemd` and run `node ~/.agentreminder/app/host/agentreminder.js daemon` in the foreground. Replace `daemon` with `status`, `inbox`, `pair` or `test` in another terminal. Use USB or paired Wi-Fi. The bell, Bluetooth and automatic Wi-Fi credential lookup require macOS.
+On Linux, use Bash and Node.js 18 or newer. Run `bash install.sh --no-pair --systemd` for a user service. Without a systemd user session, omit `--systemd` and run `node ~/.agentreminder/app/host/agentreminder.js daemon` in the foreground. Replace `daemon` with `status`, `inbox`, `pair` or `test` in another terminal. Use USB or paired Wi-Fi. The menu bar app, Bluetooth and automatic Wi-Fi credential lookup require macOS.
 
 For one topic, run node ~/.agentreminder/app/host/agentreminder.js help 06 --lang en.
 
 For a default installation, run node ~/.agentreminder/app/host/agentreminder.js help --lang en in Terminal. Replace help --lang en with version, status or log to check the version, service or recent logs. Redact sensitive data before sharing diagnostics.
 
-Use start and stop to manage the service, pair to start USB pairing or test for a notification and a simulated approval. Use install codex, install claude, install dsh or install workbuddy to set up an integration. Prefer the bell when using the menu app.
+Use start and stop to manage the service, pair to start USB pairing or test for a notification and a simulated approval. Use install codex, install claude, install dsh or install workbuddy to set up an integration. Prefer Main Menu when using the menu app.
 
 Finish active work before running bash ~/.agentreminder/app/uninstall.sh --lang en. Uninstall keeps pairings and logs. Use your own directory if you set AGENTREMINDER_HOME.

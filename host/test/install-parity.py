@@ -159,8 +159,8 @@ def snapshot(home, env, info, revision, pinned):
             output = run(config["node"], cli, "help", topic, "--lang", lang).decode()
             check(output.startswith(topic + " "), f"CLI help {lang} {topic}")
             if topic == "01":
-                terms = (("Open inbox", "Hide inbox", "Group by project", "Dictate", "1–7 days", "3 days")
-                         if lang == "en" else ("打开收件箱", "隐藏收件箱", "按工程分组", "语音输入", "1–7 天", "3 天"))
+                terms = (("Main Menu", "Back to inbox", "Inbox actions", "Open inbox", "Hide inbox", "Group by project", "Dictate", "1–7 days", "3 days")
+                         if lang == "en" else ("主菜单", "返回收件箱", "收件箱操作", "打开收件箱", "隐藏收件箱", "按工程分组", "语音输入", "1–7 天", "3 天"))
                 check(all(term in output for term in terms), f"Missing desktop inbox instructions in {name}")
             if topic == "05":
                 terms = ("Scroll speed", "2×", "4×") if lang == "en" else ("滚动速度", "2 倍速", "4 倍速")
