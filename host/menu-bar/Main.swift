@@ -3900,9 +3900,14 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // Finish the reopen event before popUp enters its menu tracking loop.
+        // The status item can be hidden when the menu bar is crowded.
+        let point = NSEvent.mouseLocation
         reopen { menu in
-            // The status item can be hidden when the menu bar is crowded.
-            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !trackingMenu, NSApp.modalWindow == nil else { return }
+                menu.popUp(positioning: nil, at: point, in: nil)
+            }
         }
         return false
     }
