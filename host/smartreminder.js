@@ -843,6 +843,29 @@ class Hub {
     // The device's ten most recent IDs and voice consent have their own lifetime.
     for (const id of this.desktop?.prune(days) || []) this.notifications.delete(id);
   }
+  inboxNotifications() {
+    return [...this.notifications.values()].reverse().sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0))
+      .map(note => {
+        // A manual unread flag is a reminder on this Mac. It must not cause
+        // a second alert, including on boards that replay unread cards at reconnect.
+        const local = this.desktop?.notes.get(note.id);
+        return local && local.unread !== note.unread ? { ...note, unread: local.unread } : note;
+      });
+  }
+  editDesktopItem(id, action) {
+    if (!this.desktop?.notes.has(id) || this.pending.has(id)) return false;
+    if (action === 'delete') {
+      // The grouped menu's clear operation includes prior turns. A row never does.
+      this.desktop.remove(id, { required: true });
+      if (this.notifications.has(id) || this.deviceMessages.has(id)) {
+        this.dismissNotifications([id], { relay: false });
+      }
+    } else if (action === 'read' || action === 'unread') {
+      this.desktop.setUnread(id, action === 'unread', { required: true });
+      if (action === 'read') this.markNotificationsRead([id]);
+    } else return false;
+    return true;
+  }
   clearDesktop(revision) {
     if (!this.desktop || revision !== this.desktop.revision) return false;
     // Only current cards have copies on the active links. Never replay the
@@ -873,7 +896,7 @@ class Hub {
     const changed = [];
     for (const id of ids) {
       const note = this.notifications.get(id) || this.deviceMessages.get(id);
-      if (note || includeHistory) this.desktop?.read(id);
+      if (note || includeHistory) this.desktop?.setUnread(id, false);
       if (!note?.unread) continue;
       note.unread = false;
       changed.push(id);
@@ -1332,7 +1355,7 @@ function runDaemon() {
         }
         res.setHeader('Cache-Control', 'no-store');
       }
-      if (['/inbox/history', '/inbox/history/clear', '/inbox/retention', '/inbox/reply', '/inbox/answer', '/inbox/question'].includes(req.url)) {
+      if (['/inbox/history', '/inbox/history/item', '/inbox/history/clear', '/inbox/retention', '/inbox/reply', '/inbox/answer', '/inbox/question'].includes(req.url)) {
         if (!authorizedSetup(req)) return reply(403, { error: 'unauthorized' });
         if (!hub.desktop) return reply(404, { error: 'desktop-unavailable' });
         hub.pruneDesktop();
@@ -1348,7 +1371,7 @@ function runDaemon() {
         const pid = Number(req.headers['x-agentreminder-menu-pid']);
         // Registration lasts while the GUI process is alive, including when macOS throttles its polling.
         if (menuRequest && Number.isInteger(pid) && pid > 1 && pid <= 0x7fffffff) menuPid = pid;
-        const notifications = [...hub.notifications.values()].reverse().sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0));
+        const notifications = hub.inboxNotifications();
         const approvals = new Map();
         for (const [id, { card }] of mesh?.outgoing || []) approvals.set(id, card);
         for (const { payload, target, question } of hub.pending.values()) {
@@ -1388,7 +1411,7 @@ function runDaemon() {
       if (req.method === 'GET' && req.url === '/status') {
         const pairedDeviceIds = [...hub.pairings().keys()];
         return reply(200, {
-          version: VERSION, service: SERVICE_NAME, pid: process.pid, canSaveInboxOnRestart: true, desktopInbox: !!hub.desktop, desktopInboxVersion: hub.desktop ? 2 : undefined,
+          version: VERSION, service: SERVICE_NAME, pid: process.pid, canSaveInboxOnRestart: true, desktopInbox: !!hub.desktop, desktopInboxVersion: hub.desktop ? 3 : undefined,
           pairedDeviceId: pairedDeviceIds[0] ?? null, pairedDeviceIds,
           waitingForUsbPairing: !!(cfg.usb.autoPair && !pairedDeviceIds.length),
           bluetooth: ble.status(), bluetoothDevices: ble.states(),
@@ -1405,6 +1428,13 @@ function runDaemon() {
       }
       if (req.method !== 'POST') return reply(404, { error: 'not found' });
       const body = await readBody(req);
+      if (req.url === '/inbox/history/item') {
+        const { id, action } = body || {};
+        if (!tailnet.notificationIds([id]).length || !['read', 'unread', 'delete'].includes(action)) {
+          return reply(400, { error: 'invalid-item-action' });
+        }
+        return reply(200, { ok: hub.editDesktopItem(id, action) });
+      }
       if (req.url === '/inbox/history/clear') return reply(200, { ok: hub.clearDesktop(body?.revision) });
       if (req.url === '/inbox/retention') {
         if (!validDays(body?.days)) return reply(400, { error: 'invalid-retention' });
@@ -1927,7 +1957,7 @@ async function prepareService({ autoSetup = false, replacedMenu = false, restart
   // when the version hasn't changed. Reuse the guarded upgrade handoff.
   const refreshRuntime = replacedMenu && status?.pid && status.service !== SERVICE_NAME && status.pid === localDaemonPid();
   const refreshWifi = replacedMenu && [...registeredDevices(loadConfig()).values()].some(d => d.wifiHost);
-  const refreshInbox = replacedMenu && process.platform === 'darwin' && !(status?.desktopInboxVersion >= 2);
+  const refreshInbox = replacedMenu && process.platform === 'darwin' && !(status?.desktopInboxVersion >= 3);
   if (status && (restart || refreshRuntime || status.version !== VERSION || refreshWifi || refreshInbox)) {
     if (firmwareUpdateActive()) throw new Error(localize("Wait for the firmware update to finish.", '请等待固件更新完成。'));
     const localPid = localDaemonPid();

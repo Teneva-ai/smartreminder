@@ -9,7 +9,7 @@ struct Card: Decodable, Equatable {
     let project: String?
     let conversation: String?
     let receivedTime: String?
-    let unread: Bool?
+    var unread: Bool?
     let kind: String?
     let interaction: Bool?
     let choices: [String]?
@@ -111,6 +111,7 @@ struct DesktopInboxStatus: Decodable, Equatable {
     let days: Int
     let revision: String
     let warning: Bool
+    var itemActions: Bool? = nil
 }
 
 struct DesktopHistory: Decodable {
@@ -149,6 +150,26 @@ enum InboxOutcome: String, Decodable {
 
 @MainActor
 final class DesktopInboxModel: ObservableObject {
+    enum Grouping: String, CaseIterable {
+        case flat, project, day
+
+        init(preference: Any?) {
+            // Older versions only stored a Boolean after an explicit choice.
+            if let grouped = preference as? Bool { self = grouped ? .project : .day }
+            else { self = Grouping(rawValue: preference as? String ?? "") ?? .flat }
+        }
+
+        func title(english: Bool) -> String {
+            switch self {
+            case .flat: return english ? "Ungrouped" : "不分组"
+            case .project: return english ? "Group by Project" : "按工程分组"
+            case .day: return english ? "Group by Date" : "按日期分组"
+            }
+        }
+    }
+
+    enum ItemAction: String { case read, unread, delete }
+
     enum Filter: CaseIterable {
         case all, read, unread, pending
 
@@ -171,10 +192,10 @@ final class DesktopInboxModel: ObservableObject {
         let cards: [Card]
         let origins: Set<Origin>
 
-        init(id: String, cards: [Card]) {
+        init(id: String, cards: [Card], collectOrigins: Bool = true) {
             self.id = id
             self.cards = cards
-            origins = Set(cards.lazy.map { Origin(source: $0.source, host: $0.hostKey) })
+            origins = collectOrigins ? Set(cards.lazy.map { Origin(source: $0.source, host: $0.hostKey) }) : []
         }
 
         var sharedOrigin: Origin? { origins.count == 1 ? origins.first : nil }
@@ -184,7 +205,8 @@ final class DesktopInboxModel: ObservableObject {
     @Published var query = "" { didSet { reconcileFilter() } }
     @Published var filter = Filter.all { didSet { reconcileFilter() } }
     @Published var hostFilter: String? { didSet { hostCounts = nil; reconcileFilter() } }
-    @Published var groupByProject = true { didSet { visibleCache = nil } }
+    @Published private(set) var grouping: Grouping = .flat
+    var groupByProject: Bool { grouping == .project }
     @Published private(set) var collapsed: Set<String> = []
     @Published var findRequest = 0
     @Published var replyRequest = 0
@@ -213,11 +235,13 @@ final class DesktopInboxModel: ObservableObject {
     @Published var loading = false
     @Published var loadFailed = false
     @Published var savingDays = false
+    @Published private(set) var editing: Set<String> = []
     @Published private(set) var sending: Set<String> = []
     @Published private(set) var outcomes: [String: InboxOutcome] = [:]
     @Published private var drafts: [String: String] = [:]
     @Published private var choices: [String: Int] = [:]
     private(set) var revision: String?
+    private(set) var lastEdit = 0
     private var preferred: Card?
     private var opened = false
     private var openedUnread: String? { didSet { visibleCache = nil } }
@@ -231,7 +255,9 @@ final class DesktopInboxModel: ObservableObject {
     var onClear: ((String) -> Void)?
     var onRefresh: (() -> Void)?
     var onDays: ((Int) -> Void)?
-    var onGrouping: ((Bool) -> Void)?
+    var onGrouping: ((Grouping) -> Void)?
+    var confirmDelete: ((Card) -> Bool)?
+    var onItemAction: ((String, ItemAction) async -> Bool)?
     var onSubmit: ((InboxCommand) async -> InboxOutcome)?
 
     init(english: Bool) { self.english = english }
@@ -273,17 +299,22 @@ final class DesktopInboxModel: ObservableObject {
         return totals
     }
 
-    var canMarkAllRead: Bool { connected && !loadFailed && !counts.unread.isEmpty }
+    var canMarkAllRead: Bool { connected && !loadFailed && editing.isEmpty && !counts.unread.isEmpty }
     var canClearHistory: Bool {
-        revision != nil && connected && !loadFailed && !notices.isEmpty && !loading && sending.isEmpty
+        revision != nil && connected && !loadFailed && !notices.isEmpty && !loading && sending.isEmpty && editing.isEmpty
     }
     func markAllRead() { if canMarkAllRead { onRead?(counts.unread) } }
     func clearHistory() { if canClearHistory, let revision { onClear?(revision) } }
 
     var sections: [Section] {
         if let sectionsCache { return sectionsCache }
-        // Preserve arrival order. Projects containing live requests come first.
         let cards = visible
+        if grouping == .flat {
+            let result = cards.isEmpty ? [] : [Section(id: "flat", cards: cards, collectOrigins: false)]
+            sectionsCache = result
+            return result
+        }
+        // Grouped views keep projects with live requests at the top.
         var order = [String]()
         var groups = [String: [Card]]()
         let calendar = Calendar.current
@@ -296,7 +327,7 @@ final class DesktopInboxModel: ObservableObject {
             if groups[id] == nil { order.append(id) }
             groups[id, default: []].append(card)
         }
-        let result = order.map { Section(id: $0, cards: groups[$0]!) }
+        let result = order.map { Section(id: $0, cards: groups[$0]!, collectOrigins: groupByProject) }
         sectionsCache = result
         return result
     }
@@ -305,10 +336,12 @@ final class DesktopInboxModel: ObservableObject {
         if !collapsed.insert(id).inserted { collapsed.remove(id) }
     }
 
-    func toggleGrouping() {
-        groupByProject.toggle()
+    func setGrouping(_ value: Grouping) {
+        guard grouping != value else { return }
+        grouping = value
+        visibleCache = nil
         collapsed.removeAll()
-        onGrouping?(groupByProject)
+        onGrouping?(value)
     }
 
     var visible: [Card] {
@@ -329,6 +362,11 @@ final class DesktopInboxModel: ObservableObject {
         }
         if !term.isEmpty { cards = cards.filter { $0.matches(term) } }
         if let hostFilter { cards = cards.filter { $0.hostKey == hostFilter } }
+        if grouping == .flat {
+            // Interleave requests and notifications. Keep the service's sequence
+            // for messages received within the same millisecond.
+            cards.sort { ($0.ts ?? 0) > ($1.ts ?? 0) }
+        }
         visibleCache = cards
         return cards
     }
@@ -424,14 +462,66 @@ final class DesktopInboxModel: ObservableObject {
         if filter == .unread { openedUnread = card.key }
         if collapsed.contains(card.projectKey) { collapsed.remove(card.projectKey) }
         selectedKey = card.key
-        if card.unread == true && connected { onRead?([card.id]) }
+        if card.unread == true && connected && !editing.contains(card.key) { onRead?([card.id]) }
+    }
+
+    func canEdit(_ card: Card) -> Bool {
+        !card.isRequest && connected && !loadFailed && revision != nil && status?.itemActions == true &&
+            !sending.contains(card.key) && !editing.contains(card.key)
+    }
+
+    func perform(_ action: ItemAction, on card: Card) {
+        // A context click must never select, auto-read or reply to another row.
+        guard let onItemAction, canEdit(card),
+              let current = notices.first(where: { $0.id == card.id }) else { return }
+        if action == .delete {
+            guard !dictation.active, confirmDelete?(current) == true,
+                  canEdit(current), notices.contains(where: { $0.id == current.id }) else { return }
+        } else if current.unread == (action == .unread) { return }
+
+        editing.insert(current.key)
+        Task {
+            defer {
+                editing.remove(current.key)
+                onRefresh?()
+            }
+            guard await onItemAction(current.id, action) else { return }
+            finish(action, on: current)
+        }
+    }
+
+    private func finish(_ action: ItemAction, on card: Card) {
+        lastEdit += 1
+        if action == .delete {
+            if selectedKey == card.key {
+                // Preview a neighbour without sending an automatic read receipt.
+                let cards = orderedCards
+                if let index = cards.firstIndex(where: { $0.key == card.key }), cards.count > 1 {
+                    selectedKey = cards[index + 1 < cards.count ? index + 1 : index - 1].key
+                } else { selectedKey = nil }
+            }
+            if openedUnread == card.key { openedUnread = nil }
+            notices.removeAll { $0.id == card.id }
+            removeStaleDrafts()
+        } else if let index = notices.firstIndex(where: { $0.id == card.id }) {
+            if openedUnread == card.key { openedUnread = nil }
+            notices[index].unread = action == .unread
+            if selectedKey == card.key && !visible.contains(where: { $0.key == card.key }) {
+                selectedKey = nil
+            }
+        }
+    }
+
+    var orderedCards: [Card] {
+        if grouping == .flat { return visible }
+        return sections.filter { !groupByProject || !collapsed.contains($0.id) }.flatMap(\.cards)
     }
 
     func draft(_ card: Card) -> String { drafts[card.key] ?? "" }
     func choice(_ card: Card) -> Int? { choices[card.key] }
 
     func edit(_ text: String, for card: Card) {
-        guard card.key == selectedKey, card.canReply == true, !sending.contains(card.key) else { return }
+        guard card.key == selectedKey, card.canReply == true, !sending.contains(card.key), !editing.contains(card.key) else { return }
         drafts[card.key] = text
         choices[card.key] = nil
         outcomes[card.key] = nil
@@ -444,7 +534,7 @@ final class DesktopInboxModel: ObservableObject {
     }
 
     func enabled(_ card: Card) -> Bool {
-        connected && !loadFailed && !dictation.active && card == selected && !sending.contains(card.key) &&
+        connected && !loadFailed && !dictation.active && card == selected && !sending.contains(card.key) && !editing.contains(card.key) &&
             (!card.isRequest || (canResolve && card.actionable == true && outcomes[card.key] != .submitted))
     }
 
@@ -716,12 +806,12 @@ private struct DesktopInboxView: View {
                     Spacer(minLength: 4)
                     pendingFilter.fixedSize()
                     Menu {
-                        Button {
-                            model.toggleGrouping()
-                        } label: {
-                            if model.groupByProject {
-                                Label(label("按工程分组", "Group by project"), systemImage: "checkmark")
-                            } else { Text(label("按工程分组", "Group by project")) }
+                        ForEach(DesktopInboxModel.Grouping.allCases, id: \.self) { mode in
+                            Button { model.setGrouping(mode) } label: {
+                                let title = mode.title(english: model.english)
+                                if model.grouping == mode { Label(title, systemImage: "checkmark") }
+                                else { Text(title) }
+                            }
                         }
                         Divider()
                         Button(label("全部标为已读", "Mark all as read")) { model.markAllRead() }
@@ -856,7 +946,7 @@ private struct DesktopInboxView: View {
                     LazyVStack(spacing: 1) {
                         ForEach(model.sections) { group in
                             if model.groupByProject { projectHeader(group) }
-                            else if let first = group.cards.first {
+                            else if model.grouping == .day, let first = group.cards.first {
                                 Text(section(first)).font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(.secondary).padding(.horizontal, 11).padding(.top, 14).padding(.bottom, 6)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -870,10 +960,11 @@ private struct DesktopInboxView: View {
                     }.padding(.horizontal, 9).padding(.bottom, 12)
                 }
                 .onChange(of: model.selectedKey) { key in if let key { proxy.scrollTo(key) } }
+                .onChange(of: model.grouping) { _ in if let key = model.selectedKey { proxy.scrollTo(key) } }
                 .onAppear { if let key = model.selectedKey { proxy.scrollTo(key) } }
                 .onMoveCommand { direction in
                     guard direction == .up || direction == .down else { return }
-                    let ordered = model.sections.filter { !model.groupByProject || !model.collapsed.contains($0.id) }.flatMap(\.cards)
+                    let ordered = model.orderedCards
                     let current = ordered.firstIndex { $0.key == model.selectedKey }
                     let next = current.map { $0 + (direction == .down ? 1 : -1) } ?? 0
                     if ordered.indices.contains(next) { model.select(ordered[next]) }
@@ -933,7 +1024,7 @@ private struct DesktopInboxView: View {
                             subject
                         }
                         Spacer(minLength: 6)
-                        if let time = card.inboxTime(model.groupByProject ? .projectList : .dateList, english: model.english) {
+                        if let time = card.inboxTime(model.grouping == .day ? .dateList : .projectList, english: model.english) {
                             Text(time).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                         }
                     }
@@ -949,6 +1040,21 @@ private struct DesktopInboxView: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
         .accessibilityValue(card.unread == true ? label("未读", "Unread") : "")
+        .contextMenu {
+            if !card.isRequest && model.status?.itemActions == true {
+                let enabled = model.canEdit(card)
+                Button { model.perform(.read, on: card) } label: {
+                    Label(label("标记为已读", "Mark as Read"), systemImage: "envelope.open")
+                }.disabled(!enabled || card.unread != true)
+                Button { model.perform(.unread, on: card) } label: {
+                    Label(label("标记为未读", "Mark as Unread"), systemImage: "envelope")
+                }.disabled(!enabled || card.unread == true)
+                Divider()
+                Button(role: .destructive) { model.perform(.delete, on: card) } label: {
+                    Label(label("删除通知…", "Delete Notification…"), systemImage: "trash")
+                }.disabled(!enabled || model.dictation.active)
+            }
+        }
     }
 
     @ViewBuilder private var reader: some View {
@@ -1170,7 +1276,7 @@ private struct InboxReader: View {
         return ZStack(alignment: .topLeading) {
             TextEditor(text: Binding(get: { model.draft(card) }, set: { model.edit($0, for: card) }))
                 .scrollContentBackground(.hidden).font(.system(size: 14))
-                .focused($composing).disabled(model.sending.contains(card.key) || dictation.active)
+                .focused($composing).disabled(model.sending.contains(card.key) || model.editing.contains(card.key) || dictation.active)
                 .accessibilityLabel(label("回复内容", "Reply"))
             if draft.isEmpty {
                 Text(dictation.state == .listening ? label("正在听写…", "Listening…") :

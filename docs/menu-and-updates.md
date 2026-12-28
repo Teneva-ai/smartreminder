@@ -20,7 +20,7 @@ In the development build, click the menu bar icon or right-click the Dock icon. 
 | **Pending approvals** | Shows approvals and questions even when the board is offline. Open a card to approve, deny, answer a two-choice question, or hand it back to its agent. Questions with more options or a text field open in the inbox. With Codex Desktop approvals enabled, settling a request in Codex, the menu, or on a board clears the other copies. **Hand back all approvals and clear notifications…** asks for confirmation before returning approvals to the originating clients and clearing notifications locally and on connected boards. |
 | **Notifications** | Keeps the latest notice per host, project, and conversation with its receipt time. Opening a notice marks it read, and the bell counts unread groups. The boards keep cards after marking them read. Use the submenu to mark all as read or clear notifications. On older boards with a Clear action, clearing a card also removes it from the bell and other devices. Bulk actions apply to cards listed when you opened the menu. After confirmation, clearing a group also removes its earlier notifications from this Mac’s inbox and device history. Later arrivals stay unread. |
 | **Mark All Groups as Read** | Appears for unread groups. Marks the listed groups across hosts as read. Notifications arriving later are excluded. |
-| **View** | Group by project or filter by status and host. With the window closed, the host list comes from current cards. |
+| **View** | Choose Ungrouped, Group by Project or Group by Date and filter by status and host. With the window closed, the host list comes from current cards. |
 | **Inbox** | Focus the reply field, mark history read for the current host or clear history for all hosts after confirmation. These actions use the open inbox. Send a test even with the window closed. |
 | **Window** | Switch between the inbox and other open pages. Appears when another page is open. |
 | **Devices** | Shows each paired device, ID suffix, active connection, USB attachment and available battery percentage. A bolt and Charging indicate charge on Waveshare. Passport reports USB host presence only. Sleeping boards keep their last reading. Offline rows hide battery data. |
@@ -54,7 +54,7 @@ Open SmartReminder from Finder, the Dock or **File → Open Inbox** (⌘O). The 
 | --- | --- |
 | **SmartReminder** | About SmartReminder, Settings… (⌘,), Check for updates… and Quit. |
 | **File** and **Edit** | Open the inbox, close a page or window, edit a draft and search notifications (⌘F). |
-| **View** | Group by Project, filter by host or status, show or hide the toolbar (⌥⌘T) and enter full screen. |
+| **View** | Choose Ungrouped, Group by Project or Group by Date, filter by host or status, show or hide the toolbar (⌥⌘T) and enter full screen. |
 | **Inbox** | Refresh (⌘R), focus the reply field, mark notifications read, clear history, send a test or open a pending request. |
 | **Devices** and **Agents** | Manage boards, Wi-Fi, firmware and Teneva Hub in Devices. Use Agents to configure individual integrations. |
 | **Window** and **Help** | Minimize, hide the inbox, switch between open pages and read offline help. |
@@ -65,7 +65,11 @@ To keep the shortcut after quitting, use **Options → Keep in Dock** in macOS. 
 
 Above the search field, choose **All**, **Read** or **Unread** on the left and **All hosts** or one computer on the right. Choose **Pending** beside the Inbox title to see only open requests. Choose it again to return to **All**. Search with **⌘F** in any of these views.
 
-Click a project to expand or collapse it. The agent and host appear to the right of the project name. If a project has several sources, each row shows its own agent and host. Live requests come first within a project. The list and details show local time in 24-hour format, such as 09:05 or 14:30. Project groups also show the date for earlier days. Turn off **View → Group by Project** to return to date order. Selecting a notification marks just that item read. For automation heartbeat reports, the preview, details and search use the message text without the XML wrapper. New arrivals preserve your selection and draft. **Mark all as read** applies to the selected host. Clearing history covers every host.
+By default, the newest messages appear first in one list. In **View** or **…** beside Inbox, choose **Ungrouped**, **Group by Project** or **Group by Date**. The app remembers your choice. Click a project to expand or collapse it. The agent and host appear to the right of the project name. If a project has several sources, each row shows its own agent and host. Live requests come first within a project. Both panes show local time in 24-hour format, such as 09:05 or 14:30. Earlier messages also show their date, either on the row or in the date heading.
+
+Selecting a notification marks just that item read. Right-click any notification to choose **Mark as Read**, **Mark as Unread** or **Delete Notification…** without opening it. Marking a message unread on this Mac does not trigger another device alert. Confirming deletion removes that notification, its draft and the matching card on connected devices. Other notifications from the same conversation stay in place. Pending requests have their own actions.
+
+For automation heartbeat reports, the preview, details and search use the message text without the XML wrapper. New arrivals preserve your selection and draft. **Mark all as read** applies to the selected host. Clearing history covers every host.
 
 Image links in verified local notifications appear inline when the original image is available. Click an image to enlarge it. The app reads up to eight supported local images per message, each up to 32 MiB and 80 megapixels. It skips symlinks, files outside your home and temporary folders, and remote URLs. History stores the reference, so moving or deleting an image can make its preview unavailable.
 

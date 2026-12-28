@@ -10,7 +10,7 @@ func verifyDesktopInbox(english: Bool) throws {
         return try JSONDecoder().decode(Card.self, from: JSONSerialization.data(withJSONObject: entry))
     }
 
-    // Exercise both grouping modes, live requests and the reader under either
+    // Exercise all three views, live requests and the reader under either
     // language, including midnight, noon and hours ambiguous on a 12-hour clock.
     var gregorian = Calendar(identifier: .gregorian)
     gregorian.timeZone = .current
@@ -80,6 +80,10 @@ func verifyDesktopInbox(english: Bool) throws {
     precondition(InboxDictation.draft(prefix: "Hello", speech: "again", english: true) == "Hello again")
     precondition(InboxDictation.draft(prefix: "继续", speech: "检查", english: false) == "继续检查")
     precondition(InboxDictation.draft(prefix: "Note\n", speech: "OK", english: true) == "Note\nOK")
+    typealias Grouping = DesktopInboxModel.Grouping
+    precondition(Grouping(preference: nil) == .flat && Grouping(preference: "bad") == .flat)
+    precondition(Grouping(preference: true) == .project && Grouping(preference: false) == .day)
+    for mode in Grouping.allCases { precondition(Grouping(preference: mode.rawValue) == mode) }
     let grouped = DesktopInboxModel(english: english)
     let one = try card("A", ["host": "Studio", "project": "SmartReminder", "unread": false, "canReply": true])
     let two = try card("B", ["host": "Air", "project": "Notes", "agent": "codex", "unread": true, "canReply": true])
@@ -87,6 +91,10 @@ func verifyDesktopInbox(english: Bool) throws {
     let live = try card("D", ["host": "Studio", "project": "Notes", "actionable": true])
     grouped.update(status: status, requests: [live], canResolve: true, fallback: [])
     grouped.apply(DesktopHistory(revision: "one", notifications: [one, two, three, test]))
+    precondition(grouped.grouping == .flat && grouped.sections.count == 1)
+    var modes = [Grouping]()
+    grouped.onGrouping = { modes.append($0) }
+    grouped.setGrouping(.project)
     precondition(grouped.hosts == ["", "Air", "Studio"])
     precondition(grouped.sections.map(\.id) == ["Notes", "SmartReminder", ""])
     precondition(grouped.sections.map(\.cards) == [[live, two], [one, three], [test]])
@@ -125,7 +133,8 @@ func verifyDesktopInbox(english: Bool) throws {
     grouped.hostFilter = "Studio"
     grouped.filter = .pending
     precondition(grouped.visible == [live])
-    grouped.toggleGrouping()
+    grouped.setGrouping(.day)
+    precondition(modes == [.project, .day])
     precondition(!grouped.groupByProject && grouped.sections.first?.id == "pending")
     grouped.hostFilter = ""
     grouped.filter = .all
@@ -135,6 +144,87 @@ func verifyDesktopInbox(english: Bool) throws {
     grouped.select(test)
     grouped.dictate(test)
     precondition(!grouped.dictation.active)
+    // Even across projects and dates, the flat list has no day headers. A
+    // request is sorted by its time and equal timestamps keep the service order.
+    let rows = DesktopInboxModel(english: english)
+    let oldest = try card("older", ["project": "One", "ts": 100, "unread": true])
+    let latest = try card("latest", ["project": "One", "ts": 200000000, "unread": false, "canReply": true])
+    let tie = try card("tie", ["project": "Two", "ts": 200000000, "unread": true])
+    let request = try card("live", ["project": "Two", "ts": 100000000, "actionable": true])
+    rows.update(status: status, requests: [request], canResolve: true, fallback: [])
+    rows.apply(DesktopHistory(revision: "rows", notifications: [oldest, latest, tie]))
+    precondition(rows.selected == latest && rows.orderedCards == [latest, tie, request, oldest])
+    precondition(rows.sections.map(\.cards) == [rows.visible] && !rows.canEdit(latest))
+    rows.setGrouping(.project)
+    rows.toggleProject("Two")
+    precondition(rows.orderedCards == [oldest, latest])
+    rows.setGrouping(.day)
+    precondition(rows.collapsed.isEmpty && rows.sections.first?.id == "pending")
+    rows.setGrouping(.flat)
+    precondition(rows.visible == [latest, tie, request, oldest] && rows.selected == latest)
+    let actions = DesktopInboxStatus(days: 3, revision: "rows", warning: false, itemActions: true)
+    rows.update(status: actions, requests: [request], canResolve: true, fallback: [])
+    rows.edit("Keep this draft", for: latest)
+    var confirm = false
+    var confirmed: [String] = []
+    var changed: [String] = []
+    var success = true
+    rows.confirmDelete = { confirmed.append($0.id); return confirm }
+    rows.onRead = { _ in preconditionFailure("Context menus must not trigger automatic reads") }
+    rows.onItemAction = { id, action in changed.append(action.rawValue + "/" + id); return success }
+    func waitForAction() {
+        let deadline = Date().addingTimeInterval(2)
+        while !rows.editing.isEmpty && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        precondition(rows.editing.isEmpty)
+    }
+    rows.perform(.delete, on: request)
+    rows.perform(.delete, on: tie)
+    rows.perform(.unread, on: tie)
+    precondition(confirmed == ["tie"] && changed.isEmpty && rows.editing.isEmpty)
+    rows.perform(.read, on: tie)
+    rows.perform(.delete, on: tie)
+    precondition(!rows.canClearHistory && !rows.canEdit(tie))
+    waitForAction()
+    precondition(changed == ["read/tie"] && rows.unreadIDs == [oldest.id])
+    precondition(rows.selected == latest && rows.draft(latest) == "Keep this draft")
+    rows.filter = .read
+    let marked = rows.visible.last!
+    precondition(rows.visible.map(\.id) == [latest.id, tie.id])
+    rows.perform(.unread, on: marked)
+    waitForAction()
+    precondition(changed.last == "unread/tie" && rows.visible == [latest] && rows.selected == latest)
+    rows.filter = .all
+    confirm = true
+    success = false
+    rows.perform(.delete, on: oldest)
+    waitForAction()
+    precondition(rows.notices.count == 3)
+    success = true
+    rows.perform(.delete, on: oldest)
+    waitForAction()
+    precondition(rows.orderedCards == [latest, tie, request] && changed.last == "delete/older")
+    precondition(rows.draft(latest) == "Keep this draft" && rows.selected == latest)
+    rows.perform(.delete, on: latest)
+    waitForAction()
+    precondition(rows.selected == tie && rows.unreadIDs == [tie.id] && rows.draft(latest).isEmpty)
+    precondition(rows.requests == [request] && rows.outcomes[latest.key] == nil)
+    precondition(rows.lastEdit == 4)
+    // A selected auto-read message is still present in the Unread filter until
+    // a selection change. Deleting it should preview its neighbour, silently.
+    rows.apply(DesktopHistory(revision: "beforeRead", notifications: [tie, oldest]))
+    rows.filter = .unread
+    var automatic = [String]()
+    rows.onRead = { automatic += $0 }
+    rows.select(tie)
+    var alreadyRead = tie
+    alreadyRead.unread = false
+    rows.apply(DesktopHistory(revision: "afterRead", notifications: [alreadyRead, oldest]))
+    precondition(rows.visible == [alreadyRead, oldest])
+    rows.perform(.delete, on: alreadyRead)
+    waitForAction()
+    precondition(rows.selected == oldest && automatic == [tie.id] && rows.visible == [oldest])
+    rows.offline()
+    precondition(!rows.canEdit(oldest))
     var read = [String]()
     var sent = [InboxCommand]()
     var receipt = InboxOutcome.busy

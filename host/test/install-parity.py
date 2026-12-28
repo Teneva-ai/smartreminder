@@ -173,9 +173,11 @@ def snapshot(home, env, info, revision, pinned):
             check(output.startswith(topic + " "), f"CLI help {lang} {topic}")
             if topic == "01":
                 terms = (("SmartReminder → Settings…", "⌘,", "Back to Inbox", "Window → Open Pages", "File → Open Inbox",
-                          "Hide Inbox", "Group by project", "Dictate", "1–7 days", "3 days")
+                          "Hide Inbox", "Ungrouped", "Group by Project", "Group by Date", "Right-click a notification",
+                          "Delete Notification…", "Dictate", "1–7 days", "3 days")
                          if lang == "en" else ("SmartReminder → 设置…", "⌘,", "返回收件箱", "窗口 → 打开的页面",
-                                               "文件 → 打开收件箱", "隐藏收件箱", "按工程分组", "语音输入", "1–7 天", "3 天"))
+                                               "文件 → 打开收件箱", "隐藏收件箱", "不分组", "按工程分组", "按日期分组",
+                                               "右键点通知", "删除通知…", "语音输入", "1–7 天", "3 天"))
                 check(all(term in output for term in terms), f"Missing desktop inbox instructions in {name}")
             check("主菜单" not in output and "main menu" not in output.lower(), f"Obsolete menu name in {name}")
             if topic == "05":

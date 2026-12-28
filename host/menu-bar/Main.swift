@@ -853,6 +853,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private var windowCommands: [DesktopWorkspace.Menu: NSMenu] = [:]
     private var dockPreference: String { "InboxInDock:" + installation.statePath }
     private var groupingPreference: String { "InboxGroupProjects:" + installation.statePath }
+    private var savedGrouping: DesktopInboxModel.Grouping {
+        .init(preference: UserDefaults.standard.object(forKey: groupingPreference))
+    }
     private var openAtLaunch = false
     private let session: URLSession
     private var inbox: Inbox?
@@ -927,6 +930,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private var guide: DeviceGuideController?
     private var helpController: HelpController?
     private var desktopInbox: DesktopInboxController?
+    private var readTask: Task<Void, Never>?
     private var changingRetention = false
     private var checkedGuide = false
     private var guideHint: NSMenuItem?
@@ -1302,9 +1306,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
                 page ? label("关闭页面", "Close Page") : label("关闭窗口", "Close Window")
             menu.items.first { $0.action == #selector(NSWindow.performClose(_:)) }?.isHidden = !page
         } else if menu === viewMenu {
-            let grouped = desktopInbox?.model.groupByProject ??
-                (UserDefaults.standard.object(forKey: groupingPreference) as? Bool ?? true)
-            menu.items.first { $0.action == #selector(groupInbox) }?.state = grouped ? .on : .off
+            let grouping = desktopInbox?.model.grouping ?? savedGrouping
+            for item in menu.items {
+                if let mode = item.representedObject as? DesktopInboxModel.Grouping {
+                    item.state = mode == grouping ? .on : .off
+                }
+            }
             let toolbarVisible = desktop?.window.toolbar?.isVisible == true
             menu.items.first { $0.action == #selector(NSWindow.toggleToolbarShown(_:)) }?.title =
                 toolbarVisible ? label("隐藏工具栏", "Hide Toolbar") : label("显示工具栏", "Show Toolbar")
@@ -1399,9 +1406,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         desktopInbox?.model.focusReply()
     }
 
-    @objc private func groupInbox() {
+    @objc private func groupInbox(_ item: NSMenuItem) {
+        guard let grouping = item.representedObject as? DesktopInboxModel.Grouping else { return }
         bringInboxForward()
-        desktopInbox?.model.toggleGrouping()
+        desktopInbox?.model.setGrouping(grouping)
     }
 
     @objc private func searchInbox() {
@@ -1486,7 +1494,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
 
         viewMenu = section(label("显示", "View"))
         viewMenu.delegate = self
-        command(viewMenu, label("按工程分组", "Group by Project"), #selector(groupInbox))
+        for mode in DesktopInboxModel.Grouping.allCases {
+            let choice = action(mode.title(english: installation.language == "en"), #selector(groupInbox(_:)))
+            choice.representedObject = mode
+            viewMenu.addItem(choice)
+        }
         filterMenu = submenu(action(label("筛选", "Filter")), in: viewMenu)
         filterMenu.delegate = self
         for filter in DesktopInboxModel.Filter.allCases {
@@ -2187,10 +2199,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         banner.hide()
         let controller = desktopInbox ?? DesktopInboxController(english: installation.language == "en")
         if desktopInbox == nil {
-            controller.model.groupByProject = UserDefaults.standard.object(forKey: groupingPreference) as? Bool ?? true
-            controller.model.onGrouping = { [weak self] grouped in
+            controller.model.setGrouping(savedGrouping)
+            controller.model.onGrouping = { [weak self] grouping in
                 guard let self else { return }
-                UserDefaults.standard.set(grouped, forKey: self.groupingPreference)
+                UserDefaults.standard.set(grouping.rawValue, forKey: self.groupingPreference)
             }
         }
         desktopInbox = controller
@@ -2235,6 +2247,13 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         }
         let model = controller.model
         model.onRead = { [weak self] ids in self?.markRead(ids) }
+        model.confirmDelete = { [weak self, weak model] card in
+            guard let self, let model else { return false }
+            return self.confirmDelete(card, hasDraft: !model.draft(card).isEmpty)
+        }
+        model.onItemAction = { [weak self] id, action in
+            await self?.editInboxItem(id, action: action) ?? false
+        }
         model.onClear = { [weak self] revision in self?.clearDesktopHistory(revision) }
         model.onRefresh = { [weak self] in self?.refresh() }
         model.onDays = { [weak self] days in self?.changeRetention(days) }
@@ -2251,16 +2270,22 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         model.update(status: inbox.desktopInbox, requests: inbox.approvals,
                      canResolve: inbox.canResolveApprovals == true, fallback: inbox.notifications)
         // Ordinary polling stays small, even after thousands of notifications.
-        guard let status = inbox.desktopInbox, status.revision != model.revision, !model.loading else { return }
+        guard let status = inbox.desktopInbox, status.revision != model.revision,
+              !model.loading, model.editing.isEmpty else { return }
         model.loading = true
+        let lastEdit = model.lastEdit
         Task {
             defer { model.loading = false }
             do {
                 let history: DesktopHistory = try await request("inbox/history", timeout: 10, requireSetup: true,
                                                                 historyRevision: model.revision)
-                guard desktopInbox?.model === model, self.inbox?.desktopInbox != nil else { return }
+                // Ignore snapshots taken before a row edit was acknowledged.
+                guard desktopInbox?.model === model, self.inbox?.desktopInbox != nil,
+                      model.editing.isEmpty, lastEdit == model.lastEdit else { return }
                 model.apply(history)
-            } catch { model.loadFailed = true }
+            } catch {
+                if lastEdit == model.lastEdit { model.loadFailed = true }
+            }
         }
     }
 
@@ -2293,6 +2318,40 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             let result: ReadResult = try await request(path, method: "POST", body: body, requireSetup: true)
             return result.ok ? .submitted : .expired
         } catch { return .unknown }
+    }
+
+    private func confirmDelete(_ card: Card, hasDraft: Bool) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = label("删除这条通知？", "Delete this notification?")
+        let time = card.inboxTime(.detail, english: installation.language == "en")
+        let subject = oneLine([time, card.conversation, card.title].compactMap { $0 }
+            .filter { !$0.isEmpty }.joined(separator: " · "), limit: 110)
+        let detail = label("只删除这台 Mac 上的这条通知，并清除已连接设备上的对应卡片。同一会话的其他通知会保留。",
+                           "This deletes only this notification on this Mac and its matching card on connected devices. Other notifications in this conversation are kept.")
+        let draft = hasDraft ? label("这条通知的未发送草稿也会删除。", " Any unsent draft for this notification will also be deleted.") : ""
+        alert.informativeText = "\(subject)\n\n\(detail)\(draft)"
+        alert.addButton(withTitle: label("取消", "Cancel"))
+        alert.addButton(withTitle: label("删除", "Delete")).hasDestructiveAction = true
+        return DialogDock.run(alert) == .alertSecondButtonReturn
+    }
+
+    private func editInboxItem(_ id: String, action: DesktopInboxModel.ItemAction) async -> Bool {
+        // A read receipt from opening the row may still be in flight.
+        await readTask?.value
+        guard inbox?.desktopInbox?.itemActions == true, !installingUpdate else { return false }
+        do {
+            let body = try JSONEncoder().encode(["id": id, "action": action.rawValue])
+            let result: ReadResult = try await request("inbox/history/item", method: "POST", body: body, requireSetup: true)
+            if !result.ok {
+                showAlert(label("这条通知已失效", "This notification is no longer available"),
+                          label("请查看更新后的列表。", "Check the updated list."))
+            }
+            return result.ok
+        } catch {
+            showAlert(label("无法更新这条通知", "Could not update this notification"),
+                      label("请检查 SmartReminder 服务和本机存储后重试。", "Check the SmartReminder service and local storage, then try again."))
+            return false
+        }
     }
 
     private func clearDesktopHistory(_ revision: String) {
@@ -4238,7 +4297,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private func markRead(_ ids: [String]) {
         guard !ids.isEmpty else { return }
         let authenticated = inbox?.desktopInbox != nil
-        Task {
+        let previous = readTask
+        readTask = Task {
+            await previous?.value
             defer { refresh() }
             // A week of notifications can be larger than the service's request limit.
             for start in stride(from: 0, to: ids.count, by: 500) {

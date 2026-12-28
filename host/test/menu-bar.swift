@@ -127,7 +127,8 @@ extension MenuBar {
             precondition(menu.items.allSatisfy { $0.isHidden || $0.isSeparatorItem || $0.image != nil })
             precondition(menu.item(withTitle: quitTitle)?.isEnabled == (applicationShouldTerminate(NSApp) == .terminateNow))
             precondition(menu.item(withTitle: viewTitle)?.submenu?.items.map(\.title) ==
-                [label("按工程分组", "Group by Project"), label("筛选", "Filter"), label("主机", "Host")])
+                [label("不分组", "Ungrouped"), label("按工程分组", "Group by Project"), label("按日期分组", "Group by Date"),
+                 label("筛选", "Filter"), label("主机", "Host")])
             precondition(!menu.items.contains { $0.action == #selector(clearAllHistory) || $0.action == #selector(clearInbox(_:)) })
             let preferences = groups(appShortcuts)
             precondition(preferences.count == 3 && preferences[0] == [aboutTitle, updateTitle])
@@ -245,7 +246,18 @@ extension MenuBar {
         precondition(NSApp.sendAction(reply.action!, to: reply.target, from: reply))
         precondition(controller.model.replyRequest == 1 && controller.model.draft(draftCard) == "Unsent")
         menuNeedsUpdate(viewMenu)
-        precondition(viewMenu.items.first { $0.action == #selector(groupInbox) }?.state == .on)
+        let groups = viewMenu.items.filter { $0.action == #selector(groupInbox(_:)) }
+        precondition(groups.map(\.state) == [.on, .off, .off])
+        precondition(groups.compactMap { $0.representedObject as? DesktopInboxModel.Grouping } == DesktopInboxModel.Grouping.allCases)
+        for index in [1, 2, 0] {
+            groupInbox(groups[index])
+            menuNeedsUpdate(viewMenu)
+            precondition(groups.filter { $0.state == .on } == [groups[index]])
+            precondition(controller.model.grouping == DesktopInboxModel.Grouping.allCases[index])
+            precondition(controller.model.draft(draftCard) == "Unsent")
+            let viewCopy = applicationDockMenu(NSApp)!.item(withTitle: viewTitle)!.submenu!
+            precondition(viewCopy.items[index].state == .on && viewCopy.items[index].action == #selector(groupInbox(_:)))
+        }
         menuNeedsUpdate(hostMenu)
         precondition(hostMenu.items.first?.state == .on && hostMenu.items.last?.representedObject as? String == draftCard.hostKey)
         filterHost(hostMenu.items.last!)
@@ -264,7 +276,7 @@ extension MenuBar {
         filterInbox(filterMenu.items[2])
         menuNeedsUpdate(filterMenu)
         precondition(controller.model.filter == .unread && filterMenu.items[2].state == .on)
-        let filterCopy = applicationDockMenu(NSApp)!.item(withTitle: viewTitle)!.submenu!.items[1].submenu!
+        let filterCopy = applicationDockMenu(NSApp)!.item(withTitle: viewTitle)!.submenu!.item(withTitle: label("筛选", "Filter"))!.submenu!
         checkCommands(filterCopy, filterMenu)
         precondition(filterCopy.items.compactMap { $0.representedObject as? DesktopInboxModel.Filter }
                      == DesktopInboxModel.Filter.allCases)

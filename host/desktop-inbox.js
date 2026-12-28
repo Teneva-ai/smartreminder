@@ -74,7 +74,7 @@ class DesktopInbox {
   get revision() { return this.generation + '.' + this.cursor; }
 
   get status() {
-    return { days: this.days, revision: this.revision, warning: !!this.warning };
+    return { days: this.days, revision: this.revision, warning: !!this.warning, itemActions: true };
   }
 
   snapshot(previous) {
@@ -90,16 +90,21 @@ class DesktopInbox {
   }
 
   // Changing one read flag should never require rewriting days of other messages.
-  persist(note, remove = false) {
-    this.cursor++;
-    if (remove) this.modified.delete(note.id);
-    else this.modified.set(note.id, this.cursor);
-    if (!this.dir) return;
+  persist(note, { remove = false, required = false } = {}) {
+    // Explicit edits must be durable before acknowledging them. Incoming
+    // notifications and expiry still work in memory when storage is unavailable.
     try {
+      if (!this.dir) throw Error('Notification history unavailable');
       const file = path.join(this.dir, note.id + '.json');
       if (remove) fs.rmSync(file, { force: true });
       else this.write(file, JSON.stringify(note));
-    } catch { this.warn(); }
+    } catch (error) {
+      this.warn();
+      if (required) throw error;
+    }
+    this.cursor++;
+    if (remove) this.modified.delete(note.id);
+    else this.modified.set(note.id, this.cursor);
   }
 
   add(source, local = false, detail) {
@@ -124,18 +129,19 @@ class DesktopInbox {
     this.persist(note);
   }
 
-  read(id) {
+  setUnread(id, unread, { required = false } = {}) {
     const note = this.notes.get(id);
-    if (!note?.unread) return;
-    note.unread = false;
-    this.persist(note);
+    if (!note || note.unread === unread) return;
+    this.persist({ ...note, unread }, { required });
+    // A pending original-thread reply checks the identity of this object.
+    note.unread = unread;
   }
 
-  remove(id) {
+  remove(id, { required = false } = {}) {
     const note = this.notes.get(id);
     if (!note) return;
+    this.persist(note, { remove: true, required });
     this.notes.delete(id);
-    this.persist(note, true);
   }
 
   prune(days, now = Date.now()) {

@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-28 · Individual desktop notifications
+
+Use a single newest-first list by default. Keep explicit grouping preferences, including the earlier date view. A row action targets a notification UUID, even if a newer turn arrives in the same conversation while the menu is open. The existing group clear command retains its broader scope. Only offer the new commands when the local service advertises support. Keep a manual unread mark local to the Mac so reconnecting devices cannot announce an old notification again.
+
 ## 2026-12-27 · One app and one service entry point
 
 Install `SmartReminder.app` with the `SmartReminder` executable. Point the Mac login helper at that same executable. Keep the bundle and login item identifiers, pairing directory, device protocols and update catalog stable. On an upgrade, retain a relative link at the old app path. A failed launch restores the previous bundle and runtime.
