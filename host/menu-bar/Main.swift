@@ -2247,12 +2247,12 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         }
         let model = controller.model
         model.onRead = { [weak self] ids in self?.markRead(ids) }
-        model.confirmDelete = { [weak self, weak model] card in
+        model.confirmDelete = { [weak self, weak model] cards in
             guard let self, let model else { return false }
-            return self.confirmDelete(card, hasDraft: !model.draft(card).isEmpty)
+            return self.confirmDelete(cards, draftCount: cards.filter { !model.draft($0).isEmpty }.count)
         }
-        model.onItemAction = { [weak self] id, action in
-            await self?.editInboxItem(id, action: action) ?? false
+        model.onItemAction = { [weak self] ids, action in
+            await self?.editInboxItems(ids, action: action) ?? false
         }
         model.onClear = { [weak self] revision in self?.clearDesktopHistory(revision) }
         model.onRefresh = { [weak self] in self?.refresh() }
@@ -2320,36 +2320,57 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         } catch { return .unknown }
     }
 
-    private func confirmDelete(_ card: Card, hasDraft: Bool) -> Bool {
+    private func confirmDelete(_ cards: [Card], draftCount: Int) -> Bool {
+        guard let card = cards.first else { return false }
         let alert = NSAlert()
-        alert.messageText = label("删除这条通知？", "Delete this notification?")
-        let time = card.inboxTime(.detail, english: installation.language == "en")
-        let subject = oneLine([time, card.conversation, card.title].compactMap { $0 }
-            .filter { !$0.isEmpty }.joined(separator: " · "), limit: 110)
-        let detail = label("只删除这台 Mac 上的这条通知，并清除已连接设备上的对应卡片。同一会话的其他通知会保留。",
-                           "This deletes only this notification on this Mac and its matching card on connected devices. Other notifications in this conversation are kept.")
-        let draft = hasDraft ? label("这条通知的未发送草稿也会删除。", " Any unsent draft for this notification will also be deleted.") : ""
-        alert.informativeText = "\(subject)\n\n\(detail)\(draft)"
+        if cards.count == 1 {
+            alert.messageText = label("删除这条通知？", "Delete this notification?")
+            let time = card.inboxTime(.detail, english: installation.language == "en")
+            let subject = oneLine([time, card.conversation, card.title].compactMap { $0 }
+                .filter { !$0.isEmpty }.joined(separator: " · "), limit: 110)
+            alert.informativeText = subject + "\n\n" + label(
+                "只删除这台 Mac 上的这条通知，并清除已连接设备上的对应卡片。同一会话的其他通知会保留。",
+                "This deletes only this notification on this Mac and its matching card on connected devices. Other notifications in this conversation are kept.")
+        } else {
+            alert.messageText = label("删除选中的 \(cards.count) 条通知？", "Delete \(cards.count) selected notifications?")
+            alert.informativeText = label(
+                "只删除这台 Mac 上选中的通知，并清除已连接设备上的对应卡片。未选中的通知和待处理请求会保留。",
+                "This deletes the selected notifications on this Mac and their matching cards on connected devices. Other notifications and pending requests are kept.")
+        }
+        if draftCount > 0 {
+            alert.informativeText += "\n\n" + label("同时将删除 \(draftCount) 份未发送的草稿。",
+                draftCount == 1 ? "One unsent draft will also be deleted." : "\(draftCount) unsent drafts will also be deleted.")
+        }
         alert.addButton(withTitle: label("取消", "Cancel"))
         alert.addButton(withTitle: label("删除", "Delete")).hasDestructiveAction = true
         return DialogDock.run(alert) == .alertSecondButtonReturn
     }
 
-    private func editInboxItem(_ id: String, action: DesktopInboxModel.ItemAction) async -> Bool {
-        // A read receipt from opening the row may still be in flight.
+    private func editInboxItems(_ ids: [String], action: DesktopInboxModel.ItemAction) async -> Bool {
+        // A read receipt from opening the first row may still be in flight.
         await readTask?.value
-        guard inbox?.desktopInbox?.itemActions == true, !installingUpdate else { return false }
+        guard !ids.isEmpty, inbox?.desktopInbox?.itemActions == true, !installingUpdate,
+              ids.count == 1 || inbox?.desktopInbox?.batchActions == true else { return false }
         do {
-            let body = try JSONEncoder().encode(["id": id, "action": action.rawValue])
-            let result: ReadResult = try await request("inbox/history/item", method: "POST", body: body, requireSetup: true)
-            if !result.ok {
-                showAlert(label("这条通知已失效", "This notification is no longer available"),
-                          label("请查看更新后的列表。", "Check the updated list."))
+            // Bound the request size without prompting again for large selections.
+            for start in stride(from: 0, to: ids.count, by: 500) {
+                let slice = Array(ids[start..<min(start + 500, ids.count)])
+                var payload: [String: Any] = ["action": action.rawValue]
+                if slice.count == 1 { payload["id"] = slice[0] }
+                else { payload["ids"] = slice }
+                let body = try JSONSerialization.data(withJSONObject: payload)
+                let result: ReadResult = try await request("inbox/history/item", method: "POST", body: body,
+                                                           timeout: 10, requireSetup: true)
+                if !result.ok {
+                    showAlert(label("部分通知已失效", "Some notifications are no longer available"),
+                              label("请核对更新后的列表。", "Check the updated list."))
+                    return false
+                }
             }
-            return result.ok
+            return true
         } catch {
-            showAlert(label("无法更新这条通知", "Could not update this notification"),
-                      label("请检查 SmartReminder 服务和本机存储后重试。", "Check the SmartReminder service and local storage, then try again."))
+            showAlert(label("未能完成通知操作", "Could not complete the notification action"),
+                      label("请核对列表和本机存储后重试。", "Check the updated list and local storage before trying again."))
             return false
         }
     }

@@ -74,7 +74,7 @@ class DesktopInbox {
   get revision() { return this.generation + '.' + this.cursor; }
 
   get status() {
-    return { days: this.days, revision: this.revision, warning: !!this.warning, itemActions: true };
+    return { days: this.days, revision: this.revision, warning: !!this.warning, itemActions: true, batchActions: true };
   }
 
   snapshot(previous) {

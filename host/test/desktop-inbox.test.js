@@ -94,9 +94,9 @@ test('row actions affect one UUID, survive restarts and never re-alert a board o
   hub.readyLinks = () => boards;
   hub.relayDismissals = () => assert.fail('must not broadcast local edits to peers');
   const before = hub.desktop.revision;
-  assert(hub.editDesktopItem(last, 'read'));
+  assert(hub.editDesktopItems([last], 'read'));
   assert(!hub.inboxNotifications()[0].unread);
-  assert(hub.editDesktopItem(last, 'unread'));
+  assert(hub.editDesktopItems([last], 'unread'));
   assert(hub.inboxNotifications()[0].unread);
   assert(!hub.deviceMessages.get(last).unread);
   assert(!hub.recentNotifications(false).some(n => n.id === last));
@@ -107,18 +107,18 @@ test('row actions affect one UUID, survive restarts and never re-alert a board o
   assert.equal(delta.notifications[0].id, last);
   assert(delta.notifications[0].unread && open().notes.get(last).unread);
   const revision = hub.desktop.revision;
-  assert(hub.editDesktopItem(last, 'unread'));
+  assert(hub.editDesktopItems([last], 'unread'));
   assert.equal(hub.desktop.revision, revision);
-  assert(hub.editDesktopItem(first, 'read'));
+  assert(hub.editDesktopItems([first], 'read'));
   assert(!open().notes.get(first).unread);
-  assert(hub.editDesktopItem(first, 'unread'));
+  assert(hub.editDesktopItems([first], 'unread'));
   assert(open().notes.get(first).unread);
-  assert(hub.editDesktopItem(first, 'delete'));
-  assert(hub.editDesktopItem(previous, 'delete'));
-  assert(!hub.editDesktopItem(previous, 'delete'));
+  assert(hub.editDesktopItems([first], 'delete'));
+  assert(hub.editDesktopItems([previous], 'delete'));
+  assert(!hub.editDesktopItems([previous], 'delete'));
   assert.equal(hub.notifications.size, 1);
   assert(hub.notifications.has(last));
-  assert(hub.editDesktopItem(last, 'delete'));
+  assert(hub.editDesktopItems([last], 'delete'));
   assert(!hub.notifications.has(last) && !hub.deviceMessages.has(last));
   assert(!fs.existsSync(path.join(dir, last + '.json')));
   const remaining = ids.slice(1, -2).reverse();
@@ -128,19 +128,70 @@ test('row actions affect one UUID, survive restarts and never re-alert a board o
     [{ t: 'dismiss', ids: [previous] }, { t: 'dismiss', ids: [last] }]);
 });
 
+test('a selection is checked before editing, batches board receipts and preserves newer turns', t => {
+  const { hub, open } = fixture(t);
+  const sessionId = randomUUID();
+  const add = () => {
+    const card = hub.notificationCard({ ...completion, sessionId });
+    hub.notify(card, card, false, undefined, { local: true });
+    return card.id;
+  };
+  const [a, b, c, d] = Array.from({ length: 4 }, add);
+  const selected = [a, c];
+  const newer = add();
+  const events = [];
+  const id = '000000000001';
+  hub.readyLinks = () => [{ kind: 'wifi', pairedDeviceId: id, info: { board: 'folotoy-passport', id,
+    notificationHistory: 10, notificationDismissals: true }, send: e => events.push(e) }];
+  hub.relayDismissals = () => assert.fail('local batch left this Mac');
+  const original = hub.desktop.revision;
+  assert(!hub.editDesktopItems([a, randomUUID()], 'delete'));
+  hub.pending.set(c, {});
+  assert(!hub.editDesktopItems(selected, 'read'));
+  hub.pending.delete(c);
+  assert.equal(hub.desktop.revision, original);
+  assert(hub.editDesktopItems(selected, 'read'));
+  assert.deepEqual(open().snapshot().notifications.filter(n => !n.unread).map(n => n.id), [c, a]);
+  assert(hub.editDesktopItems(selected, 'unread'));
+  assert(open().snapshot().notifications.every(n => n.unread));
+  assert(hub.editDesktopItems(selected, 'delete'));
+  assert.deepEqual(events, [{ t: 'read', ids: selected }, { t: 'dismiss', ids: selected }]);
+  assert.deepEqual(open().snapshot().notifications.map(n => n.id), [newer, d, b]);
+  assert.deepEqual(hub.inboxNotifications().map(n => n.id), [newer]);
+});
+
+test('a batch storage failure only syncs edits already persisted', t => {
+  const { hub, dir, open } = fixture(t);
+  const ids = [0, 1, 2].map(() => {
+    const card = hub.notificationCard({ ...completion, sessionId: randomUUID() });
+    hub.notify(card, card);
+    return card.id;
+  });
+  const file = path.join(dir, ids[1] + '.json');
+  fs.renameSync(file, file + '.saved');
+  fs.mkdirSync(file);
+  assert.throws(() => hub.editDesktopItems(ids, 'delete'));
+  assert.deepEqual([...hub.dismissedNotifications], [ids[0]]);
+  assert.deepEqual([...hub.desktop.notes.keys()], ids.slice(1));
+  assert.deepEqual([...hub.deviceMessages.keys()], ids.slice(1));
+  fs.rmdirSync(file);
+  fs.renameSync(file + '.saved', file);
+  assert.deepEqual(open().snapshot().notifications.map(n => n.id), ids.slice(1).reverse());
+});
+
 test('a failed single-row write or removal does not claim success or change other state', t => {
   const { hub, dir, open } = fixture(t);
   const note = hub.notificationCard(completion);
   hub.notify(note, note);
   const before = hub.desktop.revision;
   hub.desktop.write = () => { throw Error('disk unavailable'); };
-  assert.throws(() => hub.editDesktopItem(note.id, 'read'), /disk unavailable/);
+  assert.throws(() => hub.editDesktopItems([note.id], 'read'), /disk unavailable/);
   assert(hub.desktop.notes.get(note.id).unread && hub.notifications.get(note.id).unread);
   assert(open().notes.get(note.id).unread);
   const file = path.join(dir, note.id + '.json');
   fs.renameSync(file, file + '.saved');
   fs.mkdirSync(file);
-  assert.throws(() => hub.editDesktopItem(note.id, 'delete'));
+  assert.throws(() => hub.editDesktopItems([note.id], 'delete'));
   assert(hub.desktop.notes.has(note.id) && hub.notifications.has(note.id));
   assert.equal(hub.desktop.revision, before);
   assert(!hub.dismissedNotifications.has(note.id));
@@ -384,7 +435,8 @@ test('the Mac daemon keeps full local details private, reloads history, and deli
     unread: true, canReply: true, detail: 'legacy' };
   fs.writeFileSync(path.join(home, 'inbox-upgrade.json'), JSON.stringify([legacy]));
   await start();
-  assert.equal((await get('/status')).desktopInboxVersion, 3);
+  assert.equal((await get('/status')).desktopInboxVersion, 4);
+  assert((await get('/inbox')).desktopInbox.batchActions);
   assert((await get('/inbox')).desktopInbox.itemActions);
   assert.equal((await get('/inbox')).desktopInbox.days, 3);
   assert.equal((await get()).notifications[0].canReply, false);
@@ -397,7 +449,11 @@ test('the Mac daemon keeps full local details private, reloads history, and deli
     questionVoice: true, question: 'No recordings', questionOptions: [] } })).status, 400);
   const edit = async (id, action) => (await request('/inbox/history/item', { id, action })).json();
   for (const invalid of [{ id: [legacy.id], action: 'delete' }, { id: legacy.id, action: 'clear' },
-                         { id: '../config', action: 'delete' }, { action: 'read' }]) {
+                         { id: '../config', action: 'delete' }, { action: 'read' },
+                         { id: legacy.id, ids: [legacy.id], action: 'delete' },
+                         { ids: [], action: 'delete' }, { ids: [legacy.id, null], action: 'read' },
+                         { ids: [legacy.id, legacy.id], action: 'delete' },
+                         { ids: Array.from({length: 501}, () => randomUUID()), action: 'unread' }]) {
     assert.equal((await request('/inbox/history/item', invalid)).status, 400);
   }
   assert.deepEqual(await edit(randomUUID(), 'delete'), { ok: false });
@@ -410,9 +466,17 @@ test('the Mac daemon keeps full local details private, reloads history, and deli
   const prior = (await get()).notifications[0];
   await request('/inbox/test', { lang: 'en' });
   const latest = (await get()).notifications[0];
+  const batch = async (ids, action) => (await request('/inbox/history/item', { ids, action })).json();
+  assert.deepEqual(await batch([prior.id, randomUUID()], 'delete'), { ok: false });
+  assert.deepEqual(await batch([prior.id, latest.id], 'read'), { ok: true });
+  assert.deepEqual((await get()).notifications.filter(n => n.unread).map(n => n.id), [legacy.id]);
+  assert.deepEqual(await batch([prior.id, latest.id], 'unread'), { ok: true });
+  assert((await get()).notifications.every(n => n.unread));
   assert.deepEqual(await edit(prior.id, 'delete'), { ok: true });
   assert.deepEqual((await get()).notifications.map(n => n.id), [latest.id, legacy.id]);
-  assert.deepEqual(await edit(latest.id, 'delete'), { ok: true });
+  await request('/inbox/test', { lang: 'en' });
+  const newest = (await get()).notifications[0];
+  assert.deepEqual(await batch([latest.id, newest.id], 'delete'), { ok: true });
   assert.deepEqual(await edit(latest.id, 'delete'), { ok: false });
   assert.deepEqual((await get()).notifications.map(n => n.id), [legacy.id]);
   for (const days of [2.5, -1, 8, '2']) assert.equal((await request('/inbox/retention', { days })).status, 400);

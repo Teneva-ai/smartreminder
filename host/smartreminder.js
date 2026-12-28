@@ -852,18 +852,27 @@ class Hub {
         return local && local.unread !== note.unread ? { ...note, unread: local.unread } : note;
       });
   }
-  editDesktopItem(id, action) {
-    if (!this.desktop?.notes.has(id) || this.pending.has(id)) return false;
-    if (action === 'delete') {
-      // The grouped menu's clear operation includes prior turns. A row never does.
-      this.desktop.remove(id, { required: true });
-      if (this.notifications.has(id) || this.deviceMessages.has(id)) {
-        this.dismissNotifications([id], { relay: false });
+  editDesktopItems(ids, action) {
+    // Freeze the requested UUIDs. Never widen a selection to the current group
+    // or include messages that arrived while the confirmation was on screen.
+    if (!this.desktop || !ids.length || !['read', 'unread', 'delete'].includes(action) ||
+        ids.some(id => !this.desktop.notes.has(id) || this.pending.has(id))) return false;
+    const active = [];
+    try {
+      for (const id of ids) {
+        if (action === 'delete') this.desktop.remove(id, { required: true });
+        else this.desktop.setUnread(id, action === 'unread', { required: true });
+        if (this.notifications.has(id) || this.deviceMessages.has(id)) active.push(id);
       }
-    } else if (action === 'read' || action === 'unread') {
-      this.desktop.setUnread(id, action === 'unread', { required: true });
-      if (action === 'read') this.markNotificationsRead([id]);
-    } else return false;
+    } finally {
+      // If a disk write fails, only sync the cards already saved successfully.
+      if (action === 'read') this.markNotificationsRead(active);
+      if (action === 'delete') {
+        for (let i = 0; i < active.length; i += tailnet.DISMISSAL_LIMIT) {
+          this.dismissNotifications(active.slice(i, i + tailnet.DISMISSAL_LIMIT), { relay: false });
+        }
+      }
+    }
     return true;
   }
   clearDesktop(revision) {
@@ -1411,7 +1420,7 @@ function runDaemon() {
       if (req.method === 'GET' && req.url === '/status') {
         const pairedDeviceIds = [...hub.pairings().keys()];
         return reply(200, {
-          version: VERSION, service: SERVICE_NAME, pid: process.pid, canSaveInboxOnRestart: true, desktopInbox: !!hub.desktop, desktopInboxVersion: hub.desktop ? 3 : undefined,
+          version: VERSION, service: SERVICE_NAME, pid: process.pid, canSaveInboxOnRestart: true, desktopInbox: !!hub.desktop, desktopInboxVersion: hub.desktop ? 4 : undefined,
           pairedDeviceId: pairedDeviceIds[0] ?? null, pairedDeviceIds,
           waitingForUsbPairing: !!(cfg.usb.autoPair && !pairedDeviceIds.length),
           bluetooth: ble.status(), bluetoothDevices: ble.states(),
@@ -1429,11 +1438,15 @@ function runDaemon() {
       if (req.method !== 'POST') return reply(404, { error: 'not found' });
       const body = await readBody(req);
       if (req.url === '/inbox/history/item') {
-        const { id, action } = body || {};
-        if (!tailnet.notificationIds([id]).length || !['read', 'unread', 'delete'].includes(action)) {
+        const { id, ids, action } = body || {};
+        const targets = ids === undefined ? [id] : ids;
+        if ((ids !== undefined && id !== undefined) || !Array.isArray(targets) ||
+            !targets.length || targets.length > 500 || new Set(targets).size !== targets.length ||
+            targets.some(value => !tailnet.notificationIds([value]).length) ||
+            !['read', 'unread', 'delete'].includes(action)) {
           return reply(400, { error: 'invalid-item-action' });
         }
-        return reply(200, { ok: hub.editDesktopItem(id, action) });
+        return reply(200, { ok: hub.editDesktopItems(targets, action) });
       }
       if (req.url === '/inbox/history/clear') return reply(200, { ok: hub.clearDesktop(body?.revision) });
       if (req.url === '/inbox/retention') {
@@ -1957,7 +1970,7 @@ async function prepareService({ autoSetup = false, replacedMenu = false, restart
   // when the version hasn't changed. Reuse the guarded upgrade handoff.
   const refreshRuntime = replacedMenu && status?.pid && status.service !== SERVICE_NAME && status.pid === localDaemonPid();
   const refreshWifi = replacedMenu && [...registeredDevices(loadConfig()).values()].some(d => d.wifiHost);
-  const refreshInbox = replacedMenu && process.platform === 'darwin' && !(status?.desktopInboxVersion >= 3);
+  const refreshInbox = replacedMenu && process.platform === 'darwin' && !(status?.desktopInboxVersion >= 4);
   if (status && (restart || refreshRuntime || status.version !== VERSION || refreshWifi || refreshInbox)) {
     if (firmwareUpdateActive()) throw new Error(localize("Wait for the firmware update to finish.", '请等待固件更新完成。'));
     const localPid = localDaemonPid();

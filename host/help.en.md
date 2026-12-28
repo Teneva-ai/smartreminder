@@ -17,7 +17,9 @@ Setup, Wi-Fi, email verification, settings, help and reports open in the same wi
 
 Above the search field, choose All, Read or Unread on the left and a host on the right. Choose Pending beside Inbox to see open requests. Choose it again to return to All. The newest messages appear first without groups. Use View or … beside Inbox to choose Ungrouped, Group by Project or Group by Date. The app remembers your choice. Expand a project to see its notifications. The agent and host appear beside the project or on each row if sources differ.
 
-Right-click a notification to mark it read or unread, or choose Delete Notification… and confirm. Marking it unread on this Mac does not alert devices again. Deleting it also clears its matching card from connected devices. Other messages in the conversation and pending requests stay in place.
+Right-click a notification to mark it read or unread, or choose Delete Notification… and confirm. Command-click to add or remove individual notifications. Shift-click to select a range. Right-click a selected row or use the buttons on the right to act on the selection. A right-click outside the selection affects just that row.
+
+Only visible notifications can be selected. Marking them unread does not alert devices again. Confirming deletion once removes the selected notifications, their drafts and matching cards on connected devices. Other messages and pending requests stay in place.
 
 Press ⌘F to search the filtered list. Selecting a message marks it read and shows its details. Click a local image to enlarge it. Remote images never load automatically. Choose and confirm an answer or type a reply if available. Approve, deny or hand back permissions separately.
 

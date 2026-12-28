@@ -169,20 +169,20 @@ func verifyDesktopInbox(english: Bool) throws {
     var confirmed: [String] = []
     var changed: [String] = []
     var success = true
-    rows.confirmDelete = { confirmed.append($0.id); return confirm }
+    rows.confirmDelete = { confirmed += $0.map(\.id); return confirm }
     rows.onRead = { _ in preconditionFailure("Context menus must not trigger automatic reads") }
-    rows.onItemAction = { id, action in changed.append(action.rawValue + "/" + id); return success }
+    rows.onItemAction = { ids, action in changed.append(action.rawValue + "/" + ids.joined(separator: ",")); return success }
     func waitForAction() {
         let deadline = Date().addingTimeInterval(2)
         while !rows.editing.isEmpty && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         precondition(rows.editing.isEmpty)
     }
-    rows.perform(.delete, on: request)
-    rows.perform(.delete, on: tie)
-    rows.perform(.unread, on: tie)
+    rows.perform(.delete, on: [request])
+    rows.perform(.delete, on: [tie])
+    rows.perform(.unread, on: [tie])
     precondition(confirmed == ["tie"] && changed.isEmpty && rows.editing.isEmpty)
-    rows.perform(.read, on: tie)
-    rows.perform(.delete, on: tie)
+    rows.perform(.read, on: [tie])
+    rows.perform(.delete, on: [tie])
     precondition(!rows.canClearHistory && !rows.canEdit(tie))
     waitForAction()
     precondition(changed == ["read/tie"] && rows.unreadIDs == [oldest.id])
@@ -190,21 +190,21 @@ func verifyDesktopInbox(english: Bool) throws {
     rows.filter = .read
     let marked = rows.visible.last!
     precondition(rows.visible.map(\.id) == [latest.id, tie.id])
-    rows.perform(.unread, on: marked)
+    rows.perform(.unread, on: [marked])
     waitForAction()
     precondition(changed.last == "unread/tie" && rows.visible == [latest] && rows.selected == latest)
     rows.filter = .all
     confirm = true
     success = false
-    rows.perform(.delete, on: oldest)
+    rows.perform(.delete, on: [oldest])
     waitForAction()
     precondition(rows.notices.count == 3)
     success = true
-    rows.perform(.delete, on: oldest)
+    rows.perform(.delete, on: [oldest])
     waitForAction()
     precondition(rows.orderedCards == [latest, tie, request] && changed.last == "delete/older")
     precondition(rows.draft(latest) == "Keep this draft" && rows.selected == latest)
-    rows.perform(.delete, on: latest)
+    rows.perform(.delete, on: [latest])
     waitForAction()
     precondition(rows.selected == tie && rows.unreadIDs == [tie.id] && rows.draft(latest).isEmpty)
     precondition(rows.requests == [request] && rows.outcomes[latest.key] == nil)
@@ -220,11 +220,126 @@ func verifyDesktopInbox(english: Bool) throws {
     alreadyRead.unread = false
     rows.apply(DesktopHistory(revision: "afterRead", notifications: [alreadyRead, oldest]))
     precondition(rows.visible == [alreadyRead, oldest])
-    rows.perform(.delete, on: alreadyRead)
+    rows.perform(.delete, on: [alreadyRead])
     waitForAction()
     precondition(rows.selected == oldest && automatic == [tie.id] && rows.visible == [oldest])
     rows.offline()
     precondition(!rows.canEdit(oldest))
+    // Align selection with the rendered order, including projects, live
+    // requests, search, host changes and newly arriving messages.
+    let multi = DesktopInboxModel(english: english)
+    let enabled = DesktopInboxStatus(days: 3, revision: "bulk", warning: false, itemActions: true, batchActions: true)
+    let fourth = try card("E", ["host": "Studio", "project": "Notes", "agent": "claude", "unread": false])
+    let inserted = try card("new", ["host": "Studio", "project": "Notes", "unread": true])
+    let original = DesktopHistory(revision: "bulk", notifications: [one, two, three, fourth])
+    multi.update(status: enabled, requests: [], canResolve: true, fallback: [])
+    multi.apply(original)
+    multi.update(status: enabled, requests: [live], canResolve: true, fallback: [])
+    multi.edit("Still here", for: one)
+    multi.onRead = { _ in preconditionFailure("Modified clicks must not mark messages read") }
+    var edits = [[String]]()
+    var prompts = [[String]]()
+    var accept = false
+    multi.confirmDelete = { prompts.append($0.map(\.id)); return accept }
+    multi.onItemAction = { ids, action in edits.append([action.rawValue] + ids); return true }
+    func drainBatch() {
+        let deadline = Date().addingTimeInterval(2)
+        while !multi.editing.isEmpty && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        precondition(multi.editing.isEmpty)
+    }
+    func checkSelection(_ expected: [Card], line: UInt = #line) {
+        precondition(multi.selectedKeys == Set(expected.map(\.key)), "Expected \(expected.map(\.key)), got \(multi.selectedKeys)", line: line)
+        if expected.count > 1 {
+            precondition(multi.selected == nil && multi.batch?.cards.map(\.key) == expected.map(\.key))
+            precondition(!multi.canCompose && multi.command(for: expected[0]) == nil)
+        } else { precondition(multi.batch == nil && multi.selected?.key == expected.first?.key) }
+    }
+    multi.select(three, modifiers: .command)
+    checkSelection([one, three])
+    multi.select(live, modifiers: .command)
+    checkSelection([one, three])
+    multi.select(three, modifiers: .command)
+    checkSelection([one])
+    multi.select(one, modifiers: .command)
+    checkSelection([])
+    multi.select(one, modifiers: .command)
+    multi.select(fourth, modifiers: .shift)
+    checkSelection([one, two, three, fourth])
+    multi.select(two, modifiers: .shift)
+    checkSelection([one, two])
+    multi.select(fourth, modifiers: .command)
+    multi.select(three, modifiers: [.shift, .command])
+    checkSelection([one, two, three, fourth])
+    multi.select(two, modifiers: .shift)
+    checkSelection([two, three, fourth])
+    multi.setGrouping(.project)
+    checkSelection([two, fourth, three])
+    multi.select(fourth)
+    multi.select(three, modifiers: .shift)
+    checkSelection([fourth, one, three])
+    multi.toggleProject("SmartReminder")
+    checkSelection([fourth])
+    multi.select(two, modifiers: .shift)
+    checkSelection([two, fourth])
+    multi.hostFilter = "Air"
+    checkSelection([two])
+    multi.hostFilter = nil
+    multi.setGrouping(.flat)
+    multi.select(fourth, modifiers: .shift)
+    checkSelection([two, three, fourth])
+    multi.query = "smartreminder"
+    checkSelection([three])
+    multi.query = ""
+    multi.select(one)
+    multi.select(three, modifiers: .command)
+    let targets = multi.batch!
+    precondition(targets.enabled && targets.unread == 1)
+    multi.perform(.delete, on: targets.cards)
+    precondition(prompts == [["A", "C"]] && edits.isEmpty && multi.draft(one) == "Still here")
+    multi.perform(.read, on: targets.cards)
+    precondition(!multi.batch!.enabled && !multi.canClearHistory)
+    drainBatch()
+    checkSelection([one, three])
+    precondition(edits == [["read", "A", "C"]] && multi.unreadIDs == [two.id])
+    multi.perform(.unread, on: multi.batch!.cards)
+    drainBatch()
+    checkSelection([one, three])
+    precondition(multi.unreadIDs == [one.id, two.id, three.id])
+    // Right-clicking an unselected row never expands the action to the batch.
+    multi.perform(.read, on: [two])
+    drainBatch()
+    precondition(edits.last == ["read", "B"] && multi.unreadIDs == [one.id, three.id])
+    checkSelection([one, three])
+    multi.filter = .unread
+    let stale = multi.batch!
+    multi.perform(.read, on: stale.cards)
+    drainBatch()
+    checkSelection([])
+    multi.perform(.delete, on: stale.cards)
+    precondition(prompts.count == 1 && multi.draft(one) == "Still here")
+    multi.filter = .all
+    multi.apply(original)
+    multi.select(one)
+    multi.select(three, modifiers: .command)
+    multi.apply(DesktopHistory(revision: "new", notifications: [inserted] + original.notifications))
+    checkSelection([one, three])
+    accept = true
+    multi.perform(.delete, on: multi.batch!.cards)
+    drainBatch()
+    precondition(prompts.count == 2 && edits.last == ["delete", "A", "C"])
+    precondition(multi.notices == [inserted, two, fourth] && multi.requests == [live] && multi.draft(one).isEmpty)
+    checkSelection([two])
+    multi.select(fourth, modifiers: .shift)
+    checkSelection([two, fourth])
+    multi.apply(DesktopHistory(revision: "expired", notifications: [inserted, fourth]))
+    checkSelection([fourth])
+    multi.select(live)
+    multi.select(fourth, modifiers: .shift)
+    checkSelection([fourth])
+    multi.update(status: actions, requests: [live], canResolve: true, fallback: [])
+    multi.select(inserted, modifiers: .command)
+    checkSelection([fourth])
+
     var read = [String]()
     var sent = [InboxCommand]()
     var receipt = InboxOutcome.busy

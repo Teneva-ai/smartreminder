@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-28 · Multiple inbox selections
+
+Use the visible notification order for range selection. Exclude approvals, live questions, filtered rows and collapsed projects. Modified clicks preserve read state. Show a selection summary in place of the reply editor and keep each draft with its original notification. A context action on an unselected row stays local to that row. Confirm deletion once for the captured IDs and mention any affected drafts.
+
 ## 2026-12-28 · Individual desktop notifications
 
 Use a single newest-first list by default. Keep explicit grouping preferences, including the earlier date view. A row action targets a notification UUID, even if a newer turn arrives in the same conversation while the menu is open. The existing group clear command retains its broader scope. Only offer the new commands when the local service advertises support. Keep a manual unread mark local to the Mac so reconnecting devices cannot announce an old notification again.

@@ -112,6 +112,7 @@ struct DesktopInboxStatus: Decodable, Equatable {
     let revision: String
     let warning: Bool
     var itemActions: Bool? = nil
+    var batchActions: Bool? = nil
 }
 
 struct DesktopHistory: Decodable {
@@ -225,9 +226,9 @@ final class DesktopInboxModel: ObservableObject {
             hostCounts = nil
         }
     }
-    @Published private(set) var selectedKey: String? {
-        didSet { if oldValue != selectedKey { dictation.cancel() } }
-    }
+    @Published private(set) var selectedKeys = Set<String>()
+    private(set) var selectedKey: String?
+    private var anchorKey: String?
     let dictation = InboxDictation()
     @Published private(set) var status: DesktopInboxStatus?
     @Published private(set) var connected = false
@@ -256,8 +257,8 @@ final class DesktopInboxModel: ObservableObject {
     var onRefresh: (() -> Void)?
     var onDays: ((Int) -> Void)?
     var onGrouping: ((Grouping) -> Void)?
-    var confirmDelete: ((Card) -> Bool)?
-    var onItemAction: ((String, ItemAction) async -> Bool)?
+    var confirmDelete: (([Card]) -> Bool)?
+    var onItemAction: (([String], ItemAction) async -> Bool)?
     var onSubmit: ((InboxCommand) async -> InboxOutcome)?
 
     init(english: Bool) { self.english = english }
@@ -268,7 +269,7 @@ final class DesktopInboxModel: ObservableObject {
     }
 
     var selected: Card? {
-        guard let key = selectedKey else { return nil }
+        guard selectedKeys.count == 1, let key = selectedKey else { return nil }
         return requests.first { $0.key == key } ?? notices.first { $0.key == key }
     }
 
@@ -334,6 +335,7 @@ final class DesktopInboxModel: ObservableObject {
 
     func toggleProject(_ id: String) {
         if !collapsed.insert(id).inserted { collapsed.remove(id) }
+        keepVisibleSelection()
     }
 
     func setGrouping(_ value: Grouping) {
@@ -374,14 +376,14 @@ final class DesktopInboxModel: ObservableObject {
     private func reconcileFilter() {
         openedUnread = nil
         collapsed.removeAll()
-        guard let key = selectedKey else { return }
-        if !visible.contains(where: { $0.key == key }) { selectedKey = nil }
+        keepVisibleSelection()
     }
 
     func update(status: DesktopInboxStatus?, requests: [Card], canResolve: Bool, fallback: [Card]) {
         if !connected { connected = true }
         if self.canResolve != canResolve { self.canResolve = canResolve }
         if self.status != status { self.status = status }
+        if status?.batchActions != true && selectedKeys.count > 1 { preview(selectedKey) }
         if self.requests != requests {
             let prior = Set(self.requests.map(\.key))
             for request in requests where !prior.contains(request.key) && outcomes[request.key] == .expired {
@@ -423,6 +425,7 @@ final class DesktopInboxModel: ObservableObject {
 
     private func removeStaleDrafts() {
         let keys = Set((requests + notices).map(\.key))
+        if selectedKeys.count > 1 { keepVisibleSelection() }
         if selected?.canReply != true { dictation.cancel() }
         if let key = selectedKey, !keys.contains(key), outcomes[key] == nil && !sending.contains(key) {
             outcomes[key] = .expired
@@ -436,10 +439,10 @@ final class DesktopInboxModel: ObservableObject {
         if let card = preferred {
             preferred = nil
             if let match = notices.first(where: { $0.key == card.key }) { select(match) }
-            else { selectedKey = card.key }
+            else { preview(card.key) }
         } else if !opened, let first = visible.first {
             // Showing the window is a preview, never a read or an approval.
-            selectedKey = first.key
+            preview(first.key)
         }
         opened = true
     }
@@ -451,17 +454,56 @@ final class DesktopInboxModel: ObservableObject {
         if card.isRequest { select(card) }
         else if let match = notices.first(where: { $0.key == card.key }) { select(match) }
         else {
-            selectedKey = nil
+            preview(nil)
             preferred = card
         }
     }
 
-    func select(_ card: Card) {
+    private func preview(_ key: String?) {
+        setSelection(key.map { [$0] } ?? [], lead: key, anchor: key)
+    }
+
+    private func setSelection(_ keys: Set<String>, lead: String?, anchor: String?) {
+        let focus = lead.flatMap { keys.contains($0) ? $0 : nil } ??
+            (keys.isEmpty ? nil : orderedCards.first { keys.contains($0.key) }?.key)
+        if selectedKey != focus || keys.count != 1 { dictation.cancel() }
+        if let openedUnread, !keys.contains(openedUnread) { self.openedUnread = nil }
+        anchorKey = anchor.flatMap { keys.contains($0) ? $0 : nil } ?? focus
+        selectedKey = focus
+        selectedKeys = keys
+    }
+
+    private func keepVisibleSelection() {
+        guard !selectedKeys.isEmpty else { return }
+        let remaining = selectedKeys.intersection(orderedCards.map(\.key))
+        if remaining != selectedKeys { setSelection(remaining, lead: selectedKey, anchor: anchorKey) }
+    }
+
+    func select(_ card: Card, modifiers: NSEvent.ModifierFlags = []) {
         preferred = nil
         opened = true
+        if !modifiers.intersection([.command, .shift]).isEmpty {
+            // A range follows the displayed order, omitting collapsed projects
+            // and live requests. Selecting a range must not send read receipts.
+            guard !card.isRequest, status?.batchActions == true else { return }
+            let rows = orderedCards.filter { !$0.isRequest }
+            guard let end = rows.firstIndex(where: { $0.key == card.key }) else { return }
+            var keys = modifiers.contains(.command) ? selectedKeys.intersection(rows.map(\.key)) : []
+            if modifiers.contains(.shift) {
+                let start = rows.firstIndex { $0.key == anchorKey } ?? end
+                keys.formUnion(rows[min(start, end)...max(start, end)].map(\.key))
+                setSelection(keys, lead: card.key, anchor: rows[start].key)
+            } else if keys.remove(card.key) != nil {
+                setSelection(keys, lead: selectedKey, anchor: anchorKey)
+            } else {
+                keys.insert(card.key)
+                setSelection(keys, lead: card.key, anchor: card.key)
+            }
+            return
+        }
         if filter == .unread { openedUnread = card.key }
         if collapsed.contains(card.projectKey) { collapsed.remove(card.projectKey) }
-        selectedKey = card.key
+        preview(card.key)
         if card.unread == true && connected && !editing.contains(card.key) { onRead?([card.id]) }
     }
 
@@ -470,45 +512,69 @@ final class DesktopInboxModel: ObservableObject {
             !sending.contains(card.key) && !editing.contains(card.key)
     }
 
-    func perform(_ action: ItemAction, on card: Card) {
-        // A context click must never select, auto-read or reply to another row.
-        guard let onItemAction, canEdit(card),
-              let current = notices.first(where: { $0.id == card.id }) else { return }
-        if action == .delete {
-            guard !dictation.active, confirmDelete?(current) == true,
-                  canEdit(current), notices.contains(where: { $0.id == current.id }) else { return }
-        } else if current.unread == (action == .unread) { return }
+    struct Targets {
+        let cards: [Card]
+        let unread: Int
+        let enabled: Bool
+        var count: Int { cards.count }
+    }
 
-        editing.insert(current.key)
+    func targets(_ cards: [Card]) -> Targets {
+        Targets(cards: cards, unread: cards.filter { $0.unread == true }.count,
+                enabled: cards.allSatisfy(canEdit) && (cards.count == 1 || status?.batchActions == true))
+    }
+
+    var batch: Targets? {
+        guard selectedKeys.count > 1 else { return nil }
+        return targets(orderedCards.filter { selectedKeys.contains($0.key) && !$0.isRequest })
+    }
+
+    func perform(_ action: ItemAction, on cards: [Card]) {
+        // Capture the menu's targets, independent of later arrivals or scrolling.
+        let keys = Set(cards.map(\.key))
+        guard let onItemAction, !keys.isEmpty, cards.count == keys.count else { return }
+        func stillValid() -> Bool {
+            guard keys.count == 1 || (keys == selectedKeys && status?.batchActions == true) else { return false }
+            let visible = orderedCards.filter { keys.contains($0.key) }
+            return visible.count == keys.count && visible.allSatisfy(canEdit)
+        }
+        guard stillValid() else { return }
+        if action == .delete {
+            guard !dictation.active, confirmDelete?(cards) == true, stillValid() else { return }
+        } else if !cards.contains(where: { $0.unread != (action == .unread) }) { return }
+
+        editing.formUnion(keys)
         Task {
             defer {
-                editing.remove(current.key)
+                editing.subtract(keys)
                 onRefresh?()
             }
-            guard await onItemAction(current.id, action) else { return }
-            finish(action, on: current)
+            guard await onItemAction(cards.map(\.id), action) else { return }
+            finish(action, keys: keys)
         }
     }
 
-    private func finish(_ action: ItemAction, on card: Card) {
+    private func finish(_ action: ItemAction, keys: Set<String>) {
         lastEdit += 1
         if action == .delete {
-            if selectedKey == card.key {
-                // Preview a neighbour without sending an automatic read receipt.
+            if !selectedKeys.isEmpty && selectedKeys.isSubset(of: keys) {
+                // Preview a surviving neighbour without marking it read.
                 let cards = orderedCards
-                if let index = cards.firstIndex(where: { $0.key == card.key }), cards.count > 1 {
-                    selectedKey = cards[index + 1 < cards.count ? index + 1 : index - 1].key
-                } else { selectedKey = nil }
+                let index = cards.firstIndex { keys.contains($0.key) } ?? cards.endIndex
+                let next = cards[index...].first { !keys.contains($0.key) } ?? cards[..<index].last
+                preview(next?.key)
             }
-            if openedUnread == card.key { openedUnread = nil }
-            notices.removeAll { $0.id == card.id }
+            notices.removeAll { keys.contains($0.key) }
+            keepVisibleSelection()
             removeStaleDrafts()
-        } else if let index = notices.firstIndex(where: { $0.id == card.id }) {
-            if openedUnread == card.key { openedUnread = nil }
-            notices[index].unread = action == .unread
-            if selectedKey == card.key && !visible.contains(where: { $0.key == card.key }) {
-                selectedKey = nil
+        } else {
+            if let openedUnread, keys.contains(openedUnread) { self.openedUnread = nil }
+            var updated = notices
+            for index in updated.indices where keys.contains(updated[index].key) {
+                updated[index].unread = action == .unread
             }
+            notices = updated
+            keepVisibleSelection()
         }
     }
 
@@ -521,7 +587,7 @@ final class DesktopInboxModel: ObservableObject {
     func choice(_ card: Card) -> Int? { choices[card.key] }
 
     func edit(_ text: String, for card: Card) {
-        guard card.key == selectedKey, card.canReply == true, !sending.contains(card.key), !editing.contains(card.key) else { return }
+        guard selectedKeys.count == 1, card.key == selectedKey, card.canReply == true, !sending.contains(card.key), !editing.contains(card.key) else { return }
         drafts[card.key] = text
         choices[card.key] = nil
         outcomes[card.key] = nil
@@ -941,6 +1007,7 @@ private struct DesktopInboxView: View {
                 }
             }.foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
+            let batch = model.batch
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 1) {
@@ -953,7 +1020,7 @@ private struct DesktopInboxView: View {
                             }
                             if !model.groupByProject || !model.collapsed.contains(group.id) {
                                 ForEach(group.cards, id: \.key) { card in
-                                    row(card, showOrigin: !model.groupByProject || group.sharedOrigin == nil).id(card.key)
+                                    row(card, showOrigin: !model.groupByProject || group.sharedOrigin == nil, batch: batch).id(card.key)
                                 }
                             }
                         }
@@ -1001,12 +1068,13 @@ private struct DesktopInboxView: View {
         .accessibilityValue(folded ? label("已折叠", "Collapsed") : label("已展开", "Expanded"))
     }
 
-    private func row(_ card: Card, showOrigin: Bool) -> some View {
-        let selected = model.selectedKey == card.key
+    private func row(_ card: Card, showOrigin: Bool, batch: DesktopInboxModel.Targets?) -> some View {
+        let selected = model.selectedKeys.contains(card.key)
         let subject = Text(card.subject).font(.system(size: 14, weight: card.unread == true || card.isRequest ? .semibold : .medium))
         return Button {
+            let modifiers = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
             searching = false
-            model.select(card)
+            model.select(card, modifiers: modifiers)
         } label: {
             HStack(alignment: .top, spacing: 9) {
                 VStack(spacing: 10) {
@@ -1042,23 +1110,85 @@ private struct DesktopInboxView: View {
         .accessibilityValue(card.unread == true ? label("未读", "Unread") : "")
         .contextMenu {
             if !card.isRequest && model.status?.itemActions == true {
-                let enabled = model.canEdit(card)
-                Button { model.perform(.read, on: card) } label: {
-                    Label(label("标记为已读", "Mark as Read"), systemImage: "envelope.open")
-                }.disabled(!enabled || card.unread != true)
-                Button { model.perform(.unread, on: card) } label: {
-                    Label(label("标记为未读", "Mark as Unread"), systemImage: "envelope")
-                }.disabled(!enabled || card.unread == true)
-                Divider()
-                Button(role: .destructive) { model.perform(.delete, on: card) } label: {
-                    Label(label("删除通知…", "Delete Notification…"), systemImage: "trash")
-                }.disabled(!enabled || model.dictation.active)
+                if selected, let batch { itemButtons(batch, inMenu: true) }
+                else { itemButtons(model.targets([card]), inMenu: true) }
             }
         }
     }
 
+    private func batchReader(_ batch: DesktopInboxModel.Targets) -> some View {
+        let count = batch.count
+        return VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    Image(systemName: "envelope.open.fill").font(.system(size: 20))
+                        .foregroundStyle(.blue).frame(width: 42, height: 42)
+                        .background(Color.blue.opacity(0.12), in: Circle())
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(label("已选择 \(count) 条通知", "\(count) notifications selected"))
+                            .font(.system(size: 20, weight: .bold))
+                        Text(label("\(batch.unread) 条未读 · \(count - batch.unread) 条已读",
+                                   "\(batch.unread) unread · \(count - batch.unread) read"))
+                            .font(.system(size: 13)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if !model.editing.isEmpty { ProgressView().controlSize(.small) }
+                }
+                HStack(spacing: 10) {
+                    itemButtons(batch, inMenu: false)
+                }.buttonStyle(.bordered).controlSize(.regular)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 30).frame(height: InboxLayout.headerHeight)
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(batch.cards, id: \.key) { card in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Image(systemName: card.unread == true ? "envelope.fill" : "envelope.open")
+                                .foregroundStyle(card.unread == true ? Color.blue : Color.secondary)
+                                .frame(width: 18)
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack {
+                                    Text(card.subject).font(.system(size: 14, weight: .semibold))
+                                    Spacer(minLength: 6)
+                                    if let time = card.inboxTime(.detail, english: model.english) {
+                                        Text(time).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                                    }
+                                }
+                                Text([card.source, card.project, model.hostName(card.hostKey)]
+                                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .foregroundStyle(.secondary).truncationMode(.middle)
+                                Text(card.preview).foregroundStyle(.secondary)
+                            }.lineLimit(1)
+                        }.padding(.vertical, 14)
+                        Divider()
+                    }
+                }.font(.system(size: 13)).padding(.horizontal, 30)
+            }
+        }
+    }
+
+    @ViewBuilder private func itemButtons(_ target: DesktopInboxModel.Targets, inMenu: Bool) -> some View {
+        Button { model.perform(.read, on: target.cards) } label: {
+            Label(label("标记为已读", "Mark as Read"), systemImage: "envelope.open")
+        }.disabled(!target.enabled || target.unread == 0)
+        Button { model.perform(.unread, on: target.cards) } label: {
+            Label(label("标记为未读", "Mark as Unread"), systemImage: "envelope")
+        }.disabled(!target.enabled || target.unread == target.count)
+        if inMenu { Divider() }
+        let title = !inMenu ? label("删除…", "Delete…") : target.count == 1 ?
+            label("删除通知…", "Delete Notification…") :
+            label("删除 \(target.count) 条通知…", "Delete \(target.count) Notifications…")
+        Button(role: .destructive) { model.perform(.delete, on: target.cards) } label: {
+            Label(title, systemImage: "trash")
+        }.disabled(!target.enabled || model.dictation.active)
+    }
+
     @ViewBuilder private var reader: some View {
-        if let card = model.selected {
+        if let batch = model.batch {
+            batchReader(batch)
+        } else if let card = model.selected {
             InboxReader(model: model, dictation: model.dictation, card: card).id(card.key)
         } else {
             let outcome = model.selectedKey.flatMap { model.outcomes[$0] }
