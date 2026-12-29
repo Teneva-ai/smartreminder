@@ -1,6 +1,6 @@
 # 面向 Agent 的设备验收 · 技术验证与设计
 
-[English](device-lab-research.md) · [设备协议](protocol.md) · [真机验收](release-checklist.zh.md)
+[English](device-lab-research.md) · [运行实验室](device-lab.zh.md) · [后续验收结果](device-lab.zh.md#acceptance) · [设备协议](protocol.md) · [真机验收](release-checklist.zh.md)
 
 ## 2026-12-29 的实验结论
 

@@ -1,5 +1,11 @@
 # Current Sprint
 
+## Agent device testing · Development
+
+The [device lab](device-lab.md#acceptance) runs Passport and Waveshare firmware in a browser or CLI with an isolated host. Seven simulated profiles cover real rendered pixels, decisions, notification history and resets. Virtual BLE replay passed on Passport and a separate S3 test build. The ordinary S3 image hits an emulator stack watchpoint. USB streaming passed on virtual chips over a pseudo-terminal. Physical serial interaction, radio behavior and upgrades remain unverified.
+
+[设备实验室](device-lab.zh.md#acceptance)可从浏览器或 CLI 操作 Passport 和微雪固件，连接隔离的主机。七种模拟配置覆盖实际渲染、审批和回答、通知历史和重启。Passport 与单独的 S3 测试构建通过虚拟蓝牙补发，常规 S3 镜像在模拟器中触发栈保护。USB 串流已在虚拟芯片和伪终端上通过，真机串口、射频和升级仍未验证。
+
 ## Reopening the Mac bell · Development
 
 Reopening SmartReminder brings an existing window forward or opens the bell menu at the pointer. Wi-Fi settings remain available from each device and through pairing and sync requests.

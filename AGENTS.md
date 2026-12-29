@@ -37,6 +37,10 @@ Write a short, plain-language summary for each version in English and Simplified
 
 ## Device compatibility and feature preservation / 设备兼容与功能保留
 
+- 开发固件时可用[设备实验室](docs/device-lab.zh.md)启动两款虚拟设备。先观察实际画面和交互，再固化断言。分别记录模拟、真机、程序检查和视觉判断，保留受阻及未验证项。模拟器结果不能替代下方真机升级检查。
+
+  Use the [device lab](docs/device-lab.md) to run both virtual boards during firmware work. Explore the rendered UI before adding assertions. Distinguish simulator, physical, automated and visual evidence, including blocked and untested cases. Physical upgrade checks below still apply.
+
 - 默认在所有受支持的设备类型上同步实现和测试每项设备功能，包括 AI Passport 和微雪。保持操作含义和屏幕提示一致，保留各机型的硬件特性和默认值。硬件确有限制时，说明原因、替代操作或降级行为，并验证新旧服务与固件的兼容性。
 
   Implement and test each device feature on every supported device type by default, including AI Passport and Waveshare. Keep actions and prompts consistent while preserving model-specific capabilities and defaults. Document hardware limitations and fallback behavior. Verify compatibility across supported service and firmware versions.

@@ -1,6 +1,6 @@
 # Agent device testing · feasibility and design
 
-[简体中文](device-lab-research.zh.md) · [Device protocol](protocol.md) · [Physical acceptance](release-checklist.md)
+[简体中文](device-lab-research.zh.md) · [Run the lab](device-lab.md) · [Subsequent results](device-lab.md#acceptance) · [Device protocol](protocol.md) · [Physical acceptance](release-checklist.md)
 
 ## Decision after the bench probes, 2026-12-29
 

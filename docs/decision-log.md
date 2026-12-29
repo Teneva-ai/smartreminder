@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-29 · Exercise the actual firmware and isolate optional USB controls
+
+Drive the [device lab](device-lab.md) at display, input and transport boundaries. The [bench probes](device-lab-research.md) showed that ESP-EMU can run both applications. Share a small set of actions between the browser, CLI and deterministic tests. Keep the real host's message handling behind a private test adapter with synthetic callers. This leaves the product protocol and future Hub integration independent of the tooling.
+
+Build USB instrumentation and the separate S3 idle-stack experiment in disposable PlatformIO projects. Keep ordinary binaries and the release catalog free of injection code. Record the application hash, profile and any virtual NVS overrides so a test build cannot stand in for an ordinary build. Keep the stock S3 BLE blocker visible until the stock probe passes. Physical acceptance remains a separate requirement.
+
 ## 2026-12-27 · Prepare Codex desktop sync at GUI login
 
 macOS can reopen ChatGPT before it launches the bell. The desktop inherits its CLI path at launch. With both launch at login and desktop sync enabled, register a one-shot agent inside the signed application using Service Management. It prepares only the existing SmartReminder launcher. This supplements the menu restore in ADR-0008 and keeps the old shell login item retired.
