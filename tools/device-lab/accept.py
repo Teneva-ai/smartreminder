@@ -247,6 +247,35 @@ class Acceptance:
                 self.check(self.wire('in', 'read', ident, 'ble') and not lab.state['inbox'][-1]['unread'],
                            'Opening the replay updated this host item via BLE')
 
+            with self.case('BLE-only restart and approval'):
+                previous = lab.state['fw']
+                self.do('reboot', link='ble')
+                self.check(lab.state['fw'] == previous and lab.state['paired']
+                           and lab.state['links'] == lab.state['connected'] == ['ble']
+                           and not lab.state['usbVerified'], 'Same pairing authenticated without a USB link')
+                with lab.event_lock:
+                    events = list(lab.events)
+                start = max(i for i, e in enumerate(events) if e['category'] == 'action' and e['op'] == 'reboot')
+                reboot = events[start:]
+                self.check(any(e['category'] == 'gatt' and e['state'] == 'subscribed' and e['mtu'] == 185
+                               for e in reboot), 'Fresh GATT subscription with MTU 185')
+                messages = [e for e in reboot if e['category'] == 'wire']
+                self.check(all(e['transport'] == 'ble' for e in messages)
+                           and {e['direction'] for e in messages if e['t'] == 'hello'} == {'in', 'out'},
+                           'Two-way BLE hello after restart with no USB traffic')
+                history = [e for e in messages if e['direction'] == 'out' and e.get('t') == 'notify'
+                           and e.get('id') == ident]
+                self.check(len(history) == 1 and history[0].get('history') and history[0].get('unread') is False,
+                           'Original read history restored over BLE exactly once')
+                approval = self.do('approval')['id']
+                self.pending(approval)
+                self.screen('approval')
+                self.key(0)
+                answer = self.decision(approval, 'deny', 'ble')
+                self.check(answer['decision'] == 'deny' and len(self.wire('out', 'approval', approval, 'ble')) == 1
+                           and len(self.wire('out', 'resolved', approval, 'ble', decision='deny')) == 1
+                           and not self.wire('out', 'approval', approval), 'Denial resolved once over BLE only')
+
         with self.case('reboot and restore'):
             previous = lab.state['fw']
             self.do('reboot')

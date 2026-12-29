@@ -8,6 +8,7 @@ let busy = false, live = false, frame = -1, press, ticking, updating = false, sy
 const modes = {
   emu: 'ESP-EMU  /  Simulated hardware', hci: 'ESP-EMU  /  S3 test stack',
   release: 'ESP-EMU  /  Bundled release · USB',
+  'sim-hci': 'ESP-EMU  /  S3 virtual idle stacks · direct app boot',
   'stock-hci': 'ESP-EMU  /  Stock S3 HCI probe',
   stream: 'ESP-EMU  /  USB test stream', serial: 'Dedicated USB bench  /  Physical hardware'
 };
@@ -41,6 +42,7 @@ async function update() {
     const physical = s.backend === 'serial', stream = physical || s.backend === 'stream';
     el('mode').textContent = modes[s.backend];
     el('rotate').hidden = !wave;
+    el('ble-restart').hidden = !s.ble;
     el('rotate').disabled = busy;
     el('timeline').hidden = physical;
     el('live').textContent = live ? 'Pause clock' : 'Run clock';
@@ -53,7 +55,7 @@ async function update() {
     el('path').textContent = 'Evidence  /  ' + s.directory;
     el('hint').textContent = wave ? 'Tap, hold or drag on the touch panel.' + (physical ? '' : ' The clock pauses between actions.')
       : 'Click or hold a key label along the edge. This board has no touchscreen.';
-    el('link').textContent = links.join(' + ').toUpperCase() + (host.usbVerified || links.includes('ble')
+    el('link').textContent = links.join(' + ').toUpperCase() + (host.usbVerified || host.links?.includes('ble')
       ? ' · verified' : links.length ? ' · not paired' : 'Disconnected');
     const notes = host.inbox || [];
     el('inbox').textContent = notes.length + (notes.length === 1 ? ' message · ' : ' messages · ') + notes.filter(n => n.unread).length
@@ -65,7 +67,7 @@ async function update() {
       disconnect: !links.includes('ble')};
     for (const b of document.querySelectorAll('[data-op]')) {
       const op = b.dataset.op;
-      b.disabled = !!disabled[op] || busy || (!synced && !['fresh', 'sync'].includes(op));
+      b.disabled = (b.id === 'ble-restart' && !host.paired) || !!disabled[op] || busy || (!synced && !['fresh', 'sync'].includes(op));
     }
     el('events').replaceChildren(...s.events.filter(e => !['done', 'panel-match'].includes(e.category) && e.op !== 'tick').reverse().map(e => {
       const li = document.createElement('li');
@@ -109,7 +111,7 @@ async function act(op, fields = {}) {
   }
 }
 for (const button of document.querySelectorAll('[data-op]')) {
-  button.onclick = () => act(button.dataset.op);
+  button.onclick = () => act(button.dataset.op, button.dataset.link ? {link: button.dataset.link} : {});
 }
 el('live').onclick = () => {
   live = !live;

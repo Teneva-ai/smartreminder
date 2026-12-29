@@ -48,16 +48,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='cmd', required=True)
     commands.add_parser('setup', help='install pinned dependencies into .runtime/device-lab')
+    commands.add_parser('diagnose-ble', help='build a standalone Arduino BLE control and test for the S3 watchpoint')
     verify = commands.add_parser('verify', help='check a saved simulator suite against its evidence and reviewed pixels')
     verify.add_argument('report', help='path to suite JSON')
     for name in ('build', 'serve', 'action', 'test'):
         sub = commands.add_parser(name)
-        sub.add_argument('board', choices=list(TARGETS) + (['all'] if name == 'test' else []))
+        sub.add_argument('board', choices=list(TARGETS) + (['boards', 'all'] if name == 'test' else []),
+                         help='boards runs both applications with BLE, all adds controls and USB variants'
+                         if name == 'test' else 'board model')
         if name == 'test':
             sub.add_argument('--allow-blocked-s3', action='store_true',
                              help='keep the stock S3 BLE block visible but allow exit 0 if all other checks pass')
         if name != 'action':
-            choices = ('emu', 'hci', 'stock-hci', 'stream') + (('serial',) if name == 'serve' else ())
+            choices = ('emu', 'sim-hci', 'hci', 'stock-hci', 'stream') + (('serial',) if name == 'serve' else ())
             if name != 'build':
                 choices += ('release',)
             sub.add_argument('--backend', choices=choices)
@@ -76,13 +79,16 @@ def main():
         parser.error('Run lab.py setup first')
     if sys.prefix != str(PY.parents[1]):
         os.execv(PY, [str(PY), *sys.argv])
+    if args.cmd == 'diagnose-ble':
+        from diagnose import run
+        return run()
     if args.cmd == 'verify':
         from suite import verify
         return verify(args.report)
     if args.cmd == 'action':
         return remote(args)
-    if args.board == 'all' and args.backend:
-        parser.error('test all selects its own profiles')
+    if args.board in ('boards', 'all') and args.backend:
+        parser.error(f'test {args.board} selects its own profiles')
     args.backend = args.backend or 'emu'
     if args.cmd == 'test':
         from suite import run

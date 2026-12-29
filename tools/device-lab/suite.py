@@ -13,8 +13,33 @@ from build import CACHE, HERE, sha
 from device import run_name, save_json, session, stamp
 from report import write_report
 
-PROFILES = [('passport', 'emu'), ('wave', 'emu'), ('wave', 'hci'),
-            ('passport', 'stream'), ('wave', 'stream'), ('passport', 'release'), ('wave', 'release')]
+BOARDS = [('passport', 'emu'), ('wave', 'sim-hci')]
+PROFILES = BOARDS + [('wave', 'emu'), ('wave', 'hci'), ('passport', 'stream'), ('wave', 'stream'),
+                     ('passport', 'release'), ('wave', 'release')]
+
+
+def review_overlay(manifest, events):
+    """Require one declared virtual overlay per assisted start, and none elsewhere."""
+    assisted = manifest['backend'] == 'sim-hci'
+    overlays = [e for e in events if e['category'] == 's3-overlay']
+    cycles = [e for e in events if e['category'] == 'power-cycle']
+    if not assisted:
+        if overlays or cycles or manifest.get('s3Assist'):
+            raise AssertionError('Unexpected S3 virtual overlay')
+        return
+    from s3 import ASSIST
+    boots = [e for e in events if e['category'] == 'power-on']
+    restarts = sum(e['category'] == 'done' and e['op'] == 'reboot' for e in events)
+    if (manifest['board'] != 'wave' or manifest.get('s3Assist') != ASSIST
+            or not manifest['virtualBle'] or manifest['btDisabledInVirtualNvs']
+            or not restarts or len(cycles) != restarts or not boots or len(overlays) != len(boots) + restarts
+            or any(e['category'] in ('chip-reset', 'panic', 'failure') for e in events)
+            or any(not e['outsideNvsUnchanged'] for e in cycles)
+            or not any(e['nvsChanged'] for e in cycles)
+            or any(e['firmware'] != manifest['firmware'] for e in cycles + overlays)
+            or any(e['elf'] != boots[0]['elf'] for e in boots + overlays)
+            or any(e.get(k) != v for e in overlays for k, v in ASSIST.items())):
+        raise AssertionError('Incomplete or inconsistent S3 virtual boot evidence')
 
 
 def review(dest):
@@ -45,6 +70,10 @@ def review(dest):
     if result['backend'] == 'stream':
         if not frames or matches < len(captures):
             raise AssertionError('Missing USB/panel comparisons')
+    manifest = json.loads((dest / 'manifest.json').read_text())
+    if manifest.get('error') or any(result[k] != manifest[k] for k in ('board', 'backend')):
+        raise AssertionError('Unexpected result or simulator manifest')
+    review_overlay(manifest, events)
     return dict(status=result['status'], counts=dict(Counter(s['status'] for s in result['scenarios'])),
                 checks=sum(len(s.get('checks', [])) for s in result['scenarios']),
                 screenshots=len(captures), crops=len(pixels), panelComparisons=matches, frames=len(frames))
@@ -61,6 +90,9 @@ def verify(path):
         report = json.loads(source.read_text())
         if report.get('status') not in ('pass', 'partial') or not report.get('runs'):
             raise ValueError('Expected a completed simulator suite without failures')
+        selected = {'all': PROFILES, 'boards': BOARDS}.get(report.get('selection'))
+        if selected and [(r['board'], r['backend']) for r in report['runs']] != selected:
+            raise ValueError('Missing or unexpected profiles for this suite')
         partial = False
         for row in report['runs']:
             name = row['run']
@@ -70,6 +102,8 @@ def verify(path):
             if records(dest) != row['sha256']:
                 raise ValueError(f'Changed evidence in {name}')
             manifest = json.loads((dest / 'manifest.json').read_text())
+            if any(manifest[k] != row[k] for k in ('board', 'backend')):
+                raise ValueError(f'Incorrect board or backend for {name}')
             if manifest['physical'] or manifest['screenBaselines'] != sha(HERE / 'screens.json'):
                 raise ValueError('Expected the same simulator screen baselines as the tested revision')
             for key, value in review(dest).items():
@@ -85,8 +119,8 @@ def verify(path):
 
 
 def run(board, backend, no_build, allow_blocked):
-    profiles = PROFILES if board == 'all' else [(board, backend)]
-    report = dict(started=stamp(), evidence='simulator', hardware='not run', runs=[])
+    profiles = {'all': PROFILES, 'boards': BOARDS}.get(board, [(board, backend)])
+    report = dict(started=stamp(), selection=board, evidence='simulator', hardware='not run', runs=[])
     ident = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     location = CACHE / 'runs' / f'{ident}-suite.json'
     location.parent.mkdir(parents=True, exist_ok=True)
@@ -115,7 +149,7 @@ def run(board, backend, no_build, allow_blocked):
     if failed:
         return 1
     if blocked:
-        print('Blocked  Waveshare stock BLE in ESP-EMU. The hci build is a separate test image.')
+        print('Blocked  Unassisted S3 BLE in ESP-EMU. sim-hci uses virtual IRAM, hci is a separate build.')
         if not allow_blocked or [(r['board'], r['backend']) for r in blocked] != [('wave', 'emu')]:
             return 2
     return 0

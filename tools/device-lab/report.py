@@ -25,7 +25,8 @@ figure{margin:0}img{object-fit:contain;width:170px;height:170px;border-radius:6p
 figcaption{font-size:12px;white-space:nowrap;color:#51657c}
 """
 TITLES = {'passport': 'AI Passport', 'wave': 'Waveshare AMOLED 2.16'}
-MODES = {'hci': 'S3 with larger idle stacks', 'stock-hci': 'Stock S3 HCI probe',
+MODES = {'sim-hci': 'Ordinary S3 application · virtual stack assist',
+         'hci': 'S3 test build with larger idle stacks', 'stock-hci': 'Stock S3 HCI probe',
          'stream': 'USB test image over a pseudo-terminal', 'release': 'Bundled release · USB'}
 
 
@@ -53,6 +54,10 @@ def entry(root, row, title):
     html = [f'<h2>{title} {badge(row["status"])}</h2>', f'<small>{run}</small>',
             f'<p>Firmware {escape(meta.get("reportedVersion", "unknown"))} · '
             f'{row.get("checks", 0)} checks · {row.get("screenshots", 0)} screenshots · {links}</p>']
+    if meta.get('s3Assist'):
+        html.append('<p>ESP-EMU loads two bytes into virtual IRAM for 1536-byte idle stacks. '
+                    'The application and ELF files are unchanged. Direct app start skips ROM and bootloader. '
+                    'Restart uses the saved virtual flash. Unassisted S3 BLE remains blocked.</p>')
     if 'error' in row:
         html.append(f'<p>{escape(row["error"])}</p>')
     if row.get('frames'):

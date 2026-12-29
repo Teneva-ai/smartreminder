@@ -1,12 +1,13 @@
 """Virtual ESP32 with the bus peripherals used by the two production boards."""
 import json
+import signal
 import socket
 import subprocess
 import sys
 import threading
 import time
 
-from build import CACHE, EMU
+from build import CACHE, emulator_command, virtual_ble
 from screen import Panel
 
 sys.path.insert(0, str(CACHE))
@@ -59,6 +60,8 @@ class Bus(Device):
             self.bus.send(wire.analog_drive(now, 0, 2400))
 
     def reset(self):
+        if self.lab.backend == 'sim-hci':
+            self.lab.fail('Unexpected chip reset invalidated the S3 virtual stack configuration')
         self.reset_count += 1
         self.lab.log('chip-reset', count=self.reset_count)
         self.start(self.bus.now)
@@ -171,6 +174,9 @@ class Emulator:
         self.radio = self.child = self.session = None
         self.write_lock = threading.Lock()
         self.flash, self.elf = flash, elf
+        self.overlay = None
+        self.powering_off = False
+        self.workers = []
 
     @property
     def ms(self):
@@ -181,24 +187,31 @@ class Emulator:
             s.bind(('127.0.0.1', 0))
             port = s.getsockname()[1]
         wave = self.lab.board == 'wave'
-        args = [EMU, '--chip', 'esp32s3' if wave else 'esp32c3', '--firmware', self.flash,
-                '--console', 'usb-jtag', '--batch-size', '50000',
-                '--net', 'user,restrict=yes,net=10.0.2.0/24', '--cosim-tcp', f'127.0.0.1:{port}']
+        args = emulator_command(self.lab.tmp)
+        args += ['--chip', 'esp32s3' if wave else 'esp32c3', '--firmware', self.flash,
+                 '--console', 'usb-jtag', '--batch-size', '50000',
+                 '--net', 'user,restrict=yes,net=10.0.2.0/24', '--cosim-tcp', f'127.0.0.1:{port}']
+        if self.lab.backend == 'sim-hci':
+            from s3 import overlay
+            if not self.overlay:
+                self.overlay = overlay(self.lab.tmp, self.flash, self.elf, self.lab.firmware)
+            args.extend(self.overlay[0])
+            self.lab.log('s3-overlay', **self.overlay[1])
         if self.elf:
             args.extend(['--elf', self.elf])
         if self.lab.backend == 'stock-hci':
             # Keep IDF's own diagnostic (task name and watchpoint) for this probe.
             args.append('--no-panic-intercept')
-        if (not wave and self.lab.backend == 'emu') or self.lab.backend in ('hci', 'stock-hci'):
+        if virtual_ble(self.lab.board, self.lab.backend):
             from radio import Radio
             self.radio = Radio(self.lab)
             args.extend(['--ble-hci', f'tcp:127.0.0.1:{self.radio.port}'])
         pipe = subprocess.PIPE if console is None else console
         self.child = subprocess.Popen(args, stdin=pipe, stdout=pipe, stderr=subprocess.STDOUT, cwd=self.lab.tmp)
         if console is None:
-            self.lab.worker(self.read)
+            self.workers.append(self.lab.worker(self.read))
         self.session = PanelSession(port, [self.bus])
-        self.lab.worker(self.run)
+        self.workers.append(self.lab.worker(self.run))
         self.boot()
 
     def boot(self):
@@ -210,8 +223,11 @@ class Emulator:
     def run(self):
         try:
             errors = self.session.run()
-            if not self.bus.finished:
+            if errors or not (self.bus.finished or self.powering_off):
                 raise RuntimeError(f'Co-simulation disconnected {errors}')
+        except ConnectionError:
+            if not self.powering_off:
+                raise
         finally:
             with self.bus.clock:
                 self.bus.finish()
@@ -221,7 +237,7 @@ class Emulator:
         for raw in self.child.stdout:
             line = raw.decode(errors='replace').strip()
             self.lab.console(line)
-        if not self.bus.finished:
+        if not (self.bus.finished or self.powering_off):
             raise RuntimeError('Emulator console closed')
 
     def write(self, msg):
@@ -242,11 +258,47 @@ class Emulator:
                 raise RuntimeError('The CST9220 contact was never sampled')
 
     def reboot(self):
+        if self.overlay:
+            try:
+                return self.power_cycle()
+            except Exception as exc:
+                # Disallow further inputs on the previous, possibly dead chip.
+                self.lab.fail(exc)
+                raise
         prior = self.bus.reset_count
         self.bus.reset_requested = True
         self.boot()
         if self.bus.reset_count == prior:
             raise RuntimeError('No chip reset observed')
+
+    def power_cycle(self):
+        # EN discards --load. Finish the current clock grant, let ESP-EMU save
+        # NVS on SIGINT, then start a new chip on the same private flash.
+        from s3 import check_saved
+        before = self.flash.read_bytes()
+        self.powering_off = True
+        with self.bus.clock:
+            self.child.send_signal(signal.SIGINT)
+            self.bus.target += 1000
+            self.bus.clock.notify_all()
+        if self.child.wait(5) != 0:
+            raise RuntimeError('ESP-EMU did not save state cleanly')
+        self.close()
+        for thread in self.workers:
+            thread.join(2)
+            if thread.is_alive():
+                raise RuntimeError('Previous chip worker did not exit')
+            self.lab.threads.remove(thread)
+        self.workers.clear()
+        self.lab.check()
+        changed = check_saved(before, self.flash.read_bytes())
+        self.lab.log('power-cycle', nvsChanged=changed, outsideNvsUnchanged=True, firmware=self.lab.firmware)
+        bus = Bus(self.lab.board, self.lab)
+        bus.ms = bus.epoch = self.ms
+        bus.panel.version += self.screen.version
+        self.bus, self.screen = bus, bus.panel
+        self.powering_off = False
+        self.start()
 
     def radio_call(self, task):
         future = self.radio.submit(task)
@@ -274,4 +326,5 @@ class Emulator:
         if self.session and getattr(self.session, 'sock', None):
             self.session.sock.close()
         if self.radio:
-            self.radio.close()
+            radio, self.radio = self.radio, None
+            radio.close()

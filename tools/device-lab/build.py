@@ -77,6 +77,17 @@ def setup():
     subprocess.run([EMU, '--version'], check=True)
 
 
+def emulator_command(work):
+    # The runtime workaround is version-specific. Upgrades must be deliberate.
+    config = work / 'emulator.json'
+    config.write_text('{"autoupdate":false}')
+    command = [EMU, '--config', config]
+    version = subprocess.check_output([*command, '--version'], stderr=subprocess.DEVNULL, text=True)
+    if version.strip() != 'esp-emu ' + VERSION:
+        raise RuntimeError('Unexpected emulator version. Run lab.py setup.')
+    return command
+
+
 def compile_board(board, project, log):
     pio = os.environ.get('PLATFORMIO') or PY.with_name('pio')
     env = os.environ.copy()
@@ -134,14 +145,19 @@ def stage_stream(src):
         shutil.copyfile(HERE / 'firmware' / name, src / name)
 
 
+def virtual_ble(board, backend):
+    return ((board, backend) == ('passport', 'emu') or
+            (board == 'wave' and backend in ('hci', 'sim-hci', 'stock-hci')))
+
+
 def project_for(board, backend, prepare=True):
     """Keep lab-only builds and flags outside firmware/, including its .pio directory."""
     source = ROOT / 'firmware'
-    if backend not in ('emu', 'stock-hci', 'hci', 'stream'):
+    if backend not in ('emu', 'sim-hci', 'stock-hci', 'hci', 'stream'):
         raise ValueError('Unknown virtual board profile')
-    if backend in ('hci', 'stock-hci') and board != 'wave':
+    if backend in ('hci', 'sim-hci', 'stock-hci') and board != 'wave':
         raise ValueError('The S3 HCI variants are specific to Waveshare')
-    if backend in ('emu', 'stock-hci'):
+    if backend in ('emu', 'sim-hci', 'stock-hci'):
         return source
     project = CACHE / 'variants' / ('wave-idle' if backend == 'hci' else board + '-stream')
     if not prepare:

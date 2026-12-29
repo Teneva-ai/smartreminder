@@ -16,7 +16,7 @@ import threading
 import time
 
 from build import (BOARDS, CACHE, HERE, ROOT, TARGETS, VERSION, app_binary, check_profile,
-                   compile_board, image, project_for, release, sha)
+                   compile_board, image, project_for, release, sha, virtual_ble)
 from screen import gesture
 
 
@@ -52,8 +52,8 @@ FIELDS = {
     'tap': {'x', 'y', 'ms'}, 'hold': {'x', 'y', 'ms'}, 'swipe': {'x', 'y', 'x2', 'y2', 'ms'},
     'key': {'index', 'ms'}, 'step': {'ms'}, 'capture': {'name'}, 'notify': {'title', 'detail'},
     'question': {'prompt', 'options'}, 'approval': {'title', 'reason'},
-    **dict.fromkeys(('pair', 'usb', 'detach', 'ble', 'disconnect',
-                     'reboot', 'fresh', 'sync', 'tick'), ()),
+    'reboot': {'link'},
+    **dict.fromkeys(('pair', 'usb', 'detach', 'ble', 'disconnect', 'fresh', 'sync', 'tick'), ()),
 }
 
 
@@ -64,6 +64,8 @@ def validate(op, data):
         raise ValueError('Unexpected action parameters')
     if any(type(value) is not int for k, value in data.items() if k in ('index', 'x', 'y', 'x2', 'y2', 'ms')):
         raise ValueError('Expected integer arguments')
+    if op == 'reboot' and data.get('link', 'usb') not in ('usb', 'ble'):
+        raise ValueError('Reboot link must be usb or ble')
     if 'name' in data and (not isinstance(data['name'], str) or
                            not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', data['name'])):
         raise ValueError('Invalid screenshot label')
@@ -81,7 +83,8 @@ def validate(op, data):
 
 
 class Lab:
-    def __init__(self, board, build, dest, backend='emu', port=None):
+    def __init__(self, board, build, dest, backend='emu', port=None, firmware=None):
+        self.firmware = firmware
         self.port = port
         self.board, self.build, self.dest, self.backend = board, build, dest, backend
         self.events = deque(maxlen=300)
@@ -127,6 +130,7 @@ class Lab:
         thread = threading.Thread(target=run, daemon=True)
         self.threads.append(thread)
         thread.start()
+        return thread
 
     def start(self):
         self.closing = False
@@ -340,11 +344,17 @@ class Lab:
             self.stop()
             self.start()
         elif op == 'reboot':
+            link = data.get('link', 'usb')
+            if link == 'ble' and (not dev.radio or not self.state.get('paired')):
+                raise ValueError('BLE restart requires an enrolled virtual radio')
             if dev.radio and dev.radio.conn:
                 self.perform('disconnect', {})
             self.request('detach')
             dev.reboot()
-            self.connect_usb()
+            if link == 'ble':
+                self.perform('ble', {})
+            else:
+                self.connect_usb()
             dev.advance(1800)
         elif op == 'capture':
             return {'file': self.snapshot(data.get('name', 'capture'))}
@@ -427,13 +437,17 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None):
         manifest = dict(started=stamp(), board=board, backend=backend, physical=physical,
                         emulator=None if physical else VERSION, commit=git('rev-parse', 'HEAD'),
                         dirty=bool(git('status', '--porcelain')),
-                        virtualBle=(board == 'passport' and backend == 'emu') or backend in ('hci', 'stock-hci'),
+                        virtualBle=virtual_ble(board, backend),
                         btDisabledInVirtualNvs=backend == 'release' or (board == 'wave' and backend == 'emu'),
                         testStream=backend in ('stream', 'serial'),
                         idleStackBytes=4096 if backend == 'hci' else None,
                         screenBaselines=sha(HERE / 'screens.json'),
                         node=subprocess.check_output(['node', '--version'], text=True).strip(),
                         built=False, firmware=None)
+        if backend == 'sim-hci':
+            from s3 import ASSIST, STACK
+            manifest.update(s3Assist=ASSIST, idleStackBytes=STACK)
+            print(f'S3 assist  ESP-EMU direct app boot, {STACK} bytes per idle stack in virtual IRAM', flush=True)
         lab = None
         phase = 'prepare'
         try:
@@ -454,7 +468,7 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None):
                 manifest['firmware'] = sha(app)
             save_json(dest / 'manifest.json', manifest)
             phase = 'start'
-            lab = Lab(board, build, dest, backend, port)
+            lab = Lab(board, build, dest, backend, port, manifest['firmware'])
             lab.start()
             manifest['reportedVersion'] = lab.state.get('fw')
             lab.snapshot('boot')
