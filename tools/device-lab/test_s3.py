@@ -137,6 +137,48 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(diagnose.outcome(0, success, 'control'), 'advertising')
         self.assertEqual(diagnose.outcome(0, success + '\nGuru Meditation', 'control'), 'fail')
 
+    def test_return_sites_do_not_assume_all_callbacks_use_the_idle_path(self):
+        resume = '0x42095406'
+        prefix = '[DEBUG machine::rom_stubs] BLE: trampoline return → PC='
+        data = '\n'.join(['[INFO  cli::run] Loaded application ELF /unrelated/path',
+                          'firmware: trampoline return → PC=' + resume,
+                          prefix + resume + ' with unexpected content',
+                          prefix + resume, prefix + '0x4209AB02', prefix + resume])
+        lines, result = diagnose.callback_context(data, resume)
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(result['returnPCs'], {resume: 2, '0x4209ab02': 1})
+        self.assertEqual(result['afterWaitiReturns'], 2)
+        self.assertIsNone(diagnose.callback_context(data, None)[1]['afterWaitiReturns'])
+        self.assertEqual(diagnose.callback_context('', resume)[1]['afterWaitiReturns'], 0)
+
+    def test_no_waiti_address_on_a_different_layout(self):
+        symbol = dict(st_shndx=1, st_value=0x42000100, st_size=8)
+        with patch.object(diagnose, 'ELFFile') as reader:
+            elf = reader.return_value
+            elf.__getitem__.return_value = 'EM_XTENSA'
+            elf.get_section_by_name.return_value.get_symbol_by_name.return_value = [symbol]
+            section = elf.get_section.return_value
+            section.__getitem__.return_value = symbol['st_value']
+            section.data.return_value = bytes.fromhex('3641000070001df0')
+            self.assertEqual(diagnose.after_waiti(Path(__file__)), '0x42000106')
+            section.data.return_value = bytes.fromhex('3641000071001df0')
+            self.assertIsNone(diagnose.after_waiti(Path(__file__)))
+            elf.__getitem__.return_value = 'EM_RISCV'
+            symbol['st_size'] = 28
+            section.data.return_value = bytes(22) + bytes.fromhex('730050108280')
+            self.assertEqual(diagnose.after_waiti(Path(__file__)), '0x4200011a')
+            symbol['st_size'] = 26
+            self.assertIsNone(diagnose.after_waiti(Path(__file__)))
+
+    def test_heap_attribution_requires_the_allocator_as_direct_caller(self):
+        log = ('  3072   2  another_function < vApplicationGetIdleTaskMemory\n'
+               '  3072   2  vApplicationGetIdleTaskMemory_copy\n'
+               '  2048   2  vApplicationGetIdleTaskMemory (port_common.c:189)\n'
+               '   688   2  vApplicationGetIdleTaskMemory (port_common.c:190)\n')
+        self.assertEqual(diagnose.idle_allocations(log), [dict(bytes=2048, blocks=2), dict(bytes=688, blocks=2)])
+        self.assertNotIn(dict(bytes=2 * s3.STACK, blocks=2), diagnose.idle_allocations(log))
+        self.assertEqual(diagnose.idle_allocations('no trace'), [])
+
     def test_audit_rejects_missing_or_wrong_flash_evidence(self):
         meta = dict(backend='sim-hci', board='wave', firmware='app', virtualBle=True,
                     btDisabledInVirtualNvs=False, s3Assist=s3.ASSIST)
