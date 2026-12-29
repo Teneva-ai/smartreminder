@@ -1,0 +1,157 @@
+#include "lab_stream.h"
+#include <esp_rom_crc.h>
+#include <lvgl.h>
+#include <mbedtls/base64.h>
+
+namespace LabStream {
+namespace {
+#ifdef AGENTREMINDER_PASSPORT
+constexpr char board[] = "passport";
+#else
+constexpr char board[] = "wave";
+#endif
+bool active, lit;
+char cookie[17];
+uint32_t lastBeacon, sequence;
+struct {
+  uint32_t started, ms;
+  int key, x, y, dx, dy;
+} contact;
+
+// A single write keeps other tasks' JSON log lines out of the encoded payload.
+char line[576];
+uint16_t runs[192];
+
+void writeLine(int size) {
+  if (size <= 0 || size >= int(sizeof(line)) || Serial.write(
+      reinterpret_cast<uint8_t *>(line), size) != size) active = false;
+}
+
+template <typename... Args>
+void emit(const char *format, Args... args) {
+  if (!active) return;
+  int n = snprintf(line, sizeof(line), "@SR1 %lu ", (unsigned long)++sequence);
+  n += snprintf(line + n, sizeof(line) - n, format, args...);
+  writeLine(n);
+}
+
+void flushRuns(size_t words) {
+  const int prefix = snprintf(line, sizeof(line), "@SR1 %lu data ", (unsigned long)++sequence);
+  size_t length = 0;
+  uint8_t *out = reinterpret_cast<uint8_t *>(line) + prefix;
+  if (mbedtls_base64_encode(out, sizeof(line) - prefix - 1, &length,
+                            reinterpret_cast<const uint8_t *>(runs), words * 2)) {
+    active = false;
+    return;
+  }
+  out[length] = '\n';
+  writeLine(prefix + length + 1);
+}
+
+void beacon() {
+  lastBeacon = millis();
+  Serial.printf("@SR1 id %s %s %lu\n", board, cookie, (unsigned long)sequence);
+}
+
+bool gesture(JsonDocument &m) {
+  if (contact.ms || !m["ms"].is<unsigned>()) return false;
+  unsigned duration = m["ms"];
+  if (duration < 100 || duration > 3000) return false;
+#ifdef AGENTREMINDER_PASSPORT
+  if (!m["key"].is<unsigned>() || m["key"].as<unsigned>() > 2) return false;
+  contact = {millis(), duration, m["key"].as<int>(), 0, 0, 0, 0};
+#else
+  for (const char *field : {"x", "y", "x2", "y2"}) {
+    if (!m[field].is<unsigned>() || m[field].as<unsigned>() >= 480) return false;
+  }
+  const int x = m["x"], y = m["y"];
+  contact = {millis(), duration, 0, x, y, m["x2"].as<int>() - x, m["y2"].as<int>() - y};
+#endif
+  return true;
+}
+}
+
+void begin() {
+  Serial.setTxTimeoutMs(40);
+  snprintf(cookie, sizeof(cookie), "%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
+  beacon();
+}
+
+void poll() {
+  if (millis() - lastBeacon >= 1000) beacon();
+}
+
+bool accept(JsonDocument &m) {
+  // The nonce binds commands to this test boot. USB possession is required.
+  // Discovery from an installed SmartReminder service must get no response.
+  if (strcmp(m["_sr"] | "", cookie)) return false;
+  const char *type = m["t"] | "";
+  if (!strcmp(type, "lab-sync")) {
+    active = true;
+    sequence = 0;
+    emit("sync %u\n", unsigned(lit));
+    lv_obj_invalidate(lv_screen_active());
+    // A sleeping Passport skips lv_timer_handler. A resync must still
+    // finish without waking the panel or injecting a key.
+    lv_refr_now(lv_display_get_default());
+    return false;
+  }
+  if (!active) return false;
+  if (!strcmp(type, "lab-contact")) {
+    emit(gesture(m) ? "down\n" : "rejected\n");
+    return false;
+  }
+  if (!strcmp(type, "lab-reboot")) {
+    ESP.restart();
+    return false;
+  }
+  for (const char *allowed : {"hello", "ping", "ble-pair", "approval", "notify", "resolved",
+                              "cancel", "read", "dismiss"}) {
+    if (!strcmp(type, allowed)) return true;
+  }
+  return false;
+}
+
+bool sample(int &key, uint16_t &x, uint16_t &y) {
+  if (!contact.ms) return false;
+  const uint32_t elapsed = millis() - contact.started;
+  if (elapsed >= contact.ms) {
+    contact.ms = 0;
+    key = -1;
+    emit("up\n");
+  } else {
+    key = contact.key;
+    x = contact.x + contact.dx * int(elapsed) / int(contact.ms);
+    y = contact.y + contact.dy * int(elapsed) / int(contact.ms);
+  }
+  return true;
+}
+
+void power(bool on) {
+  lit = on;
+  emit("lit %u\n", unsigned(lit));
+}
+
+void draw(int x, int y, int w, int h, uint16_t *pixels, int width, int height) {
+  if (!active) return;
+  const uint32_t started = micros();
+  const int size = w * h;
+  const uint32_t crc = esp_rom_crc32_le(0, reinterpret_cast<uint8_t *>(pixels), size * 2);
+  emit("rect %d %d %d %d %d %d %lu\n", x, y, w, h, width, height, (unsigned long)crc);
+  size_t used = 0;
+  for (int pos = 0; active && pos < size;) {
+    const uint16_t color = pixels[pos];
+    int end = pos + 1;
+    while (end < size && pixels[end] == color && end - pos < 65535) ++end;
+    runs[used++] = end - pos;
+    runs[used++] = color;
+    if (used == sizeof(runs) / sizeof(runs[0]) || end == size) {
+      flushRuns(used);
+      used = 0;
+    }
+    pos = end;
+  }
+  emit("end %u %lu %lu\n", unsigned(lv_display_flush_is_last(lv_display_get_default())),
+       (unsigned long)(micros() - started), (unsigned long)ESP.getMinFreeHeap());
+}
+}

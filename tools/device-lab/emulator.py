@@ -1,6 +1,5 @@
 """Virtual ESP32 with the bus peripherals used by the two production boards."""
 import json
-import re
 import socket
 import subprocess
 import sys
@@ -177,7 +176,7 @@ class Emulator:
     def ms(self):
         return self.bus.ms
 
-    def start(self):
+    def start(self, console=None):
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
             port = s.getsockname()[1]
@@ -185,13 +184,17 @@ class Emulator:
         args = [EMU, '--chip', 'esp32s3' if wave else 'esp32c3', '--firmware', self.flash,
                 '--elf', self.elf, '--console', 'usb-jtag', '--batch-size', '50000',
                 '--net', 'user,restrict=yes,net=10.0.2.0/24', '--cosim-tcp', f'127.0.0.1:{port}']
-        if not wave or self.lab.backend == 'hci':
+        if self.lab.backend == 'stock-hci':
+            # Keep IDF's own diagnostic (task name and watchpoint) for this probe.
+            args.append('--no-panic-intercept')
+        if (not wave and self.lab.backend == 'emu') or self.lab.backend in ('hci', 'stock-hci'):
             from radio import Radio
             self.radio = Radio(self.lab)
             args.extend(['--ble-hci', f'tcp:127.0.0.1:{self.radio.port}'])
-        self.child = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                      stderr=subprocess.STDOUT, cwd=self.lab.tmp)
-        self.lab.worker(self.read)
+        pipe = subprocess.PIPE if console is None else console
+        self.child = subprocess.Popen(args, stdin=pipe, stdout=pipe, stderr=subprocess.STDOUT, cwd=self.lab.tmp)
+        if console is None:
+            self.lab.worker(self.read)
         self.session = PanelSession(port, [self.bus])
         self.lab.worker(self.run)
         self.boot()
@@ -215,21 +218,7 @@ class Emulator:
     def read(self):
         for raw in self.child.stdout:
             line = raw.decode(errors='replace').strip()
-            if line.startswith('{'):
-                try:
-                    msg = json.loads(line)
-                except ValueError:
-                    self.lab.log('serial-error', error='malformed JSON')
-                    continue
-                if msg.get('t') == 'log':
-                    self.lab.log('firmware', message=msg.get('msg', '')[:200])
-                else:
-                    self.lab.send_host('serial', line=line)
-            elif re.search(r'Guru Meditation|panic.ed|assert failed|Stack canary|abort\(\)', line, re.I):
-                self.lab.log('panic', message=line[:240])
-                self.lab.failure = 'Firmware panic, see events.jsonl'
-            elif re.search(r'^E \(|^W \(|ESP-ROM|Backtrace:|rst:0x|^ELF file SHA', line):
-                self.lab.log('console', message=line[:240])
+            self.lab.console(line)
         if not self.bus.finished:
             raise RuntimeError('Emulator console closed')
 

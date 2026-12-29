@@ -1,6 +1,6 @@
 """Coordinate an isolated host and one device. Screens and gestures stay bus-independent."""
 from collections import deque
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -43,10 +43,35 @@ def save_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n')
 
 
+FIELDS = {
+    'tap': {'x', 'y', 'ms'}, 'hold': {'x', 'y', 'ms'}, 'swipe': {'x', 'y', 'x2', 'y2', 'ms'},
+    'key': {'index', 'ms'}, 'step': {'ms'}, 'capture': {'name'}, 'notify': {'title'},
+    **dict.fromkeys(('pair', 'approval', 'question', 'usb', 'detach', 'ble', 'disconnect',
+                     'reboot', 'fresh', 'sync', 'tick'), ()),
+}
+
+
+def validate(op, data):
+    if not isinstance(op, str) or op not in FIELDS:
+        raise ValueError('Unknown action')
+    if not isinstance(data, dict) or data.keys() - FIELDS[op]:
+        raise ValueError('Unexpected action parameters')
+    if any(type(value) is not int for k, value in data.items() if k not in ('name', 'title')):
+        raise ValueError('Expected integer arguments')
+    if 'name' in data and (not isinstance(data['name'], str) or
+                           not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', data['name'])):
+        raise ValueError('Invalid screenshot label')
+    if 'title' in data and (not isinstance(data['title'], str) or not 1 <= len(data['title']) <= 80 or
+                            not data['title'].isprintable()):
+        raise ValueError('Use a short synthetic title')
+
+
 class Lab:
-    def __init__(self, board, build, dest, backend='emu'):
+    def __init__(self, board, build, dest, backend='emu', port=None):
+        self.port = port
         self.board, self.build, self.dest, self.backend = board, build, dest, backend
         self.events = deque(maxlen=300)
+        self.last_frame = None
         self.replayed = set()
         self.event_lock = threading.Lock()
         self.actions = threading.Lock()
@@ -62,14 +87,18 @@ class Lab:
     def log(self, category, **data):
         with self.event_lock:
             event = dict(utc=stamp(), ms=self.device.ms if self.device else 0, category=category, **data)
-            self.events.append(event)
+            if category == 'usb-frame':
+                self.last_frame = event
+            elif category != 'panel-match' and event.get('op') != 'tick':
+                self.events.append(event)
             with (self.dest / 'events.jsonl').open('a') as out:
                 print(json.dumps(event, ensure_ascii=False), file=out)
 
     def fail(self, reason):
         if not self.closing:
-            self.failure = str(reason) or type(reason).__name__
-            self.log('failure', error=self.failure)
+            message = str(reason) or type(reason).__name__
+            self.failure = self.failure or message
+            self.log('failure', error=message)
 
     def check(self):
         if self.failure:
@@ -90,10 +119,16 @@ class Lab:
         self.state, self.failure, self.inbox = {}, None, queue.Queue()
         self.scratch = tempfile.TemporaryDirectory(prefix='sr-lab-')
         self.tmp = Path(self.scratch.name).resolve()
-        from emulator import Emulator
-        flash, elf = image(self.board, self.build, self.tmp, self.backend)
-        self.device = Emulator(self, flash, elf)
-        self.log('power-on', backend=self.backend, flash=sha(flash), elf=sha(elf))
+        from stream import SerialBench, StreamDevice, VirtualBench
+        if self.backend == 'serial':
+            self.device = StreamDevice(self, SerialBench(self, self.port))
+            self.log('attach', backend='serial')
+        else:
+            from emulator import Emulator
+            flash, elf = image(self.board, self.build, self.tmp, self.backend)
+            chip = Emulator(self, flash, elf)
+            self.device = StreamDevice(self, VirtualBench(self, chip)) if self.backend == 'stream' else chip
+            self.log('power-on', backend=self.backend, flash=sha(flash), elf=sha(elf))
         self.host = subprocess.Popen(['node', HERE / 'host.js'], cwd=self.tmp,
                                      env={'PATH': os.environ['PATH'], 'HOME': str(self.tmp),
                                           'AGENTREMINDER_HOME': str(self.tmp / 'private-host'),
@@ -102,11 +137,45 @@ class Lab:
         self.worker(self.read_host)
         self.device.start()
         self.connect_usb()
+        self.verify()
+        if self.backend == 'serial':
+            self.worker(self.keepalive)
+
+    def keepalive(self):
+        while not self.closing:
+            time.sleep(.5)
+            if not self.closing and self.device.screen.valid and self.actions.acquire(blocking=False):
+                try:
+                    self.heartbeat()
+                finally:
+                    self.actions.release()
+
+    def verify(self):
+        if hasattr(self.device, 'verify'):
+            self.device.verify()
+
+    def console(self, line):
+        if line.startswith('{'):
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                self.log('serial-error', error='malformed JSON')
+                return
+            if msg.get('t') == 'log':
+                self.log('firmware', message=msg.get('msg', '')[:200])
+            else:
+                self.send_host('serial', line=line)
+        elif re.search(r'Guru Meditation|panicked|panic_info|assert failed|Stack canary|abort\(\)|Firmware abort', line, re.I):
+            self.log('panic', message=line[:240])
+            self.failure = 'Firmware panic, see events.jsonl'
+        elif re.search(r'^E \(|^W \(|ESP-ROM|Backtrace:|rst:0x|^ELF file SHA|^#\d+ +0x|debug exception', line, re.I):
+            self.log('console', message=line[:240])
 
     def connect_usb(self):
         self.replayed.clear()
         self.request('usb')
-        self.until(lambda: 'usb' in self.state.get('connected', []), 'USB hello')
+        self.until(lambda: 'usb' in self.state.get('connected', []) and
+                   (not self.state.get('paired') or self.state.get('usbVerified')), 'USB hello')
         if self.state['board'] != BOARDS[self.board]:
             raise RuntimeError('Unexpected device model')
         self.last_ping = self.device.ms
@@ -197,28 +266,38 @@ class Lab:
         file = f'{next(self.shot):03}-{name}.png'
         data = self.device.screen.png()
         (self.dest / file).write_bytes(data)
-        self.log('screen', file=file, sha256=hashlib.sha256(data).hexdigest())
+        self.log('screen', file=file, valid=getattr(self.device.screen, 'valid', True),
+                 sha256=hashlib.sha256(data).hexdigest())
         return file
 
     def status(self):
         dev = self.device
         with self.event_lock:
             events = list(self.events)[-24:]
+            if self.last_frame:
+                events.append(self.last_frame)
+                events.sort(key=lambda e: e['utc'])
         return dict(board=self.board, backend=self.backend, size=dev.screen.size, frame=dev.screen.version,
-                    ms=dev.ms, lit=dev.screen.lit, host=self.state, error=self.failure, events=events, directory=self.dest.name)
+                    ms=dev.ms, lit=dev.screen.lit, host=self.state, error=self.failure or getattr(dev.screen, 'error', None),
+                    synced=getattr(dev.screen, 'valid', True), ble=bool(dev.radio),
+                    events=events, directory=self.dest.name)
 
     def action(self, op, data=None):
-        data = data or {}
+        data = {} if data is None else data
+        validate(op, data)
         if not self.actions.acquire(blocking=False):
             raise ValueError('Another action is in progress')
         try:
             self.log('action', op=op, data=data)
             if op != 'fresh':
                 self.check()
+                if op != 'sync' and not getattr(self.device.screen, 'valid', True):
+                    raise RuntimeError(self.device.screen.error or 'No complete USB screen, request sync')
             result = self.perform(op, data) or {}
             self.request('barrier')
             self.check()
-            if op != 'pair' and 'file' not in result:
+            self.verify()
+            if op not in ('pair', 'tick') and 'file' not in result:
                 result['file'] = self.snapshot(op)
             self.log('done', op=op, result=result)
             return result
@@ -230,7 +309,11 @@ class Lab:
 
     def perform(self, op, data):
         dev = self.device
-        if op == 'fresh':
+        if op == 'sync' and hasattr(dev, 'sync'):
+            dev.sync()
+        elif op == 'fresh':
+            if self.backend == 'serial':
+                raise ValueError('Fresh start is only available for virtual devices')
             self.stop()
             self.start()
         elif op == 'reboot':
@@ -242,8 +325,10 @@ class Lab:
             dev.advance(1800)
         elif op == 'capture':
             return {'file': self.snapshot(data.get('name', 'capture'))}
-        elif op == 'step':
-            ms = data.get('ms', 1000)
+        elif op in ('step', 'tick'):
+            if self.backend == 'serial':
+                raise ValueError('A physical clock cannot be stepped')
+            ms = 250 if op == 'tick' else data.get('ms', 1000)
             if type(ms) is not int or not 10 <= ms <= 120000:
                 raise ValueError('Step must be 10–120000 ms')
             while ms > 0:
@@ -260,8 +345,6 @@ class Lab:
             self.heartbeat()
             args = {}
             if op == 'notify' and 'title' in data:
-                if not isinstance(data['title'], str) or not 1 <= len(data['title']) <= 80:
-                    raise ValueError('Use a short synthetic title')
                 args['title'] = data['title']
             value = self.request(op, **args)
             # Keep the summary open for inspection before the firmware's
@@ -303,24 +386,34 @@ class Lab:
 
 
 @contextmanager
-def session(board, no_build=False, backend='emu'):
-    with reserve(f'emu:{board}'):
+def session(board, no_build=False, backend='emu', port=None):
+    physical = backend == 'serial'
+    if physical:
+        if not port or not re.fullmatch(r'/dev/(?:(?:cu|tty)\.usbmodem[\w.-]+|ttyACM\d+)', port):
+            raise ValueError('Supply a dedicated test USB device with --port')
+        identity = re.sub(r'^/dev/(cu|tty)\.', '/dev/', os.path.realpath(port))
+    with reserve(f'emu:{board}'), reserve(f'usb:{identity}') if physical else nullcontext():
         ident = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
         dest = CACHE / 'runs' / f'{ident}-{board}-{backend}'
         dest.mkdir(parents=True, mode=0o700)
         print(f'Evidence  {dest}', flush=True)
-        project = project_for(board, backend)
-        build = project / '.pio/build' / TARGETS[board]
-        if not no_build:
-            build = compile_board(board, project, dest / 'build.log')
+        build = None
+        if not physical:
+            project = project_for(board, backend, prepare=not no_build)
+            build = project / '.pio/build' / TARGETS[board]
+            if not no_build:
+                build = compile_board(board, project, dest / 'build.log')
         def git(*args):
             return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
         save_json(dest / 'manifest.json', dict(started=stamp(), board=board, backend=backend,
-                  physical=False, emulator=VERSION, virtualBle=board == 'passport' or backend == 'hci',
+                  physical=physical, emulator=None if physical else VERSION,
+                  virtualBle=(board == 'passport' and backend == 'emu') or backend in ('hci', 'stock-hci'),
+                  btDisabledInVirtualNvs=board == 'wave' and backend == 'emu',
+                  testStream=backend in ('stream', 'serial'),
                   idleStackBytes=4096 if backend == 'hci' else None,
-                  firmware=sha(build / 'firmware.bin'), built=not no_build,
+                  firmware=sha(build / 'firmware.bin') if build else None, built=not physical and not no_build,
                   commit=git('rev-parse', 'HEAD'), dirty=bool(git('status', '--porcelain'))))
-        lab = Lab(board, build, dest, backend)
+        lab = Lab(board, build, dest, backend, port)
         try:
             lab.start()
             lab.snapshot('boot')

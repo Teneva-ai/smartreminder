@@ -12,7 +12,12 @@ from build import CACHE, PY, ROOT, TARGETS, compile_board, project_for, setup
 
 def remote(args):
     from server import active
-    session = json.loads(active(args.board).read_text())
+    path = active(args.board)
+    if not path.exists():
+        raise ValueError('No local session for this board. Start lab.py serve first.')
+    session = json.loads(path.read_text())
+    if not args.session or args.session != session['id']:
+        raise ValueError('Use --session RUN_ID from your serve process or set SR_LAB_SESSION')
     address = urlsplit(session['origin'])
     if address.hostname != '127.0.0.1':
         raise ValueError('Expected a loopback session')
@@ -25,6 +30,8 @@ def remote(args):
         conn.request('GET', '/state', headers=headers)
     else:
         body = json.loads(args.data)
+        if not isinstance(body, dict):
+            raise ValueError('Expected a JSON object')
         body['op'] = args.op
         conn.request('POST', '/action', body=json.dumps(body), headers=headers)
     response = conn.getresponse()
@@ -45,10 +52,14 @@ def main():
         sub = commands.add_parser(name)
         sub.add_argument('board', choices=TARGETS)
         if name != 'action':
-            sub.add_argument('--backend', default='emu', choices=('emu', 'hci'))
+            choices = ('emu', 'hci', 'stock-hci', 'stream') + (('serial',) if name == 'serve' else ())
+            sub.add_argument('--backend', default='emu', choices=choices)
+        if name == 'serve':
+            sub.add_argument('--port', help='dedicated board already running the USB lab image')
         if name in ('serve', 'test'):
             sub.add_argument('--no-build', action='store_true', help='use a previously built image and ELF')
         if name == 'action':
+            sub.add_argument('--session', default=os.getenv('SR_LAB_SESSION'), help='run ID from serve')
             sub.add_argument('op')
             sub.add_argument('data', nargs='?', default='{}', help='JSON object')
     args = parser.parse_args()
@@ -66,7 +77,10 @@ def main():
             print(compile_board(args.board, project_for(args.board, args.backend), CACHE / f'build-{args.board}.log'))
     else:
         from server import serve
-        with session(args.board, args.no_build, args.backend) as lab:
+        port = getattr(args, 'port', None)
+        if (args.backend == 'serial') != bool(port):
+            parser.error('--port is required for serial and invalid for virtual boards')
+        with session(args.board, args.no_build, args.backend, port) as lab:
             if args.cmd == 'serve':
                 serve(lab)
             else:

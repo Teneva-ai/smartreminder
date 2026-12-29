@@ -87,14 +87,52 @@ def compile_board(board, project, log):
     return project / '.pio/build' / TARGETS[board]
 
 
-def project_for(board, backend):
+def stage_stream(src):
+    """Fail closed if the firmware attachment points move. Edit staged copies only."""
+    for file in src.glob('*.cpp'):
+        source = file.read_text()
+        if '"ar"' in source:
+            file.write_text(source.replace('"ar"', '"sr-device-lab"'))
+
+    def insert(file, before, after):
+        path = src / file
+        code = path.read_text()
+        if code.count(before) != 1:
+            raise RuntimeError(f'Review the USB test attachment point in {file}: {before}')
+        path.write_text(code.replace(before, after))
+
+    insert('ui.cpp', 'static BoardDisplay lcd;', '#include "lab_display.h"\nstatic LabDisplay lcd;')
+    insert('main.cpp', '#include "usb_presence.h"', '#include "usb_presence.h"\n#include "lab_stream.h"')
+    insert('main.cpp', '  ui_init();', '  ui_init();\n  LabStream::begin();')
+    insert('main.cpp', '  pump(Serial, usbBuf, CH_USB);', '  LabStream::poll();\n  pump(Serial, usbBuf, CH_USB);')
+    insert('main.cpp', '  if (deserializeJson(m, line)) return;',
+           '  if (deserializeJson(m, line) || ch != CH_USB || !LabStream::accept(m)) return;')
+    # Dedicated USB test image. No access to normal pairings or radio listeners.
+    insert('ble_transport.cpp', 'bool enabled = true;', 'bool enabled = false;')
+    insert('ble_transport.cpp', '  linkClosed = onDisconnect;', '  linkClosed = onDisconnect;\n  if (!enabled) return;')
+    insert('ble_transport.cpp', 'bool ble_set_enabled(bool value) {',
+           'bool ble_set_enabled(bool value) {\n  return false;')
+    insert('wifi_transport.cpp', 'WifiPolicy mode = WifiPolicy::on;', 'WifiPolicy mode = WifiPolicy::off;')
+    insert('wifi_transport.cpp', '  receiveMessage = receive; linkClosed = disconnected;',
+           '  receiveMessage = receive; linkClosed = disconnected;\n  if (mode == WifiPolicy::off) return;')
+    insert('wifi_transport.cpp', 'bool wifi_set_policy(WifiPolicy value) {',
+           'bool wifi_set_policy(WifiPolicy value) {\n  return false;')
+    for name in ('lab_stream.cpp', 'lab_stream.h', 'lab_display.h'):
+        shutil.copyfile(HERE / 'firmware' / name, src / name)
+
+
+def project_for(board, backend, prepare=True):
     """Keep lab-only builds and flags outside firmware/, including its .pio directory."""
     source = ROOT / 'firmware'
-    if backend == 'emu':
+    if backend not in ('emu', 'stock-hci', 'hci', 'stream'):
+        raise ValueError('Unknown virtual board profile')
+    if backend in ('hci', 'stock-hci') and board != 'wave':
+        raise ValueError('The S3 HCI variants are specific to Waveshare')
+    if backend in ('emu', 'stock-hci'):
         return source
-    if backend != 'hci' or board != 'wave':
-        raise ValueError('The hci variant is specific to Waveshare')
-    project = CACHE / 'variants' / 'wave-idle'
+    project = CACHE / 'variants' / ('wave-idle' if backend == 'hci' else board + '-stream')
+    if not prepare:
+        return project
     project.mkdir(parents=True, exist_ok=True)
     # Preserve the compiler cache, but never compile a source removed from Git.
     for folder in ('src', 'lib', 'include', 'scripts'):
@@ -104,8 +142,15 @@ def project_for(board, backend):
         shutil.copytree(source / folder, target)
     for table in source.glob('partitions*.csv'):
         shutil.copyfile(table, project / table.name)
-    shutil.copyfile(HERE / 'firmware/s3_idle.cpp', project / 'src/s3_idle.cpp')
-    flags = '  -DSR_LAB_S3_IDLE\n  -Wl,--wrap=vApplicationGetIdleTaskMemory\n'
+    if backend == 'hci':
+        shutil.copyfile(HERE / 'firmware/s3_idle.cpp', project / 'src/s3_idle.cpp')
+        flags = '  -DSR_LAB_S3_IDLE\n  -Wl,--wrap=vApplicationGetIdleTaskMemory\n'
+    else:
+        stage_stream(project / 'src')
+        flags = '  -DSR_LAB_STREAM\n'
+    deps = Path('.pio/libdeps') / TARGETS[board]
+    if (source / deps).is_dir() and not (project / deps).exists():
+        shutil.copytree(source / deps, project / deps)
     ini = (source / 'platformio.ini').read_text()
     (project / 'platformio.ini').write_text(ini.replace('build_flags =\n', 'build_flags =\n' + flags))
     return project

@@ -25,14 +25,14 @@ class Gesture:
 def gesture(board, size, op, data):
     width, height = size
     if op == 'key':
-        key = data['index']
+        key = data.get('index')
         ms = data.get('ms', 180)
         if type(key) is not int or not 0 <= key < 3 or type(ms) is not int or not 100 <= ms <= 3000:
             raise ValueError('Expected key index 0, 1 or 2 and duration 100–3000 ms')
         return Gesture(0, 0, 0, 0, ms, key)
-    x, y = data['x'], data['y']
+    x, y = data.get('x'), data.get('y')
     drag = op == 'swipe'
-    x2, y2 = (data['x2'], data['y2']) if drag else (x, y)
+    x2, y2 = (data.get('x2'), data.get('y2')) if drag else (x, y)
     ms = data.get('ms', {'tap': 180, 'hold': 750, 'swipe': 450}[op])
     low, high = {'tap': (100, 400), 'hold': (600, 3000), 'swipe': (150, 3000)}[op]
     if (any(type(n) is not int for n in (x, y, x2, y2, ms)) or not low <= ms <= high or

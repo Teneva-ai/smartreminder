@@ -11,11 +11,18 @@
 <header><strong>SmartReminder <span>/</span> Device lab</strong><small id="mode">Local session</small></header>
 <main>
 <section>
-  <div class="row"><h1 id="board">Connecting…</h1><output id="size"></output></div>
+  <div class="row">
+    <h1 id="board">Connecting…</h1>
+    <div class="row">
+      <button id="rotate" aria-pressed="false" hidden>Rotate view</button>
+      <output id="size"></output>
+    </div>
+  </div>
   <div class="stage"><img id="screen" draggable="false" alt="Live firmware screen"></div>
   <p id="hint"></p>
   <div class="row">
     <div id="timeline"><button data-op="step">+1 second</button><button id="live">Run clock</button></div>
+    <button data-op="sync" hidden>Refresh USB</button>
     <button data-op="capture">Save PNG</button>
   </div>
   <p id="status" role="status"></p>

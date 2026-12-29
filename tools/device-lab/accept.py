@@ -89,13 +89,50 @@ class Acceptance:
     def run(self):
         try:
             self.scenarios()
-            self.result['status'] = 'pass' if self.lab.device.radio else 'partial'
+            self.result['status'] = 'partial' if any(x['status'] == 'blocked' for x in self.result['scenarios']) else 'pass'
         except Exception:
             self.result['status'] = 'fail'
             raise
         finally:
             self.result['end'] = stamp()
             save_json(self.lab.dest / 'result.json', self.result)
+
+    def usb_recovery(self):
+        # Deliberately discard one real USB packet at the receiver. No invented
+        # pixels, host decisions or acknowledgments are fed into this test.
+        device = self.lab.device
+        receive = device.transport.on_stream
+        dropped = False
+
+        def lose_one(line):
+            nonlocal dropped
+            if not dropped and ' data ' in line:
+                dropped = True
+                self.lab.log('fault', injected='discard one RLE packet at the USB receiver')
+                return
+            receive(line)
+
+        device.transport.on_stream = lose_one
+        try:
+            try:
+                self.do('sync')
+            except RuntimeError as exc:
+                self.check(dropped and 'sequence gap' in str(exc), 'Missing packet invalidated the screen')
+            else:
+                raise AssertionError('Accepted a partial USB frame')
+        finally:
+            device.transport.on_stream = receive
+        before = device.screen.releases
+        try:
+            self.key(1)
+        except RuntimeError as exc:
+            self.check('sequence gap' in str(exc) and before == device.screen.releases,
+                       'Input refused while the screen was invalid')
+        else:
+            raise AssertionError('Accepted a tap on a damaged screen')
+        self.do('sync')
+        self.screen('home')
+        self.check(device.screen.valid and not device.screen.error, 'Full refresh restored the screen')
 
     def scenarios(self):
         lab = self.lab
@@ -106,6 +143,9 @@ class Acceptance:
             self.check(not lab.state['paired'] and not lab.state['links'], 'No trusted link before enrollment')
             self.screen('home')
 
+        if lab.backend == 'stream':
+            with self.case('USB stream loss and resync'):
+                self.usb_recovery()
         with self.case('USB enrollment'):
             ident = self.do('pair')['id']
             self.pending(ident)
@@ -158,7 +198,10 @@ class Acceptance:
             self.check(answer.get('answer') == 'Full suite' and answer.get('session') == 'lab-turn-1',
                        'Second option returned to the same fixture caller')
 
-        if not lab.device.radio:
+        if lab.backend == 'stream':
+            self.result['scenarios'].append(dict(name='BLE replay', status='excluded',
+                                                 reason='Radios disabled in USB test firmware'))
+        elif not lab.device.radio:
             self.result['scenarios'].append(dict(name='BLE replay', status='blocked',
                                                  reason='S3 IDLE0 canary in ESP-EMU 1.7.0'))
         else:
@@ -200,12 +243,19 @@ class Acceptance:
             self.check(not lab.device.screen.lit, 'Display power off after timeout')
             with Image.open(lab.dest / self.file) as sleeping:
                 self.check(not sleeping.getbbox(), 'No stale frame on the sleeping screen')
-            self.do('key', index=1)
-            self.check(lab.device.screen.lit, 'First physical button press only wakes the screen')
-            self.do('key', index=1)
-            self.do('key', index=1)
-            self.do('key', index=2)
-            self.do('key', index=0)
+            if lab.backend == 'stream':
+                self.do('sync')
+                self.check(not lab.device.screen.lit, 'Full sync while asleep does not wake the display')
+
+            def button(n):
+                if self.wave and lab.backend == 'stream':
+                    self.key(n)
+                else:
+                    self.do('key', index=n)
+            button(1)
+            self.check(lab.device.screen.lit, 'First input only wakes the screen')
+            for index in (1, 1, 2, 0):
+                button(index)
             self.do('reboot')
             self.check(lab.state.get('volume') == 'soft' and lab.state['usbVerified'],
                        'High → Low retained with the same pairing after a second boot')
@@ -213,3 +263,17 @@ class Acceptance:
             self.do('fresh')
             self.screen('home')
             self.check(not lab.state['paired'] and not lab.state['inbox'], 'New host and pristine virtual flash')
+
+        with self.case('layout change and restart'):
+            for index in (1, 2, 2, 1):  # Settings → Font → Layout → Adjust
+                self.key(index)
+            self.screen('layout_changed')
+            size = (480, 480) if self.wave else (320, 240)
+            self.check(lab.device.screen.size == size, 'Changed layout uses the correct panel coordinates')
+            # The S3 rotates in software. Its touch targets stay near the same physical edge.
+            self.do('tap', x=90 if self.wave else 56, y=56 if self.wave else 26)
+            self.screen('rotated_home')
+            self.do('reboot')
+            self.screen('rotated_home')
+            self.check(lab.state.get('orientation') == ('portrait' if self.wave else 'landscape'),
+                       'Firmware independently reported the saved orientation')

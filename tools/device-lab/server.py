@@ -17,6 +17,8 @@ def serve(lab):
     token = secrets.token_urlsafe(32)
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 10
+
         def log_message(self, *args):
             pass
 
@@ -51,7 +53,10 @@ def serve(lab):
             if self.path == '/state':
                 return self.send(lab.status())
             if self.path == '/screen.png':
-                return self.send(lab.device.screen.png(), mime='image/png')
+                screen = lab.device.screen
+                if not getattr(screen, 'valid', True):
+                    return self.send({'error': 'Incomplete stream, request sync'}, 409)
+                return self.send(screen.png(), mime='image/png')
             return self.send({'error': 'Unknown resource'}, 404)
 
         def do_POST(self):
@@ -75,8 +80,9 @@ def serve(lab):
         host = f'127.0.0.1:{server.server_port}'
         origin = 'http://' + host
         session = active(lab.board)
-        save_json(session, {'origin': origin, 'token': token, 'directory': str(lab.dest)})
+        save_json(session, {'id': lab.dest.name, 'origin': origin, 'token': token, 'directory': str(lab.dest)})
         os.chmod(session, 0o600)
+        print(f'Session  {lab.dest.name}', flush=True)
         print(f'Open  {origin}/#{token}', flush=True)
         try:
             server.serve_forever()
