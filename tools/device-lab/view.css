@@ -1,0 +1,26 @@
+:root { color-scheme: dark; font: 15px/1.45 system-ui,sans-serif; color:#f4f5f7; background:#121416; }
+* { box-sizing:border-box; }
+body { margin:0 auto; width:min(100% - 40px,1090px); }
+header,footer,.row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+header { padding:18px 0; border-bottom:1px solid #34373a; }
+header span { margin:0 7px; color:#889199; }
+small { padding:4px 10px; border-radius:6px; background:#1b3631; color:#8ce3c9; }
+main { display:grid; grid-template-columns: minmax(460px,1.65fr) minmax(330px,1fr); gap:4%; padding:24px 0; }
+h1 { margin:0; font-size:21px; font-weight:600; letter-spacing:-.02em; }
+h2 { margin:24px 0 9px; color:#c7ccd3; font-size:13px; font-weight:600; letter-spacing:.055em; text-transform:uppercase; }
+h2:first-child { margin-top:3px; }
+.stage { margin-top:16px; display:grid; place-items:center; background:#090a0b; border:1px solid #303338; border-radius:18px; min-height:520px; padding:16px; }
+#screen { width:min(100%,var(--width,480px)); max-width:100%; touch-action:none; user-select:none; -webkit-user-drag:none; cursor:crosshair; box-shadow:0 0 0 1px #363735; }
+#screen[src] { image-rendering:pixelated; }
+.buttons,#timeline { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:10px 0; }
+button { background:#24282c; border:1px solid #404549; color:inherit; padding:10px; border-radius:8px; font:inherit; font-size:14px; cursor:pointer; }
+button:hover:enabled { border-color:#87e3cf; background:#283836; }
+button:disabled { opacity:.45; cursor:default; }
+button[data-op=pair]:enabled,button[data-op=capture] { color:#93e7d4; }
+p,footer,output,code { font-size:13px; color:#aab4bf; margin:8px 0; }
+#status,#answer { color:#8ce3c9; min-height:20px; margin:0; overflow-wrap:anywhere; }
+#status.error { color:#ffc59e; }
+ol { padding:0; list-style:none; color:#b8c3d1; font:12px/1.7 ui-monospace,monospace; overflow:auto; height:168px; }
+li { overflow-wrap:anywhere; }
+footer { font:12px ui-monospace,monospace; border-top:1px solid #34373a; padding:14px 0; }
+@media(max-width:860px){main{grid-template-columns:1fr;gap:24px}.stage{min-height:0}header{flex-wrap:wrap}}

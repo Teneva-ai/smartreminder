@@ -1,0 +1,312 @@
+"""Coordinate an isolated host and one device. Screens and gestures stay bus-independent."""
+from collections import deque
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import fcntl
+import hashlib
+import itertools
+import json
+import os
+from pathlib import Path
+import queue
+import re
+import subprocess
+import tempfile
+import threading
+import time
+
+from build import BOARDS, CACHE, HERE, ROOT, TARGETS, VERSION, compile_board, image, sha
+from screen import gesture
+
+
+@contextmanager
+def reserve(resource):
+    """Per-user OS lock, shared across worktrees. Closing the fd releases it after a crash."""
+    name = hashlib.sha256(resource.encode()).hexdigest()
+    file = f'/tmp/smartreminder-lab-{os.getuid()}-{name}.lock'
+    fd = os.open(file, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as e:
+            raise RuntimeError(f'Device in use: {resource}') from e
+        yield
+    finally:
+        os.close(fd)
+
+
+def stamp():
+    return datetime.now(timezone.utc).isoformat(timespec='milliseconds')
+
+
+def save_json(path, value):
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n')
+
+
+class Lab:
+    def __init__(self, board, build, dest, backend='emu'):
+        self.board, self.build, self.dest, self.backend = board, build, dest, backend
+        self.events = deque(maxlen=300)
+        self.event_lock = threading.Lock()
+        self.actions = threading.Lock()
+        self.seq = itertools.count(1)
+        self.shot = itertools.count(1)
+        self.device = self.host = self.failure = None
+        self.host_lock = threading.Lock()
+        self.inbox = queue.Queue()
+        self.state = {}
+        self.threads = []
+        self.closing = False
+
+    def log(self, category, **data):
+        with self.event_lock:
+            event = dict(utc=stamp(), ms=self.device.ms if self.device else 0, category=category, **data)
+            self.events.append(event)
+            with (self.dest / 'events.jsonl').open('a') as out:
+                print(json.dumps(event, ensure_ascii=False), file=out)
+
+    def fail(self, reason):
+        if not self.closing:
+            self.failure = str(reason) or type(reason).__name__
+            self.log('failure', error=self.failure)
+
+    def check(self):
+        if self.failure:
+            raise RuntimeError(self.failure)
+
+    def worker(self, action):
+        def run():
+            try:
+                action()
+            except Exception as exc:
+                self.fail(exc)
+        thread = threading.Thread(target=run, daemon=True)
+        self.threads.append(thread)
+        thread.start()
+
+    def start(self):
+        self.closing = False
+        self.state, self.failure, self.inbox = {}, None, queue.Queue()
+        self.scratch = tempfile.TemporaryDirectory(prefix='sr-lab-')
+        self.tmp = Path(self.scratch.name).resolve()
+        from emulator import Emulator
+        flash, elf = image(self.board, self.build, self.tmp)
+        self.device = Emulator(self, flash, elf)
+        self.log('power-on', backend=self.backend, flash=sha(flash), elf=sha(elf))
+        self.host = subprocess.Popen(['node', HERE / 'host.js'], cwd=self.tmp,
+                                     env={'PATH': os.environ['PATH'], 'HOME': str(self.tmp),
+                                          'AGENTREMINDER_HOME': str(self.tmp / 'private-host'),
+                                          'AGENTREMINDER_LANG': 'en'},
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.worker(self.read_host)
+        self.device.start()
+        self.connect_usb()
+
+    def connect_usb(self):
+        self.request('usb')
+        self.until(lambda: 'usb' in self.state.get('connected', []), 'USB hello')
+        if self.state['board'] != BOARDS[self.board]:
+            raise RuntimeError('Unexpected device model')
+        self.last_ping = self.device.ms
+        self.device.advance(400)
+
+    def stop(self):
+        self.closing = True
+        try:
+            if self.host and self.host.poll() is None:
+                self.host.stdin.close()
+                try:
+                    self.host.wait(2)
+                except subprocess.TimeoutExpired:
+                    self.host.terminate()
+                    self.host.wait()
+            if self.device:
+                self.device.close()
+        finally:
+            for thread in self.threads:
+                thread.join(2)
+            self.threads.clear()
+            self.scratch.cleanup()
+
+    def send_host(self, op, **data):
+        with self.host_lock:
+            if not self.closing:
+                self.host.stdin.write(json.dumps(dict(op=op, **data)) + '\n')
+                self.host.stdin.flush()
+
+    def request(self, op, **data):
+        seq = next(self.seq)
+        self.send_host(op, seq=seq, **data)
+        try:
+            reply = self.inbox.get(timeout=4)
+        except queue.Empty as exc:
+            self.check()
+            raise RuntimeError('No reply from host') from exc
+        if reply['seq'] != seq:
+            raise RuntimeError('Host reply out of sequence')
+        if 'error' in reply:
+            raise ValueError(reply['error'])
+        return reply.get('value') or {}
+
+    def read_host(self):
+        for line in self.host.stdout:
+            msg = json.loads(line)
+            if 'seq' in msg:
+                self.inbox.put(msg)
+            elif 'state' in msg:
+                self.state = msg['state']
+            elif 'usb' in msg:
+                self.device.write(msg['usb'])
+            elif 'ble' in msg:
+                radio = self.device.radio
+                future = radio.submit(radio.write(msg['ble']))
+                future.add_done_callback(lambda f: self.fail(f.exception()) if f.exception() else None)
+            elif 'event' in msg:
+                self.log('wire', **msg['event'])
+            elif 'error' in msg:
+                self.fail(msg['error'])
+        if not self.closing:
+            raise RuntimeError('Host exited')
+
+    def until(self, condition, name, limit=8000):
+        end = self.device.ms + limit
+        while not condition():
+            self.check()
+            if self.device.ms >= end:
+                raise RuntimeError(f'Timed out waiting for {name}')
+            self.device.advance(100)
+            time.sleep(.005)
+
+    def snapshot(self, name):
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', name):
+            raise ValueError('Invalid screenshot label')
+        file = f'{next(self.shot):03}-{name}.png'
+        data = self.device.screen.png()
+        (self.dest / file).write_bytes(data)
+        self.log('screen', file=file, sha256=hashlib.sha256(data).hexdigest())
+        return file
+
+    def status(self):
+        dev = self.device
+        with self.event_lock:
+            events = list(self.events)[-24:]
+        return dict(board=self.board, backend=self.backend, size=dev.screen.size, frame=dev.screen.version,
+                    ms=dev.ms, host=self.state, error=self.failure, events=events, directory=self.dest.name)
+
+    def action(self, op, data=None):
+        data = data or {}
+        if not self.actions.acquire(blocking=False):
+            raise ValueError('Another action is in progress')
+        try:
+            self.log('action', op=op, data=data)
+            if op != 'fresh':
+                self.check()
+            result = self.perform(op, data) or {}
+            self.check()
+            if op != 'pair' and 'file' not in result:
+                result['file'] = self.snapshot(op)
+            self.log('done', op=op, result=result)
+            return result
+        except Exception as exc:
+            self.log('rejected', op=op, error=str(exc))
+            raise
+        finally:
+            self.actions.release()
+
+    def perform(self, op, data):
+        dev = self.device
+        if op == 'fresh':
+            self.stop()
+            self.start()
+        elif op == 'reboot':
+            if dev.radio and dev.radio.conn:
+                self.perform('disconnect', {})
+            self.request('detach')
+            dev.reboot()
+            self.connect_usb()
+            dev.advance(1800)
+        elif op == 'capture':
+            return {'file': self.snapshot(data.get('name', 'capture'))}
+        elif op == 'step':
+            ms = data.get('ms', 1000)
+            if type(ms) is not int or not 10 <= ms <= 120000:
+                raise ValueError('Step must be 10–120000 ms')
+            while ms > 0:
+                self.heartbeat()
+                amount = min(4000, ms)
+                dev.advance(amount)
+                ms -= amount
+        elif op in ('tap', 'hold', 'swipe'):
+            g = gesture(self.board, dev.screen.size, op, data)
+            self.heartbeat()
+            dev.interact(g)
+            dev.advance(1600)
+        elif op in ('pair', 'notify', 'approval', 'question'):
+            self.heartbeat()
+            args = {}
+            if op == 'notify' and 'title' in data:
+                if not isinstance(data['title'], str) or not 1 <= len(data['title']) <= 80:
+                    raise ValueError('Use a short synthetic title')
+                args['title'] = data['title']
+            value = self.request(op, **args)
+            dev.advance(2100)
+            return value
+        elif op == 'usb':
+            self.connect_usb()
+        elif op == 'detach':
+            self.request('detach')
+        elif op in ('ble', 'disconnect'):
+            if not dev.radio:
+                raise ValueError('Virtual BLE is unavailable on this target')
+            if op == 'ble':
+                if not self.state.get('paired') or dev.radio.conn:
+                    raise ValueError('Pair over USB first and close any existing BLE session')
+                self.request('detach')
+                dev.radio_call(dev.radio.connect())
+                self.request('radio')
+                self.until(lambda: self.state.get('links') == ['ble'], 'authenticated BLE hello')
+                self.last_ping = dev.ms
+                dev.advance(2000)
+            else:
+                if not dev.radio.conn:
+                    raise ValueError('No BLE connection')
+                dev.radio_call(dev.radio.conn.disconnect())
+                self.until(lambda: 'ble' not in self.state['connected'], 'GATT disconnect')
+                dev.advance(500)
+        else:
+            raise ValueError('Unknown action')
+
+    def heartbeat(self):
+        if self.device.ms - self.last_ping >= 12000:
+            self.request('heartbeat')
+            self.last_ping = self.device.ms
+            self.device.advance(300)
+
+
+@contextmanager
+def session(board, no_build=False, backend='emu'):
+    with reserve(f'{backend}:{board}'):
+        ident = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+        dest = CACHE / 'runs' / f'{ident}-{board}-{backend}'
+        dest.mkdir(parents=True, mode=0o700)
+        print(f'Evidence  {dest}', flush=True)
+        project = ROOT / 'firmware'
+        build = project / '.pio/build' / TARGETS[board]
+        if not no_build:
+            build = compile_board(board, project, dest / 'build.log')
+        def git(*args):
+            return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
+        save_json(dest / 'manifest.json', dict(started=stamp(), board=board, backend=backend,
+                  physical=False, emulator=VERSION, virtualBle=board == 'passport',
+                  firmware=sha(build / 'firmware.bin'), built=not no_build,
+                  commit=git('rev-parse', 'HEAD'), dirty=bool(git('status', '--porcelain'))))
+        lab = Lab(board, build, dest, backend)
+        try:
+            lab.start()
+            lab.snapshot('boot')
+            yield lab
+        except BaseException as exc:
+            lab.log('end', error=str(exc) or type(exc).__name__)
+            raise
+        finally:
+            lab.stop()

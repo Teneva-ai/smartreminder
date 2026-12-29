@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Build, boot and drive SmartReminder on a virtual board."""
+import argparse
+import http.client
+import json
+import os
+import sys
+from urllib.parse import urlsplit
+
+from build import CACHE, PY, ROOT, TARGETS, compile_board, setup
+
+
+def remote(args):
+    from server import active
+    session = json.loads(active(args.board).read_text())
+    address = urlsplit(session['origin'])
+    if address.hostname != '127.0.0.1':
+        raise ValueError('Expected a loopback session')
+    if args.op == 'url':
+        print(session['origin'] + '/#' + session['token'])
+        return
+    conn = http.client.HTTPConnection('127.0.0.1', address.port, timeout=90)
+    headers = {'Authorization': 'Bearer ' + session['token'], 'Content-Type': 'application/json'}
+    if args.op == 'state':
+        conn.request('GET', '/state', headers=headers)
+    else:
+        body = json.loads(args.data)
+        body['op'] = args.op
+        conn.request('POST', '/action', body=json.dumps(body), headers=headers)
+    response = conn.getresponse()
+    result = json.loads(response.read())
+    if response.status != 200:
+        raise RuntimeError(result['error'])
+    if 'file' in result.get('result', {}):
+        result['screenshot'] = session['directory'] + '/' + result['result']['file']
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='cmd', required=True)
+    commands.add_parser('setup', help='install pinned dependencies into .runtime/device-lab')
+    for name in ('build', 'serve', 'action'):
+        sub = commands.add_parser(name)
+        sub.add_argument('board', choices=TARGETS)
+        if name == 'serve':
+            sub.add_argument('--no-build', action='store_true', help='use a previously built image and ELF')
+        if name == 'action':
+            sub.add_argument('op')
+            sub.add_argument('data', nargs='?', default='{}', help='JSON object')
+    args = parser.parse_args()
+    if args.cmd == 'setup':
+        return setup()
+    if not PY.exists():
+        parser.error('Run lab.py setup first')
+    if sys.prefix != str(PY.parents[1]):
+        os.execv(PY, [str(PY), *sys.argv])
+    if args.cmd == 'action':
+        return remote(args)
+    from device import reserve, session
+    if args.cmd == 'build':
+        with reserve(f'emu:{args.board}'):
+            print(compile_board(args.board, ROOT / 'firmware', CACHE / f'build-{args.board}.log'))
+    else:
+        from server import serve
+        with session(args.board, args.no_build) as lab:
+            serve(lab)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
+    except (RuntimeError, ValueError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)

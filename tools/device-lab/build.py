@@ -1,0 +1,114 @@
+"""Local, pinned emulator tools and PlatformIO images. No device discovery or upload."""
+import hashlib
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+CACHE = ROOT / '.runtime' / 'device-lab'
+PY = CACHE / 'venv/bin/python'
+EMU = CACHE / 'esp-emu'
+TARGETS = {'passport': 'folotoy-passport', 'wave': 'esp32s3'}
+BOARDS = {'passport': 'folotoy-passport', 'wave': 'waveshare-amoled-2.16'}
+VERSION = '1.7.0'
+SOURCE = 'b6a3fa9c29d4c1f4ae53bf5849239dbc34f92b08'
+KITS = {
+    'aarch64-apple-darwin': '355f45c052ff3422b8a2e1a9100c1823027d1b7701415aff0b7c849eb8b55ee7',
+    'x86_64-unknown-linux-gnu': '1f76d0a7857846cbbb5d2f0c2ab56bc1c3109097722e003b859b9c6b544dc95d',
+    'aarch64-unknown-linux-gnu': 'e03f0197ac27fb785fa96de2e7f82a508d07c50f2af243aedc1c807411b0c03a',
+}
+BUS = {
+    '__init__.py': 'ae5029c23d6d597393e2cf515344962d9ec32ad3e2153a52d21ce1c900dfe979',
+    'wire.py': 'e543d07e61f43196d446264d6398867a2e271cc04c486f124dfc1289e6372e24',
+    'device.py': 'fcc050aabbb9585d741c0934c79285184410fc6033edcb921a2e484b67c25a05',
+}
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def download(url, target, checksum):
+    if target.is_file() and sha(target) == checksum:
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+        part = Path(tmp) / 'download'
+        subprocess.run(['curl', '-fsSL', '--proto', '=https', '--retry', '3', '--max-time', '180',
+                        url, '-o', part], check=True)
+        if sha(part) != checksum:
+            raise RuntimeError(f'Unexpected SHA-256 for {target.name}')
+        part.replace(target)
+
+
+def setup():
+    if not shutil.which('node'):
+        raise RuntimeError('Node.js is required for the SmartReminder host')
+    cpu = platform.machine().replace('arm64', 'aarch64')
+    system = {'Darwin': 'apple-darwin', 'Linux': 'unknown-linux-gnu'}.get(platform.system())
+    kit = f'{cpu}-{system}'
+    if kit not in KITS:
+        raise RuntimeError(f'No pinned ESP-EMU kit for {kit}')
+    CACHE.mkdir(parents=True, exist_ok=True)
+    name = f'esp-emu-{VERSION}-{kit}'
+    archive = CACHE / (name + '.tar.gz')
+    download(f'https://github.com/espressif/esp-emulator/releases/download/v{VERSION}/{archive.name}',
+             archive, KITS[kit])
+    with tarfile.open(archive, 'r:gz') as bundle:
+        binary = bundle.extractfile(f'{name}/esp-emu').read()
+        if not EMU.exists() or EMU.read_bytes() != binary:
+            with tempfile.NamedTemporaryFile(dir=CACHE, delete=False) as f:
+                f.write(binary)
+            Path(f.name).chmod(0o700)
+            Path(f.name).replace(EMU)
+    for filename, digest in BUS.items():
+        download(f'https://raw.githubusercontent.com/espressif/esp-emulator/{SOURCE}/tools/cosim_tcp/{filename}',
+                 CACHE / 'cosim_tcp' / filename, digest)
+    if not PY.exists():
+        subprocess.run([sys.executable, '-m', 'venv', CACHE / 'venv'], check=True)
+    subprocess.run([PY, '-m', 'pip', 'install', '--disable-pip-version-check', '-r', HERE / 'requirements.txt'],
+                   check=True)
+    subprocess.run([EMU, '--version'], check=True)
+
+
+def compile_board(board, project, log):
+    pio = os.environ.get('PLATFORMIO') or PY.with_name('pio')
+    with log.open('w') as output:
+        result = subprocess.run([pio, 'run', '-e', TARGETS[board]], cwd=project, stdout=output,
+                                stderr=subprocess.STDOUT)
+    if result.returncode:
+        raise RuntimeError(f'Build failed, see {log}')
+    return project / '.pio/build' / TARGETS[board]
+
+
+def image(board, build, dest):
+    """Assemble flash in a temporary directory. Never edit the build or read a board."""
+    layout = {0: build / 'bootloader.bin', 0x8000: build / 'partitions.bin', 0x10000: build / 'firmware.bin'}
+    if board == 'wave':
+        # Virtual S3 BLE startup hits an IDLE0 stack canary in ESP-EMU 1.7.0.
+        csv = dest / 'settings.csv'
+        csv.write_text('key,type,encoding,value\nar,namespace,,\nbt-enabled,data,u8,0\n')
+        layout[0x9000] = dest / 'settings.bin'
+        subprocess.run([sys.executable, '-m', 'esp_idf_nvs_partition_gen', 'generate', csv, layout[0x9000],
+                        '0x5000'], stdout=subprocess.DEVNULL, check=True)
+        layout[0xe000] = ROOT / 'firmware/release/waveshare-amoled-2.16/boot_app0.bin'
+    flash = dest / 'flash.bin'
+    with flash.open('wb') as out:
+        for offset, path in sorted(layout.items()):
+            if out.tell() > offset:
+                raise ValueError('Overlapping firmware partitions')
+            out.write(b'\xff' * (offset - out.tell()))
+            out.write(path.read_bytes())
+    elf = dest / 'firmware.elf'
+    shutil.copyfile(build / 'firmware.elf', elf)
+    return flash, elf
+
+
+if __name__ == '__main__':
+    setup()

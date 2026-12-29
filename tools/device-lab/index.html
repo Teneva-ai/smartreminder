@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Device lab · SmartReminder</title>
+<link rel="stylesheet" href="/view.css">
+<script defer src="/view.js"></script>
+</head>
+<body>
+<header><strong>SmartReminder <span>/</span> Device lab</strong><small id="mode">Local session</small></header>
+<main>
+<section>
+  <div class="row"><h1 id="board">Connecting…</h1><output id="size"></output></div>
+  <div class="stage"><img id="screen" draggable="false" alt="Live firmware screen"></div>
+  <p id="hint"></p>
+  <div class="row">
+    <div id="timeline"><button data-op="step">+1 second</button><button id="live">Run clock</button></div>
+    <button data-op="capture">Save PNG</button>
+  </div>
+  <p id="status" role="status"></p>
+</section>
+<aside>
+  <h2>Isolated host</h2>
+  <div class="row"><span id="link"></span><code id="ms"></code></div>
+  <div class="buttons">
+    <button data-op="pair">Pair over USB</button><button data-op="notify">Send completion</button>
+    <button data-op="approval">Ask for approval</button><button data-op="question">Ask a question</button>
+  </div>
+  <p id="inbox"></p>
+  <p id="answer"></p>
+  <h2>Connection &amp; power</h2>
+  <div class="buttons">
+    <button data-op="usb">Connect USB</button><button data-op="detach">Disconnect USB</button>
+    <button data-op="ble">Use virtual BLE</button><button data-op="disconnect">Disconnect BLE</button>
+    <button data-op="reboot">Reboot</button><button data-op="fresh">New simulator</button>
+  </div>
+  <h2>Events</h2>
+  <ol id="events"></ol>
+</aside>
+</main>
+<footer id="path"></footer>
+</body>
+</html>
