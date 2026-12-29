@@ -87,17 +87,42 @@ def compile_board(board, project, log):
     return project / '.pio/build' / TARGETS[board]
 
 
-def image(board, build, dest):
+def project_for(board, backend):
+    """Keep lab-only builds and flags outside firmware/, including its .pio directory."""
+    source = ROOT / 'firmware'
+    if backend == 'emu':
+        return source
+    if backend != 'hci' or board != 'wave':
+        raise ValueError('The hci variant is specific to Waveshare')
+    project = CACHE / 'variants' / 'wave-idle'
+    project.mkdir(parents=True, exist_ok=True)
+    # Preserve the compiler cache, but never compile a source removed from Git.
+    for folder in ('src', 'lib', 'include', 'scripts'):
+        target = project / folder
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(source / folder, target)
+    for table in source.glob('partitions*.csv'):
+        shutil.copyfile(table, project / table.name)
+    shutil.copyfile(HERE / 'firmware/s3_idle.cpp', project / 'src/s3_idle.cpp')
+    flags = '  -DSR_LAB_S3_IDLE\n  -Wl,--wrap=vApplicationGetIdleTaskMemory\n'
+    ini = (source / 'platformio.ini').read_text()
+    (project / 'platformio.ini').write_text(ini.replace('build_flags =\n', 'build_flags =\n' + flags))
+    return project
+
+
+def image(board, build, dest, backend='emu'):
     """Assemble flash in a temporary directory. Never edit the build or read a board."""
     layout = {0: build / 'bootloader.bin', 0x8000: build / 'partitions.bin', 0x10000: build / 'firmware.bin'}
     if board == 'wave':
+        layout[0xe000] = ROOT / 'firmware/release/waveshare-amoled-2.16/boot_app0.bin'
+    if board == 'wave' and backend == 'emu':
         # Virtual S3 BLE startup hits an IDLE0 stack canary in ESP-EMU 1.7.0.
         csv = dest / 'settings.csv'
         csv.write_text('key,type,encoding,value\nar,namespace,,\nbt-enabled,data,u8,0\n')
         layout[0x9000] = dest / 'settings.bin'
         subprocess.run([sys.executable, '-m', 'esp_idf_nvs_partition_gen', 'generate', csv, layout[0x9000],
                         '0x5000'], stdout=subprocess.DEVNULL, check=True)
-        layout[0xe000] = ROOT / 'firmware/release/waveshare-amoled-2.16/boot_app0.bin'
     flash = dest / 'flash.bin'
     with flash.open('wb') as out:
         for offset, path in sorted(layout.items()):

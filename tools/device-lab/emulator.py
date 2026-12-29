@@ -17,6 +17,18 @@ from cosim_tcp.device import Device, Session
 NS = 1000000
 
 
+class PanelSession(Session):
+    def frame(self, topic, payload):
+        # The pinned Python binding exposes GPIO levels but not PwmState.
+        if len(payload) < 100 and not self.devices[0].wave:
+            msg = wire.decode(payload)
+            if 12 in msg:
+                pwm = wire.decode(msg[12])
+                if pwm.get(1) == 21 and pwm.get(2):
+                    self.devices[0].panel.power(bool(pwm.get(3, 0)))
+        super().frame(topic, payload)
+
+
 class Bus(Device):
     def __init__(self, board, lab):
         super().__init__(None)
@@ -25,21 +37,25 @@ class Bus(Device):
         self.panel = Panel(board)
         self.clock = threading.Condition()
         self.ms = self.target = self.reset_count = 0
+        self.epoch = self.last_tick = 0
         self.reset_requested = False
         self.press = self.touch = None
         self.reg = self.offset = self.samples = 0
+        self.pmic_reg, self.pmic = 0, {0x41: 0, 0x49: 0}
 
     def claims(self):
         # BoardDisplay uses software CS. Route transfers by clock/data pins too.
         pins = [12, 38, 4, 5, 6, 7] if self.wave else [1, 8, 9]
         spi = wire.ld(3, b''.join(wire.field(i, wire.varint(pin)) for i, pin in enumerate(pins, 1)))
-        controls = ([wire.i2c_claim(0x5a, 14, 15), wire.gpio_claim(1 << 11)] if self.wave
-                    else [wire.analog_claim(0)])
+        controls = ([wire.i2c_claim(0x5a, 14, 15), wire.i2c_claim(0x34, 14, 15),
+                     wire.gpio_claim((1 << 11) | (1 << 18) | 1)] if self.wave
+                    else [wire.analog_claim(0), wire.ld(1, wire.field(3, wire.varint(1 << 21)))])
         return [wire.time_claim(), wire.en_claim(), spi, *controls]
 
     def start(self, now):
         if self.wave:
-            self.bus.drive(11, True)
+            for pin in (0, 11, 18):
+                self.bus.drive(pin, True)
         else:
             self.bus.send(wire.analog_drive(now, 0, 2400))
 
@@ -63,6 +79,17 @@ class Bus(Device):
                 self.panel.command(cmd)
 
     def i2c(self, req):
+        if req.addr == 0x34:
+            # AXP2101 key IRQ enable and write-one-to-clear status only.
+            # No simulated battery reading or charging status.
+            if req.write:
+                self.pmic_reg = req.write[0]
+                if len(req.write) > 1:
+                    if self.pmic_reg == 0x49:
+                        self.pmic[0x49] &= ~req.write[1]
+                    elif self.pmic_reg == 0x41:
+                        self.pmic[0x41] = req.write[1]
+            return True, bytes([self.pmic.get(self.pmic_reg, 0)]) * req.read_len
         if len(req.write) >= 2:
             self.reg = int.from_bytes(req.write[:2], 'big')
         if self.touch:
@@ -84,7 +111,14 @@ class Bus(Device):
         g, start = self.press
         elapsed = self.ms - start
         down = elapsed < g.ms
-        if self.wave:
+        if self.wave and g.key is not None:
+            if g.key == 1:
+                if not elapsed or not down:
+                    event = 2 if down else (4 if g.ms >= 500 else 8)
+                    self.pmic[0x49] |= event & self.pmic[0x41]
+            elif not elapsed or not down:
+                self.bus.drive(0 if g.key == 0 else 18, not down, at)
+        elif self.wave:
             if down and elapsed % 20 >= 10:
                 return
             x, y = g.point(min(elapsed, g.ms))
@@ -98,7 +132,13 @@ class Bus(Device):
 
     def time_waiting(self, at):
         with self.clock:
-            self.ms = at // NS
+            tick = at // NS
+            # EN restarts the chip's timer at zero. Keep lab deadlines monotonic
+            # without accidentally advancing a whole previous uptime on each reset.
+            if tick < self.last_tick:
+                self.epoch += self.last_tick
+            self.last_tick = tick
+            self.ms = self.epoch + tick
             if self.ms >= self.target:
                 self.clock.notify_all()
                 self.clock.wait_for(lambda: self.finished or self.target > self.ms)
@@ -145,14 +185,14 @@ class Emulator:
         args = [EMU, '--chip', 'esp32s3' if wave else 'esp32c3', '--firmware', self.flash,
                 '--elf', self.elf, '--console', 'usb-jtag', '--batch-size', '50000',
                 '--net', 'user,restrict=yes,net=10.0.2.0/24', '--cosim-tcp', f'127.0.0.1:{port}']
-        if not wave:
+        if not wave or self.lab.backend == 'hci':
             from radio import Radio
             self.radio = Radio(self.lab)
             args.extend(['--ble-hci', f'tcp:127.0.0.1:{self.radio.port}'])
         self.child = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.STDOUT, cwd=self.lab.tmp)
         self.lab.worker(self.read)
-        self.session = Session(port, [self.bus])
+        self.session = PanelSession(port, [self.bus])
         self.lab.worker(self.run)
         self.boot()
 
@@ -205,7 +245,7 @@ class Emulator:
         before = self.bus.samples
         self.bus.press = (gesture, self.ms)
         self.advance(gesture.ms + 250)
-        if self.bus.wave:
+        if self.bus.wave and gesture.key is None:
             self.lab.log('touch', samples=self.bus.samples - before)
             if self.bus.samples == before:
                 raise RuntimeError('The CST9220 contact was never sampled')

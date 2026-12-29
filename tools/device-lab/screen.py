@@ -24,6 +24,12 @@ class Gesture:
 
 def gesture(board, size, op, data):
     width, height = size
+    if op == 'key':
+        key = data['index']
+        ms = data.get('ms', 180)
+        if type(key) is not int or not 0 <= key < 3 or type(ms) is not int or not 100 <= ms <= 3000:
+            raise ValueError('Expected key index 0, 1 or 2 and duration 100–3000 ms')
+        return Gesture(0, 0, 0, 0, ms, key)
     x, y = data['x'], data['y']
     drag = op == 'swipe'
     x2, y2 = (data['x2'], data['y2']) if drag else (x, y)
@@ -52,6 +58,7 @@ class Screen:
     def __init__(self, board):
         self.lock = threading.RLock()
         self.version = 0
+        self.lit = True
         self.resize((480, 480) if board == 'wave' else (240, 320))
 
     def resize(self, size):
@@ -71,9 +78,15 @@ class Screen:
                 self.pixels[start:start + 2 * width] = data[row * 2 * width:(row + 1) * 2 * width]
             self.version += 1
 
+    def power(self, lit):
+        with self.lock:
+            if self.lit != lit:
+                self.lit = lit
+                self.version += 1
+
     def png(self):
         with self.lock:
-            rgb = array('H', self.pixels)
+            rgb = array('H', self.pixels if self.lit else bytes(len(self.pixels)))
             size = self.size
         rgb.byteswap()
         image = Image.frombytes('RGB', size, rgb.tobytes(), 'raw', 'BGR;16')
@@ -99,6 +112,8 @@ class Panel(Screen):
         self.cmd = cmd
 
     def data(self, data):
+        if self.cmd == 0x51 and self.board == 'wave' and data:
+            self.power(bool(data[0]))
         if self.cmd not in (0x2a, 0x2b, 0x2c, 0x3c, 0x36):
             return
         self.pending.extend(data)

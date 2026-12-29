@@ -30,7 +30,7 @@ async function update() {
     const s = await api('state'), host = s.host;
     const wave = s.board === 'wave', links = host.connected || [];
     el('board').textContent = (wave ? 'Waveshare AMOLED 2.16' : 'AI Passport') + ' · ' + (host.fw || 'offline');
-    el('mode').textContent = 'ESP-EMU  /  Simulated hardware';
+    el('mode').textContent = s.backend === 'hci' ? 'ESP-EMU  /  S3 test stack' : 'ESP-EMU  /  Simulated hardware';
     el('ms').textContent = (s.ms / 1000).toFixed(2) + ' s';
     el('size').textContent = s.size.join(' × ');
     el('path').textContent = 'Evidence  /  ' + s.directory;
@@ -44,7 +44,7 @@ async function update() {
     const last = host.results?.at(-1);
     el('answer').textContent = last ? last.kind + ' → ' + (last.answer || last.decision || 'skipped') : '';
     const disabled = {pair: host.paired || !links.includes('usb'), usb: links.includes('usb'),
-      detach: !links.includes('usb'), ble: wave || !host.paired || links.includes('ble'),
+      detach: !links.includes('usb'), ble: (wave && s.backend !== 'hci') || !host.paired || links.includes('ble'),
       disconnect: !links.includes('ble')};
     for (const b of document.querySelectorAll('[data-op]')) b.disabled = !!disabled[b.dataset.op] || busy;
     el('events').replaceChildren(...s.events.filter(e => e.category !== 'done').reverse().map(e => {

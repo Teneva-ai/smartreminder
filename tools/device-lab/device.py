@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 
-from build import BOARDS, CACHE, HERE, ROOT, TARGETS, VERSION, compile_board, image, sha
+from build import BOARDS, CACHE, HERE, ROOT, TARGETS, VERSION, compile_board, image, project_for, sha
 from screen import gesture
 
 
@@ -47,6 +47,7 @@ class Lab:
     def __init__(self, board, build, dest, backend='emu'):
         self.board, self.build, self.dest, self.backend = board, build, dest, backend
         self.events = deque(maxlen=300)
+        self.replayed = set()
         self.event_lock = threading.Lock()
         self.actions = threading.Lock()
         self.seq = itertools.count(1)
@@ -90,7 +91,7 @@ class Lab:
         self.scratch = tempfile.TemporaryDirectory(prefix='sr-lab-')
         self.tmp = Path(self.scratch.name).resolve()
         from emulator import Emulator
-        flash, elf = image(self.board, self.build, self.tmp)
+        flash, elf = image(self.board, self.build, self.tmp, self.backend)
         self.device = Emulator(self, flash, elf)
         self.log('power-on', backend=self.backend, flash=sha(flash), elf=sha(elf))
         self.host = subprocess.Popen(['node', HERE / 'host.js'], cwd=self.tmp,
@@ -103,12 +104,22 @@ class Lab:
         self.connect_usb()
 
     def connect_usb(self):
+        self.replayed.clear()
         self.request('usb')
         self.until(lambda: 'usb' in self.state.get('connected', []), 'USB hello')
         if self.state['board'] != BOARDS[self.board]:
             raise RuntimeError('Unexpected device model')
         self.last_ping = self.device.ms
+        self.drain_replay()
         self.device.advance(400)
+
+    def drain_replay(self):
+        # Hub schedules replay one item per 100 ms of wall time. Give it a
+        # chance to send every queued item before advancing the chip further.
+        expected = {note['id'] for note in self.state['inbox']}
+        if expected and self.state['links']:
+            self.until(lambda: expected <= self.replayed, 'host history dispatch', 24000)
+            self.device.advance(1200)
 
     def stop(self):
         self.closing = True
@@ -162,7 +173,10 @@ class Lab:
                 future = radio.submit(radio.write(msg['ble']))
                 future.add_done_callback(lambda f: self.fail(f.exception()) if f.exception() else None)
             elif 'event' in msg:
-                self.log('wire', **msg['event'])
+                event = msg['event']
+                self.log('wire', **event)
+                if event.get('history') and event.get('t') == 'notify':
+                    self.replayed.add(event['id'])
             elif 'error' in msg:
                 self.fail(msg['error'])
         if not self.closing:
@@ -191,7 +205,7 @@ class Lab:
         with self.event_lock:
             events = list(self.events)[-24:]
         return dict(board=self.board, backend=self.backend, size=dev.screen.size, frame=dev.screen.version,
-                    ms=dev.ms, host=self.state, error=self.failure, events=events, directory=self.dest.name)
+                    ms=dev.ms, lit=dev.screen.lit, host=self.state, error=self.failure, events=events, directory=self.dest.name)
 
     def action(self, op, data=None):
         data = data or {}
@@ -202,6 +216,7 @@ class Lab:
             if op != 'fresh':
                 self.check()
             result = self.perform(op, data) or {}
+            self.request('barrier')
             self.check()
             if op != 'pair' and 'file' not in result:
                 result['file'] = self.snapshot(op)
@@ -236,7 +251,7 @@ class Lab:
                 amount = min(4000, ms)
                 dev.advance(amount)
                 ms -= amount
-        elif op in ('tap', 'hold', 'swipe'):
+        elif op in ('tap', 'hold', 'swipe', 'key'):
             g = gesture(self.board, dev.screen.size, op, data)
             self.heartbeat()
             dev.interact(g)
@@ -249,7 +264,9 @@ class Lab:
                     raise ValueError('Use a short synthetic title')
                 args['title'] = data['title']
             value = self.request(op, **args)
-            dev.advance(2100)
+            # Keep the summary open for inspection before the firmware's
+            # 2 s intentional auto-read threshold.
+            dev.advance(1300 if op == 'notify' else 2100)
             return value
         elif op == 'usb':
             self.connect_usb()
@@ -263,10 +280,12 @@ class Lab:
                     raise ValueError('Pair over USB first and close any existing BLE session')
                 self.request('detach')
                 dev.radio_call(dev.radio.connect())
+                self.replayed.clear()
                 self.request('radio')
                 self.until(lambda: self.state.get('links') == ['ble'], 'authenticated BLE hello')
                 self.last_ping = dev.ms
-                dev.advance(2000)
+                self.drain_replay()
+                dev.advance(1400)
             else:
                 if not dev.radio.conn:
                     raise ValueError('No BLE connection')
@@ -285,19 +304,20 @@ class Lab:
 
 @contextmanager
 def session(board, no_build=False, backend='emu'):
-    with reserve(f'{backend}:{board}'):
+    with reserve(f'emu:{board}'):
         ident = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
         dest = CACHE / 'runs' / f'{ident}-{board}-{backend}'
         dest.mkdir(parents=True, mode=0o700)
         print(f'Evidence  {dest}', flush=True)
-        project = ROOT / 'firmware'
+        project = project_for(board, backend)
         build = project / '.pio/build' / TARGETS[board]
         if not no_build:
             build = compile_board(board, project, dest / 'build.log')
         def git(*args):
             return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
         save_json(dest / 'manifest.json', dict(started=stamp(), board=board, backend=backend,
-                  physical=False, emulator=VERSION, virtualBle=board == 'passport',
+                  physical=False, emulator=VERSION, virtualBle=board == 'passport' or backend == 'hci',
+                  idleStackBytes=4096 if backend == 'hci' else None,
                   firmware=sha(build / 'firmware.bin'), built=not no_build,
                   commit=git('rev-parse', 'HEAD'), dirty=bool(git('status', '--porcelain'))))
         lab = Lab(board, build, dest, backend)

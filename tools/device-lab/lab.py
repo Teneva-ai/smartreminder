@@ -7,7 +7,7 @@ import os
 import sys
 from urllib.parse import urlsplit
 
-from build import CACHE, PY, ROOT, TARGETS, compile_board, setup
+from build import CACHE, PY, ROOT, TARGETS, compile_board, project_for, setup
 
 
 def remote(args):
@@ -41,10 +41,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='cmd', required=True)
     commands.add_parser('setup', help='install pinned dependencies into .runtime/device-lab')
-    for name in ('build', 'serve', 'action'):
+    for name in ('build', 'serve', 'action', 'test'):
         sub = commands.add_parser(name)
         sub.add_argument('board', choices=TARGETS)
-        if name == 'serve':
+        if name != 'action':
+            sub.add_argument('--backend', default='emu', choices=('emu', 'hci'))
+        if name in ('serve', 'test'):
             sub.add_argument('--no-build', action='store_true', help='use a previously built image and ELF')
         if name == 'action':
             sub.add_argument('op')
@@ -61,11 +63,15 @@ def main():
     from device import reserve, session
     if args.cmd == 'build':
         with reserve(f'emu:{args.board}'):
-            print(compile_board(args.board, ROOT / 'firmware', CACHE / f'build-{args.board}.log'))
+            print(compile_board(args.board, project_for(args.board, args.backend), CACHE / f'build-{args.board}.log'))
     else:
         from server import serve
-        with session(args.board, args.no_build) as lab:
-            serve(lab)
+        with session(args.board, args.no_build, args.backend) as lab:
+            if args.cmd == 'serve':
+                serve(lab)
+            else:
+                from accept import Acceptance
+                Acceptance(lab).run()
 
 
 if __name__ == '__main__':
@@ -73,6 +79,6 @@ if __name__ == '__main__':
         main()
     except KeyboardInterrupt:
         pass
-    except (RuntimeError, ValueError, OSError) as exc:
+    except (AssertionError, RuntimeError, ValueError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)

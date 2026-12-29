@@ -20,7 +20,7 @@ function state() {
   const info = hub.connectedLinks()[0]?.info || {};
   emit({state: {
     fw: info.fw, board: info.board, font: info.font_ok, orientation: info.orientation,
-    bluetooth: info.bluetooth_enabled, picker: info.questionPicker, history: info.notificationHistory,
+    bluetooth: info.bluetooth_enabled, volume: info.soundLevel, picker: info.questionPicker, history: info.notificationHistory,
     paired: hub.pairings().size === 1, usbVerified: !!usb && !usb.closed && hub.usbPaired(usb),
     links: hub.readyLinks().map(l => l.kind), connected: hub.connectedLinks().map(l => l.kind),
     pending: [...hub.pending.keys()], results: results.slice(-20),
@@ -28,9 +28,9 @@ function state() {
   }});
 }
 function record(direction, transport, line) {
-  const {t, id, ids, decision, index, history, unread, fw, board, font_ok, questionOptions} = JSON.parse(line);
+  const {t, id, ids, kind, decision, index, history, unread, fw, board, font_ok, questionOptions} = JSON.parse(line);
   const safe = value => typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value);
-  emit({event: {direction, transport, t, id: safe(id) ? id : undefined,
+  emit({event: {direction, transport, t, kind, id: safe(id) ? id : undefined,
     ids: Array.isArray(ids) ? ids.filter(safe) : undefined, decision, index, history, unread,
     fw, board, font_ok, choices: questionOptions?.length}});
 }
@@ -50,7 +50,9 @@ function attachBle() {
   session = new Session(pair.key, bytes => emit({ble: bytes.toString('base64')}), () => {
     ble = new Link('ble', pair.id, line => {
       record('out', 'ble', line);
-      session.send(line);
+      const msg = JSON.parse(line);
+      if (msg.t === 'hello') msg.host = 'Lab';
+      session.send(JSON.stringify(msg) + '\n');
     }, () => { session = undefined; }, hub);
     ble.pairedDeviceId = pair.id;
     ble.verifiedKey = pair.key;
@@ -99,6 +101,7 @@ function dispatch(msg) {
     case 'radio': attachBle(); break;
     case 'lost': ble?.close(); session = undefined; break;
     case 'heartbeat': hub.heartbeat(); break;
+    case 'barrier': break;
     case 'serial':
       if (usb && !usb.closed) {
         record('in', 'usb', msg.line);
@@ -107,7 +110,7 @@ function dispatch(msg) {
       break;
     case 'packet': session?.feed(Buffer.from(msg.data, 'base64')); break;
     case 'notify': {
-      const info = {...fixture, kind: 'stop', title: msg.title || 'Build complete',
+      const info = {...fixture, kind: 'done', title: msg.title || 'Build complete',
         detail: 'All 17 checks passed. Ready for review.'};
       const payload = hub.notificationCard(info);
       return {id: payload.id, delivered: hub.notify(info, payload)};
