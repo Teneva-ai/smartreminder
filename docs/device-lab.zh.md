@@ -1,6 +1,6 @@
 # SmartReminder 设备实验室
 
-[English](device-lab.md) · [选型与硬件](device-lab-research.zh.md) · [验收记录](#acceptance) · [发版真机检查](release-checklist.zh.md)
+[English](device-lab.md) · [选型与硬件](device-lab-research.zh.md) · [微雪蓝牙诊断](device-lab-ble.zh.md) · [验收记录](#acceptance) · [发版真机检查](release-checklist.zh.md)
 
 直接运行 ESP32 应用，连接隔离的 SmartReminder 主机。开发时先启动虚拟设备，观察画面、尝试交互，再将稳定步骤和可观察的结果写入 [accept.py](../tools/device-lab/accept.py)。工具不依赖特定模型。应用和常规固件都不加载实验室代码。
 
@@ -11,7 +11,7 @@
 ```sh
 python3 tools/device-lab/lab.py setup
 .runtime/device-lab/venv/bin/python -m unittest discover -s tools/device-lab -v
-python3 tools/device-lab/lab.py serve wave --backend hci
+python3 tools/device-lab/lab.py serve wave --backend sim-hci
 ```
 
 安装目录为 `.runtime/device-lab`，含 Python 虚拟环境、ESP-EMU 1.7.0 及配套的协同仿真客户端。下载的模拟器和绑定文件会校验预设 SHA-256。PlatformIO 在常规位置缓存 SDK。只有需要选用已有的兼容可执行程序时才设置 `PLATFORMIO`。
@@ -22,7 +22,7 @@ python3 tools/device-lab/lab.py serve wave --backend hci
 2. 点击 **Send completion**，进入详情，对照设备画面和未读数量。点击 **Ask for approval**。长按允许或从允许拖到别处应保持待审批。短按可作出决定。
 3. 点击 **Ask a question**。打开选项，切到第二项，确认。核对回答及待处理数量。**Save PNG** 保存当前屏幕。
 4. 在支持 BLE 的配置中，依次选择 **Use virtual BLE**、**Disconnect BLE**、**Send completion**、**Use virtual BLE**。主机会在切到蓝牙前断开 USB。进入 Alerts 查看补发内容。
-5. **Reboot** 保留设备存储和主机。**New simulator** 创建新 Flash 和新主机。完成后用 Ctrl-C 停止会话，再运行同型号的自动验收。
+5. **Reboot** 保留设备存储和主机，默认恢复 USB。已配对的虚拟蓝牙设备可用 **Reboot to BLE** 验证重启后能否仅经蓝牙连接。**New simulator** 创建新 Flash 和新主机。完成后用 Ctrl-C 停止会话，再运行同型号的自动验收。
 
 `Run clock` 每次推进 250 毫秒。默认情况下，虚拟芯片会在两次操作之间暂停，便于 Agent 看屏。主机仍按真实时间运行，审批和问题有五分钟时限。真机串口模式下设备持续运行。浏览器每 250 毫秒轮询一次。**Rotate view** 只转正方屏预览并反向映射鼠标坐标，保存的图片保留面板原方向。
 
@@ -52,33 +52,37 @@ python3 tools/device-lab/lab.py action wave logs
 | `key` | `index` 为 0/1/2，`ms` 可选 100–3000。Passport 对应三个 ADC 电平，虚拟微雪对应 BOOT/−、PWR 和 +。微雪 USB 测试固件仅支持触摸注入。 |
 | `notify`、`approval`、`question` | 可选 `title,detail`、`title,reason` 或 `prompt,options`。选项 2–16 个，每个最多 80 字符。省略参数可直接使用样例。 |
 | `pair`、`usb`、`detach`、`ble`、`disconnect` | USB 配对、连接或断开主机 USB 链路、连接虚拟 BLE、断开虚拟 BLE。配对还需要点按确认。 |
-| `step`、`reboot`、`fresh`、`sync` | 推进 `ms` 10–120000 毫秒、重启、新建模拟器或请求完整 USB 画面。真机不支持推进时间和新建模拟器。 |
+| `step`、`reboot`、`fresh`、`sync` | 推进 `ms` 10–120000 毫秒、重启、新建模拟器或请求完整 USB 画面。已配对的虚拟蓝牙设备可用 `reboot` 参数 `{"link":"ble"}` 跳过 USB 重连。真机不支持推进时间和新建模拟器。 |
 
 微雪默认方向三个触摸目标约为 `(90,56)`、`(240,56)` 和 `(390,56)`。Passport 只能点击或长按对应按键提示，竖屏为 `(213,56)`、`(213,160)`、`(213,272)`，横屏为 `(56,26)`、`(160,26)`、`(272,26)`。这款机型没有触摸屏，正文点击和滑动会被拒绝。
 
 ## 运行配置与自动验收
 
 ```sh
+python3 tools/device-lab/lab.py test boards
 python3 tools/device-lab/lab.py test all
 python3 tools/device-lab/lab.py test passport
-python3 tools/device-lab/lab.py test wave --backend hci
+python3 tools/device-lab/lab.py test wave --backend sim-hci
 python3 tools/device-lab/lab.py test wave --backend stream
 python3 tools/device-lab/lab.py verify .runtime/device-lab/runs/RUN-suite.json
 ```
 
-按需选择命令。`test all` 依次跑完下表七种配置。`build BOARD` 只构建。`serve` 和 `test` 默认会编译、组装临时 Flash 并启动模拟器。`--no-build` 复用已有镜像和 ELF，修改源码后应重新构建。`release` 直接运行仓库中通过校验的发布包。
+开发时先运行 **`test boards`**，一次构建并验收前两行的常规应用，含虚拟蓝牙。微雪使用显式标记的模拟器栈调整。`test all` 跑下表全部八种配置。单独指定型号时仍默认 `emu`。`build BOARD` 只构建。`serve` 和 `test` 默认会编译、组装临时 Flash 并启动模拟器。`--no-build` 复用已有镜像和 ELF，修改源码后应重新构建。`release` 直接运行仓库中通过校验的发布包。
 
 | 型号与后端 | 实际运行内容 | BLE |
 | --- | --- | --- |
 | `passport emu` | 常规 C3 构建 | 虚拟 GATT |
+| `wave sim-hci` | 常规 S3 镜像，直接启动应用，虚拟加载器将每核空闲任务栈设为 1536 字节 | 虚拟 GATT，带模拟器辅助 |
 | `wave emu` | 常规 S3 构建，在临时 NVS 中关闭蓝牙 | 当前模拟器受阻 |
 | `wave hci` | 只在 S3 测试构建里将每核空闲任务栈改为 4096 字节 | 虚拟 GATT |
 | `passport stream`、`wave stream` | USB 测试固件走伪终端，另用 SPI/QSPI 独立比对 | 两种无线均关闭 |
 | `passport release`、`wave release` | 已打包的应用，在临时 NVS 中关闭蓝牙 | 无匹配 ELF |
 
+`sim-hci` 只在模拟器内存中覆盖两处栈大小常量，保留栈保护。重启前检查模拟器保存的 Flash 除 NVS 和空白填充外没有变化。它绕过 ROM 和引导程序，不能验证未经调整的 S3 栈空间。`diagnose-ble` 可单独构建最小 Arduino 程序复现原始问题，详见[对照及证据](device-lab-ble.zh.md)。
+
 `test wave --backend stock-hci` 在常规构建上启用蓝牙，是单独诊断命令。当前模拟器版本下预期会触发 IDLE0 栈保护而失败。升级模拟器、SDK 或改变任务布局后应重新检查。不能把崩溃记成通过。
 
-退出码 `0` 表示适用检查通过，`1` 表示执行或断言失败，`2` 表示只完成了部分验证。已知的 `wave emu` 阻塞会令默认套件返回 `2`。`test all --allow-blocked-s3` 只允许这一项阻塞时返回零，JSON 和 HTML 仍显示 `partial`。明确排除的场景不计入通过数。`verify` 用于复核已完成且没有失败的套件，保留部分通过的退出码。
+退出码 `0` 表示适用检查通过，`1` 表示执行或断言失败，`2` 表示只完成了部分验证。已知的 `wave emu` 阻塞会令 `test all` 返回 `2`，不影响独立的 `test boards`。`test all --allow-blocked-s3` 只允许这一项阻塞时返回零，JSON 和 HTML 仍显示 `partial`。明确排除的场景不计入通过数。`verify` 用于复核已完成且没有失败的套件，保留部分通过的退出码。它还检查辅助运行的每次启动、临时覆盖与 NVS 保存记录。
 
 ## 边界和恢复
 
@@ -99,6 +103,17 @@ CLI 会打印 `.runtime/device-lab/runs` 下的证据目录。套件 JSON/HTML �
 <a id="acceptance"></a>
 
 ## 验收记录 · 2026-12-29 UTC
+
+### 两款常规应用的 BLE 验收
+
+- **确定性程序断言**　`3f35d22` 的 `test boards` 和离线复核均返回 0。Passport 0.3.64 常规启动、微雪 0.3.48 用同一常规应用和[模拟器栈调整](device-lab-ble.zh.md)启动，各通过 13 个场景。两款共 177 条断言、107 张截图、30 次画面区域匹配。包含断线后只补发一次、回传已读，以及重启后保留配对，只通过 BLE 重新订阅 GATT、协商 MTU 185、完成双向应用握手、恢复同一条已读历史并拒绝审批。另一次连续重启试验在每款上各做 10 次，交替拒绝审批和选择第二个答案，200 条断言通过。每轮都未重新配对、未回退 USB，结果回到原测试调用方。
+- **Computer Use 视觉检查**　在浏览器中完成微雪 USB 配对，使用 **Reboot to BLE** 两次。蓝牙连接状态和审批卡可辨认，按 **Deny** 后回到主页，待审批从 1 变为 0。传输记录另证实拒绝经 BLE 返回对应请求。
+- **完整对照**　`164e962` 的 `test all` 及复核均返回 2。八种配置合计 96 个场景通过、1 个受阻、4 个排除，627 条断言、377 张截图、108 次画面区域匹配、168 次串流与独立屏幕比对。无辅助的 S3 蓝牙仍受阻。两份发布包缺少匹配 ELF，两份串流构建禁用了无线。各轮结果有重叠，不能相加。
+- **新副本复验**　全新检出 `164e962`，单独安装实验室环境并重新构建两款应用。`test boards` 再次通过 26 个场景和全部 177 条断言，离线复核通过。两款应用与先前构建各有 65 字节差异，均局限于内嵌 ELF 摘要、末尾校验字节和摘要。每份应用使用各自的 ELF。
+- **串流回归和修复**　第一轮八组测试在微雪旋转布局下发现 957 个像素不一致。虚拟时钟恰好暂停在滚动文字写入面板之后、相应 USB 数据发完之前。只在有未完成的传输时继续推进虚拟时间，每次 1 毫秒，最多 200 毫秒。连续 280 次 10 毫秒步进后，含启动和操作的 292 次对照全部一致，最长额外推进 11 毫秒。完整帧错一个像素和半帧卡死仍会失败。当时 33 项工具测试通过，补充[回调和堆诊断](device-lab-ble.zh.md)后共 36 项通过。
+- **真机状态**　仅从在用服务只读观察到微雪 0.3.48 已连接 BLE，未对真机执行实验室操作。物理屏幕、无线、串流和服务内升级仍待验证。
+
+### 最初七组配置的验收记录
 
 在 Apple Silicon、macOS 27.3.1 上运行，代码 `5d1cf9d`，基于 `b3ca60a`。七份清单均记录了干净的工作区。使用已有编译缓存时，自动构建和运行耗时 172 秒。结论为**部分通过**，七种配置合计 81 个场景通过、1 个受阻、4 个排除。共 517 条显式断言、313 张截图、90 次画面区域匹配。离线复核重算文件摘要和区域后返回 2。完整重建使用了明确允许微雪已知阻塞的选项，较早的默认套件也已验证返回 2。
 

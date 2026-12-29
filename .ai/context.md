@@ -47,7 +47,7 @@ The app and CLI share Git-tracked host/help.zh.md and host/help.en.md. Follow do
 
 ## Verification on macOS
 
-For local firmware exploration and regression see the [device lab](../docs/device-lab.md) and [feasibility results](../docs/device-lab-research.md). Run `python3 tools/device-lab/lab.py setup` once, then `python3 tools/device-lab/lab.py serve passport` or `python3 tools/device-lab/lab.py test all`. Exit 2 means partial acceptance. Keep physical upgrade results separate.
+For local firmware exploration and regression see the [device lab](../docs/device-lab.md) and [feasibility results](../docs/device-lab-research.md). Run `python3 tools/device-lab/lab.py setup` once, then `python3 tools/device-lab/lab.py test boards` to build and exercise both ordinary applications. For browser exploration use `serve passport` or `serve wave --backend sim-hci`. Read the [S3 virtual stack adjustment and controls](../docs/device-lab-ble.md) before interpreting BLE results. `test all` includes the unassisted S3 control. Exit 2 means partial acceptance. Keep physical upgrade results separate.
 
 GitHub Actions uses `bash host/tools/verify.sh` with mac, firmware, package and installs as separate commands. The installs job consumes the exact candidate from package. See [publishing](../docs/smartreminder-migration.md). CI cannot replace the pre-merge physical update checks.
 

@@ -1,6 +1,6 @@
 # SmartReminder device lab
 
-[简体中文](device-lab.zh.md) · [Feasibility and hardware](device-lab-research.md) · [Acceptance record](#acceptance) · [Physical release checks](release-checklist.md)
+[简体中文](device-lab.zh.md) · [Feasibility and hardware](device-lab-research.md) · [Waveshare BLE diagnosis](device-lab-ble.md) · [Acceptance record](#acceptance) · [Physical release checks](release-checklist.md)
 
 Run the actual ESP32 application with a private SmartReminder host. Start with a virtual device. Inspect the panel, try an interaction, then add the stable steps and their observable outcomes to [accept.py](../tools/device-lab/accept.py). The program has no AI provider dependency. Neither the app nor the normal firmware loads the lab.
 
@@ -11,7 +11,7 @@ Use a Git checkout with Python 3.11 or 3.12, Node.js 20+, Git, curl and the norm
 ```sh
 python3 tools/device-lab/lab.py setup
 .runtime/device-lab/venv/bin/python -m unittest discover -s tools/device-lab -v
-python3 tools/device-lab/lab.py serve wave --backend hci
+python3 tools/device-lab/lab.py serve wave --backend sim-hci
 ```
 
 Setup installs into `.runtime/device-lab`, including a Python virtual environment, ESP-EMU 1.7.0 and its matching co-simulation client. The CLI checks emulator and binding downloads against pinned SHA-256 values. PlatformIO caches SDK packages in its usual location. Set `PLATFORMIO` only to use an existing compatible executable.
@@ -22,7 +22,7 @@ Open the printed **Open** URL locally in Computer Use. Keep the fragment private
 2. Use **Send completion**, open Details, then compare the screen and unread count. Try **Ask for approval**. Holding or dragging off Allow must leave the request pending. A short tap can decide it.
 3. Use **Ask a question**. Open the picker, advance to the second option, then confirm. Check both the answer and pending count. **Save PNG** preserves the current panel.
 4. On a BLE profile, choose **Use virtual BLE**, **Disconnect BLE**, **Send completion**, then **Use virtual BLE** again. The host detaches USB before BLE. Open Alerts and inspect the replay.
-5. Use **Reboot** to retain device storage and the host. **New simulator** creates new flash and a new host. Stop the session with Ctrl-C before running a suite on that model.
+5. **Reboot** retains device storage and the host and reconnects over USB. On a paired virtual radio, **Reboot to BLE** tests recovery without a USB link. **New simulator** creates new flash and a new host. Stop the session with Ctrl-C before running a suite on that model.
 
 `Run clock` advances in 250 ms steps while viewing. By default the virtual chip pauses between actions, including while the agent inspects a screen. The host uses wall time, including its five-minute request deadline. The serial bench runs continuously. The browser polls at 250 ms intervals. **Rotate view** only changes how the square panel is presented and maps pointer coordinates back. Saved images keep the native orientation.
 
@@ -52,33 +52,37 @@ Match the question's `result.id` and `result.session` against `state.host.result
 | `key` | `index` 0/1/2 and optional `ms` 100–3000. Passport uses three ADC levels. Virtual Waveshare uses BOOT/−, PWR and +. The Waveshare USB test image supports injected touch only. |
 | `notify`, `approval`, `question` | Optional `title,detail`, `title,reason` or `prompt,options`. Use 2–16 choices of at most 80 characters. Defaults provide a ready-to-run test. |
 | `pair`, `usb`, `detach`, `ble`, `disconnect` | Pair over USB, attach or detach the host USB link, connect virtual BLE, disconnect virtual BLE. Pairing requires a separate tap. |
-| `step`, `reboot`, `fresh`, `sync` | Advance `ms` by 10–120000, restart, create a fresh simulator, or request a complete USB refresh. No time stepping or fresh start on physical hardware. |
+| `step`, `reboot`, `fresh`, `sync` | Advance `ms` by 10–120000, restart, create a fresh simulator, or request a complete USB refresh. Paired virtual radios accept `{"link":"ble"}` with `reboot` to skip USB reconnection. No time stepping or fresh start on physical hardware. |
 
 Waveshare touch targets in the default layout are around `(90,56)`, `(240,56)` and `(390,56)`. Passport maps clicks or holds on the three visible labels to button presses. Use `(213,56)`, `(213,160)` and `(213,272)` in portrait or `(56,26)`, `(160,26)` and `(272,26)` in landscape. Body taps and swipes are rejected on this button-only model.
 
 ## Profiles and test runs
 
 ```sh
+python3 tools/device-lab/lab.py test boards
 python3 tools/device-lab/lab.py test all
 python3 tools/device-lab/lab.py test passport
-python3 tools/device-lab/lab.py test wave --backend hci
+python3 tools/device-lab/lab.py test wave --backend sim-hci
 python3 tools/device-lab/lab.py test wave --backend stream
 python3 tools/device-lab/lab.py verify .runtime/device-lab/runs/RUN-suite.json
 ```
 
-Choose the relevant command. `test all` runs the seven profiles below in order. `build BOARD` compiles only. `serve` and `test` compile by default, assemble a temporary flash and start the emulator. `--no-build` reuses an existing image and ELF. Never rely on it to test a source change. `release` uses checksum-verified repository bundles directly.
+Start with **`test boards`** to build and test the ordinary applications in the first two rows, including virtual BLE. Waveshare uses a declared runtime assist. `test all` runs all eight profiles. A single board still defaults to `emu`. `build BOARD` compiles only. `serve` and `test` compile by default, assemble a temporary flash and start the emulator. `--no-build` reuses an existing image and ELF. Never rely on it to test a source change. `release` uses checksum-verified repository bundles directly.
 
 | Board and backend | What runs | BLE |
 | --- | --- | --- |
 | `passport emu` | Ordinary C3 build | Virtual GATT |
+| `wave sim-hci` | Ordinary S3 image, direct app start, virtual loader sets idle stacks to 1536 bytes per core | Assisted virtual GATT |
 | `wave emu` | Ordinary S3 build, Bluetooth off in temporary NVS | Blocked on this emulator |
 | `wave hci` | S3 test-only idle stacks, 4096 bytes per core | Virtual GATT |
 | `passport stream`, `wave stream` | USB test firmware over a pseudo-terminal, with independent SPI/QSPI comparisons | Both radios off |
 | `passport release`, `wave release` | Bundled applications with Bluetooth off in temporary NVS | No matching ELF |
 
+`sim-hci` overlays two stack-size constants only in simulated memory. Stack protection stays enabled. On restart it checks the saved flash for changes outside NVS and erased padding. It skips ROM and the bootloader and cannot validate original S3 stack headroom. Use `diagnose-ble` to reproduce the problem in a standalone Arduino sketch. See the [controls and findings](device-lab-ble.md).
+
 `test wave --backend stock-hci` is a separate diagnostic that enables BLE on the ordinary build. It is expected to fail at the IDLE0 watchpoint with this emulator version. Recheck it when changing the emulator, SDK or task layout. Never hide a panic as a passing test.
 
-Return codes are `0` for all applicable checks passing, `1` for execution or assertion failure and `2` for a partial suite. The known `wave emu` block makes the default suite partial. `test all --allow-blocked-s3` permits exit zero for that block only. The JSON and HTML still say `partial`. Explicitly excluded scenarios do not count as passed. `verify` rechecks a completed non-failing suite and retains its partial exit code.
+Return codes are `0` for all applicable checks passing, `1` for execution or assertion failure and `2` for a partial suite. The known `wave emu` block makes `test all` partial. It is separate from `test boards`. `test all --allow-blocked-s3` permits exit zero for that block only. The JSON and HTML still say `partial`. Explicitly excluded scenarios do not count as passed. `verify` rechecks a completed non-failing suite and retains its partial exit code. It also checks assisted boot, overlay and NVS save records.
 
 ## Boundaries and recovery
 
@@ -99,6 +103,17 @@ The CLI prints the evidence directory under `.runtime/device-lab/runs`. Keep the
 <a id="acceptance"></a>
 
 ## Acceptance record · 2026-12-29 UTC
+
+### BLE acceptance on both ordinary applications
+
+- **Program assertions.** At `3f35d22`, `test boards` and offline verification returned 0. Passport 0.3.64 booted normally. Waveshare 0.3.48 used its ordinary app with the [simulator stack adjustment](device-lab-ble.md). Each passed 13 scenarios, totaling 177 checks, 107 screenshots and 30 reviewed crop matches. Tests covered single replay after disconnection, a read receipt, then restart with the same pairing, BLE-only GATT subscription at MTU 185, two-way application handshake, restoration of the same read item and denial of an approval. A separate ten-restart trial per model alternated denials with second-option answers. All 200 checks passed with no USB fallback or re-enrollment, and responses reached the original test callers.
+- **Computer Use visual review.** In a browser, paired Waveshare via USB and used **Reboot to BLE** twice. The Bluetooth status and approval card were legible. Choosing **Deny** returned to the home screen and pending approvals fell from one to zero. The trace separately confirmed a denial over BLE for that request.
+- **Full controls.** At `164e962`, `test all` and verification returned 2. Eight profiles produced 96 passes, one block, four exclusions, 627 checks, 377 screenshots, 108 crop matches and 168 stream comparisons with the independent panel. Unassisted S3 BLE remains blocked. Both release bundles lack a matching ELF and both USB builds disable radios. These runs overlap and their counts should be kept separate.
+- **Clean checkout.** Installed the lab and rebuilt both apps in a separate clean checkout of `164e962`. `test boards` passed all 26 scenarios and 177 checks again. Offline verification passed. Each application differed from its earlier build by 65 bytes confined to the ELF digest, trailing checksum byte and digest. Each used its own ELF.
+- **Streaming regression and fix.** The first eight-profile run found 957 different pixels in the rotated Waveshare layout. The virtual clock had paused after drawing scrolling text on the panel and before the associated USB data finished. The comparison now advances the clock in 1 ms increments only during an unfinished transfer, for up to 200 ms. Across 280 consecutive 10 ms steps, all 292 comparisons including startup and actions matched. The longest extra advance was 11 ms. A one-pixel error in a completed frame and a stalled partial transfer still fail. All 33 lab tests at this point passed. The [callback and heap diagnostics](device-lab-ble.md) subsequently brought the passing total to 36.
+- **Hardware status.** Read-only checks of the running service showed Waveshare 0.3.48 connected via BLE. No physical lab operation was performed. Physical display, radio, streaming and service-driven upgrades remain open.
+
+### Original seven-profile acceptance record
 
 Run on Apple Silicon macOS 27.3.1 at `5d1cf9d`, based on `b3ca60a`. All seven manifests recorded a clean checkout. The automatic build and run took 172 seconds with warm build caches. **Partial** with 81 scenario passes across seven configurations, one blocked and four excluded. The suite produced 517 explicit checks, 313 screenshots and 90 reviewed crop matches. Offline verification reproduced the checksums and crop results and returned 2. The explicit allowance was used for the full rebuild. The earlier default suite also returned 2.
 

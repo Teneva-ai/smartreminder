@@ -2,9 +2,9 @@
 
 ## Agent device testing · Development
 
-The [device lab](device-lab.md#acceptance) runs Passport and Waveshare firmware in a browser or CLI with an isolated host. Seven simulated profiles cover real rendered pixels, decisions, notification history and resets. Virtual BLE replay passed on Passport and a separate S3 test build. The ordinary S3 image hits an emulator stack watchpoint. USB streaming passed on virtual chips over a pseudo-terminal. Physical serial interaction, radio behavior and upgrades remain unverified.
+The [device lab](device-lab.md#acceptance) runs both ordinary applications in a browser or CLI with an isolated host. `test boards` passed 13 scenarios per board including BLE replay and recovery after reboot without USB. Passport uses a normal boot. Waveshare uses a [virtual idle-stack adjustment](device-lab-ble.md) with direct app startup. The unassisted S3 BLE control still hits a watchpoint in ESP-EMU 1.7.0. Eight simulated profiles cover app, release and USB streaming builds. Physical serial interaction, radio behavior of these builds and upgrades remain open.
 
-[设备实验室](device-lab.zh.md#acceptance)可从浏览器或 CLI 操作 Passport 和微雪固件，连接隔离的主机。七种模拟配置覆盖实际渲染、审批和回答、通知历史和重启。Passport 与单独的 S3 测试构建通过虚拟蓝牙补发，常规 S3 镜像在模拟器中触发栈保护。USB 串流已在虚拟芯片和伪终端上通过，真机串口、射频和升级仍未验证。
+[设备实验室](device-lab.zh.md#acceptance)以浏览器或 CLI 操作两款常规固件，连接隔离主机。`test boards` 每款均通过 13 个场景，涵盖蓝牙补发和重启后仅用蓝牙恢复。Passport 正常启动。微雪直接启动应用并[调整虚拟空闲任务栈](device-lab-ble.zh.md)。无辅助的 S3 蓝牙对照在 ESP-EMU 1.7.0 中仍触发栈保护。八种模拟配置覆盖常规构建、发布包和 USB 串流。真机串口、新构建的无线表现和升级仍待验证。
 
 ## Reopening the Mac bell · Development
 

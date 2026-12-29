@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-29 · Keep the ESP-EMU S3 BLE workaround in the simulator
+
+A [standalone Arduino control and callback traces](device-lab-ble.md) reproduce the IDLE0 write watchpoint independently of SmartReminder. Keep the SDK defaults, stack protection, ordinary firmware and bundles unchanged. Run Passport normally and Waveshare with an explicit `sim-hci` profile in `test boards`. For the pinned layout only, the virtual loader sets both idle stacks to 1536 bytes in instruction RAM. It starts at the app and reloads the adjustment on each virtual power cycle. Preserve and check the private flash so BLE-only recovery must authenticate with the existing pairing.
+
+Record the assist on each boot. Keep a separate ordinary-boot control, a failing BLE probe and the minimal reproducer. The assisted run excludes ROM, bootloader and unadjusted stack headroom. Reassess at simulator or SDK changes and retire the workaround once the unassisted boot passes the same BLE scenarios. Continue to require separate physical release checks.
+
 ## 2026-12-29 · Exercise the actual firmware and isolate optional USB controls
 
 Drive the [device lab](device-lab.md) at display, input and transport boundaries. The [bench probes](device-lab-research.md) showed that ESP-EMU can run both applications. Share a small set of actions between the browser, CLI and deterministic tests. Keep the real host's message handling behind a private test adapter with synthetic callers. This leaves the product protocol and future Hub integration independent of the tooling.
