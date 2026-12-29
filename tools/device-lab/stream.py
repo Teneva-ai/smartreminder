@@ -22,7 +22,7 @@ class Receiver(Screen):
         self.wait_sync = True
         self.last_beacon = None
         self.valid = self.pressed = False
-        self.sequence = self.frames = self.releases = 0
+        self.sequence = self.frames = self.strips = self.releases = 0
         self.total_bytes = self.strip_us = self.raw_bytes = 0
         self.min_heap = None
 
@@ -112,6 +112,7 @@ class Receiver(Screen):
             last, elapsed, heap = map(int, values)
             if last not in (0, 1) or min(elapsed, heap) < 0:
                 raise ValueError('invalid strip metadata')
+            self.strips += 1
             self.raw_bytes += len(self.data)
             self.strip_us += elapsed
             self.min_heap = min(heap, self.min_heap or heap)
@@ -229,6 +230,7 @@ class StreamDevice:
         self.lab, self.transport = lab, transport
         self.screen = Receiver(lab.board, lab.log)
         self.transport.on_stream = self.screen.consume
+        self.panel_offset = None
         self.armed = False
         self.write_lock = threading.Lock()
 
@@ -248,6 +250,7 @@ class StreamDevice:
             self.screen.valid = False
             self.screen.error = None
         self.armed = True
+        self.panel_offset = None
         self.write({'t': 'lab-sync'})
         self.lab.until(lambda: self.screen.valid or self.screen.error, 'full serial refresh', 10000)
         self.verify()
@@ -273,19 +276,47 @@ class StreamDevice:
             raise RuntimeError('No complete USB screen, request sync')
         if hasattr(self.transport, 'screen'):
             panel = self.transport.screen
-            # The console and the panel socket have independent OS buffers.
-            end = time.monotonic() + .5
-            def matches():
-                with screen.lock:
-                    return (not screen.error and not screen.rect and screen.size == panel.size and
-                            screen.lit == panel.lit and panel.pixels == screen.pixels)
-            while not matches() and time.monotonic() < end and not screen.error:
-                time.sleep(.005)
-            if not matches():
-                (self.lab.dest / 'panel-mismatch.png').write_bytes(panel.png())
-                (self.lab.dest / 'usb-mismatch.png').write_bytes(screen.png())
-                raise AssertionError('USB image differs from independent panel capture')
-            self.lab.log('panel-match', frame=screen.frames, pixels=len(screen.pixels) // 2)
+            self.compare_panel(panel)
+
+    def compare_panel(self, panel):
+        # LabDisplay writes a panel window before each USB strip. The panel
+        # publishes each window, USB publishes only the final strip of a frame.
+        # A paused virtual clock cannot finish a transfer by waiting on the OS.
+        screen = self.screen
+        start = self.ms
+        end = time.monotonic() + .5
+        drained = None
+        while True:
+            with screen.lock:
+                if screen.error:
+                    raise RuntimeError(screen.error)
+                sequence = screen.sequence
+                offset = panel.windows - screen.strips
+                partial = (screen.rect is not None or screen.raw_bytes > 0 or
+                           (self.panel_offset is not None and offset > self.panel_offset))
+                if not partial:
+                    if (screen.valid and self.panel_offset in (None, offset) and screen.size == panel.size
+                            and screen.lit == panel.lit and panel.pixels == screen.pixels):
+                        self.panel_offset = offset
+                        self.lab.log('panel-match', frame=screen.frames, pixels=len(screen.pixels) // 2,
+                                     settledMs=self.ms - start)
+                        return
+                    # Aligned complete frames must agree. Never advance past a
+                    # real discrepancy to look for a later passing frame.
+                    if self.panel_offset == offset:
+                        break
+            if time.monotonic() >= end or self.ms - start >= 200:
+                break
+            if partial and sequence == drained:
+                # Advance only a stalled in-flight refresh on the virtual bench.
+                self.advance(1)
+                drained = None
+            else:
+                drained = sequence
+                time.sleep(.002)
+        (self.lab.dest / 'panel-mismatch.png').write_bytes(panel.png())
+        (self.lab.dest / 'usb-mismatch.png').write_bytes(screen.png())
+        raise AssertionError('USB image differs from independent panel capture')
 
     def interact(self, gesture):
         self.verify()

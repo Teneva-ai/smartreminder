@@ -152,7 +152,9 @@ class Bus(Device):
                 self.bus.send(wire.en_drive(at + 100 * NS, True))
             if self.press:
                 self.sample(at)
-            self.bus.grant(10 * NS)
+            # A virtual USB capture may need a sub-strip step to finish the
+            # current refresh without starting another animation frame.
+            self.bus.grant(min(10, self.target - self.ms) * NS)
 
     def advance(self, ms):
         # Stop at an observation boundary. Slow human or model decisions cost no

@@ -186,6 +186,58 @@ class ReceiverTests(unittest.TestCase):
                 dev.write({'t': 'hello'})
         port.write.assert_not_called()
 
+    def test_virtual_panel_finishes_the_current_refresh_only(self):
+        panel = Panel('passport')
+        port = SimpleNamespace(screen=panel, ms=10)
+        owner = SimpleNamespace(board='passport', backend='stream', log=self.log)
+        dev = StreamDevice(owner, port)
+        dev.screen.valid = True
+        panel.windows = 30  # unstreamed boot writes
+        dev.verify()
+        self.assertEqual(dev.panel_offset, 30)
+        panel.pixels[0] = 0xff
+
+        def finish(ms):
+            port.ms += ms
+            dev.screen.strips = panel.windows - 30
+            dev.screen.rect, dev.screen.raw_bytes = None, 0
+            dev.screen.pixels[:] = panel.pixels
+            dev.screen.frames += 1
+
+        port.advance = Mock(side_effect=finish)
+        for case in ('panel ahead', 'open strip', 'between strips'):
+            panel.windows += 1
+            panel.pixels[1] += 1
+            if case == 'open strip':
+                dev.screen.rect = (0, 0, 1, 1, 0)
+            elif case == 'between strips':
+                dev.screen.strips += 1
+                dev.screen.raw_bytes = 2
+            dev.verify()
+            self.assertEqual(dev.screen.pixels, panel.pixels)
+        self.assertEqual(port.advance.call_count, 3)
+        self.assertEqual(port.ms, 13)
+
+    def test_aligned_pixel_error_or_stalled_strip_cannot_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            panel = Panel('wave')
+            port = SimpleNamespace(screen=panel, ms=0, advance=Mock())
+            owner = SimpleNamespace(board='wave', backend='stream', log=self.log, dest=Path(tmp))
+            dev = StreamDevice(owner, port)
+            dev.screen.valid = True
+            dev.verify()
+            panel.pixels[0] = 0xff
+            with self.assertRaisesRegex(AssertionError, 'differs'):
+                dev.verify()
+            port.advance.assert_not_called()
+            for file in ('panel-mismatch.png', 'usb-mismatch.png'):
+                self.assertTrue((owner.dest / file).exists())
+            dev.screen.raw_bytes = 2
+            port.advance.side_effect = lambda ms: setattr(port, 'ms', 200)
+            with self.assertRaisesRegex(AssertionError, 'differs'):
+                dev.verify()
+            port.advance.assert_called_once_with(1)
+
     def test_reboot_ignores_beacon_already_in_flight(self):
         owner = SimpleNamespace(board='passport', backend='stream', log=self.log)
         port = Mock()

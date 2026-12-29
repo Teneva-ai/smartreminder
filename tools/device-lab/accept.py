@@ -321,6 +321,12 @@ class Acceptance:
             # The S3 rotates in software. Its touch targets stay near the same physical edge.
             self.key(0)
             self.screen('rotated_home')
+            if self.wave and lab.backend == 'stream':
+                # Stop during the scrolling board name, including mid-strip
+                # boundaries. Every step must match the independent panel.
+                for _ in range(4):
+                    self.do('step', ms=10)
+                self.screen('rotated_home')
             self.do('reboot')
             self.screen('rotated_home')
             self.check(lab.state.get('orientation') == ('portrait' if self.wave else 'landscape'),
