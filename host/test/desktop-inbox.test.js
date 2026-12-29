@@ -15,6 +15,7 @@ process.env.AGENTREMINDER_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-fi
 test.after(() => fs.rmSync(process.env.AGENTREMINDER_HOME, { recursive: true, force: true }));
 const { Hub } = require('../agentreminder');
 const day = 86400000;
+const periods = [1, 2, 3, 4, 5, 6, 7, 14, 30, 60, 90];
 const completion = { agent: 'codex', kind: 'done', title: 'Complete', conversation: 'Project update' };
 const attempt = () => randomBytes(16).toString('hex');
 
@@ -41,7 +42,8 @@ test('each turn survives the bell and board limits, reads and restarts independe
   }
   assert.equal(hub.notifications.size, 1);
   assert.equal(hub.deviceMessages.size, 10);
-  assert.equal(hub.desktop.status.days, 3);
+  assert.equal(hub.desktop.status.days, 30);
+  assert.deepEqual(hub.desktop.status.retentionOptions, periods);
   assert.equal(hub.desktop.notes.size, 125);
   assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
   const id = sameChat[3].id;
@@ -197,14 +199,17 @@ test('a failed single-row write or removal does not claim success or change othe
   assert(!hub.dismissedNotifications.has(note.id));
 });
 
-test('retention is a rolling 1–7 days and removes expired files even on startup', t => {
+test('short retention preferences still use rolling days and expire on startup', t => {
   const { hub, open, dir } = fixture(t);
   const now = Date.now();
-  for (const value of [0, 8, -1, 1.5, '3', null, true]) {
+  for (const value of [0, 8, 29, 91, -1, 1.5, '3', '90', null, true, [7]]) {
     assert(!validDays(value));
-    assert.equal(open(value).days, 3);
+    assert.equal(open(value).days, 30);
   }
-  for (let d = 1; d <= 7; d++) assert(validDays(d));
+  for (const days of periods) {
+    assert(validDays(days));
+    assert.equal(open(days).days, days);
+  }
   hub.pruneDesktop(7);
   for (let age = 0; age < 8; age++) {
     const card = hub.notificationCard({ ...completion, sessionId: randomUUID() });
@@ -221,6 +226,38 @@ test('retention is a rolling 1–7 days and removes expired files even on startu
   assert.equal(hub.desktop.notes.size, 1);
   assert.equal(open(7).notes.size, 1);
   assert.equal(hub.deviceMessages.size, 8);
+});
+
+test('long retention keeps individual turns across restart and never extends device replay', t => {
+  const { hub, open, dir, warnings } = fixture(t);
+  const now = Date.now();
+  const sessionId = randomUUID();
+  const ids = [];
+  hub.pruneDesktop(90);
+  for (let age = 90; age >= 0; age--) {
+    const card = hub.notificationCard({ ...completion, sessionId, detail: 'age ' + age });
+    card.ts = now - age * day;
+    ids[age] = card.id;
+    hub.notify(card, card);
+  }
+  assert.equal(hub.desktop.notes.size, 90);
+  assert(!hub.desktop.notes.has(ids[90]));
+  assert.equal(hub.notifications.size, 1);
+  assert.equal(hub.deviceMessages.size, 10);
+  hub.desktop.setUnread(ids[29], false);
+  const restored = open(90);
+  assert.deepEqual(restored.snapshot().notifications.map(n => n.id), ids.slice(0, 90));
+  assert.deepEqual(restored.prune(undefined, now + day - 1), []);
+  assert.deepEqual(restored.prune(undefined, now + day), [ids[89]]);
+  const standard = open();
+  assert.equal(standard.days, 30);
+  assert.equal(standard.notes.size, 30);
+  assert.equal(standard.notes.get(ids[29]).unread, false);
+  assert.equal(standard.prune(14, now).length, 16);
+  standard.prune(90, now);
+  assert.equal(open(90).notes.size, 14);
+  assert.equal(fs.readdirSync(dir).length, 14);
+  assert.deepEqual(warnings, []);
 });
 
 test('untrusted handoff, peer and non-Codex cards have no text destination, even after restart', async t => {
@@ -435,10 +472,11 @@ test('the Mac daemon keeps full local details private, reloads history, and deli
     unread: true, canReply: true, detail: 'legacy' };
   fs.writeFileSync(path.join(home, 'inbox-upgrade.json'), JSON.stringify([legacy]));
   await start();
-  assert.equal((await get('/status')).desktopInboxVersion, 4);
+  assert.equal((await get('/status')).desktopInboxVersion, 5);
   assert((await get('/inbox')).desktopInbox.batchActions);
   assert((await get('/inbox')).desktopInbox.itemActions);
-  assert.equal((await get('/inbox')).desktopInbox.days, 3);
+  assert.equal((await get('/inbox')).desktopInbox.days, 30);
+  assert.deepEqual((await get('/inbox')).desktopInbox.retentionOptions, periods);
   assert.equal((await get()).notifications[0].canReply, false);
   for (const route of ['/inbox/history', '/inbox/history/item', '/inbox/history/clear', '/inbox/retention', '/inbox/answer', '/inbox/reply', '/inbox/question']) {
     const data = route === '/inbox/history' ? undefined : {};
@@ -479,10 +517,14 @@ test('the Mac daemon keeps full local details private, reloads history, and deli
   assert.deepEqual(await batch([latest.id, newest.id], 'delete'), { ok: true });
   assert.deepEqual(await edit(latest.id, 'delete'), { ok: false });
   assert.deepEqual((await get()).notifications.map(n => n.id), [legacy.id]);
-  for (const days of [2.5, -1, 8, '2']) assert.equal((await request('/inbox/retention', { days })).status, 400);
+  for (const days of [2.5, -1, 8, 91, '2', '30']) assert.equal((await request('/inbox/retention', { days })).status, 400);
   assert.equal((await request('/inbox/retention', { days: 1 })).status, 200);
   assert.equal((await get()).notifications.length, 0);
-  assert.equal((await request('/inbox/retention', { days: 7 })).status, 200);
+  for (const days of [7, 14, 30, 60, 90]) {
+    assert.equal((await request('/inbox/retention', { days })).status, 200);
+    assert.equal((await get('/inbox')).desktopInbox.days, days);
+    assert.equal(JSON.parse(fs.readFileSync(config)).notificationRetentionDays, days);
+  }
   assert.equal(JSON.parse(fs.readFileSync(config)).unrelatedSetting, 'preserved');
   async function sendHook(event, input) {
     const hook = spawn(process.execPath, [host, 'hook', '--agent', 'codex', '--event', event], { env, stdio: ['pipe','ignore','inherit'] });
@@ -530,7 +572,7 @@ test('the Mac daemon keeps full local details private, reloads history, and deli
   child.kill();
   await exit;
   await start();
-  assert.equal((await get('/inbox')).desktopInbox.days, 7);
+  assert.equal((await get('/inbox')).desktopInbox.days, 90);
   await request('/inbox/clear', { notifications: [card.id] }, {});
   assert.equal((await get()).notifications.find(n => n.id === card.id).unread, false);
   const reply = { id: card.id, threadId: randomUUID(), attempt: attempt(), text: 'only this reply\n只发这一条' };

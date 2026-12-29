@@ -36,7 +36,7 @@ Dictate requests microphone and speech recognition access on first use. Speech i
 
 Typed replies to verified local Codex completions continue the original chat in read-only mode. The device voice switch is independent. For a missing or busy conversation or uncertain delivery, check the original chat before retrying. Test notifications and forwarded messages are read-only.
 
-The Mac saves individual notifications including message text locally for 3 days by default. Set 1–7 days in the lower left or Settings → Keep notifications. Shortening the period deletes older messages after confirmation. The … menu marks the selected host’s notifications as read or clears history across all hosts and corresponding cards on connected devices. Requests remain pending. The menu bar icon groups messages by conversation.
+The Mac saves individual notifications and their text locally for 30 days by default. Choose 1–7 days, 14 days, 30 days, 60 days or 90 days at the bottom left of the inbox or in Settings → Keep notifications. Updates keep your saved choice. A longer period cannot recover deleted messages. Shortening the period deletes older messages after confirmation. The … menu marks the selected host’s notifications as read or clears history across all hosts and corresponding cards on connected devices. Requests remain pending. The menu bar icon groups messages by conversation.
 
 ## 02 · New devices, USB pairing and switching Macs
 

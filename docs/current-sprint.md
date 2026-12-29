@@ -20,13 +20,13 @@ The inbox, help, device setup and reports share one window and Dock icon. The Ma
 
 收件箱、帮助、设备设置和结果提示共用一个窗口和程序坞图标。macOS 菜单栏按用途分类，窗口使用原生工具栏。按 ⌘, 在同一窗口打开设置，应用更新和固件检查分别在「SmartReminder」和「设备」菜单中。隐藏窗口可保留草稿。列表默认不分组，最新通知在上，可切换为按工程或日期分组并记住选择。按住 ⌘ 或 ⇧ 点选可选择多条可见通知。右键菜单和右侧面板支持批量标记为已读或未读，也可一次确认删除所选通知。「全部、已读、未读」和主机筛选同排，「待处理」在收件箱标题旁。左右分隔线对齐。列表和详情均以 24 小时制显示本地时间。工程名右侧显示共同的 Agent 和主机。自动巡检报告在列表和详情中都只显示消息正文。已核实的本机通知可显示图片预览。Mac 支持听写草稿，确认后才发送。旧版 Codex 完成通知需匹配独立的本机回复记录才能恢复回复入口。
 
-The bell opens a two-pane notification history. Search and filter individual messages, review details, answer live requests and type replies to verified local Codex completions in their original conversations. The Mac retains 1–7 days, initially 3. The menu still groups by conversation. The Linux CLI and both boards retain their existing views. No release or firmware change.
+The bell opens a two-pane notification history. Search and filter individual messages, review details, answer live requests and type replies to verified local Codex completions in their original conversations. The Mac retains each notification for 30 days by default. It offers 1–7, 14, 30, 60 or 90 days and preserves saved choices. The menu still groups by conversation. The Linux CLI and both boards retain their existing views. No release or firmware change.
 
-铃铛新增双栏收件箱。可逐条搜索和筛选通知、查看详情、处理待办请求，并向已核实的本机 Codex 完成通知所属的原会话发送文字回复。Mac 保留 1–7 天，默认 3 天。菜单仍按会话分组，Linux 命令行和两款设备保留原有视图。本次未发布版本，未修改固件。
+铃铛新增双栏收件箱。可逐条搜索和筛选通知、查看详情、处理待办请求，并向已核实的本机 Codex 完成通知所属的原会话发送文字回复。Mac 默认逐条保留 30 天，可选 1–7 天、14 天、30 天、60 天或 90 天，并保留已保存的选择。菜单仍按会话分组，Linux 命令行和两款设备保留原有视图。本次未发布版本，未修改固件。
 
-Isolated Mac checks covered 3,000 notifications across seven days, retention and read state after restart, same-version handoff, bilingual menu and window controls, and delivery to a simulated original Codex thread. Mixed questions kept their single board notification. Live Codex submission and physical upgrade acceptance remain unverified.
+Isolated Mac checks covered 9,000 notifications over 90 days, shortening the retention period to 30 days with 3,000 remaining, retention and read state after restart, same-version handoff, bilingual menu and window controls, and delivery to a simulated original Codex thread. Mixed questions kept their single board notification. Live Codex submission and physical upgrade acceptance remain unverified.
 
-Mac 隔离测试覆盖了 7 天内的 3,000 条通知、重启后的保留期与已读状态、同版本服务接管、双语菜单和窗口控件，以及模拟 Codex 原会话的回复。混合问题在设备上仍合并为一条提醒。尚未向真实 Codex 会话发送回复，未进行真机升级验收。
+Mac 隔离测试覆盖了 90 天内的 9,000 条通知、缩短为 30 天后保留的 3,000 条记录、重启后的保留期与已读状态、同版本服务接管、双语菜单和窗口控件，以及模拟 Codex 原会话的回复。混合问题在设备上仍合并为一条提醒。尚未向真实 Codex 会话发送回复，未进行真机升级验收。
 
 ## Linux host · Development
 

@@ -497,6 +497,13 @@ func verifyDesktopInbox(english: Bool) throws {
     precondition(model.label("中文", "English") == (english ? "English" : "中文"))
     precondition(DesktopInboxModel.dayLabel(1, english: english) == (english ? "1 day" : "1 天"))
     precondition(DesktopInboxModel.dayLabel(7, english: english) == (english ? "7 days" : "7 天"))
+    precondition(status.dayChoices == Array(1...7))
+    let extended = try JSONDecoder().decode(DesktopInboxStatus.self, from: Data(
+        #"{"days":30,"revision":"long","warning":false,"retentionOptions":[1,2,3,4,5,6,7,14,30,60,90]}"#.utf8))
+    precondition(extended.dayChoices == Array(1...7) + [14, 30, 60, 90])
+    model.update(status: extended, requests: [question], canResolve: true, fallback: [])
+    layout()
+    precondition(model.status?.days == 30 && model.status?.dayChoices.last == 90)
     print("Desktop inbox checks passed", english ? "en" : "zh")
 }
 

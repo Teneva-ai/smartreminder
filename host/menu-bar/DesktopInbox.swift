@@ -113,6 +113,11 @@ struct DesktopInboxStatus: Decodable, Equatable {
     let warning: Bool
     var itemActions: Bool? = nil
     var batchActions: Bool? = nil
+    var retentionOptions: [Int]? = nil
+
+    // The server owns the available periods. A running older service accepts
+    // only 1–7 days, even when a newer window has already opened.
+    var dayChoices: [Int] { retentionOptions ?? Array(1...7) }
 }
 
 struct DesktopHistory: Decodable {
@@ -403,7 +408,7 @@ final class DesktopInboxModel: ObservableObject {
     }
 
     var visible: [Card] {
-        // Editing a reply doesn't change the search results, even for a week of messages.
+        // Editing a reply doesn't change the filtered history.
         if let visibleCache { return visibleCache }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var cards: [Card]
@@ -976,11 +981,19 @@ private struct DesktopInboxView: View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 HStack(spacing: 9) {
-                    Image(systemName: "tray.fill").font(.system(size: 20)).foregroundStyle(.blue)
-                    Text(label("收件箱", "Inbox")).font(.system(size: 22, weight: .bold))
+                    let title = Text(label("收件箱", "Inbox")).font(.system(size: 22, weight: .bold))
+                    // Make room for a long unread count before truncating the title.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 9) {
+                            Image(systemName: "tray.fill").font(.system(size: 20)).foregroundStyle(.blue)
+                            title
+                        }
+                        title.lineLimit(1).minimumScaleFactor(0.75)
+                    }
                     let count = model.counts.unread.count
                     if count > 0 {
                         Text("\(count)").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                            .fixedSize()
                             .padding(.horizontal, 7).padding(.vertical, 2).background(.blue, in: Capsule())
                             .accessibilityLabel(label("\(count) 条未读", "\(count) unread"))
                     }
@@ -1046,7 +1059,7 @@ private struct DesktopInboxView: View {
                     Menu {
                         Picker(label("通知保留时间", "Keep notifications"), selection: Binding(
                             get: { status.days }, set: { model.onDays?($0) })) {
-                            ForEach(1...7, id: \.self) { day in
+                            ForEach(status.dayChoices, id: \.self) { day in
                                 Text(DesktopInboxModel.dayLabel(day, english: model.english)).tag(day)
                             }
                         }.pickerStyle(.inline)

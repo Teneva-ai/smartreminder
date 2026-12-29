@@ -172,6 +172,18 @@ extension MenuBar {
         let durations = appShortcuts.item(withTitle: label("通知保留时间", "Keep notifications"))?.submenu
         precondition(durations?.items.map(\.tag) == Array(1...7))
         precondition(durations?.items.filter { $0.state == .on }.map(\.tag) == [3])
+        let periods = Array(1...7) + [14, 30, 60, 90]
+        network["desktopInbox"] = ["days": 30, "retentionOptions": periods, "revision": "test", "warning": false]
+        try render([])
+        let keep = label("通知保留时间", "Keep notifications")
+        let longHistory = appShortcuts.item(withTitle: keep)!.submenu!
+        let dockHistory = applicationDockMenu(NSApp)!.item(withTitle: "SmartReminder")!.submenu!.item(withTitle: keep)!.submenu!
+        for choices in [longHistory, dockHistory] {
+            precondition(choices.items.map(\.tag) == periods)
+            precondition(choices.items.filter { $0.state == .on }.map(\.title) == [label("30 天", "30 days")])
+            precondition(choices.items.last?.title == label("90 天", "90 days"))
+            precondition(choices.items.allSatisfy { $0.action == #selector(chooseRetention(_:)) })
+        }
         precondition(Self.launchesInbox(arguments: ["SmartReminder"], background: false))
         precondition(!Self.launchesInbox(arguments: [], background: true))
         precondition(!Self.launchesInbox(arguments: ["--replace-existing"], background: false))

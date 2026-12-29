@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-29 · Longer Mac notification history
+
+Extend the earlier one-week limit to 90 days. Keep 30 days by default so users can find older work across projects. Honor saved periods, including each of the original seven choices. The daemon supplies the choices to every Mac control. Older services continue to offer 1–7 days. Retention applies only to the private Mac history, with no extension of device replay, live approvals or voice reply eligibility.
+
 ## 2026-12-29 · Scope inbox shortcuts to the focused view
 
 Route keyboard commands through the shared window and its current page. Use the same visible order and action checks for keyboard and pointer selections. A window-wide Send shortcut could submit a draft while searching. Require the current message's active reply editor and matching text for ⌘Return. Keep options and permission decisions separate. Preserve drafts when leaving the editor.

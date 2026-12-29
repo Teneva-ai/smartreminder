@@ -2464,8 +2464,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     @objc private func chooseRetention(_ sender: NSMenuItem) { changeRetention(sender.tag) }
 
     private func changeRetention(_ days: Int) {
-        guard let current = inbox?.desktopInbox?.days, (1...7).contains(days), days != current, !changingRetention else { return }
-        if days < current {
+        guard let status = inbox?.desktopInbox, status.dayChoices.contains(days),
+              days != status.days, !changingRetention else { return }
+        if days < status.days {
             let alert = NSAlert()
             alert.messageText = label("缩短通知保留时间？", "Shorten notification history?")
             let period = DesktopInboxModel.dayLabel(days, english: installation.language == "en")
@@ -2546,7 +2547,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         if let status = inbox?.desktopInbox {
             let retention = submenu(action(label("通知保留时间", "Keep notifications"), enabled: !changingRetention), in: menu)
             controls[.retention] = menu.items.last
-            for days in 1...7 {
+            for days in status.dayChoices {
                 let option = action(DesktopInboxModel.dayLabel(days, english: installation.language == "en"),
                                     #selector(chooseRetention(_:)))
                 option.tag = days
@@ -4388,7 +4389,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         readTask = Task {
             await previous?.value
             defer { refresh() }
-            // A week of notifications can be larger than the service's request limit.
+            // Large histories can exceed the service's request limit.
             for start in stride(from: 0, to: ids.count, by: 500) {
                 let batch = Array(ids[start..<min(start + 500, ids.count)])
                 let body = try? JSONEncoder().encode(["ids": batch])

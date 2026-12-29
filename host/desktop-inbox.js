@@ -8,7 +8,10 @@ const { randomUUID } = require('node:crypto');
 const { completion } = require('./voice-history');
 
 const day = 86400000;
-const validDays = value => Number.isInteger(value) && value >= 1 && value <= 7;
+const desktopInboxVersion = 5;
+const retentionOptions = Object.freeze([1, 2, 3, 4, 5, 6, 7, 14, 30, 60, 90]);
+const defaultDays = 30;
+const validDays = value => retentionOptions.includes(value);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const directory = home => path.join(home, 'desktop-inbox');
 const privateEntry = stat => stat.uid === process.getuid() && !(stat.mode & 0o077);
@@ -36,7 +39,7 @@ function record(source, local, detail) {
 
 class DesktopInbox {
   constructor(home, days, write, log) {
-    this.days = validDays(days) ? days : 3;
+    this.days = validDays(days) ? days : defaultDays;
     this.write = write;
     this.log = log;
     this.notes = new Map();
@@ -74,7 +77,7 @@ class DesktopInbox {
   get revision() { return this.generation + '.' + this.cursor; }
 
   get status() {
-    return { days: this.days, revision: this.revision, warning: !!this.warning, itemActions: true, batchActions: true };
+    return { days: this.days, retentionOptions, revision: this.revision, warning: !!this.warning, itemActions: true, batchActions: true };
   }
 
   snapshot(previous) {
@@ -171,4 +174,4 @@ function removeDesktopInbox(home) {
   if (!fs.readdirSync(dir).length) fs.rmdirSync(dir);
 }
 
-module.exports = { DesktopInbox, validDays, removeDesktopInbox, detailLimit };
+module.exports = { DesktopInbox, desktopInboxVersion, validDays, removeDesktopInbox, detailLimit };

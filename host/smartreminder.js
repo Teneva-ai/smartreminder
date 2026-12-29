@@ -29,7 +29,7 @@ const wifi = require('./wifi');
 const tailnet = require('./tailnet');
 const workbuddy = require('./workbuddy');
 const voice = require('./codex-voice');
-const { DesktopInbox, validDays, detailLimit: desktopDetailLimit } = require('./desktop-inbox');
+const { DesktopInbox, desktopInboxVersion, validDays, detailLimit: desktopDetailLimit } = require('./desktop-inbox');
 const { validAttempt } = require('./voice-history');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
@@ -1420,7 +1420,7 @@ function runDaemon() {
       if (req.method === 'GET' && req.url === '/status') {
         const pairedDeviceIds = [...hub.pairings().keys()];
         return reply(200, {
-          version: VERSION, service: SERVICE_NAME, pid: process.pid, canSaveInboxOnRestart: true, desktopInbox: !!hub.desktop, desktopInboxVersion: hub.desktop ? 4 : undefined,
+          version: VERSION, service: SERVICE_NAME, pid: process.pid, canSaveInboxOnRestart: true, desktopInbox: !!hub.desktop, desktopInboxVersion: hub.desktop ? desktopInboxVersion : undefined,
           pairedDeviceId: pairedDeviceIds[0] ?? null, pairedDeviceIds,
           waitingForUsbPairing: !!(cfg.usb.autoPair && !pairedDeviceIds.length),
           bluetooth: ble.status(), bluetoothDevices: ble.states(),
@@ -1970,7 +1970,7 @@ async function prepareService({ autoSetup = false, replacedMenu = false, restart
   // when the version hasn't changed. Reuse the guarded upgrade handoff.
   const refreshRuntime = replacedMenu && status?.pid && status.service !== SERVICE_NAME && status.pid === localDaemonPid();
   const refreshWifi = replacedMenu && [...registeredDevices(loadConfig()).values()].some(d => d.wifiHost);
-  const refreshInbox = replacedMenu && process.platform === 'darwin' && !(status?.desktopInboxVersion >= 4);
+  const refreshInbox = replacedMenu && process.platform === 'darwin' && !(status?.desktopInboxVersion >= desktopInboxVersion);
   if (status && (restart || refreshRuntime || status.version !== VERSION || refreshWifi || refreshInbox)) {
     if (firmwareUpdateActive()) throw new Error(localize("Wait for the firmware update to finish.", '请等待固件更新完成。'));
     const localPid = localDaemonPid();

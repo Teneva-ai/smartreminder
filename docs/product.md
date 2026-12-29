@@ -14,7 +14,7 @@ Show the newest items first without groups by default. Remember a choice of ungr
 
 Support keyboard navigation, range selection and confirmed batch operations on visible notifications. Keep search, filters, project folding, detail paging, text size and reply focus accessible from the keyboard. Copy selected notifications in display order without their drafts. Preserve native text editing. Only accept ⌘Return for a text reply while editing that same message. Choices and permission decisions require their own controls.
 
-Keep local notification history for a rolling 1–7 days, initially 3 days. Confirm any reduction or full clear. Keep separate limits for the grouped bell and the ten newest messages on a board. Live requests can be answered once and are never restored as actionable history. Typed replies to verified local Codex completions must continue only the original conversation. Explain unavailable targets and uncertain delivery without resending.
+Keep individual Mac notifications for a rolling 1–7, 14, 30, 60 or 90 days. Use 30 days unless a period was explicitly saved. Confirm any reduction or full clear. Keep separate limits for the grouped bell and the ten newest messages on a board. Live requests can be answered once and are never restored as actionable history. Typed replies to verified local Codex completions must continue only the original conversation. Explain unavailable targets and uncertain delivery without resending.
 
 ## What to verify in 0.6.18
 
