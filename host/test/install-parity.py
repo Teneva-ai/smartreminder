@@ -178,6 +178,8 @@ def snapshot(home, env, info, revision, pinned):
                          if lang == "en" else ("SmartReminder → 设置…", "⌘,", "返回收件箱", "窗口 → 打开的页面",
                                                "文件 → 打开收件箱", "隐藏收件箱", "不分组", "按工程分组", "按日期分组",
                                                "右键点通知", "删除通知…", "按住 ⌘ 点选", "按住 ⇧ 点选", "语音输入", "1–7 天", "3 天"))
+                terms += ("⌘T", "⇧⌘T", "⇧↑", "⌘A", "⌘C", "⌘4", "⇧Tab", "⌘0", "⌘Return", "Delete", "Esc",
+                          "⌘Return in search never sends" if lang == "en" else "在搜索框按 ⌘Return 不会发送")
                 check(all(term in output for term in terms), f"Missing desktop inbox instructions in {name}")
             check("主菜单" not in output and "main menu" not in output.lower(), f"Obsolete menu name in {name}")
             if topic == "05":

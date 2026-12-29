@@ -54,10 +54,10 @@ Open SmartReminder from Finder, the Dock or **File → Open Inbox** (⌘O). The 
 | --- | --- |
 | **SmartReminder** | About SmartReminder, Settings… (⌘,), Check for updates… and Quit. |
 | **File** and **Edit** | Open the inbox, close a page or window, edit a draft and search notifications (⌘F). |
-| **View** | Choose Ungrouped, Group by Project or Group by Date, filter by host or status, show or hide the toolbar (⌥⌘T) and enter full screen. |
-| **Inbox** | Refresh (⌘R), focus the reply field, mark notifications read, clear history, send a test or open a pending request. |
+| **View** | Choose Ungrouped, Group by Project or Group by Date, filter by host or status, resize detail text, show or hide the toolbar (⌥⌘T) and enter full screen. |
+| **Inbox** | Refresh (⌘R), focus the reply field, mark the selection read or unread, delete selected notifications, clear history, send a test or open a pending request. |
 | **Devices** and **Agents** | Manage boards, Wi-Fi, firmware and Teneva Hub in Devices. Use Agents to configure individual integrations. |
-| **Window** and **Help** | Minimize, hide the inbox, switch between open pages and read offline help. |
+| **Window** and **Help** | Minimize, hide the inbox, switch between open pages, read offline help or choose **Help → Inbox Keyboard Shortcuts**. |
 
 Setup, Wi-Fi, email verification, settings, help and reports open in the same window. Choose **Back to Inbox** to resume a draft. Choose **Window → Open Pages** or use the toolbar to revisit an open page. Press **⌘W** to close the current page or, in the inbox, close the window. Minimize and reopen from the Dock to return to the same page. Confirmations and file pickers attach to this window.
 
@@ -69,19 +69,37 @@ By default, the newest messages appear first in one list. In **View** or **…**
 
 Click a notification to open it and mark it read. **Command-click** to add or remove individual notifications, **Shift-click** to select a range and **Command-Shift-click** to add a range. Modified clicks do not mark messages read. The selection follows the visible list order. Filtering or collapsing a project drops any rows it hides. Pending requests are skipped.
 
-Right-click a selected notification to **Mark as Read**, **Mark as Unread** or delete the selection. Right-clicking outside the selection affects only the clicked notification. For several notifications, the right pane lists the selected rows, shows their read counts and offers the same actions. Marking a message unread on this Mac does not alert devices again. Deletion requires one confirmation and removes only the selected notifications, their drafts and the matching cards on connected devices. Other turns in the same conversation stay in place.
+Right-click a selected notification to **Copy**, **Mark as Read**, **Mark as Unread** or delete the selection. Right-clicking outside the selection affects only the clicked notification. For several notifications, the right pane lists the selected rows, shows their read counts and offers read, unread and delete actions. Marking a message unread on this Mac does not alert devices again. Deletion requires one confirmation and removes only the selected notifications, their drafts and the matching cards on connected devices. Other turns in the same conversation stay in place.
 
 For automation heartbeat reports, the preview, details and search use the message text without the XML wrapper. New arrivals preserve your selection and draft. **Mark all as read** applies to the selected host. Clearing history covers every host.
 
 Image links in verified local notifications appear inline when the original image is available. Click an image to enlarge it. The app reads up to eight supported local images per message, each up to 32 MiB and 80 megapixels. It skips symlinks, files outside your home and temporary folders, and remote URLs. History stores the reference, so moving or deleting an image can make its preview unavailable.
 
-The right pane shows the conversation, title, source, time and details. Check the requested operation before choosing **Approve**, **Deny** or **Continue in the agent**. For a question, select an option and submit it. If a reply field appears, you can type your own answer and click **Send** or press **⌘Return**. Return alone adds a line. Replies can contain up to 4,000 characters. Some emoji use more than one character of the limit. The first valid response closes the other copies. Handle secrets, unsupported forms and multi-select questions in the originating app. When Codex sends a group of supported asynchronous questions including a text field, each appears separately under **Pending**. Both boards receive a single summary.
+The right pane shows the conversation, title, source, time and details. Check the requested operation before choosing **Approve**, **Deny** or **Continue in the agent**. For a question, select an option and submit it. If a reply field appears, type your own answer. Click **Send** or press **⌘Return** while editing that reply. Return alone adds a line. Replies can contain up to 4,000 characters. Some emoji use more than one character of the limit. The first valid response closes the other copies. Handle secrets, unsupported forms and multi-select questions in the originating app. When Codex sends a group of supported asynchronous questions including a text field, each appears separately under **Pending**. Both boards receive a single summary.
 
 Type in the reply field or click **Dictate**. The first use asks for microphone and speech recognition permissions. Dictation uses on-device recognition in the app language, and stops when you switch messages or hide the window. Check or edit the draft before sending. If recognition is unavailable, use macOS Dictation or type. This is independent of device voice replies.
 
 A verified local Codex completion can receive a reply at the current end of its original chat in read-only mode. An older notification needs a matching private local reply record. Reopen ChatGPT after updating the desktop bridge. An unavailable conversation never opens a replacement. Check the original chat before resending if delivery is uncertain. Test notifications, forwarded messages and unverified notifications are read-only.
 
 The Mac can save up to 16,000 characters of text from a local notification hook. Boards and peers receive the shorter preview. The Mac stores message text and source metadata under `~/.agentreminder/desktop-inbox/` by default. Files are readable by the owner and are not encrypted by SmartReminder. The archive survives a service restart. Pending permissions and answers are not archived. Select **Keep** at the bottom left or **Settings → Keep notifications** for 1–7 rolling 24-hour periods. Shortening the period permanently removes older entries once confirmed. The **…** menu can mark all notifications read or clear history and matching cards on connected boards without deciding pending requests. The bell counts unread groups, the window counts individual notifications, and both boards still show the latest ten cards.
+
+#### Inbox keyboard shortcuts
+
+| Keys | What they do |
+| --- | --- |
+| ↑ / ↓, ⌘↑ / ⌘↓ | Open the previous or next row, or jump to the first or last visible row. Opening an unread notification marks it read. |
+| ⇧↑ / ⇧↓, ⌘A | Extend or shrink a range, or select all visible notifications. Selection skips pending requests and collapsed projects and preserves read status. |
+| ⌘T / ⇧⌘T, Delete | Mark the selection read or unread, or review and confirm deletion. |
+| ⌘C | Copy the selected notifications in list order, including the source and details. Drafts stay private. |
+| ← / → | Collapse or expand the current project in **Group by Project**. |
+| ⌘1 / ⌘2 / ⌘3 / ⌘4 | Choose All, Read, Unread or Pending. Keep the host and search text. |
+| Space / ⇧Space | Page down or up in the details. |
+| ⌘+ / ⌘− / ⌘0 | Increase, decrease or reset the detail text size for this window. |
+| Tab / ⇧Tab | Cycle through the list, details and available reply field in either direction. |
+| Return / ⌘Return | From the list, focus the reply field. In the field, Return adds a line and ⌘Return sends the draft. |
+| Esc | Leave the reply field with the draft intact, clear a search, return from details or reduce a selection to one row. |
+
+Text editing takes priority in the search and reply fields. ⌘Return in search never sends a draft. Use the buttons to confirm a choice or decide a permission request.
 
 ### Approvals and recent cards
 

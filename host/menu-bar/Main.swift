@@ -1251,6 +1251,10 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         for entry in viewMenu.items.prefix(while: { !$0.isSeparatorItem }) {
             shortcutView.addItem(entry.copy() as! NSMenuItem)
         }
+        shortcutView.addItem(.separator())
+        for entry in viewMenu.items where entry.action == #selector(resizeInboxText(_:)) {
+            shortcutView.addItem(entry.copy() as! NSMenuItem)
+        }
         shortcutInbox.removeAllItems()
         for entry in inboxMenu.items.prefix(inboxCommandCount) {
             let copy = entry.copy() as! NSMenuItem
@@ -1285,6 +1289,8 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         case #selector(showSettings): return !installingUpdate
         case #selector(closeCurrentPage): return desktop?.window.isVisible == true
         case #selector(hideInbox): return inboxVisible
+        case #selector(resizeInboxText(_:)):
+            return inboxAvailable && desktopInbox?.model.canResizeDetail(by: item.tag) == true
         default: return true
         }
     }
@@ -1308,6 +1314,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         } else if menu === viewMenu {
             let grouping = desktopInbox?.model.grouping ?? savedGrouping
             for item in menu.items {
+                if item.action == #selector(resizeInboxText(_:)) { item.isEnabled = validateMenuItem(item) }
                 if let mode = item.representedObject as? DesktopInboxModel.Grouping {
                     item.state = mode == grouping ? .on : .off
                 }
@@ -1320,7 +1327,9 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
                 fullScreen ? label("退出全屏幕", "Exit Full Screen") : label("进入全屏幕", "Enter Full Screen")
         } else if menu === filterMenu {
             for entry in menu.items {
-                entry.state = (entry.representedObject as? DesktopInboxModel.Filter) == (desktopInbox?.model.filter ?? .all) ? .on : .off
+                guard let filter = entry.representedObject as? DesktopInboxModel.Filter else { continue }
+                entry.keyEquivalent = inboxAvailable ? filter.shortcut : ""
+                entry.state = filter == (desktopInbox?.model.filter ?? .all) ? .on : .off
             }
         } else if menu === hostMenu {
             menu.removeAllItems()
@@ -1348,14 +1357,29 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         }
     }
 
+    private var inboxAvailable: Bool {
+        inboxVisible && (desktopInbox?.window as? InboxWindow)?.acceptsInboxKeys == true
+    }
+
     private func updateInboxSelection(in commands: NSMenu) {
         let model = desktopInbox?.model
+        let active = inboxAvailable
+        let list = active && (desktopInbox?.window as? InboxWindow)?.listFocused == true
+        let target = active ? model?.selectionTargets : nil
         // Keep the selection-specific commands separate from the grouped
         // notifications, which can include other hosts and older services.
         for entry in commands.items {
             switch entry.action {
             case #selector(replyToSelection):
-                entry.isEnabled = inboxVisible && model?.canCompose == true
+                entry.isEnabled = active && model?.canCompose == true
+                entry.keyEquivalent = list && model?.canFocusTextReply == true ? "\r" : ""
+                entry.keyEquivalentModifierMask = []
+            case #selector(editInboxSelection(_:)):
+                guard let id = entry.identifier, let action = DesktopInboxModel.ItemAction(rawValue: id.rawValue) else { continue }
+                entry.isEnabled = target?.allows(action) == true && (action != .delete || model?.dictation.active == false)
+                entry.representedObject = entry.isEnabled ? target?.cards : nil
+                entry.keyEquivalent = list ? action.shortcut : ""
+                entry.keyEquivalentModifierMask = action.modifiers
             case #selector(readAllInHost):
                 entry.isEnabled = inboxVisible && model?.canMarkAllRead == true
                 entry.representedObject = entry.isEnabled ? model?.counts.unread : nil
@@ -1389,6 +1413,20 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         else if let window = desktop?.window, !window.isKeyWindow { DialogDock.reveal(window) }
     }
 
+    @objc private func resizeInboxText(_ item: NSMenuItem) {
+        guard inboxAvailable else { return }
+        desktopInbox?.model.resizeDetail(by: item.tag)
+    }
+
+    @objc private func editInboxSelection(_ item: NSMenuItem) {
+        guard inboxAvailable, let model = desktopInbox?.model, let id = item.identifier,
+              let action = DesktopInboxModel.ItemAction(rawValue: id.rawValue),
+              let cards = item.representedObject as? [Card], Set(cards.map(\.key)) == model.selectedKeys else { return }
+        if let event = NSApp.currentEvent, event.type == .keyDown,
+           event.isARepeat || (desktopInbox?.window as? InboxWindow)?.listFocused != true { return }
+        model.perform(action, on: cards)
+    }
+
     @objc private func filterHost(_ item: NSMenuItem) {
         bringInboxForward()
         desktopInbox?.model.hostFilter = item.representedObject as? String
@@ -1396,6 +1434,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
 
     @objc private func filterInbox(_ item: NSMenuItem) {
         guard let filter = item.representedObject as? DesktopInboxModel.Filter else { return }
+        if NSApp.currentEvent?.type == .keyDown && !inboxAvailable { return }
         bringInboxForward()
         desktopInbox?.model.filter = filter
     }
@@ -1510,6 +1549,15 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         hostMenu.delegate = self
         menuNeedsUpdate(hostMenu)
         viewMenu.addItem(.separator())
+        for (step, key, title) in [(1, "+", label("放大详情文字", "Increase Detail Text Size")),
+                                   (-1, "-", label("缩小详情文字", "Decrease Detail Text Size")),
+                                   (0, "0", label("还原详情字号", "Reset Detail Text Size"))] {
+            let zoom = action(title, #selector(resizeInboxText(_:)))
+            zoom.keyEquivalent = key
+            zoom.tag = step
+            viewMenu.addItem(zoom)
+        }
+        viewMenu.addItem(.separator())
         standard(viewMenu, label("隐藏工具栏", "Hide Toolbar"), #selector(NSWindow.toggleToolbarShown(_:)), "t", [.command, .option])
         viewMenu.addItem(.separator())
         standard(viewMenu, label("进入全屏幕", "Enter Full Screen"), #selector(NSWindow.toggleFullScreen(_:)), "f", [.control, .command])
@@ -1519,6 +1567,14 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         inboxMenu.delegate = self
         command(inboxMenu, label("刷新收件箱", "Refresh Inbox"), #selector(refreshInbox), "r")
         command(inboxMenu, label("回复", "Reply"), #selector(replyToSelection))
+        inboxMenu.addItem(.separator())
+        for (edit, title) in [(DesktopInboxModel.ItemAction.read, label("标记为已读", "Mark as Read")),
+                              (.unread, label("标记为未读", "Mark as Unread")),
+                              (.delete, label("删除所选通知…", "Delete Selected Notifications…"))] {
+            let item = action(title, #selector(editInboxSelection(_:)))
+            item.identifier = NSUserInterfaceItemIdentifier(edit.rawValue)
+            inboxMenu.addItem(item)
+        }
         inboxMenu.addItem(.separator())
         command(inboxMenu, label("全部标为已读", "Mark All as Read"), #selector(readAllInHost))
         command(inboxMenu, label("清除所有主机的通知历史…", "Clear History for All Hosts…"), #selector(clearAllHistory))
@@ -1547,6 +1603,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
 
         let help = section(label("帮助", "Help"))
         command(help, label("SmartReminder 帮助", "SmartReminder Help"), #selector(openHelp), "?")
+        command(help, label("收件箱快捷键", "Inbox Keyboard Shortcuts"), #selector(openInboxShortcuts))
         NSApp.mainMenu = main
         NSApp.windowsMenu = windows
         NSApp.helpMenu = help
@@ -2224,6 +2281,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             self.updateInboxToggle(in: self.menu)
         }
         host.onLeaveInbox = { [weak controller] in controller?.model.dictation.cancel() }
+        controller.isShowingInbox = { [weak host] in host?.isInbox == true }
         controller.onClosePage = { [weak self] in self?.closeCurrentPage() }
         controller.onSearch = { [weak self] in self?.searchInbox() }
         controller.onMinimize = { [weak host] in
@@ -2343,7 +2401,11 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         }
         alert.addButton(withTitle: label("取消", "Cancel"))
         alert.addButton(withTitle: label("删除", "Delete")).hasDestructiveAction = true
-        return DialogDock.run(alert) == .alertSecondButtonReturn
+        let result = DialogDock.run(alert)
+        // A dismissed sheet can leave the app with no key window. Restore
+        // keyboard input without activating the app or raising another window.
+        if inboxAvailable && NSApp.keyWindow == nil { desktopInbox?.window?.makeKey() }
+        return result == .alertSecondButtonReturn
     }
 
     private func editInboxItems(_ ids: [String], action: DesktopInboxModel.ItemAction) async -> Bool {
@@ -2427,15 +2489,19 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         }
     }
 
-    @objc private func openHelp() { presentHelp(pairing: false) }
+    @objc private func openHelp() { presentHelp(.guide) }
+    @objc private func openInboxShortcuts() { presentHelp(.shortcuts) }
 
-    private func presentHelp(pairing: Bool) {
+    private enum HelpSection { case guide, pairing, shortcuts }
+
+    private func presentHelp(_ section: HelpSection) {
         let controller = helpController ?? HelpController(english: installation.language == "en")
         helpController = controller
         controller.onClose = { [weak self] in self?.helpController = nil }
-        if pairing { controller.openPairing() }
+        if section == .pairing { controller.openPairing() }
         guard let window = controller.window else { return }
         DialogDock.present(window, flexible: true)
+        if section == .shortcuts { controller.openInboxShortcuts() }
     }
 
     @objc private func chooseLanguage(_ sender: NSMenuItem) {
@@ -4412,7 +4478,7 @@ private final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         wifiSettings?.window?.close()
         let controller = DeviceGuideController(english: installation.language == "en")
         guide = controller
-        controller.onHelp = { [weak self] in self?.presentHelp(pairing: true) }
+        controller.onHelp = { [weak self] in self?.presentHelp(.pairing) }
         controller.deviceName = { [weak self] in self?.deviceNames.name(for: $0) }
         controller.onBackup = { [weak self] id in
             self?.presentWifiSettings(deviceID: id, optionalBackup: true, manualPairing: true)

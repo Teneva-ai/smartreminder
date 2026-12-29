@@ -81,6 +81,7 @@ struct InboxDetail: View {
     let text: String
     let local: Bool
     let english: Bool
+    var size: CGFloat = 15
 
     var body: some View {
         let parts = InboxDetailPart.parse(text, local: local)
@@ -88,7 +89,7 @@ struct InboxDetail: View {
             ForEach(parts.indices, id: \.self) { index in
                 switch parts[index] {
                 case let .text(value):
-                    Text(value).font(.system(size: 15)).lineSpacing(5).textSelection(.enabled)
+                    Text(value).font(.system(size: size)).lineSpacing(5).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 case let .image(caption, path):
                     InboxInlineImage(caption: caption, path: path, english: english).id(path)

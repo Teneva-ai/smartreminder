@@ -71,6 +71,20 @@ final class HelpController: NSWindowController, NSWindowDelegate, NSSearchFieldD
         displayTopic()
     }
 
+    func openInboxShortcuts() {
+        search.stringValue = ""
+        filter("")
+        let heading = english ? "Inbox keyboard shortcuts" : "收件箱快捷键"
+        let range = (text.string as NSString).range(of: "\n\n" + heading + "\n")
+        guard range.location != NSNotFound, let layout = text.layoutManager, let container = text.textContainer else { return }
+        // Jump within the same offline topic used by the CLI and regular help.
+        let title = NSRange(location: range.location + 2, length: heading.utf16.count)
+        layout.ensureLayout(forCharacterRange: title)
+        let glyphs = layout.glyphRange(forCharacterRange: title, actualCharacterRange: nil)
+        let frame = layout.boundingRect(forGlyphRange: glyphs, in: container)
+        text.scroll(NSPoint(x: 0, y: frame.minY))
+    }
+
     func openPairing() {
         search.stringValue = ""
         filter("")

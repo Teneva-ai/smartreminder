@@ -169,10 +169,30 @@ final class DesktopInboxModel: ObservableObject {
         }
     }
 
-    enum ItemAction: String { case read, unread, delete }
+    enum ItemAction: String {
+        case read, unread, delete
+
+        var shortcut: String { self == .delete ? "\u{8}" : "t" }
+        var modifiers: NSEvent.ModifierFlags {
+            switch self {
+            case .read: return .command
+            case .unread: return [.command, .shift]
+            case .delete: return []
+            }
+        }
+    }
 
     enum Filter: CaseIterable {
         case all, read, unread, pending
+
+        var shortcut: String {
+            switch self {
+            case .all: return "1"
+            case .read: return "2"
+            case .unread: return "3"
+            case .pending: return "4"
+            }
+        }
 
         func title(english: Bool) -> String {
             switch self {
@@ -209,6 +229,18 @@ final class DesktopInboxModel: ObservableObject {
     @Published private(set) var grouping: Grouping = .flat
     var groupByProject: Bool { grouping == .project }
     @Published private(set) var collapsed: Set<String> = []
+    @Published private(set) var focusedProject: String?
+    private var foldedRowKey: String?
+    @Published var pane: InboxPane = .list
+    @Published var showPaneFocus = false
+    static let defaultDetailSize: CGFloat = 15
+    @Published private(set) var detailSize = defaultDetailSize
+    var focusedReplyKey: String?
+    var onFocusList: (() -> Void)?
+    var onCopy: (String) -> Void = { text in
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
     @Published var findRequest = 0
     @Published var replyRequest = 0
     @Published private(set) var notices: [Card] = [] {
@@ -333,9 +365,32 @@ final class DesktopInboxModel: ObservableObject {
         return result
     }
 
+    // Keep a collapsed header reachable even when it was the only project.
+    // Reopening it previews the same row without generating a read receipt.
     func toggleProject(_ id: String) {
-        if !collapsed.insert(id).inserted { collapsed.remove(id) }
-        keepVisibleSelection()
+        if collapsed.remove(id) != nil {
+            if focusedProject == id {
+                let rows = sections.first { $0.id == id }?.cards ?? []
+                preview((rows.first { $0.key == foldedRowKey } ?? rows.first)?.key)
+            }
+        } else {
+            let old = selectedKey
+            collapsed.insert(id)
+            keepVisibleSelection()
+            if selectedKeys.isEmpty {
+                focusedProject = id
+                foldedRowKey = old
+            }
+        }
+    }
+
+    func foldProject(_ fold: Bool) {
+        guard groupByProject else { return }
+        if fold, let key = selectedKey, let row = orderedCards.first(where: { $0.key == key }) {
+            toggleProject(row.projectKey)
+        } else if !fold, let id = focusedProject, collapsed.contains(id) {
+            toggleProject(id)
+        }
     }
 
     func setGrouping(_ value: Grouping) {
@@ -343,6 +398,7 @@ final class DesktopInboxModel: ObservableObject {
         grouping = value
         visibleCache = nil
         collapsed.removeAll()
+        focusedProject = nil
         onGrouping?(value)
     }
 
@@ -376,6 +432,7 @@ final class DesktopInboxModel: ObservableObject {
     private func reconcileFilter() {
         openedUnread = nil
         collapsed.removeAll()
+        focusedProject = nil
         keepVisibleSelection()
     }
 
@@ -466,7 +523,11 @@ final class DesktopInboxModel: ObservableObject {
     private func setSelection(_ keys: Set<String>, lead: String?, anchor: String?) {
         let focus = lead.flatMap { keys.contains($0) ? $0 : nil } ??
             (keys.isEmpty ? nil : orderedCards.first { keys.contains($0.key) }?.key)
-        if selectedKey != focus || keys.count != 1 { dictation.cancel() }
+        if focusedProject != nil { focusedProject = nil }
+        if selectedKey != focus || keys.count != 1 {
+            focusedReplyKey = nil
+            dictation.cancel()
+        }
         if let openedUnread, !keys.contains(openedUnread) { self.openedUnread = nil }
         anchorKey = anchor.flatMap { keys.contains($0) ? $0 : nil } ?? focus
         selectedKey = focus
@@ -507,6 +568,72 @@ final class DesktopInboxModel: ObservableObject {
         if card.unread == true && connected && !editing.contains(card.key) { onRead?([card.id]) }
     }
 
+    func moveSelection(down: Bool, edge: Bool, extending: Bool) {
+        if extending && status?.batchActions != true { return }
+        // Include the hidden rows only to locate a folded header in display
+        // order. A range or a jump to an edge always skips its contents.
+        let folded = groupByProject && !collapsed.isEmpty
+        let rows = folded ? sections.flatMap(\.cards) : orderedCards
+        let forward = edge ? !down : down
+        let step = forward ? 1 : -1
+        var index = forward ? 0 : rows.count - 1
+        if !edge {
+            if let project = focusedProject, let header = rows.firstIndex(where: { $0.projectKey == project }) {
+                index = header + step
+            } else if let current = rows.firstIndex(where: { $0.key == selectedKey }) {
+                index = current + step
+            }
+        }
+        while rows.indices.contains(index) {
+            let row = rows[index]
+            if folded && collapsed.contains(row.projectKey) {
+                if !edge && !extending && row.projectKey != focusedProject {
+                    preview(nil)
+                    foldedRowKey = nil
+                    focusedProject = row.projectKey
+                    return
+                }
+            } else if !extending || !row.isRequest {
+                if selectedKeys.count != 1 || selectedKey != row.key {
+                    select(row, modifiers: extending ? .shift : [])
+                }
+                return
+            }
+            index += step
+        }
+    }
+
+    func selectAllNotifications() {
+        guard status?.batchActions == true else { return }
+        let keys = orderedCards.compactMap { $0.isRequest ? nil : $0.key }
+        guard !keys.isEmpty else { return }
+        setSelection(Set(keys), lead: keys.last, anchor: keys.first)
+    }
+
+    func cancelSelection() {
+        if selectedKeys.count > 1 { preview(selectedKey) }
+        else if !query.isEmpty { query = "" }
+    }
+
+    private func resizedDetail(by step: Int) -> CGFloat {
+        step == 0 ? Self.defaultDetailSize : min(28, max(11, detailSize + CGFloat(step)))
+    }
+
+    func canResizeDetail(by step: Int) -> Bool { resizedDetail(by: step) != detailSize }
+    func resizeDetail(by step: Int) { detailSize = resizedDetail(by: step) }
+
+    func copyNotifications(_ cards: [Card]) {
+        guard !cards.isEmpty else { return }
+        let blocks = cards.map { card in
+            let origin = [card.source, card.project, hostName(card.hostKey), card.inboxTime(.detail, english: english)]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            let fields = [card.subject, card.subject == card.title ? nil : card.title, origin,
+                          card.question ?? card.displayDetail, card.operation]
+            return fields.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+        }
+        onCopy(blocks.joined(separator: "\n\n"))
+    }
+
     func canEdit(_ card: Card) -> Bool {
         !card.isRequest && connected && !loadFailed && revision != nil && status?.itemActions == true &&
             !sending.contains(card.key) && !editing.contains(card.key)
@@ -517,11 +644,27 @@ final class DesktopInboxModel: ObservableObject {
         let unread: Int
         let enabled: Bool
         var count: Int { cards.count }
+
+        func allows(_ action: ItemAction) -> Bool {
+            guard enabled && count > 0 else { return false }
+            switch action {
+            case .read: return unread > 0
+            case .unread: return unread < count
+            case .delete: return true
+            }
+        }
     }
 
     func targets(_ cards: [Card]) -> Targets {
         Targets(cards: cards, unread: cards.filter { $0.unread == true }.count,
                 enabled: cards.allSatisfy(canEdit) && (cards.count == 1 || status?.batchActions == true))
+    }
+
+    var selectionTargets: Targets? {
+        if let card = selected, !card.isRequest, orderedCards.contains(where: { $0.key == card.key }) {
+            return targets([card])
+        }
+        return batch
     }
 
     var batch: Targets? {
@@ -609,6 +752,11 @@ final class DesktopInboxModel: ObservableObject {
         return enabled(card)
     }
 
+    var canFocusTextReply: Bool {
+        guard let card = selected else { return false }
+        return choice(card) == nil && canCompose
+    }
+
     func focusReply() {
         guard canCompose, let card = selected else { return }
         if let index = choice(card) { choose(index, for: card) }
@@ -658,50 +806,6 @@ final class DesktopInboxModel: ObservableObject {
     }
 }
 
-// Also support shortcuts while the app is changing its Dock visibility.
-private final class InboxWindow: NSWindow {
-    weak var model: DesktopInboxModel?
-    weak var owner: DesktopInboxController?
-
-    override func miniaturize(_ sender: Any?) {
-        // Order the desktop out while keeping its existing Dock icon. A
-        // minimized window tile would otherwise appear beside the app.
-        if let minimize = owner?.onMinimize { minimize() }
-        else { super.miniaturize(sender) }
-    }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
-        if flags == .command, let key = event.charactersIgnoringModifiers {
-            if key == "w" {
-                if let closePage = owner?.onClosePage { closePage() } else { performClose(nil) }
-                return true
-            }
-            if key == "f" {
-                if let search = owner?.onSearch { search() } else { model?.findRequest += 1 }
-                return true
-            }
-            if let editor = firstResponder as? NSTextView {
-                switch key {
-                case "a": editor.selectAll(nil)
-                case "c": editor.copy(nil)
-                case "x": editor.cut(nil)
-                case "v": editor.pasteAsPlainText(nil)
-                case "z": editor.undoManager?.undo()
-                default: return super.performKeyEquivalent(with: event)
-                }
-                return true
-            }
-        }
-        if flags == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "z",
-           let editor = firstResponder as? NSTextView {
-            editor.undoManager?.redo()
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-}
-
 @MainActor
 final class DesktopInboxController: NSWindowController, NSWindowDelegate {
     let model: DesktopInboxModel
@@ -709,6 +813,7 @@ final class DesktopInboxController: NSWindowController, NSWindowDelegate {
     var onMinimize: (() -> Void)?
     var onClosePage: (() -> Void)?
     var onSearch: (() -> Void)?
+    var isShowingInbox: () -> Bool = { true }
 
     init(english: Bool) {
         model = DesktopInboxModel(english: english)
@@ -720,6 +825,7 @@ final class DesktopInboxController: NSWindowController, NSWindowDelegate {
         panel.delegate = self
         panel.model = model
         panel.owner = self
+        model.onFocusList = { [weak panel] in panel?.focusPane(.list, keyboard: false) }
         // The empty state must not shrink the window below the reply controls.
         let content = NSHostingView(rootView: DesktopInboxView(model: model).frame(minWidth: 830, minHeight: 520))
         content.sizingOptions = [.minSize]
@@ -838,14 +944,23 @@ private struct DesktopInboxView: View {
             HSplitView {
                 sidebar
                     .frame(minWidth: 310, idealWidth: 354, maxWidth: 398)
+                    .overlay(paneFocus(.list))
                     .background(scheme == .dark ? Color(nsColor: .windowBackgroundColor) : Color(red: 0.959, green: 0.967, blue: 0.982))
                 reader
                     .frame(minWidth: 492, maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(nsColor: .textBackgroundColor))
+                    .overlay(paneFocus(.detail))
             }
         }
         .environment(\.locale, Locale(identifier: model.english ? "en" : "zh-Hans"))
         .accentColor(.blue)
+    }
+
+    @ViewBuilder private func paneFocus(_ pane: InboxPane) -> some View {
+        if model.showPaneFocus && model.pane == pane {
+            RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor.opacity(0.75), lineWidth: 2)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
     }
 
     private func warning(_ message: String) -> some View {
@@ -913,6 +1028,9 @@ private struct DesktopInboxView: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(searching ? Color.blue : Color.secondary.opacity(0.2)))
                 .onTapGesture { searching = true }
                 .onChange(of: model.findRequest) { _ in searching = true }
+                .onChange(of: searching) { focused in
+                    if focused { model.showPaneFocus = false }
+                }
             }.padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 14)
                 .frame(height: InboxLayout.headerHeight)
             Divider()
@@ -1012,7 +1130,7 @@ private struct DesktopInboxView: View {
                 ScrollView {
                     LazyVStack(spacing: 1) {
                         ForEach(model.sections) { group in
-                            if model.groupByProject { projectHeader(group) }
+                            if model.groupByProject { projectHeader(group).id("project/" + group.id) }
                             else if model.grouping == .day, let first = group.cards.first {
                                 Text(section(first)).font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(.secondary).padding(.horizontal, 11).padding(.top, 14).padding(.bottom, 6)
@@ -1029,12 +1147,8 @@ private struct DesktopInboxView: View {
                 .onChange(of: model.selectedKey) { key in if let key { proxy.scrollTo(key) } }
                 .onChange(of: model.grouping) { _ in if let key = model.selectedKey { proxy.scrollTo(key) } }
                 .onAppear { if let key = model.selectedKey { proxy.scrollTo(key) } }
-                .onMoveCommand { direction in
-                    guard direction == .up || direction == .down else { return }
-                    let ordered = model.orderedCards
-                    let current = ordered.firstIndex { $0.key == model.selectedKey }
-                    let next = current.map { $0 + (direction == .down ? 1 : -1) } ?? 0
-                    if ordered.indices.contains(next) { model.select(ordered[next]) }
+                .onChange(of: model.focusedProject) { id in
+                    if let id { proxy.scrollTo("project/" + id) }
                 }
             }
         }
@@ -1045,6 +1159,7 @@ private struct DesktopInboxView: View {
         let name = group.id.isEmpty ? label("未归类", "No project") : group.id
         let source = model.projectSource(group)
         return Button {
+            model.onFocusList?()
             model.toggleProject(group.id)
         } label: {
             HStack(spacing: 5) {
@@ -1064,6 +1179,8 @@ private struct DesktopInboxView: View {
             .padding(.horizontal, 11).padding(.top, 13).padding(.bottom, 7).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .background(model.focusedProject == group.id ? Color.blue.opacity(0.12) : .clear,
+                    in: RoundedRectangle(cornerRadius: 8))
         .help(name + " — " + source)
         .accessibilityValue(folded ? label("已折叠", "Collapsed") : label("已展开", "Expanded"))
     }
@@ -1074,6 +1191,7 @@ private struct DesktopInboxView: View {
         return Button {
             let modifiers = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
             searching = false
+            model.onFocusList?()
             model.select(card, modifiers: modifiers)
         } label: {
             HStack(alignment: .top, spacing: 9) {
@@ -1109,9 +1227,15 @@ private struct DesktopInboxView: View {
         .accessibilityAddTraits(selected ? [.isSelected] : [])
         .accessibilityValue(card.unread == true ? label("未读", "Unread") : "")
         .contextMenu {
-            if !card.isRequest && model.status?.itemActions == true {
-                if selected, let batch { itemButtons(batch, inMenu: true) }
-                else { itemButtons(model.targets([card]), inMenu: true) }
+            if !card.isRequest {
+                let target = selected ? batch ?? model.targets([card]) : model.targets([card])
+                Button { model.copyNotifications(target.cards) } label: {
+                    Label(label("拷贝", "Copy"), systemImage: "doc.on.doc")
+                }.keyboardShortcut("c", modifiers: .command)
+                if model.status?.itemActions == true {
+                    Divider()
+                    itemButtons(target, inMenu: true)
+                }
             }
         }
     }
@@ -1165,6 +1289,7 @@ private struct DesktopInboxView: View {
                         Divider()
                     }
                 }.font(.system(size: 13)).padding(.horizontal, 30)
+                    .background(InboxScrollAnchor())
             }
         }
     }
@@ -1172,17 +1297,20 @@ private struct DesktopInboxView: View {
     @ViewBuilder private func itemButtons(_ target: DesktopInboxModel.Targets, inMenu: Bool) -> some View {
         Button { model.perform(.read, on: target.cards) } label: {
             Label(label("标记为已读", "Mark as Read"), systemImage: "envelope.open")
-        }.disabled(!target.enabled || target.unread == 0)
+        }.disabled(!target.allows(.read))
+            .keyboardShortcut(inMenu ? KeyboardShortcut("t", modifiers: .command) : nil)
         Button { model.perform(.unread, on: target.cards) } label: {
             Label(label("标记为未读", "Mark as Unread"), systemImage: "envelope")
-        }.disabled(!target.enabled || target.unread == target.count)
+        }.disabled(!target.allows(.unread))
+            .keyboardShortcut(inMenu ? KeyboardShortcut("t", modifiers: [.command, .shift]) : nil)
         if inMenu { Divider() }
         let title = !inMenu ? label("删除…", "Delete…") : target.count == 1 ?
             label("删除通知…", "Delete Notification…") :
             label("删除 \(target.count) 条通知…", "Delete \(target.count) Notifications…")
         Button(role: .destructive) { model.perform(.delete, on: target.cards) } label: {
             Label(title, systemImage: "trash")
-        }.disabled(!target.enabled || model.dictation.active)
+        }.disabled(!target.allows(.delete) || model.dictation.active)
+            .keyboardShortcut(inMenu ? KeyboardShortcut(.delete, modifiers: []) : nil)
     }
 
     @ViewBuilder private var reader: some View {
@@ -1267,10 +1395,10 @@ private struct InboxReader: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if let body = card.question ?? card.displayDetail, !body.isEmpty {
-                        InboxDetail(text: body, local: card.localImages == true, english: model.english)
+                        InboxDetail(text: body, local: card.localImages == true, english: model.english, size: model.detailSize)
                     }
                     if let command = card.operation, !command.isEmpty {
-                        Text(command).font(.system(size: 13, design: .monospaced)).lineSpacing(4).textSelection(.enabled)
+                        Text(command).font(.system(size: model.detailSize - 2, design: .monospaced)).lineSpacing(4).textSelection(.enabled)
                             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                     }
@@ -1284,6 +1412,7 @@ private struct InboxReader: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 30).padding(.vertical, 20)
+                .background(InboxScrollAnchor())
             }
             if let result = model.outcomes[card.key] {
                 let success = result == .submitted || result == .sent
@@ -1311,8 +1440,8 @@ private struct InboxReader: View {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
                     .font(.system(size: 16)).foregroundStyle(selected ? Color.blue : Color.secondary)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(String(lines.first ?? "")).font(.system(size: 14, weight: .medium))
-                    if lines.count > 1 { Text(String(lines[1])).font(.system(size: 13)).foregroundStyle(.secondary) }
+                    Text(String(lines.first ?? "")).font(.system(size: model.detailSize - 1, weight: .medium))
+                    if lines.count > 1 { Text(String(lines[1])).font(.system(size: model.detailSize - 2)).foregroundStyle(.secondary) }
                 }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -1362,10 +1491,11 @@ private struct InboxReader: View {
                         Label(model.choice(card) == nil ? label("发送", "Send") : label("确认选择", "Submit choice"),
                               systemImage: "paperplane.fill")
                     }
-                    .keyboardShortcut(.return, modifiers: .command)
                     .buttonStyle(.borderedProminent).controlSize(.large)
                     .disabled(model.command(for: card) == nil)
-                    .help(label("发送 (⌘↩)", "Send (⌘↩)"))
+                    .help(model.choice(card) == nil ?
+                          label("在回复框中按 ⌘↩ 发送", "Press ⌘↩ in the reply field to send") :
+                          label("确认选择", "Submit choice"))
                 }
             }
         } else if card.isRequest {
@@ -1408,6 +1538,16 @@ private struct InboxReader: View {
                 .scrollContentBackground(.hidden).font(.system(size: 14))
                 .focused($composing).disabled(model.sending.contains(card.key) || model.editing.contains(card.key) || dictation.active)
                 .accessibilityLabel(label("回复内容", "Reply"))
+                .onChange(of: composing) { focused in
+                    if focused {
+                        model.focusedReplyKey = card.key
+                        model.showPaneFocus = false
+                    }
+                    else if model.focusedReplyKey == card.key { model.focusedReplyKey = nil }
+                }
+                .onDisappear {
+                    if model.focusedReplyKey == card.key { model.focusedReplyKey = nil }
+                }
             if draft.isEmpty {
                 Text(dictation.state == .listening ? label("正在听写…", "Listening…") :
                      card.isRequest ? label("输入自定义回答…", "Write your own answer…") : label("输入回复…", "Write a reply…"))

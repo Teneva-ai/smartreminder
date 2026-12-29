@@ -105,6 +105,8 @@ Open SmartReminder in Finder, the Dock or **File → Open Inbox** (⌘O). The in
 
 The inbox starts with the newest messages first, without groups. Choose **View → Group by Project** or **Group by Date**, or return to **Ungrouped**. The app remembers your choice. Each project shows its agent and host beside its name, or on each row if sources differ. Both panes show local time in 24-hour format. Command-click to add or remove individual notifications. Shift-click to select a range. Right-click a selected notification to mark the selection read or unread, or delete it after one confirmation.
 
+Use **↑/↓** to move through the list, **⇧↑/⇧↓** to select a range and **⌘A** to select all visible notifications. **⌘T** marks the selection read, **⇧⌘T** marks it unread and **Delete** asks for confirmation. **Return** focuses the reply field. **⌘Return** sends only while you edit that reply. [Inbox keyboard shortcuts](docs/menu-and-updates.md#inbox-keyboard-shortcuts)
+
 Select a message to view details and local image previews, review a request or type or dictate a reply. Replies to verified local Codex notifications stay in the original conversation. **Window → Hide Inbox** preserves drafts. The Mac keeps notifications for **3 days** by default. Press **⌘,** to open **SmartReminder → Settings…** and choose 1–7 days. [Desktop inbox and privacy](docs/menu-and-updates.md#desktop-inbox)
 
 Choose **Set up later** during installation. You can pair a board whenever you want.

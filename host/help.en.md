@@ -9,7 +9,7 @@
 
 Open SmartReminder from Finder, the Dock or File → Open Inbox (⌘O). Window → Hide Inbox keeps your drafts. Closing the window discards them and leaves the menu bar app running. Choose SmartReminder → Settings… (⌘,) to change the language, notification history or Show in Dock when closed.
 
-Use View to change grouping, filter by host or show the toolbar. The list and details show local time in 24-hour format. Inbox includes Refresh Inbox (⌘R), Reply, read and clear actions, notifications and approvals. Reply focuses the draft. Only Send or ⌘Return submits it. Devices includes Wi-Fi settings, firmware and Teneva Hub. Agents lists each integration. Choose SmartReminder → Check for updates… for Mac updates. Click the menu bar icon or right-click the Dock icon for shortcuts.
+Use View to change grouping, filter by host or show the toolbar. The list and details show local time in 24-hour format. Inbox includes Refresh Inbox (⌘R), Reply, read and clear actions, notifications and approvals. Reply focuses the draft. Click Send or press ⌘Return in the reply field to submit it. Devices includes Wi-Fi settings, firmware and Teneva Hub. Agents lists each integration. Choose SmartReminder → Check for updates… for Mac updates. Click the menu bar icon or right-click the Dock icon for shortcuts.
 
 Open or hide the inbox, find or refresh notifications, review requests and open notification groups directly. Mark All Groups as Read covers the groups listed when the menu opened. For the current host, use Inbox in the open window. Retry, pairing codes, reviews and available updates appear when needed. Use SmartReminder for About, updates and quick settings, Settings… for the full page, and Window to switch between open pages. The Dock provides its own Quit command.
 
@@ -17,13 +17,22 @@ Setup, Wi-Fi, email verification, settings, help and reports open in the same wi
 
 Above the search field, choose All, Read or Unread on the left and a host on the right. Choose Pending beside Inbox to see open requests. Choose it again to return to All. The newest messages appear first without groups. Use View or … beside Inbox to choose Ungrouped, Group by Project or Group by Date. The app remembers your choice. Expand a project to see its notifications. The agent and host appear beside the project or on each row if sources differ.
 
-Right-click a notification to mark it read or unread, or choose Delete Notification… and confirm. Command-click to add or remove individual notifications. Shift-click to select a range. Right-click a selected row or use the buttons on the right to act on the selection. A right-click outside the selection affects just that row.
+Right-click a notification to copy it, mark it read or unread, or choose Delete Notification… and confirm. Command-click to add or remove individual notifications. Shift-click to select a range. Right-click a selected row or use the buttons on the right to act on the selection. A right-click outside the selection affects just that row.
 
 Only visible notifications can be selected. Marking them unread does not alert devices again. Confirming deletion once removes the selected notifications, their drafts and matching cards on connected devices. Other messages and pending requests stay in place.
 
+Inbox keyboard shortcuts
+
+• ↑ and ↓ open rows. ⌘↑ and ⌘↓ jump to the first and last visible rows. ⇧↑ and ⇧↓ adjust a range. ⌘A selects all visible notifications, skipping requests and collapsed projects.
+• ⌘T marks the selection read. ⇧⌘T marks it unread. Delete asks for confirmation. ⌘C copies selected notifications in order, without drafts.
+• ⌘1, ⌘2, ⌘3 and ⌘4 show All, Read, Unread and Pending. In project view, ← collapses and → expands the current project.
+• Space and ⇧Space page through the details. ⌘+ and ⌘− change the text size. ⌘0 resets it.
+• Tab and ⇧Tab move between the list, details and available reply field. Esc leaves a draft intact, clears a search or reduces a selection to one row.
+• Return focuses the reply field. In that field, Return adds a line and ⌘Return sends. Text fields keep their editing shortcuts. ⌘Return in search never sends a draft or confirms a choice.
+
 Press ⌘F to search the filtered list. Selecting a message marks it read and shows its details. Click a local image to enlarge it. Remote images never load automatically. Choose and confirm an answer or type a reply if available. Approve, deny or hand back permissions separately.
 
-Dictate requests microphone and speech recognition access on first use. Speech is transcribed on this Mac in the app language. Check the draft and click Send or press ⌘Return. If on-device recognition is unavailable, type your reply or use macOS Dictation.
+Dictate requests microphone and speech recognition access on first use. Speech is transcribed on this Mac in the app language. Check the draft and click Send or press ⌘Return in the reply field. If on-device recognition is unavailable, type your reply or use macOS Dictation.
 
 Typed replies to verified local Codex completions continue the original chat in read-only mode. The device voice switch is independent. For a missing or busy conversation or uncertain delivery, check the original chat before retrying. Test notifications and forwarded messages are read-only.
 

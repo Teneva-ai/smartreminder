@@ -128,7 +128,9 @@ extension MenuBar {
             precondition(menu.item(withTitle: quitTitle)?.isEnabled == (applicationShouldTerminate(NSApp) == .terminateNow))
             precondition(menu.item(withTitle: viewTitle)?.submenu?.items.map(\.title) ==
                 [label("不分组", "Ungrouped"), label("按工程分组", "Group by Project"), label("按日期分组", "Group by Date"),
-                 label("筛选", "Filter"), label("主机", "Host")])
+                 label("筛选", "Filter"), label("主机", "Host"), "",
+                 label("放大详情文字", "Increase Detail Text Size"), label("缩小详情文字", "Decrease Detail Text Size"),
+                 label("还原详情字号", "Reset Detail Text Size")])
             precondition(!menu.items.contains { $0.action == #selector(clearAllHistory) || $0.action == #selector(clearInbox(_:)) })
             let preferences = groups(appShortcuts)
             precondition(preferences.count == 3 && preferences[0] == [aboutTitle, updateTitle])
@@ -190,6 +192,7 @@ extension MenuBar {
         precondition(viewMenu.items.contains { $0.action == #selector(NSWindow.toggleToolbarShown(_:)) })
         precondition(NSApp.windowsMenu?.items.contains { $0.action == #selector(NSWindow.performMiniaturize(_:)) } == true)
         precondition(NSApp.helpMenu?.items.contains { $0.action == #selector(openHelp) } == true)
+        precondition(NSApp.helpMenu?.item(withTitle: label("收件箱快捷键", "Inbox Keyboard Shortcuts"))?.action == #selector(openInboxShortcuts))
         let previousRefresh = refreshing
         refreshing = true
         let automaticChecks = updates.enabled
@@ -218,6 +221,25 @@ extension MenuBar {
         precondition(dockCommands.items.first?.action == #selector(replyToSelection) && dockCommands.items.first!.isEnabled)
         precondition(dockCommands.items.first { $0.action == #selector(clearAllHistory) }?.representedObject as? String == "test")
         precondition(!dockCommands.items.contains { $0.action == #selector(refreshInbox) })
+        let inboxWindow = controller.window as! InboxWindow
+        inboxWindow.focusPane(.list)
+        menuNeedsUpdate(inboxMenu)
+        let selectionItems = inboxMenu.items.filter { $0.action == #selector(editInboxSelection(_:)) }
+        precondition(selectionItems.map(\.keyEquivalent) == ["t", "t", "\u{8}"])
+        precondition(selectionItems.map(\.keyEquivalentModifierMask) == [.command, [.command, .shift], []])
+        precondition(selectionItems.allSatisfy { !$0.isEnabled }) // Legacy service
+        precondition(inboxMenu.items.first { $0.action == #selector(replyToSelection) }!.keyEquivalent == "\r")
+        let zoom = dock.item(withTitle: viewTitle)!.submenu!.items.filter { $0.action == #selector(resizeInboxText(_:)) }
+        precondition(zoom.map(\.keyEquivalent) == ["+", "-", "0"])
+        resizeInboxText(zoom[0])
+        precondition(controller.model.detailSize == 16)
+        resizeInboxText(zoom[2])
+        precondition(controller.model.detailSize == 15)
+        precondition(filterMenu.items.map(\.keyEquivalent) == ["1", "2", "3", "4"])
+        inboxWindow.focusPane(.detail)
+        menuNeedsUpdate(inboxMenu)
+        precondition(selectionItems.allSatisfy { $0.keyEquivalent.isEmpty })
+        inboxWindow.focusPane(.list)
         let settingsCopy = dock.item(withTitle: "SmartReminder")!.submenu!
         precondition(settingsCopy !== appShortcuts)
         precondition(settingsCopy.items.map(\.title) == appShortcuts.items.map(\.title))
@@ -230,7 +252,7 @@ extension MenuBar {
         hiddenDock.performActionForItem(at: 0)
         precondition(desktopInbox === controller && controller.model.draft(draftCard) == "Unsent")
         let workspace = desktop!
-        precondition(workspace.isInbox && workspace.window === controller.window)
+        precondition(workspace.isInbox && workspace.window === controller.window && inboxWindow.acceptsInboxKeys)
         let toolbar = workspace.window.toolbar!
         precondition(workspace.window.toolbarStyle == .unified && toolbar.isVisible)
         precondition(!toolbar.items.contains { forbidden.contains($0.label) })
@@ -263,7 +285,7 @@ extension MenuBar {
         filterHost(hostMenu.items.last!)
         menuNeedsUpdate(hostMenu)
         precondition(hostMenu.items.last?.state == .on && controller.model.hostFilter == draftCard.hostKey)
-        let hostCopy = applicationDockMenu(NSApp)!.item(withTitle: viewTitle)!.submenu!.items.last!.submenu!
+        let hostCopy = applicationDockMenu(NSApp)!.item(withTitle: viewTitle)!.submenu!.item(withTitle: label("主机", "Host"))!.submenu!
         checkCommands(hostCopy, hostMenu)
         precondition(hostCopy.items.last?.representedObject as? String == draftCard.hostKey)
         filterHost(hostMenu.items.first!)
@@ -314,6 +336,11 @@ extension MenuBar {
         precondition(NSApp.sendAction(settingsButton.action!, to: settingsButton.target, from: settingsButton))
         let settingsPage = settingsController!.window!
         precondition(workspace.current === settingsPage && settingsPage.title == settings && !settingsPage.isVisible)
+        precondition(!inboxWindow.acceptsInboxKeys)
+        menuNeedsUpdate(inboxMenu)
+        menuNeedsUpdate(filterMenu)
+        precondition(selectionItems.allSatisfy { !$0.isEnabled && $0.keyEquivalent.isEmpty })
+        precondition(filterMenu.items.allSatisfy { $0.keyEquivalent.isEmpty })
         precondition(!toolbar.items.contains { $0.itemIdentifier.rawValue == "desktop.reply" })
         menuNeedsUpdate(fileMenu)
         precondition(fileMenu.item(withTitle: label("关闭页面", "Close Page"))?.keyEquivalent == "w")
@@ -372,6 +399,31 @@ extension MenuBar {
             menuNeedsUpdate(menu)
             precondition(shortcutInbox?.items[mark].representedObject as? [String] == ["before", "after"])
             precondition(shortcutInbox?.items[clear].representedObject as? String == "after")
+
+            let oldStatus = model.status, oldDelete = model.confirmDelete
+            defer {
+                model.confirmDelete = oldDelete
+                model.update(status: oldStatus, requests: model.requests, canResolve: model.canResolve, fallback: [])
+            }
+            var prompts = [[String]]()
+            model.confirmDelete = { prompts.append($0.map(\.id)); return false }
+            model.update(status: DesktopInboxStatus(days: 3, revision: "after", warning: false, itemActions: true, batchActions: true),
+                         requests: model.requests, canResolve: model.canResolve, fallback: [])
+            inboxWindow.focusPane(.list)
+            model.selectAllNotifications()
+            menuNeedsUpdate(inboxMenu)
+            let captured = applicationDockMenu(NSApp)!.item(withTitle: inboxTitle)!.submenu!
+            for surface in [inboxMenu, shortcutInbox!, captured] {
+                let edits = surface.items.filter { $0.action == #selector(editInboxSelection(_:)) }
+                precondition(edits.map(\.isEnabled) == [true, false, true])
+                precondition(edits.map(\.keyEquivalent) == ["t", "t", "\u{8}"])
+                precondition((edits.last?.representedObject as? [Card])?.map(\.id) == ["before", "after"])
+            }
+            let delete = captured.indexOfItem(withTitle: label("删除所选通知…", "Delete Selected Notifications…"))
+            captured.performActionForItem(at: delete)
+            model.select(messages[0], modifiers: .command)
+            captured.performActionForItem(at: delete)
+            precondition(prompts == [["before", "after"]] && model.editing.isEmpty)
         }
         precondition(NSApp.sendAction(stalePage.action!, to: stalePage.target, from: stalePage))
         precondition(workspace.isInbox && workspace.pageCount == 0)
@@ -383,6 +435,8 @@ extension MenuBar {
         openHelp()
         let manualPage = helpController!.window!
         precondition(!manualPage.isVisible && workspace.current === manualPage && !inboxVisible)
+        openInboxShortcuts()
+        precondition(!inboxWindow.acceptsInboxKeys && workspace.current === manualPage)
         openHelp()
         precondition(workspace.pageCount == 1 && menu.items.first?.action == #selector(openInbox))
         showAbout()
@@ -493,6 +547,11 @@ extension MenuBar {
         precondition(topics.numberOfItems == 10 && page.string.contains("SmartReminder.app") && !page.isEditable)
         precondition(page.string.contains(label("将所有通知组标为已读", "Mark All Groups as Read")))
         precondition(page.string.contains(label("收件箱 → 发送测试通知", "Inbox → Send test notification")))
+        manual.filter("___nomatch___")
+        manual.openInboxShortcuts()
+        precondition(topics.numberOfItems == 10 && page.string.hasPrefix("01 · "))
+        precondition(page.string.contains(label("在搜索框按 ⌘Return 不会发送", "⌘Return in search never sends")))
+        precondition(page.visibleRect.minY > 0 && page.string.contains("⇧⌘T"))
         manual.filter(label("滚动速度", "Scroll speed"))
         precondition(page.string.hasPrefix("05 · ") && page.string.contains(label("2 倍速", "2×")))
         precondition(page.string.contains(label("4 倍速", "4×")) && page.string.contains("5.5"))

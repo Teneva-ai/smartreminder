@@ -77,6 +77,7 @@ func verifyDesktopInbox(english: Bool) throws {
     let emptyMessage = try card("empty", ["unread": true, "detail": "<heartbeat><decision>DONT_NOTIFY</decision></heartbeat>"])
     precondition(emptyMessage.displayDetail == nil)
     try verifyInboxImages()
+    try verifyInboxKeyboard(english: english, card: card)
     precondition(InboxDictation.draft(prefix: "Hello", speech: "again", english: true) == "Hello again")
     precondition(InboxDictation.draft(prefix: "继续", speech: "检查", english: false) == "继续检查")
     precondition(InboxDictation.draft(prefix: "Note\n", speech: "OK", english: true) == "Note\nOK")
@@ -497,6 +498,218 @@ func verifyDesktopInbox(english: Bool) throws {
     precondition(DesktopInboxModel.dayLabel(1, english: english) == (english ? "1 day" : "1 天"))
     precondition(DesktopInboxModel.dayLabel(7, english: english) == (english ? "7 days" : "7 天"))
     print("Desktop inbox checks passed", english ? "en" : "zh")
+}
+
+// Use the same AppKit responders that deliver real keystrokes. Never touch
+// the system clipboard, a running service, or an actual conversation.
+@MainActor
+private func verifyInboxKeyboard(english: Bool, card: (String, [String: Any]) throws -> Card) throws {
+    let controller = DesktopInboxController(english: english)
+    let model = controller.model
+    let window = controller.window as! InboxWindow
+    let first = try card("new", ["ts": 50, "agent": "codex", "host": "Local", "project": "A",
+                                 "canReply": true, "unread": false,
+                                 "detail": "<heartbeat><message>Result</message></heartbeat>"])
+    let last = try card("old", ["ts": 10, "host": "Local", "project": "B", "unread": true,
+                                "detail": String(repeating: "Long message\n", count: 80)])
+    let remote = try card("remote", ["ts": 20, "host": "Remote", "project": "A", "unread": true])
+    let question = try card("question", ["ts": 30, "host": "Local", "project": "B", "actionable": true,
+                                         "interaction": true, "questionOptions": ["OK", "Cancel"], "canReply": true])
+    let approval = try card("approval", ["ts": 40, "host": "Local", "project": "A", "actionable": true, "interaction": false])
+    let status = DesktopInboxStatus(days: 3, revision: "v", warning: false, itemActions: true, batchActions: true)
+    model.update(status: status, requests: [approval, question], canResolve: true, fallback: [])
+    model.apply(DesktopHistory(revision: "v", notifications: [first, remote, last]))
+    var reads: [String] = [], edits: [String] = [], sends: [InboxCommand] = [], prompts: [[String]] = []
+    var copied = "", confirmed = false
+    model.onCopy = { copied = $0 }
+    model.onRead = { reads += $0 }
+    model.onSubmit = { sends.append($0); return .busy }
+    model.onItemAction = { ids, action in edits.append(action.rawValue + "/" + ids.joined(separator: ",")); return true }
+    model.confirmDelete = { prompts.append($0.map(\.id)); return confirmed }
+
+    window.alphaValue = 0
+    window.makeKeyAndOrderFront(nil)
+    window.makeKey()
+    window.becomeKey()
+    defer { window.orderOut(nil); controller.close() }
+    func settle() {
+        window.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.04))
+        window.contentView?.layoutSubtreeIfNeeded()
+    }
+    func press(_ code: UInt16, _ char: String, _ flags: NSEvent.ModifierFlags = [], repeated: Bool = false) {
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: char, charactersIgnoringModifiers: char, isARepeat: repeated, keyCode: code)!
+        if !flags.contains(.command) || !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+        settle()
+    }
+    func expect(_ cards: [Card], line: UInt = #line) {
+        precondition(model.selectedKeys == Set(cards.map(\.key)), "Unexpected selection \(model.selectedKeys)", line: line)
+    }
+
+    settle()
+    window.focusPane(.list)
+    model.edit("Unsent", for: first)
+    press(36, "\r", .command)
+    press(3, "f", .command)
+    model.query = "Codex"
+    settle()
+    press(0, "a", .command)
+    let search = window.firstResponder as! NSTextView
+    precondition(search.isFieldEditor && search.selectedRange().length == 5)
+    press(36, "\r", .command)
+    press(76, "\u{3}", [.command, .numericPad])
+    precondition(sends.isEmpty && model.draft(first) == "Unsent" && model.query == "Codex")
+    press(53, "\u{1b}")
+    precondition(window.listFocused && model.query.isEmpty)
+    press(48, "\t")
+    precondition(model.pane == .detail && model.showPaneFocus)
+    press(36, "\r", .command)
+    press(48, "\t")
+    precondition(model.focusedReplyKey == first.key)
+    press(48, "\u{19}", .shift)
+    precondition(model.pane == .detail && model.focusedReplyKey == nil)
+    press(48, "\u{19}", .shift)
+    precondition(window.listFocused)
+    press(36, "\r")
+    press(0, "a", .command)
+    let reply = window.firstResponder as! NSTextView
+    precondition(!reply.isFieldEditor && reply.selectedRange().length == 6)
+    press(51, "\u{7f}")
+    precondition(model.draft(first).isEmpty && prompts.isEmpty)
+    let insertion = NSRange(location: NSNotFound, length: 0)
+    reply.insertText("Unsent", replacementRange: insertion)
+    press(36, "\r")
+    precondition(model.draft(first) == "Unsent\n")
+    press(51, "\u{7f}")
+    reply.setMarkedText("输入", selectedRange: NSRange(location: 2, length: 0), replacementRange: insertion)
+    press(36, "\r", .command)
+    precondition(reply.hasMarkedText() && sends.isEmpty)
+    reply.unmarkText()
+    reply.selectAll(nil)
+    reply.insertText("Unsent", replacementRange: insertion)
+    settle()
+    press(36, "\r", .command, repeated: true)
+    precondition(sends.isEmpty)
+    press(36, "\r", .command)
+    precondition(sends == [.reply(first.id, "Unsent")])
+    press(53, "\u{1b}")
+    precondition(window.listFocused && model.draft(first) == "Unsent")
+
+    // A click on static content otherwise leaves the SwiftUI editor active.
+    press(36, "\r")
+    let reader = window.detailAnchor!
+    let point = reader.convert(NSPoint(x: reader.bounds.maxX - 8, y: reader.bounds.midY), to: nil)
+    for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+        let click = NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        NSApp.postEvent(click, atStart: false)
+    }
+    while let event = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp],
+        until: Date().addingTimeInterval(0.01), inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
+    press(36, "\r", .command)
+    precondition(model.pane == .detail && model.focusedReplyKey == nil && sends.count == 1)
+    press(53, "\u{1b}")
+    press(36, "\r")
+    model.select(question)
+    model.edit("Other draft", for: question)
+    press(36, "\r", .command)
+    precondition(sends.count == 1 && model.draft(question) == "Other draft")
+    model.select(first)
+    window.focusPane(.list)
+    press(125, "\u{f701}", [.numericPad, .function])
+    expect([approval])
+    press(36, "\r")
+    press(36, "\r", .command)
+    press(49, " ")
+    press(51, "\u{7f}")
+    press(17, "t", .command)
+    press(48, "\t")
+    press(48, "\t")
+    precondition(window.listFocused && prompts.isEmpty && edits.isEmpty && sends.count == 1)
+    press(125, "\u{f701}")
+    expect([question])
+    model.edit("Hold answer", for: question)
+    model.choose(0, for: question)
+    settle()
+    press(36, "\r", .command)
+    press(36, "\r")
+    precondition(model.choice(question) == 0 && sends.count == 1 && model.draft(question) == "Hold answer")
+    press(126, "\u{f700}", [.numericPad, .command])
+    expect([first])
+    press(125, "\u{f701}", .shift)
+    expect([first, remote])
+    press(125, "\u{f701}", .shift)
+    expect([first, remote, last])
+    press(126, "\u{f700}", .shift)
+    expect([first, remote])
+    press(126, "\u{f700}", .shift)
+    expect([first])
+    precondition(reads.isEmpty)
+    press(125, "\u{f701}", [.command, .function])
+    expect([last])
+    precondition(reads == [last.id])
+    let clip = window.detailAnchor!.enclosingScrollView!.contentView
+    let top = clip.bounds.minY
+    press(49, " ")
+    precondition(abs(clip.bounds.minY - top) > clip.bounds.height / 2)
+    press(49, " ", .shift)
+    precondition(abs(clip.bounds.minY - top) < 1)
+    press(24, "+", [.command, .shift])
+    precondition(model.detailSize == 16)
+    press(27, "-", .command)
+    press(27, "-", .command)
+    precondition(model.detailSize == 14)
+    press(29, "0", .command)
+    precondition(model.detailSize == 15)
+    for (index, filter) in DesktopInboxModel.Filter.allCases.enumerated() {
+        press([18, 19, 20, 21][index], filter.shortcut, .command)
+        precondition(model.filter == filter)
+    }
+    press(0, "a", .command)
+    expect([])
+    press(18, "1", .command)
+    model.setGrouping(.project)
+    model.select(first)
+    press(123, "\u{f702}")
+    precondition(model.collapsed == ["A"] && model.focusedProject == "A")
+    expect([])
+    press(124, "\u{f703}")
+    expect([first])
+    precondition(model.collapsed.isEmpty && reads == [last.id])
+    press(123, "\u{f702}")
+    press(0, "a", .command)
+    expect([last])
+    press(126, "\u{f700}")
+    expect([question])
+    press(126, "\u{f700}")
+    precondition(model.focusedProject == "A")
+    press(124, "\u{f703}")
+    expect([approval])
+    model.hostFilter = "Local"
+    model.setGrouping(.flat)
+    press(0, "a", .command)
+    expect([first, last])
+    press(8, "c", .command)
+    precondition(copied.hasPrefix("One conversation\nNotification new") && copied.contains("Codex · A · Local"))
+    precondition(copied.contains("Result\n\nOne conversation\nNotification old") && !copied.contains("heartbeat"))
+    precondition(!copied.contains("Unsent") && !copied.contains("remote") && !copied.contains("approval"))
+    press(53, "\u{1b}")
+    expect([last])
+    press(0, "a", .command)
+    press(17, "t", .command)
+    press(17, "T", [.command, .shift])
+    precondition(edits == ["read/new,old", "unread/new,old"] && reads == [last.id])
+    press(51, "\u{7f}", repeated: true)
+    press(51, "\u{7f}")
+    precondition(prompts == [["new", "old"]] && edits.count == 2 && model.draft(first) == "Unsent")
+    confirmed = true
+    press(117, "\u{f728}", .function)
+    precondition(prompts.count == 2 && edits.last == "delete/new,old" && model.notices == [remote])
+    precondition(model.requests == [approval, question] && sends.count == 1)
+    print("Inbox keyboard checks passed", english ? "en" : "zh")
 }
 
 private func verifyInboxImages() throws {

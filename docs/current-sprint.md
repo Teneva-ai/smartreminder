@@ -8,6 +8,10 @@ Mac 应用、登录项、终端和 Agent 接入共用一个服务入口。默认
 
 ## Mac desktop inbox · Development
 
+Keyboard navigation covers visible notifications, range selection, confirmed batch edits, project folding, filters, copying, reading and reply focus. ⌘Return sends only from the active reply editor. The Mac menus and both help languages include the shortcuts.
+
+键盘支持浏览、连续选择、批量标记和确认删除，也可折叠工程、切换筛选、拷贝、翻阅详情和切换焦点。仅在当前回复框内按 ⌘Return 才会发送。已同步 Mac 菜单和中英文帮助。
+
 The menu bar icon and Dock share shortcuts for the inbox, search, refresh, approvals, notification groups, settings and help. Other commands follow the desktop categories. Pairing, reviews, recovery and update shortcuts appear as needed. The Dock uses the system Quit item.
 
 菜单栏图标和程序坞共用收件箱、搜索、刷新、待审批项、通知组、设置和帮助等快捷入口。其他命令沿用桌面菜单分类。配对、审核、重连和更新入口按需出现。程序坞使用系统的退出项。

@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2026-12-29 · Scope inbox shortcuts to the focused view
+
+Route keyboard commands through the shared window and its current page. Use the same visible order and action checks for keyboard and pointer selections. A window-wide Send shortcut could submit a draft while searching. Require the current message's active reply editor and matching text for ⌘Return. Keep options and permission decisions separate. Preserve drafts when leaving the editor.
+
 ## 2026-12-28 · Multiple inbox selections
 
 Use the visible notification order for range selection. Exclude approvals, live questions, filtered rows and collapsed projects. Modified clicks preserve read state. Show a selection summary in place of the reply editor and keep each draft with its original notification. A context action on an unselected row stays local to that row. Confirm deletion once for the captured IDs and mention any affected drafts.
