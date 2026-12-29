@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build, boot and drive SmartReminder on a virtual board."""
+"""Build, boot and drive simulated SmartReminder boards or attach a dedicated USB test image."""
 import argparse
 import http.client
 import json
@@ -7,7 +7,7 @@ import os
 import sys
 from urllib.parse import urlsplit
 
-from build import CACHE, PY, ROOT, TARGETS, compile_board, project_for, setup
+from build import CACHE, PY, TARGETS, compile_board, project_for, setup
 
 
 def remote(args):
@@ -26,14 +26,14 @@ def remote(args):
         return
     conn = http.client.HTTPConnection('127.0.0.1', address.port, timeout=90)
     headers = {'Authorization': 'Bearer ' + session['token'], 'Content-Type': 'application/json'}
-    if args.op == 'state':
-        conn.request('GET', '/state', headers=headers)
+    if args.op in ('state', 'logs'):
+        conn.request('GET', '/' + args.op, headers=headers)
     else:
         body = json.loads(args.data)
         if not isinstance(body, dict):
             raise ValueError('Expected a JSON object')
         body['op'] = args.op
-        conn.request('POST', '/action', body=json.dumps(body), headers=headers)
+        conn.request('POST', '/action', body=json.dumps(body, ensure_ascii=False).encode(), headers=headers)
     response = conn.getresponse()
     result = json.loads(response.read())
     if response.status != 200:
@@ -48,12 +48,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='cmd', required=True)
     commands.add_parser('setup', help='install pinned dependencies into .runtime/device-lab')
+    verify = commands.add_parser('verify', help='check a saved simulator suite against its evidence and reviewed pixels')
+    verify.add_argument('report', help='path to suite JSON')
     for name in ('build', 'serve', 'action', 'test'):
         sub = commands.add_parser(name)
-        sub.add_argument('board', choices=TARGETS)
+        sub.add_argument('board', choices=list(TARGETS) + (['all'] if name == 'test' else []))
+        if name == 'test':
+            sub.add_argument('--allow-blocked-s3', action='store_true',
+                             help='keep the stock S3 BLE block visible but allow exit 0 if all other checks pass')
         if name != 'action':
             choices = ('emu', 'hci', 'stock-hci', 'stream') + (('serial',) if name == 'serve' else ())
-            sub.add_argument('--backend', default='emu', choices=choices)
+            if name != 'build':
+                choices += ('release',)
+            sub.add_argument('--backend', choices=choices)
         if name == 'serve':
             sub.add_argument('--port', help='dedicated board already running the USB lab image')
         if name in ('serve', 'test'):
@@ -69,8 +76,17 @@ def main():
         parser.error('Run lab.py setup first')
     if sys.prefix != str(PY.parents[1]):
         os.execv(PY, [str(PY), *sys.argv])
+    if args.cmd == 'verify':
+        from suite import verify
+        return verify(args.report)
     if args.cmd == 'action':
         return remote(args)
+    if args.board == 'all' and args.backend:
+        parser.error('test all selects its own profiles')
+    args.backend = args.backend or 'emu'
+    if args.cmd == 'test':
+        from suite import run
+        return run(args.board, args.backend, args.no_build, args.allow_blocked_s3)
     from device import reserve, session
     if args.cmd == 'build':
         with reserve(f'emu:{args.board}'):
@@ -81,18 +97,14 @@ def main():
         if (args.backend == 'serial') != bool(port):
             parser.error('--port is required for serial and invalid for virtual boards')
         with session(args.board, args.no_build, args.backend, port) as lab:
-            if args.cmd == 'serve':
-                serve(lab)
-            else:
-                from accept import Acceptance
-                Acceptance(lab).run()
+            serve(lab)
 
 
 if __name__ == '__main__':
     try:
-        main()
+        sys.exit(main())
     except KeyboardInterrupt:
-        pass
+        sys.exit(130)
     except (AssertionError, RuntimeError, ValueError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)

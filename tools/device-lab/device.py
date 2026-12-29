@@ -15,7 +15,8 @@ import tempfile
 import threading
 import time
 
-from build import BOARDS, CACHE, HERE, ROOT, TARGETS, VERSION, compile_board, image, project_for, sha
+from build import (BOARDS, CACHE, HERE, ROOT, TARGETS, VERSION, app_binary, check_profile,
+                   compile_board, image, project_for, release, sha)
 from screen import gesture
 
 
@@ -40,13 +41,18 @@ def stamp():
 
 
 def save_json(path, value):
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n')
+    # Session credentials and evidence are readable only by the local owner.
+    data = json.dumps(value, ensure_ascii=False, indent=2) + '\n'
+    with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as file:
+        file.write(data)
+    os.replace(file.name, path)
 
 
 FIELDS = {
     'tap': {'x', 'y', 'ms'}, 'hold': {'x', 'y', 'ms'}, 'swipe': {'x', 'y', 'x2', 'y2', 'ms'},
-    'key': {'index', 'ms'}, 'step': {'ms'}, 'capture': {'name'}, 'notify': {'title'},
-    **dict.fromkeys(('pair', 'approval', 'question', 'usb', 'detach', 'ble', 'disconnect',
+    'key': {'index', 'ms'}, 'step': {'ms'}, 'capture': {'name'}, 'notify': {'title', 'detail'},
+    'question': {'prompt', 'options'}, 'approval': {'title', 'reason'},
+    **dict.fromkeys(('pair', 'usb', 'detach', 'ble', 'disconnect',
                      'reboot', 'fresh', 'sync', 'tick'), ()),
 }
 
@@ -56,14 +62,22 @@ def validate(op, data):
         raise ValueError('Unknown action')
     if not isinstance(data, dict) or data.keys() - FIELDS[op]:
         raise ValueError('Unexpected action parameters')
-    if any(type(value) is not int for k, value in data.items() if k not in ('name', 'title')):
+    if any(type(value) is not int for k, value in data.items() if k in ('index', 'x', 'y', 'x2', 'y2', 'ms')):
         raise ValueError('Expected integer arguments')
     if 'name' in data and (not isinstance(data['name'], str) or
                            not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', data['name'])):
         raise ValueError('Invalid screenshot label')
-    if 'title' in data and (not isinstance(data['title'], str) or not 1 <= len(data['title']) <= 80 or
-                            not data['title'].isprintable()):
-        raise ValueError('Use a short synthetic title')
+    def text_ok(value, limit):
+        return (isinstance(value, str) and 0 < len(value) <= limit and value.strip() and
+                all(c.isprintable() or c == '\n' for c in value))
+    for key, limit in (('title', 80), ('detail', 1000), ('reason', 500), ('prompt', 240)):
+        if key in data and not text_ok(data[key], limit):
+            raise ValueError(f'Use synthetic text for {key} (up to {limit} characters)')
+    if 'options' in data:
+        choices = data['options']
+        if (not isinstance(choices, list) or not 2 <= len(choices) <= 16 or
+                not all(text_ok(label, 80) for label in choices)):
+            raise ValueError('Use 2–16 non-empty synthetic options of at most 80 characters')
 
 
 class Lab:
@@ -116,6 +130,7 @@ class Lab:
 
     def start(self):
         self.closing = False
+        self.last_frame = self.host = self.device = None
         self.state, self.failure, self.inbox = {}, None, queue.Queue()
         self.scratch = tempfile.TemporaryDirectory(prefix='sr-lab-')
         self.tmp = Path(self.scratch.name).resolve()
@@ -128,7 +143,7 @@ class Lab:
             flash, elf = image(self.board, self.build, self.tmp, self.backend)
             chip = Emulator(self, flash, elf)
             self.device = StreamDevice(self, VirtualBench(self, chip)) if self.backend == 'stream' else chip
-            self.log('power-on', backend=self.backend, flash=sha(flash), elf=sha(elf))
+            self.log('power-on', backend=self.backend, flash=sha(flash), elf=sha(elf) if elf else None)
         self.host = subprocess.Popen(['node', HERE / 'host.js'], cwd=self.tmp,
                                      env={'PATH': os.environ['PATH'], 'HOME': str(self.tmp),
                                           'AGENTREMINDER_HOME': str(self.tmp / 'private-host'),
@@ -200,13 +215,17 @@ class Lab:
                 except subprocess.TimeoutExpired:
                     self.host.terminate()
                     self.host.wait()
-            if self.device:
-                self.device.close()
         finally:
-            for thread in self.threads:
-                thread.join(2)
-            self.threads.clear()
-            self.scratch.cleanup()
+            try:
+                if self.device:
+                    self.device.close()
+            finally:
+                for thread in self.threads:
+                    thread.join(2)
+                self.threads.clear()
+                if self.host:
+                    self.host.stdout.close()
+                self.scratch.cleanup()
 
     def send_host(self, op, **data):
         with self.host_lock:
@@ -241,6 +260,8 @@ class Lab:
                 radio = self.device.radio
                 future = radio.submit(radio.write(msg['ble']))
                 future.add_done_callback(lambda f: self.fail(f.exception()) if f.exception() else None)
+            elif 'outcome' in msg:
+                self.log('outcome', **msg['outcome'])
             elif 'event' in msg:
                 event = msg['event']
                 self.log('wire', **event)
@@ -272,6 +293,8 @@ class Lab:
 
     def status(self):
         dev = self.device
+        if dev is None:
+            return dict(board=self.board, backend=self.backend, restarting=True, events=[], host={})
         with self.event_lock:
             events = list(self.events)[-24:]
             if self.last_frame:
@@ -343,10 +366,7 @@ class Lab:
             dev.advance(1600)
         elif op in ('pair', 'notify', 'approval', 'question'):
             self.heartbeat()
-            args = {}
-            if op == 'notify' and 'title' in data:
-                args['title'] = data['title']
-            value = self.request(op, **args)
+            value = self.request(op, **data)
             # Keep the summary open for inspection before the firmware's
             # 2 s intentional auto-read threshold.
             dev.advance(1300 if op == 'notify' else 2100)
@@ -385,41 +405,80 @@ class Lab:
             self.device.advance(300)
 
 
+def run_name(board, backend):
+    ident = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+    return f'{ident}-{board}-{backend}'
+
+
 @contextmanager
-def session(board, no_build=False, backend='emu', port=None):
+def session(board, no_build=False, backend='emu', port=None, *, name=None):
     physical = backend == 'serial'
     if physical:
         if not port or not re.fullmatch(r'/dev/(?:(?:cu|tty)\.usbmodem[\w.-]+|ttyACM\d+)', port):
             raise ValueError('Supply a dedicated test USB device with --port')
         identity = re.sub(r'^/dev/(cu|tty)\.', '/dev/', os.path.realpath(port))
     with reserve(f'emu:{board}'), reserve(f'usb:{identity}') if physical else nullcontext():
-        ident = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
-        dest = CACHE / 'runs' / f'{ident}-{board}-{backend}'
+        dest = CACHE / 'runs' / (name or run_name(board, backend))
         dest.mkdir(parents=True, mode=0o700)
         print(f'Evidence  {dest}', flush=True)
-        build = None
-        if not physical:
-            project = project_for(board, backend, prepare=not no_build)
-            build = project / '.pio/build' / TARGETS[board]
-            if not no_build:
-                build = compile_board(board, project, dest / 'build.log')
         def git(*args):
             return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
-        save_json(dest / 'manifest.json', dict(started=stamp(), board=board, backend=backend,
-                  physical=physical, emulator=None if physical else VERSION,
-                  virtualBle=(board == 'passport' and backend == 'emu') or backend in ('hci', 'stock-hci'),
-                  btDisabledInVirtualNvs=board == 'wave' and backend == 'emu',
-                  testStream=backend in ('stream', 'serial'),
-                  idleStackBytes=4096 if backend == 'hci' else None,
-                  firmware=sha(build / 'firmware.bin') if build else None, built=not physical and not no_build,
-                  commit=git('rev-parse', 'HEAD'), dirty=bool(git('status', '--porcelain'))))
-        lab = Lab(board, build, dest, backend, port)
+
+        manifest = dict(started=stamp(), board=board, backend=backend, physical=physical,
+                        emulator=None if physical else VERSION, commit=git('rev-parse', 'HEAD'),
+                        dirty=bool(git('status', '--porcelain')),
+                        virtualBle=(board == 'passport' and backend == 'emu') or backend in ('hci', 'stock-hci'),
+                        btDisabledInVirtualNvs=backend == 'release' or (board == 'wave' and backend == 'emu'),
+                        testStream=backend in ('stream', 'serial'),
+                        idleStackBytes=4096 if backend == 'hci' else None,
+                        screenBaselines=sha(HERE / 'screens.json'),
+                        node=subprocess.check_output(['node', '--version'], text=True).strip(),
+                        built=False, firmware=None)
+        lab = None
+        phase = 'prepare'
         try:
+            build = None
+            if backend == 'release':
+                build = release(board)
+            elif not physical:
+                project = project_for(board, backend, prepare=not no_build)
+                build = project / '.pio/build' / TARGETS[board]
+                if not no_build:
+                    phase = 'build'
+                    build = compile_board(board, project, dest / 'build.log')
+                    manifest['built'] = True
+            if build:
+                app = app_binary(board, build, backend)
+                if not manifest['built']:
+                    check_profile(app, backend == 'stream')
+                manifest['firmware'] = sha(app)
+            save_json(dest / 'manifest.json', manifest)
+            phase = 'start'
+            lab = Lab(board, build, dest, backend, port)
             lab.start()
+            manifest['reportedVersion'] = lab.state.get('fw')
             lab.snapshot('boot')
+            phase = 'run'
             yield lab
         except BaseException as exc:
-            lab.log('end', error=str(exc) or type(exc).__name__)
+            manifest.update(failedAt=phase, error=str(exc) or type(exc).__name__)
             raise
         finally:
-            lab.stop()
+            if lab:
+                try:
+                    lab.stop()
+                except Exception as exc:
+                    manifest.setdefault('error', str(exc) or type(exc).__name__)
+                if lab.failure:
+                    manifest.setdefault('error', lab.failure)
+                lab.log('end', phase=phase, error=manifest.get('error'))
+            manifest['ended'] = stamp()
+            save_json(dest / 'manifest.json', manifest)
+            if not (dest / 'result.json').exists():
+                save_json(dest / 'result.json', dict(board=board, backend=backend,
+                          status='fail' if 'error' in manifest else 'observed',
+                          evidence='physical serial' if physical else 'simulator',
+                          phase=phase, error=manifest.get('error'), assertion='not evaluated',
+                          visual='not evaluated by this program'))
+            if 'error' in manifest and 'failedAt' not in manifest:
+                raise RuntimeError(manifest['error'])

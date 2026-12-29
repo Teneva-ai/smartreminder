@@ -182,8 +182,10 @@ class Emulator:
             port = s.getsockname()[1]
         wave = self.lab.board == 'wave'
         args = [EMU, '--chip', 'esp32s3' if wave else 'esp32c3', '--firmware', self.flash,
-                '--elf', self.elf, '--console', 'usb-jtag', '--batch-size', '50000',
+                '--console', 'usb-jtag', '--batch-size', '50000',
                 '--net', 'user,restrict=yes,net=10.0.2.0/24', '--cosim-tcp', f'127.0.0.1:{port}']
+        if self.elf:
+            args.extend(['--elf', self.elf])
         if self.lab.backend == 'stock-hci':
             # Keep IDF's own diagnostic (task name and watchpoint) for this probe.
             args.append('--no-panic-intercept')
@@ -265,7 +267,11 @@ class Emulator:
             except subprocess.TimeoutExpired:
                 self.child.kill()
                 self.child.wait()
-        if self.session:
+        if self.child:
+            for pipe in (self.child.stdin, self.child.stdout):
+                if pipe:
+                    pipe.close()
+        if self.session and getattr(self.session, 'sock', None):
             self.session.sock.close()
         if self.radio:
             self.radio.close()

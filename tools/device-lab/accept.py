@@ -59,13 +59,22 @@ class Acceptance:
     def do(self, op, **data):
         action = dict(op=op, data=data)
         self.case_data['actions'].append(action)
-        result = self.lab.action(op, data)
+        try:
+            result = self.lab.action(op, data)
+        except Exception as exc:
+            action['rejected'] = str(exc)
+            raise
         self.file = result.get('file')
         action.update(result)
         return result
 
     def key(self, which, op='tap'):
-        x, y = ((90, 240, 390)[which], 56) if self.wave else (213, (56, 160, 272)[which])
+        if self.wave:
+            x, y = (90, 240, 390)[which], 56
+        elif self.lab.device.screen.size[0] == 320:
+            x, y = (56, 160, 272)[which], 26
+        else:
+            x, y = 213, (56, 160, 272)[which]
         self.do(op, x=x, y=y)
 
     def wire(self, direction, message_type, ident, transport='usb', **fields):
@@ -78,9 +87,11 @@ class Acceptance:
     def pending(self, ident):
         self.check(self.lab.state['pending'] == [ident], 'Only the original request remains pending')
 
-    def decision(self, ident, decision, **extra):
-        self.lab.until(lambda: not self.lab.state['pending'], f'{decision} response')
-        self.check(len(self.wire('in', 'decision', ident, decision=decision, **extra)) == 1,
+    def decision(self, ident, decision, transport='usb', **extra):
+        self.lab.until(lambda: any(r['id'] == ident for r in self.lab.state.get('results', [])),
+                       f'{decision} response')
+        self.check(ident not in self.lab.state['pending'], 'This request left the pending queue')
+        self.check(len(self.wire('in', 'decision', ident, transport, decision=decision, **extra)) == 1,
                    f'One matching device decision {decision}')
         answer = self.lab.state['results'][-1]
         self.check(answer['id'] == ident, 'Original host promise resolved')
@@ -89,8 +100,10 @@ class Acceptance:
     def run(self):
         try:
             self.scenarios()
-            self.result['status'] = 'partial' if any(x['status'] == 'blocked' for x in self.result['scenarios']) else 'pass'
-        except Exception:
+            blocked = any(x['status'] == 'blocked' for x in self.result['scenarios'])
+            self.result['status'] = 'partial' if blocked else 'pass'
+            return self.result
+        except BaseException:
             self.result['status'] = 'fail'
             raise
         finally:
@@ -142,6 +155,9 @@ class Acceptance:
             self.check(lab.device.screen.size == ((480, 480) if self.wave else (240, 320)), 'Panel dimensions')
             self.check(not lab.state['paired'] and not lab.state['links'], 'No trusted link before enrollment')
             self.screen('home')
+            if lab.backend == 'stream':
+                self.check(lab.state.get('bluetooth') is False and lab.state.get('wifi') is False,
+                           'Test image reports both radios disabled')
 
         if lab.backend == 'stream':
             with self.case('USB stream loss and resync'):
@@ -201,6 +217,9 @@ class Acceptance:
         if lab.backend == 'stream':
             self.result['scenarios'].append(dict(name='BLE replay', status='excluded',
                                                  reason='Radios disabled in USB test firmware'))
+        elif lab.backend == 'release':
+            self.result['scenarios'].append(dict(name='BLE replay', status='excluded',
+                                                 reason='No matching ELF in the release bundle'))
         elif not lab.device.radio:
             self.result['scenarios'].append(dict(name='BLE replay', status='blocked',
                                                  reason='S3 IDLE0 canary in ESP-EMU 1.7.0'))
@@ -271,9 +290,40 @@ class Acceptance:
             size = (480, 480) if self.wave else (320, 240)
             self.check(lab.device.screen.size == size, 'Changed layout uses the correct panel coordinates')
             # The S3 rotates in software. Its touch targets stay near the same physical edge.
-            self.do('tap', x=90 if self.wave else 56, y=56 if self.wave else 26)
+            self.key(0)
             self.screen('rotated_home')
             self.do('reboot')
             self.screen('rotated_home')
             self.check(lab.state.get('orientation') == ('portrait' if self.wave else 'landscape'),
                        'Firmware independently reported the saved orientation')
+
+        with self.case('two original callers in the rotated layout'):
+            pairing = self.do('pair')['id']
+            self.key(1)
+            self.decision(pairing, 'allow')
+            path = 'ble' if lab.device.radio else 'usb'
+            if path == 'ble':
+                self.do('ble')
+            self.check(lab.state['links'] == [path], 'Only the intended transport is available')
+            first = self.do('question', prompt='First job. Which target?',
+                            options=['Local build', 'Staging build', 'All builds'])
+            second = self.do('question', prompt='Second job. Which color?', options=['Amber', 'Blue', 'Green'])
+            pending = [first['id'], second['id']]
+            self.check(first['session'] != second['session'] and lab.state['pending'] == pending,
+                       'Two distinct fixture callers waiting in order')
+            for index in (1, 2, 0, 1):  # Select the second option, Back, reopen
+                self.key(index)
+                self.check(lab.state['pending'] == pending, 'No early answer or reordered request')
+            self.key(1)
+            choice = self.decision(first['id'], 'choice', path, index=1)
+            self.pending(second['id'])
+            self.check(choice.get('answer') == 'Staging build' and choice['session'] == first['session'],
+                       'Back preserved the selection for the first caller only')
+            self.key(1)
+            self.key(1)
+            choice = self.decision(second['id'], 'choice', path, index=0)
+            self.check(choice.get('answer') == 'Amber' and choice['session'] == second['session'],
+                       'The next question started at option one for the second caller')
+            self.check(not lab.state['pending'] and all(
+                len(self.wire('out', 'resolved', item, path, decision='answered')) == 1 for item in pending),
+                'Both IDs resolved exactly once')

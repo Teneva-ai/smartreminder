@@ -79,12 +79,25 @@ def setup():
 
 def compile_board(board, project, log):
     pio = os.environ.get('PLATFORMIO') or PY.with_name('pio')
+    env = os.environ.copy()
+    for key in ('PLATFORMIO_BUILD_FLAGS', 'PLATFORMIO_BUILD_DIR', 'PLATFORMIO_SRC_DIR',
+                'PLATFORMIO_EXTRA_SCRIPTS', 'PLATFORMIO_DEFAULT_ENVS', 'PASSPORT_WANLI_500_PROFILE'):
+        env.pop(key, None)
     with log.open('w') as output:
         result = subprocess.run([pio, 'run', '-e', TARGETS[board]], cwd=project, stdout=output,
-                                stderr=subprocess.STDOUT)
+                                stderr=subprocess.STDOUT, env=env)
     if result.returncode:
         raise RuntimeError(f'Build failed, see {log}')
-    return project / '.pio/build' / TARGETS[board]
+    build = project / '.pio/build' / TARGETS[board]
+    check_profile(build / 'firmware.bin', project.name.endswith('-stream'))
+    return build
+
+
+def check_profile(path, stream):
+    data = path.read_bytes()
+    for marker in (b'@SR1 id', b'lab-contact', b'lab-reboot', b'sr-device-lab'):
+        if (marker in data) != stream:
+            raise ValueError(f'Unexpected USB test profile in {path.name}')
 
 
 def stage_stream(src):
@@ -156,18 +169,47 @@ def project_for(board, backend, prepare=True):
     return project
 
 
+PASSPORT_RELEASE = 'AgentReminder-AI-Passport-'
+
+
+def release(board):
+    folder = ROOT / 'firmware/release' / ('folotoy-ai-passport' if board == 'passport' else BOARDS[board])
+    expected = {name: digest for digest, name in
+                (line.split() for line in (folder / 'SHA256SUMS').read_text().splitlines() if line.strip())}
+    names = ([PASSPORT_RELEASE + s for s in ('app.bin', 'full.bin')] if board == 'passport' else
+             ['bootloader.bin', 'partitions.bin', 'boot_app0.bin', 'firmware.bin'])
+    for name in names:
+        if sha(folder / name) != expected.get(name):
+            raise ValueError(f'Bundled firmware checksum mismatch for {name}')
+    return folder
+
+
+def app_binary(board, build, backend):
+    if backend == 'release' and board == 'passport':
+        return build / (PASSPORT_RELEASE + 'app.bin')
+    return build / 'firmware.bin'
+
+
 def image(board, build, dest, backend='emu'):
     """Assemble flash in a temporary directory. Never edit the build or read a board."""
-    layout = {0: build / 'bootloader.bin', 0x8000: build / 'partitions.bin', 0x10000: build / 'firmware.bin'}
+    app = app_binary(board, build, backend)
+    layout = {0: build / 'bootloader.bin', 0x8000: build / 'partitions.bin', 0x10000: app}
+    if board == 'passport' and backend == 'release':
+        original = (build / (PASSPORT_RELEASE + 'full.bin')).read_bytes()
+        if original[0x10000:] != app.read_bytes() or original[0x9000:0xf000] != b'\xff' * 0x6000:
+            raise ValueError('Unexpected Passport release layout')
+        layout = {0: dest / 'prefix.bin', 0x10000: app}
+        layout[0].write_bytes(original[:0x9000])
     if board == 'wave':
         layout[0xe000] = ROOT / 'firmware/release/waveshare-amoled-2.16/boot_app0.bin'
-    if board == 'wave' and backend == 'emu':
-        # Virtual S3 BLE startup hits an IDLE0 stack canary in ESP-EMU 1.7.0.
+    if backend == 'release' or (board == 'wave' and backend == 'emu'):
+        # Bundles lack the matching ELF needed by HCI. Virtual S3 BLE startup
+        # hits an IDLE0 canary on ESP-EMU 1.7.0 without the test-only stack.
         csv = dest / 'settings.csv'
         csv.write_text('key,type,encoding,value\nar,namespace,,\nbt-enabled,data,u8,0\n')
         layout[0x9000] = dest / 'settings.bin'
         subprocess.run([sys.executable, '-m', 'esp_idf_nvs_partition_gen', 'generate', csv, layout[0x9000],
-                        '0x5000'], stdout=subprocess.DEVNULL, check=True)
+                        '0x5000' if board == 'wave' else '0x6000'], stdout=subprocess.DEVNULL, check=True)
     flash = dest / 'flash.bin'
     with flash.open('wb') as out:
         for offset, path in sorted(layout.items()):
@@ -175,6 +217,8 @@ def image(board, build, dest, backend='emu'):
                 raise ValueError('Overlapping firmware partitions')
             out.write(b'\xff' * (offset - out.tell()))
             out.write(path.read_bytes())
+    if backend == 'release':
+        return flash, None
     elf = dest / 'firmware.elf'
     shutil.copyfile(build / 'firmware.elf', elf)
     return flash, elf

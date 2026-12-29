@@ -14,13 +14,15 @@ const fixture = {agent: 'codex', project: 'Device lab', host: 'Lab', conversatio
   sessionId: 'lab-turn-1'};
 const results = [];
 let usb, ble, session;
+let questionNumber = 0;
 
 function emit(event) { process.stdout.write(JSON.stringify(event) + '\n'); }
 function state() {
   const info = hub.connectedLinks()[0]?.info || {};
   emit({state: {
     fw: info.fw, board: info.board, font: info.font_ok, orientation: info.orientation,
-    bluetooth: info.bluetooth_enabled, volume: info.soundLevel, picker: info.questionPicker, history: info.notificationHistory,
+    bluetooth: info.bluetooth_enabled, wifi: info.wifiStatus?.enabled,
+    volume: info.soundLevel, picker: info.questionPicker, history: info.notificationHistory,
     paired: hub.pairings().size === 1, usbVerified: !!usb && !usb.closed && hub.usbPaired(usb),
     links: hub.readyLinks().map(l => l.kind), connected: hub.connectedLinks().map(l => l.kind),
     pending: [...hub.pending.keys()], results: results.slice(-20),
@@ -63,20 +65,21 @@ function attachBle() {
   });
   session.start();
 }
-function request(kind) {
+function request(msg) {
+  const kind = msg.op;
   const pair = kind === 'pair';
   if (pair && (!usb?.ready || usb.closed || hub.pairings().size || hub.pending.size)) {
     throw new Error('Pairing requires an unpaired USB device');
   }
   const key = pair ? randomBytes(32).toString('hex') : null;
-  let info = {...fixture, title: 'Run unit tests?', reason: 'Run npm test in the sandbox'};
+  let info = {...fixture, title: msg.title || 'Run unit tests?', reason: msg.reason || 'Run npm test in the sandbox'};
   let question;
   if (pair) info = {agent: 'setup', conversation: 'Lab', title: 'Pair this Mac?'};
   if (kind === 'question') {
-    const options = ['Quick check', 'Full suite', 'Skip tests'];
-    const title = 'Which tests should I run?';
+    const options = msg.options || ['Quick check', 'Full suite', 'Skip tests'];
+    const title = msg.prompt || 'Which tests should I run?';
     const {card} = questionCard([{question: title, options: options.map(label => ({label}))}]);
-    info = {...fixture, ...card};
+    info = {...fixture, ...card, sessionId: 'lab-turn-' + ++questionNumber};
     question = {title, options, voice: false};
   }
   const target = pair ? usb : null;
@@ -84,6 +87,7 @@ function request(kind) {
   promise.then(answer => {
     results.push({id, kind, session: info.sessionId, decision: answer.decision, index: answer.index,
       answer: question?.options[answer.index], saved: answer.bluetoothPaired});
+    emit({outcome: results.at(-1)});
     if (pair && answer.decision === 'allow' && answer.bluetoothPaired && !target.closed) {
       delete target.pairCode;
       hub.cfg.pairedDevices = [passportPairing({id: target.info.id, key}, target.info)];
@@ -92,7 +96,7 @@ function request(kind) {
     }
     state();
   });
-  return {id};
+  return {id, session: info.sessionId};
 }
 function dispatch(msg) {
   switch (msg.op) {
@@ -111,11 +115,11 @@ function dispatch(msg) {
     case 'packet': session?.feed(Buffer.from(msg.data, 'base64')); break;
     case 'notify': {
       const info = {...fixture, kind: 'done', title: msg.title || 'Build complete',
-        detail: 'All 17 checks passed. Ready for review.'};
+        detail: msg.detail || 'All 17 checks passed. Ready for review.'};
       const payload = hub.notificationCard(info);
       return {id: payload.id, delivered: hub.notify(info, payload)};
     }
-    case 'pair': case 'approval': case 'question': return request(msg.op);
+    case 'pair': case 'approval': case 'question': return request(msg);
     default: throw new Error('Unknown host command');
   }
 }

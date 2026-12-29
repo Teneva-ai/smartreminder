@@ -16,6 +16,7 @@ uint32_t lastBeacon, sequence;
 struct {
   uint32_t started, ms;
   int key, x, y, dx, dy;
+  uint16_t samples, first;
 } contact;
 
 // A single write keeps other tasks' JSON log lines out of the encoded payload.
@@ -59,13 +60,13 @@ bool gesture(JsonDocument &m) {
   if (duration < 100 || duration > 3000) return false;
 #ifdef AGENTREMINDER_PASSPORT
   if (!m["key"].is<unsigned>() || m["key"].as<unsigned>() > 2) return false;
-  contact = {millis(), duration, m["key"].as<int>(), 0, 0, 0, 0};
+  contact = {millis(), duration, m["key"].as<int>(), 0, 0, 0, 0, 0, 0};
 #else
   for (const char *field : {"x", "y", "x2", "y2"}) {
     if (!m[field].is<unsigned>() || m[field].as<unsigned>() >= 480) return false;
   }
   const int x = m["x"], y = m["y"];
-  contact = {millis(), duration, 0, x, y, m["x2"].as<int>() - x, m["y2"].as<int>() - y};
+  contact = {millis(), duration, 0, x, y, m["x2"].as<int>() - x, m["y2"].as<int>() - y, 0, 0};
 #endif
   return true;
 }
@@ -98,7 +99,7 @@ bool accept(JsonDocument &m) {
   }
   if (!active) return false;
   if (!strcmp(type, "lab-contact")) {
-    emit(gesture(m) ? "down\n" : "rejected\n");
+    if (!gesture(m)) emit("rejected\n");
     return false;
   }
   if (!strcmp(type, "lab-reboot")) {
@@ -118,8 +119,14 @@ bool sample(int &key, uint16_t &x, uint16_t &y) {
   if (elapsed >= contact.ms) {
     contact.ms = 0;
     key = -1;
-    emit("up\n");
+    if (!contact.samples) emit("missed\n");
+    else emit("up %u %lu\n", unsigned(contact.samples), (unsigned long)(elapsed - contact.first));
   } else {
+    // A queued command is not proof that the UI sampled a press.
+    if (!contact.samples++) {
+      contact.first = elapsed;
+      emit("down\n");
+    }
     key = contact.key;
     x = contact.x + contact.dx * int(elapsed) / int(contact.ms);
     y = contact.y + contact.dy * int(elapsed) / int(contact.ms);

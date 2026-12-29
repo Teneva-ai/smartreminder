@@ -1,8 +1,8 @@
 """Loopback-only view. No cross-origin commands, arbitrary files or shell access."""
+from contextlib import contextmanager
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import os
 import secrets
 
 from build import CACHE, HERE
@@ -13,7 +13,8 @@ def active(board):
     return CACHE / f'active-{board}.json'
 
 
-def serve(lab):
+@contextmanager
+def controller(lab):
     token = secrets.token_urlsafe(32)
 
     class Handler(BaseHTTPRequestHandler):
@@ -40,7 +41,7 @@ def serve(lab):
 
         def allowed(self):
             return (self.headers.get('Host') == host and self.headers.get('Origin', origin) == origin
-                    and hmac.compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + token))
+                    and hmac.compare_digest(self.headers.get('Authorization', '').encode(), ('Bearer ' + token).encode()))
 
         def do_GET(self):
             files = {'/': ('index.html', 'text/html; charset=utf-8'), '/view.js': ('view.js', 'text/javascript'),
@@ -52,8 +53,15 @@ def serve(lab):
                 return self.send({'error': 'Local session token required'}, 403)
             if self.path == '/state':
                 return self.send(lab.status())
+            if self.path == '/logs':
+                with lab.event_lock:
+                    events = list(lab.events)
+                return self.send({'events': events})
             if self.path == '/screen.png':
-                screen = lab.device.screen
+                device = lab.device
+                if device is None:
+                    return self.send({'error': 'Device is restarting'}, 409)
+                screen = device.screen
                 if not getattr(screen, 'valid', True):
                     return self.send({'error': 'Incomplete stream, request sync'}, 409)
                 return self.send(screen.png(), mime='image/png')
@@ -64,8 +72,8 @@ def serve(lab):
                 return self.send({'error': 'Invalid endpoint or session'}, 403)
             try:
                 length = int(self.headers.get('Content-Length', '0'))
-                if self.headers.get('Content-Type') != 'application/json' or not 1 <= length <= 1024:
-                    raise ValueError('Expected up to 1024 bytes of JSON')
+                if self.headers.get_content_type() != 'application/json' or not 1 <= length <= 8192:
+                    raise ValueError('Expected up to 8192 bytes of JSON')
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data, dict) or not isinstance(data.get('op'), str):
                     raise ValueError('Expected an operation')
@@ -77,14 +85,23 @@ def serve(lab):
                 return self.send({'error': str(exc) or type(exc).__name__}, 500)
 
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        # Finish an in-flight gesture before closing the chip or releasing the bench lock.
+        server.daemon_threads = False
         host = f'127.0.0.1:{server.server_port}'
         origin = 'http://' + host
         session = active(lab.board)
         save_json(session, {'id': lab.dest.name, 'origin': origin, 'token': token, 'directory': str(lab.dest)})
-        os.chmod(session, 0o600)
-        print(f'Session  {lab.dest.name}', flush=True)
-        print(f'Open  {origin}/#{token}', flush=True)
         try:
-            server.serve_forever()
+            yield server, origin + '/#' + token
         finally:
             session.unlink(missing_ok=True)
+
+
+def serve(lab):
+    with controller(lab) as (server, url):
+        print(f'Session  {lab.dest.name}', flush=True)
+        print(f'Open  {url}', flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

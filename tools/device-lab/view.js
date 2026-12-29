@@ -7,6 +7,7 @@ history.replaceState(null, '', '/');
 let busy = false, live = false, frame = -1, press, ticking, updating = false, synced = false;
 const modes = {
   emu: 'ESP-EMU  /  Simulated hardware', hci: 'ESP-EMU  /  S3 test stack',
+  release: 'ESP-EMU  /  Bundled release · USB',
   'stock-hci': 'ESP-EMU  /  Stock S3 HCI probe',
   stream: 'ESP-EMU  /  USB test stream', serial: 'Dedicated USB bench  /  Physical hardware'
 };
@@ -34,6 +35,7 @@ async function update() {
   updating = true;
   try {
     const s = await api('state'), host = s.host;
+    if (s.restarting) { frame = -1; return; }
     const wave = s.board === 'wave', links = host.connected || [];
     el('board').textContent = (wave ? 'Waveshare AMOLED 2.16' : 'AI Passport') + ' · ' + (host.fw || 'offline');
     const physical = s.backend === 'serial', stream = physical || s.backend === 'stream';

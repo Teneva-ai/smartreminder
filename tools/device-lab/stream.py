@@ -39,8 +39,13 @@ class Receiver(Screen):
 
     def decode(self, line):
         parts = line.split()
+        if not parts or parts[0] != '@SR1':
+            raise ValueError('wrong USB prefix')
         if parts[1] == 'id':
-            if len(parts) != 5 or parts[2] != self.board or not re.fullmatch('[0-9a-f]{16}', parts[3]):
+            if (len(parts) != 5 or parts[2] != self.board or not re.fullmatch('[0-9a-f]{16}', parts[3])
+                    or not re.fullmatch('[0-9]{1,10}', parts[4])):
+                self.cookie = self.last_beacon = None
+                self.wait_sync = True
                 raise ValueError('wrong test device')
             tail = int(parts[4])
             self.last_beacon = time.monotonic()
@@ -75,7 +80,7 @@ class Receiver(Screen):
             x, y, w, h, width, height, crc = map(int, values)
             sizes = ((480, 480),) if self.board == 'wave' else ((240, 320), (320, 240))
             if ((width, height) not in sizes or not (0 <= x < x + w <= width and 0 <= y < y + h <= height)
-                    or w * h > 480 * 16):
+                    or w * h > (7680 if self.board == 'wave' else 3840)):
                 raise ValueError('strip outside panel or draw buffer')
             if self.buffer.size != (width, height):
                 self.buffer.resize((width, height))
@@ -85,9 +90,9 @@ class Receiver(Screen):
             self.rect = x, y, w, h, crc
             self.data = bytearray()
         elif tag == 'data' and self.rect:
-            payload = base64.b64decode(values[0], validate=True)
-            if len(payload) > 384:
+            if len(values) != 1 or len(values[0]) > 512:
                 raise ValueError('overlong run packet')
+            payload = base64.b64decode(values[0], validate=True)
             for count, word in struct.iter_unpack('<H2s', payload):
                 if not count or len(self.data) + 2 * count > self.rect[2] * self.rect[3] * 2:
                     raise ValueError('invalid run length')
@@ -105,6 +110,8 @@ class Receiver(Screen):
                     self.coverage[start:start+w] = b'\1' * w
             self.rect = None
             last, elapsed, heap = map(int, values)
+            if last not in (0, 1) or min(elapsed, heap) < 0:
+                raise ValueError('invalid strip metadata')
             self.raw_bytes += len(self.data)
             self.strip_us += elapsed
             self.min_heap = min(heap, self.min_heap or heap)
@@ -119,11 +126,18 @@ class Receiver(Screen):
                 self.log('usb-frame', frame=self.frames, raw=self.raw_bytes, encoded=self.total_bytes,
                          stripUs=self.strip_us, minHeap=self.min_heap)
                 self.raw_bytes = self.total_bytes = self.strip_us = 0
-        elif tag == 'down':
+        elif tag == 'down' and not self.pressed:
             self.pressed = True
         elif tag == 'up' and self.pressed:
+            samples, duration = map(int, values)
+            if samples <= 0 or duration <= 0:
+                raise ValueError('unobserved input')
+            self.log('contact', samples=samples, durationMs=duration)
+            self.duration = duration
             self.pressed = False
             self.releases += 1
+        elif tag in ('missed', 'rejected'):
+            raise ValueError('firmware did not sample the gesture')
         else:
             raise ValueError('unexpected test frame')
 
@@ -282,6 +296,10 @@ class StreamDevice:
         self.write(dict(t='lab-contact', x=g.x, y=g.y, x2=g.end_x, y2=g.end_y, ms=g.ms, key=g.key))
         self.advance(g.ms + 250)
         self.lab.until(lambda: self.screen.releases > before or self.screen.error, 'sampled release', 2000)
+        if self.screen.error:
+            raise RuntimeError(self.screen.error)
+        if g.ms >= 600 and self.screen.duration < 500:
+            raise RuntimeError('Requested hold was too short at the firmware input sampler')
 
     def reboot(self):
         # The USB driver can still contain a queued beacon from the old boot.
