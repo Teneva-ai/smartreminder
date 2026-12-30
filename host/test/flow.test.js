@@ -288,7 +288,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     body: JSON.stringify({ id, decision }),
   });
   assert.equal((await menuInbox()).canResolveApprovals, true);
-  assert.equal((await menuInbox()).serviceVersion, '0.6.18');
+  assert.equal((await menuInbox()).serviceVersion, '0.6.19');
   if (process.platform === 'darwin') {
     const from = received.length;
     askAsync('mixed');

@@ -90,7 +90,7 @@ If you installed the Claude Code or Codex plugin separately, its new ID is `smar
 
 ### 3. Pair your device
 
-Connect a supported board via USB, choose **Devices → Add device…** in the development build or **Add device…** in the released menu bar app, and follow the firmware and pairing instructions. Back up the device's original firmware before flashing it for the first time.
+Connect a supported board via USB, choose **Devices → Add device…** (**Add device…** in 0.6.18), and follow the firmware and pairing instructions. Back up the device's original firmware before flashing it for the first time.
 
 [Hardware setup and controls](docs/hardware-and-buttons.md)
 
@@ -104,13 +104,13 @@ Send a test notification from Settings to verify the connection. Test notificati
 - [Review Codex approvals from the Mac menu bar or pager](https://www.teneva.ai/smartreminder/codex-approvals/)
 - [Build and pair an ESP32 pager for Claude Code and Codex](https://www.teneva.ai/smartreminder/esp32-pager/)
 
-If you installed from `main`, see [the current menu guide](docs/menu-and-updates.md) for the latest settings.
+For 0.6.19, see [the current menu guide](docs/menu-and-updates.md) for the latest settings.
 
 ## No hardware? Use the Mac menu bar
 
 SmartReminder also works without an ESP32. The Mac app provides a unified inbox for agent notifications and supported approvals.
 
-Click the menu bar icon or right-click the Dock icon in the development build to open or hide the inbox, find or refresh notifications, review requests and mark unread groups as read. **SmartReminder** includes Mac updates and quick settings. **Devices** includes firmware and Teneva Hub. **Agents** lists the integrations.
+Click the menu bar icon or right-click the Dock icon to open or hide the inbox, find or refresh notifications, review requests and mark unread groups as read. **SmartReminder** includes Mac updates and quick settings. **Devices** includes firmware and Teneva Hub. **Agents** lists the integrations.
 
 Open SmartReminder in Finder, the Dock or **File → Open Inbox** (⌘O). The inbox, settings, setup, help and reports share one window. Use **View** to group and filter messages, **Devices** for Wi-Fi and firmware, and **Agents** for integrations. Choose **Back to Inbox** to resume a draft. Above the search field, choose **All**, **Read** or **Unread** and a host. **Pending** beside Inbox shows open requests.
 
@@ -178,7 +178,7 @@ Local notifications and approvals do not require a Teneva account. The device-to
 ## Documentation
 
 - [Latest release](https://github.com/Teneva-ai/smartreminder/releases)
-- [Release notes v0.6.18](docs/release-0.6.18.md)
+- [Release notes v0.6.19](docs/release-0.6.19.md)
 - [Hardware and controls](docs/hardware-and-buttons.md)
 - [Menu bar and updates](docs/menu-and-updates.md)
 - [SSH and protocol](docs/protocol.md)

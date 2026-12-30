@@ -1,6 +1,6 @@
 # 常见问题与离线帮助
 
-[SmartReminder 首页](../README.zh.md) · [English](troubleshooting.md) · [0.6.18 版本说明](release-0.6.18.md) · [离线帮助](../host/help.zh.md)
+[SmartReminder 首页](../README.zh.md) · [English](troubleshooting.md) · [0.6.19 版本说明](release-0.6.19.md) · [离线帮助](../host/help.zh.md)
 
 从**铃铛 → 帮助**打开离线指南。可搜索主题或屏幕上的提示，例如「未听到声音」。清空搜索框可恢复全部 10 个主题。设备向导右上角的「？」直接打开配对说明。本机服务暂时断开时也能查看。
 
@@ -18,7 +18,7 @@
 
 刷机时只接一块板。微雪串口若未出现，按住 **BOOT/−** 接入 USB，再松开。Passport 首刷前先备份原固件，刷机脚本会检查原有分区表。首次刷机时脚本会按需安装 esptool。 [微雪刷机说明](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16/Instructions-For-Use) · [Passport 备份和恢复](../firmware/release/folotoy-ai-passport/README.md#安装与恢复)
 
-若铃铛连不上本机服务，点「设备 → 添加设备…」查看原因并重试。如果设备没收到本机测试，先唤醒设备，重新接上已配对的 USB，再从向导单独向它发送测试。升级 Mac 和刷写固件分两步进行。本版请核对 **SmartReminder 0.6.18**、**AI Passport 0.3.64** 和**微雪 0.3.48**。
+若铃铛连不上本机服务，点「设备 → 添加设备…」查看原因并重试。如果设备没收到本机测试，先唤醒设备，重新接上已配对的 USB，再从向导单独向它发送测试。升级 Mac 和刷写固件分两步进行。本版请核对 **SmartReminder 0.6.19**、**AI Passport 0.3.64** 和**微雪 0.3.48**。
 
 **登录后能用 Codex，但桌面端同步未连接。** 检查「登录时启动」和「同步桌面端审批与提问」是否已开启。如果系统提示需要批准，请在「系统设置 → 登录项与扩展」中允许 SmartReminder 在后台运行。若桌面应用比同步先启动，先保存工作，再点[设置 → Codex → 重新连接… → 现在重启](menu-and-updates.zh.md#codex)。未经确认，铃铛会让桌面应用继续运行。
 

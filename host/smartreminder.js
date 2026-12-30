@@ -35,7 +35,7 @@ const { validAttempt } = require('./voice-history');
 const codexHooks = require('./codex-hooks');
 const { isDeepStrictEqual } = require('node:util');
 
-const VERSION = '0.6.18';
+const VERSION = '0.6.19';
 const SERVICE_NAME = 'smartreminderd';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const PASSPORT_BOARD = 'folotoy-passport';

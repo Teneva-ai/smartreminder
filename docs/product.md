@@ -1,12 +1,12 @@
 # SmartReminder product requirements
 
-SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.18 release notes](release-0.6.18.md) describe the update and how to review pending requests.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.19 release notes](release-0.6.19.md) describe the update and how to review pending requests.
 
 ## Opening and managing the service
 
 Open `SmartReminder.app` or use `smartreminder open` on the Mac. Reopening the app and repeated starts reuse the current service. The same terminal command manages the service on macOS and Linux. Restart preserves notifications and leaves pending requests, firmware upgrades and SSH-forwarded services alone. See [commands](../README.md#app-and-command-line).
 
-## Desktop inbox on Mac · Development
+## Desktop inbox on Mac · 0.6.19
 
 Open one two-pane window from Finder, the Dock or the menu bar icon without a board. Offer a native Mac toolbar and menu bar. Use the app menu for Settings (⌘,) and Mac updates, View for grouping and filters, Inbox for messages, Devices for setup, firmware and Teneva Hub, and Agents for integrations. Offer the same shortcuts from the menu bar icon and Dock. Put inbox visibility, search, refresh, approvals, grouped notifications, settings and help first. Offer bulk read only for the listed unread groups. Surface connection recovery, pairing, reviews and updates when relevant. Use desktop categories for the remaining commands and let macOS provide Quit in the Dock. Show settings, help, device setup, Wi-Fi, registration and reports as pages. Attach confirmations and file pickers to the same window. Login stays in the background. Showing the Dock icon with no windows is optional. Switching pages, hiding and minimizing preserve selection and drafts. Closing the window discards drafts and leaves the service and menu bar app running.
 
@@ -19,6 +19,10 @@ Keep individual Mac notifications for a rolling 1–7, 14, 30, 60 or 90 days. Us
 ## Antigravity integration
 
 Receive questions, review reminders, errors, prolonged waits and task results while working in the app, CLI or IDE. Verify a silent fast tool, two parallel calls and cancellation. With optional command review on, test approval, denial and return to the original client on both boards. Keep questions read-only. See [setup and limits](menu-and-updates.md#antigravity).
+
+## What to verify in 0.6.19
+
+Upgrade from 0.6.18 in place. Check Inbox, Settings, Help and device setup under one Dock icon. Preserve history, pairing, hook trust and existing language. Check the reply target and keyboard focus before sending. Keep the following device checks for the unchanged firmware.
 
 ## What to verify in 0.6.18
 

@@ -6,21 +6,23 @@
 
 每次准备发布先按[帮助与功能核对清单](release-checklist.zh.md)检查中英文帮助、实际菜单与固件操作。打包脚本会校验帮助中的三个版本和主题编号。安装器在签名前把两份帮助复制到应用资源中，同时为命令行安装副本。
 
+[SmartReminder 0.6.19](release-0.6.19.md)（构建号 66）可从 0.6.18（构建号 65）原地升级。保留设置、定义未变的 Hook 授权、配对和通知，原有通知可在桌面收件箱查看。使用 Codex 同步时重开 ChatGPT。AI Passport 0.3.64 和微雪 0.3.48 保持不变。
+
 [SmartReminder 0.6.18](release-0.6.18.md)（构建号 65）配套 Passport 0.3.64 和微雪 0.3.48。升级后重开 ChatGPT。旧固件保留原有二选一操作，其他问题请在原会话回答。仅新注册联机账户需验证邮箱。升级后保留当前账户和密钥。请先更新服务并逐台通过铃铛更新固件，再添加电脑。旧配对会作为第一台电脑保留，已保存的网络不变。多电脑记录和加密联机密钥仅由新固件识别。旧固件仍使用单机记录，回退后请核对当前电脑。真实服务升级和两款设备升级仍需在合并前验收。
 
 ## 应用与命令名称
 
-开发版将应用安装到 `~/Applications/SmartReminder.app`，可执行文件为 `Contents/MacOS/SmartReminder`。沿用已有的签名标识和登录项标识。只迁移使用相同数据目录的应用。升级时在原位置保留相对链接，启动失败会恢复原应用和运行文件。全新安装只有一个应用。保留 `~/.agentreminder`、`AGENTREMINDER_HOME`、钥匙串访问方式、设备身份和通信协议。
+安装器将应用安装到 `~/Applications/SmartReminder.app`，可执行文件为 `Contents/MacOS/SmartReminder`。沿用已有的签名标识和登录项标识。只迁移使用相同数据目录的应用。升级时在原位置保留相对链接，启动失败会恢复原应用和运行文件。全新安装只有一个应用。保留 `~/.agentreminder`、`AGENTREMINDER_HOME`、钥匙串访问方式、设备身份和通信协议。
 
 新 Hook 使用 `host/smartreminder.js`，原路径 `host/agentreminder.js` 在同一进程转入新入口。仍有效的 Codex 命令逐字保留。两个归档名对应完全相同的内容，旧客户端仍可使用原校验文件。默认命令在 `~/.local/bin/smartreminder`。安装时保留其他同名命令和终端启动文件，卸载时只移除本应用创建的链接。
 
-## GitHub Actions 与 0.6.18
+## GitHub Actions 与 0.6.19
 
 PR 和 main 的推送自动运行 Mac 服务、双语菜单、模拟升级、两款固件编译及打包检查。运行结果中的 candidate 保留 7 天。使用本地命令 `bash host/tools/verify.sh mac`、`bash host/tools/verify.sh firmware` 和 `bash host/tools/verify.sh package` 可复现检查。打包输出目录须为空。然后运行 `bash host/tools/verify.sh installs dist/candidate`。macOS 安装任务直接使用 Ubuntu 生成的候选包，用独立目录对照源码、解压包和指定提交下载安装。实际编译和签名，模拟网络与启动。核对版本、默认值、执行权限、帮助、固件与修复路径。更新站保留按提交号和按哈希访问的固件，以便没有 Git 信息的安装也能修复。
 
 向其他分支推送固件或设备实验室改动也会运行[双机检查](device-lab.zh.md#firmware-check)。使用 Node.js 22 和 Python 3.12，固件命令自动安装 PlatformIO 6.2.0 和模拟器依赖。任务分别构建 Passport 和微雪的常规固件及隔离 USB 测试镜像，在 ESP-EMU 中操作两款设备，复核两套证据并运行原生检查。独立附件 `device-lab-*` 保留 7 天。模拟结果不能替代真机升级验收。
 
-上个公开版 [SmartReminder 0.6.17](release-0.6.17.md)（构建号 64）对应 Passport 0.3.59 和微雪 0.3.45。先记录真实服务升级及两种设备通过铃铛更新的结果。合并后，在 main 手动运行 Verify and prepare release，填写版本号并确认实机和文档验收，才会创建草稿并核对五个附件。已有标签不会覆盖。不要把签名私钥或 Cloudflare 凭据上传到 GitHub。按下文保留完整历史目录、在本地签名并部署，确认更新站可用后由发布者公开 GitHub 草稿。Verify public release 自动核对公开下载、签名和两代修复文件，也可运行 `node host/tools/verify-published.mjs v0.6.18`。以下 0.6.3 说明保留为迁移示例。
+上个公开版 [SmartReminder 0.6.18](release-0.6.18.md)（构建号 65）对应 Passport 0.3.64 和微雪 0.3.48。先记录真实服务升级及两种设备通过铃铛更新的结果。合并后，在 main 手动运行 Verify and prepare release，填写版本号并确认实机和文档验收，才会创建草稿并核对五个附件。已有标签不会覆盖。不要把签名私钥或 Cloudflare 凭据上传到 GitHub。按下文保留完整历史目录、在本地签名并部署，确认更新站可用后由发布者公开 GitHub 草稿。Verify public release 自动核对公开下载、签名和两代修复文件，也可运行 `node host/tools/verify-published.mjs v0.6.19`。以下 0.6.3 说明保留为迁移示例。
 
 ## 发布顺序
 

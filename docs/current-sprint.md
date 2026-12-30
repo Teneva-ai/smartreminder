@@ -1,6 +1,12 @@
 # Current Sprint
 
-## Agent device testing · Development
+## SmartReminder 0.6.19 · [Build 66](release-0.6.19.md)
+
+The Mac inbox, unified launcher, Codex settings, Antigravity and Linux host ship together. AI Passport 0.3.64 and Waveshare 0.3.48 retain the images from [#16](https://github.com/Teneva-ai/smartreminder/pull/16). See the release PR for the 0.6.18 upgrade and final checks.
+
+本版包含 Mac 收件箱、统一启动入口、Codex 设置、Antigravity 接入和 Linux 主机支持。AI Passport 0.3.64 和微雪 0.3.48 沿用 [#16](https://github.com/Teneva-ai/smartreminder/pull/16) 的固件镜像。从 0.6.18 升级和最终检查的结果见本版 PR。
+
+## Agent device testing
 
 Use the [dual-board check](device-lab.md#firmware-check) after each firmware or lab change. Both ordinary applications passed 16 simulator scenarios each with virtual BLE. A BLE-only restart must replay a pending approval and question in order and resolve each with the original caller. Both USB test images passed 14 each over pseudo-terminals with three BLE exclusions per image. The [PR review](device-lab.md#review) reproduced false passes involving display configuration, approval labels, BLE discovery and stale records. CI now retains the evidence from both transports on failure. The coding agent diagnoses, fixes and reruns the full check.
 
@@ -10,13 +16,13 @@ Passport boots normally. Waveshare starts at the app with a [virtual idle-stack 
 
 Passport 正常启动。微雪从应用启动并[调整虚拟空闲任务栈](device-lab-ble.zh.md)。无辅助的 S3 蓝牙在 ESP-EMU 1.7.0 中仍触发 IDLE0 栈保护。真机 USB、无线、实体操作和通过服务升级仍待验证。
 
-## SmartReminder launch commands · Development
+## SmartReminder launch commands
 
 The Mac app, login item, terminal and agent integrations now share one service entry point. The default install provides `SmartReminder.app` and `smartreminder`. Concurrent launches reuse one `smartreminderd` process. A guarded restart keeps inbox notifications. One native helper handles idle sleep prevention and Bluetooth across paired boards. Existing hook approvals, settings and pairing records remain in place.
 
 Mac 应用、登录项、终端和 Agent 接入共用一个服务入口。默认安装使用 `SmartReminder.app` 和 `smartreminder`。并发启动只创建一个 `smartreminderd` 后台进程。多台设备的蓝牙连接和防休眠共用一个辅助进程。重启前检查待办并保留收件箱通知，沿用仍有效的 Hook 授权、设置和配对。
 
-## Mac desktop inbox · Development
+## Mac desktop inbox
 
 Keyboard navigation covers visible notifications, range selection, confirmed batch edits, project folding, filters, copying, reading and reply focus. ⌘Return sends only from the active reply editor. The Mac menus and both help languages include the shortcuts.
 
@@ -30,47 +36,47 @@ The inbox, help, device setup and reports share one window and Dock icon. The Ma
 
 收件箱、帮助、设备设置和结果提示共用一个窗口和程序坞图标。macOS 菜单栏按用途分类，窗口使用原生工具栏。按 ⌘, 在同一窗口打开设置，应用更新和固件检查分别在「SmartReminder」和「设备」菜单中。隐藏窗口可保留草稿。列表默认不分组，最新通知在上，可切换为按工程或日期分组并记住选择。按住 ⌘ 或 ⇧ 点选可选择多条可见通知。右键菜单和右侧面板支持批量标记为已读或未读，也可一次确认删除所选通知。「全部、已读、未读」和主机筛选同排，「待处理」在收件箱标题旁。左右分隔线对齐。列表和详情均以 24 小时制显示本地时间。工程名右侧显示共同的 Agent 和主机。自动巡检报告在列表和详情中都只显示消息正文。已核实的本机通知可显示图片预览。Mac 支持听写草稿，确认后才发送。旧版 Codex 完成通知需匹配独立的本机回复记录才能恢复回复入口。
 
-The bell opens a two-pane notification history. Search and filter individual messages, review details, answer live requests and type replies to verified local Codex completions in their original conversations. The Mac retains each notification for 30 days by default. It offers 1–7, 14, 30, 60 or 90 days and preserves saved choices. The menu still groups by conversation. The Linux CLI and both boards retain their existing views. No release or firmware change.
+The bell opens a two-pane notification history. Search and filter individual messages, review details, answer live requests and type replies to verified local Codex completions in their original conversations. The Mac retains each notification for 30 days by default. It offers 1–7, 14, 30, 60 or 90 days and preserves saved choices. The menu still groups by conversation. The Linux CLI and both boards retain their existing views. Firmware is unchanged.
 
-铃铛新增双栏收件箱。可逐条搜索和筛选通知、查看详情、处理待办请求，并向已核实的本机 Codex 完成通知所属的原会话发送文字回复。Mac 默认逐条保留 30 天，可选 1–7 天、14 天、30 天、60 天或 90 天，并保留已保存的选择。菜单仍按会话分组，Linux 命令行和两款设备保留原有视图。本次未发布版本，未修改固件。
+铃铛新增双栏收件箱。可逐条搜索和筛选通知、查看详情、处理待办请求，并向已核实的本机 Codex 完成通知所属的原会话发送文字回复。Mac 默认逐条保留 30 天，可选 1–7 天、14 天、30 天、60 天或 90 天，并保留已保存的选择。菜单仍按会话分组，Linux 命令行和两款设备保留原有视图。固件保持不变。
 
-Isolated Mac checks covered 9,000 notifications over 90 days, shortening the retention period to 30 days with 3,000 remaining, retention and read state after restart, same-version handoff, bilingual menu and window controls, and delivery to a simulated original Codex thread. Mixed questions kept their single board notification. Live Codex submission and physical upgrade acceptance remain unverified.
+Isolated Mac checks covered 9,000 notifications over 90 days, shortening the retention period to 30 days with 3,000 remaining, retention and read state after restart, same-version handoff, bilingual menu and window controls, and delivery to a simulated original Codex thread. Mixed questions kept their single board notification. These isolated tests excluded live Codex submission and physical upgrades.
 
-Mac 隔离测试覆盖了 90 天内的 9,000 条通知、缩短为 30 天后保留的 3,000 条记录、重启后的保留期与已读状态、同版本服务接管、双语菜单和窗口控件，以及模拟 Codex 原会话的回复。混合问题在设备上仍合并为一条提醒。尚未向真实 Codex 会话发送回复，未进行真机升级验收。
+Mac 隔离测试覆盖了 90 天内的 9,000 条通知、缩短为 30 天后保留的 3,000 条记录、重启后的保留期与已读状态、同版本服务接管、双语菜单和窗口控件，以及模拟 Codex 原会话的回复。混合问题在设备上仍合并为一条提醒。此项隔离测试未向真实 Codex 会话发送回复或进行真机升级。
 
-## Reopening the Mac bell · Development
+## Reopening the Mac bell
 
 Reopening SmartReminder restores the current page or opens the inbox. With no window, a hidden bell and Dock persistence off, the shortcut menu appears at the pointer. Wi-Fi settings remain available from each device and through pairing and sync requests.
 
 重新打开 SmartReminder 时，应用会回到当前页面或打开收件箱。若窗口已关闭、铃铛不可见且未启用常驻程序坞，鼠标指针旁会展开快捷菜单。仍可从设备菜单、配对流程和同步请求进入 Wi-Fi 设置。
 
-## Codex desktop startup · Development
+## Codex desktop startup
 
 With launch at login and desktop sync enabled, the Mac prepares [Codex sync](menu-and-updates.md#codex) at sign-in. If the desktop opens first, the bell offers a reminder and keeps the current session running. Existing settings, hook trust and firmware versions stay in place.
 
 同时开启「登录时启动」和桌面端同步后，Mac 会在登录时提前准备 [Codex 同步](menu-and-updates.zh.md#codex)。若桌面端先启动，铃铛会提醒用户重开，保留当前会话。现有设置、Hooks 信任和固件版本不变。
 
-## Codex settings · Development
+## Codex settings
 
 Settings and Agents open [one Codex page](menu-and-updates.md#codex) in the inbox window. It separates task notifications and CLI approvals, desktop sync and device voice replies. A trust check includes recovery steps. Desktop sync offers a reconnect action. Existing preferences, hook definitions and both firmware packages are unchanged.
 
 「设置」和「Agent」都能在收件箱窗口中打开[同一个 Codex 页面](menu-and-updates.zh.md#codex)。任务通知与命令行审批、桌面端同步、设备语音回复分别设置。检查信任状态时会显示处理步骤，桌面端可直接重连。现有偏好、Hooks 定义和两款固件包保持不变。
 
-## Antigravity · Development
+## Antigravity
 
-The development branch adds native app, IDE and CLI hooks, reminders and optional command review. Isolated hooks, delayed reminders and simulated cards on both models passed. In Antigravity App 2.43.1 the local inbox received completion previews from `transcript_full.jsonl`, plain-text questions and a native question with options. Answering in Antigravity resumed the original conversation. Approving, denying and returning a command to Antigravity all worked through the Mac inbox API.
+Antigravity support adds native app, IDE and CLI hooks, reminders and optional command review. Isolated hooks, delayed reminders and simulated cards on both models passed. In Antigravity App 2.43.1 the local inbox received completion previews from `transcript_full.jsonl`, plain-text questions and a native question with options. Answering in Antigravity resumed the original conversation. Approving, denying and returning a command to Antigravity all worked through the Mac inbox API.
 
-Test cards changed to read while Waveshare was the only board online. AI Passport was offline. Screen and physical button checks on both models, plus live CLI and IDE checks, remain pending. Released versions are unchanged.
+Test cards changed to read while Waveshare was the only board online. AI Passport was offline. Screen and physical button checks on both models, plus live CLI and IDE checks, remain pending.
 
-开发分支已加入 Antigravity 应用、IDE 和 CLI 的原生 hooks、等待提醒及可选命令审批。隔离环境下的 hooks、延迟提醒与双机型模拟卡片测试已通过。Antigravity 应用 2.43.1 真实会话的完成通知、文字提问和带选项的原生问题已送达本机收件箱。完成通知可显示 `transcript_full.jsonl` 中的回答正文。在 Antigravity 作答后，原会话继续运行。通过 Mac 收件箱接口同意、拒绝和交回命令均已验证。
+已加入 Antigravity 应用、IDE 和 CLI 的原生 hooks、等待提醒及可选命令审批。隔离环境下的 hooks、延迟提醒与双机型模拟卡片测试已通过。Antigravity 应用 2.43.1 真实会话的完成通知、文字提问和带选项的原生问题已送达本机收件箱。完成通知可显示 `transcript_full.jsonl` 中的回答正文。在 Antigravity 作答后，原会话继续运行。通过 Mac 收件箱接口同意、拒绝和交回命令均已验证。
 
-仅微雪在线时，测试卡片从未读变为已读。AI Passport 当时离线。两款真机的屏幕和实体按键、CLI 和 IDE 真实会话仍待验证。已发布版本不变。
+仅微雪在线时，测试卡片从未读变为已读。AI Passport 当时离线。两款真机的屏幕和实体按键、CLI 和 IDE 真实会话仍待验证。
 
-## Linux host · Development
+## Linux host
 
-[PR #21](https://github.com/Teneva-ai/smartreminder/pull/21) adds optional systemd user services and a read-only CLI inbox. [CI on 131df5e](https://github.com/Teneva-ai/smartreminder/actions/runs/51869197142) passed on Ubuntu x64 and ARM64, including stopping and starting the service. Debian 12 and Rocky Linux 9 passed the headless container tests. Run `bash host/tools/verify.sh linux` on Linux. Physical USB and Wi-Fi checks on both boards are pending. Released versions are unchanged.
+[PR #21](https://github.com/Teneva-ai/smartreminder/pull/21) adds optional systemd user services and a read-only CLI inbox. [CI on 131df5e](https://github.com/Teneva-ai/smartreminder/actions/runs/51869197142) passed on Ubuntu x64 and ARM64, including stopping and starting the service. Debian 12 and Rocky Linux 9 passed the headless container tests. Run `bash host/tools/verify.sh linux` on Linux. Physical USB and Wi-Fi checks on both boards are pending.
 
-[PR #21](https://github.com/Teneva-ai/smartreminder/pull/21) 增加了可选的 systemd 用户服务和只读命令行收件箱。提交 131df5e 已通过 Ubuntu x64 和 ARM64 测试，包括服务停止和启动。Debian 12 和 Rocky Linux 9 的无桌面容器测试也已通过。在 Linux 上运行 `bash host/tools/verify.sh linux` 可复测。两款设备的 USB 和 Wi-Fi 真机验证仍待完成。已发布版本保持不变。
+[PR #21](https://github.com/Teneva-ai/smartreminder/pull/21) 增加了可选的 systemd 用户服务和只读命令行收件箱。提交 131df5e 已通过 Ubuntu x64 和 ARM64 测试，包括服务停止和启动。Debian 12 和 Rocky Linux 9 的无桌面容器测试也已通过。在 Linux 上运行 `bash host/tools/verify.sh linux` 可复测。两款设备的 USB 和 Wi-Fi 真机验证仍待完成。
 
 ## SmartReminder naming
 

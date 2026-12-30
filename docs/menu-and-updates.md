@@ -1,6 +1,6 @@
 # Mac menus, updates and multiple Macs
 
-[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.18 release notes](release-0.6.18.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.19 release notes](release-0.6.19.md) · [Offline help](../host/help.en.md)
 
 [Menu bar icon](#menu-bar-icon) · [Agents](#agent-setup) · [Updates](#update-or-uninstall) · [Teneva Hub](#multiple-computers-and-devices) · [Command line](#linux-ssh-and-command-line)
 
@@ -12,7 +12,7 @@ The menu bar icon stays available with the window closed. It shows unread groups
 
 Reopen `~/Applications/SmartReminder.app` in Finder to return to the current page. If the window is closed, the inbox opens. When the bell is hidden and **Show in Dock when closed** is off, the shortcut menu opens at the pointer instead. Choose **Open Inbox**. To configure Wi-Fi, choose **Devices → Wi-Fi Settings…** in the menu bar or toolbar.
 
-In the development build, click the menu bar icon or right-click the Dock icon. Open or hide the inbox, search, refresh, review approvals and open notification groups directly. Pairing codes, connection retries, hook reviews, Hub join requests and available updates appear as needed. Choose **Settings…** for the full settings page or **SmartReminder** for quick changes. The released version lists devices and update checks directly and calls **Agents** “Local agent integrations”.
+Click the menu bar icon or right-click the Dock icon. Open or hide the inbox, search, refresh, review approvals and open notification groups directly. Pairing codes, connection retries, hook reviews, Hub join requests and available updates appear as needed. Choose **Settings…** for the full settings page or **SmartReminder** for quick changes. Version 0.6.18 lists devices and update checks directly and calls **Agents** “Local agent integrations”.
 
 | Item | What it does |
 | --- | --- |
@@ -184,7 +184,7 @@ Enable **Agents → Antigravity** or run `smartreminder install antigravity`, th
 
 | Component | What you get | What to do |
 | --- | --- | --- |
-| Mac service 0.6.18 | New question alerts during pending approvals and voice replies in the original chat | Reopen ChatGPT and choose Check device firmware. |
+| Mac service 0.6.19 | Mac inbox, Codex replies and Antigravity alerts | Reopen ChatGPT for Codex sync. Existing firmware stays in place. |
 | AI Passport 0.3.64 | Numbered answers in Details, with a fixed counter during scrolling | Press middle for Details, right to switch, middle to confirm. |
 | Waveshare 0.3.48 | Answers by touch or physical buttons | Tap Details, Next and Confirm. |
 

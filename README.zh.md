@@ -90,7 +90,7 @@ repo=Teneva-ai/smartreminder
 
 ### 3. 配对 ESP32 设备
 
-通过 USB 连接支持的开发板，在 Mac 菜单栏选择「设备 → 添加设备…」（已发布版直接选「添加设备…」），按照指引完成固件刷写及配对。首次刷写前，请备份设备的原始固件。
+通过 USB 连接支持的开发板，在 Mac 菜单栏选择「设备 → 添加设备…」（0.6.18 直接选「添加设备…」），按照指引完成固件刷写及配对。首次刷写前，请备份设备的原始固件。
 
 [硬件配置与按键说明](docs/hardware-and-buttons.zh.md)
 
@@ -104,7 +104,7 @@ repo=Teneva-ai/smartreminder
 - [在 Mac 菜单栏或呼叫器上处理 Codex 审批](https://www.teneva.ai/smartreminder/codex-approvals/)
 - [为 Claude Code 和 Codex 制作并配对 ESP32 呼叫器](https://www.teneva.ai/smartreminder/esp32-pager/)
 
-如果你从 `main` 分支安装，请参考[当前菜单指南](docs/menu-and-updates.zh.md)查看最新设置。
+使用 0.6.19 时，请参考[当前菜单指南](docs/menu-and-updates.zh.md)查看最新设置。
 
 ## 没有硬件？直接使用 Mac 菜单栏
 
@@ -112,7 +112,7 @@ repo=Teneva-ai/smartreminder
 
 Mac 菜单栏应用将多个 Agent 的通知及支持的权限请求汇总到一个入口，方便在不同窗口之间工作时统一处理。
 
-在开发版中，点菜单栏图标或右键点程序坞图标，可直接打开或隐藏收件箱、搜索和刷新通知、查看待审批项或将未读通知组标为已读。**SmartReminder** 包含应用更新和常用设置，**设备** 包含固件和 Teneva Hub，**Agent** 列出各项接入。
+点菜单栏图标或右键点程序坞图标，可直接打开或隐藏收件箱、搜索和刷新通知、查看待审批项或将未读通知组标为已读。**SmartReminder** 包含应用更新和常用设置，**设备** 包含固件和 Teneva Hub，**Agent** 列出各项接入。
 
 可从访达、程序坞或 **文件 → 打开收件箱**（⌘O）进入。收件箱、设置、设备向导、帮助和结果提示共用一个窗口，点 **返回收件箱** 可继续编辑草稿。在 **显示** 中分组和筛选通知，在 **设备** 中设置 Wi-Fi 或检查固件，在 **Agent** 中管理接入。在左侧搜索框上方选择**全部、已读或未读**，再从右侧选择主机。点收件箱标题旁的**待处理**查看请求。
 
@@ -182,7 +182,7 @@ bash install.sh --systemd --no-pair --lang zh
 ## 文档
 
 - [最新版本下载](https://github.com/Teneva-ai/smartreminder/releases)
-- [v0.6.18 更新日志](docs/release-0.6.18.md)
+- [v0.6.19 更新日志](docs/release-0.6.19.md)
 - [硬件配置与按键说明](docs/hardware-and-buttons.zh.md)
 - [菜单栏、更新及多机设置](docs/menu-and-updates.zh.md)
 - [SSH 与通信协议](docs/protocol.md)
