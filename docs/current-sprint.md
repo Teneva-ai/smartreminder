@@ -1,5 +1,15 @@
 # Current Sprint
 
+## Agent device testing · Development
+
+Use the [dual-board check](device-lab.md#firmware-check) after each firmware or lab change. Both ordinary applications passed 16 simulator scenarios each with virtual BLE. A BLE-only restart must replay a pending approval and question in order and resolve each with the original caller. Both USB test images passed 14 each over pseudo-terminals with three BLE exclusions per image. The [PR review](device-lab.md#review) reproduced false passes involving display configuration, approval labels, BLE discovery and stale records. CI now retains the evidence from both transports on failure. The coding agent diagnoses, fixes and reruns the full check.
+
+Passport boots normally. Waveshare starts at the app with a [virtual idle-stack adjustment](device-lab-ble.md). Unassisted S3 BLE still triggers IDLE0 in ESP-EMU 1.7.0. Physical USB, radio, controls and service-driven upgrades remain open.
+
+每次改动固件或设备实验室后运行[双机检查](device-lab.zh.md#firmware-check)。两款常规应用在虚拟 BLE 环境中各通过 16 个场景。仅经 BLE 重连后必须按顺序补发待审批事项和待答问题，并将结果分别交还原调用方。两款 USB 测试镜像在伪终端上各通过 14 项，各排除 3 项蓝牙测试。[PR 复查](device-lab.zh.md#review)复现了显示配置、审批按键、蓝牙发现和旧记录造成的误通过。CI 在失败时保留两条链路的证据。编程 Agent 负责定位、修复并重跑整套检查。
+
+Passport 正常启动。微雪从应用启动并[调整虚拟空闲任务栈](device-lab-ble.zh.md)。无辅助的 S3 蓝牙在 ESP-EMU 1.7.0 中仍触发 IDLE0 栈保护。真机 USB、无线、实体操作和通过服务升级仍待验证。
+
 ## SmartReminder launch commands · Development
 
 The Mac app, login item, terminal and agent integrations now share one service entry point. The default install provides `SmartReminder.app` and `smartreminder`. Concurrent launches reuse one `smartreminderd` process. A guarded restart keeps inbox notifications. One native helper handles idle sleep prevention and Bluetooth across paired boards. Existing hook approvals, settings and pairing records remain in place.

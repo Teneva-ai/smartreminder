@@ -30,11 +30,49 @@ case "${1:-}" in
     node --test --test-concurrency=2 host/test/{linux-service,launchers,mac-helper,smartreminder,flow,bluetooth,device-pairing,passport-pairing,codex-hooks,wifi,wifi-setup,workbuddy,antigravity}.test.js
     ;;
   firmware)
+    umask 077
+    # Keep each run separate, even on failure. Never upload a shared lab
+    # cache, private browser session or an earlier suite as current evidence.
+    checks="$PWD/.runtime/device-lab/checks"
+    if [[ -n "${GITHUB_OUTPUT:-}" && -n "${RUNNER_TEMP:-}" ]]; then
+      checks="$RUNNER_TEMP"
+    fi
+    mkdir -p "$checks"
+    evidence=$(mktemp -d "$checks/firmware-XXXXXXXX")
+    echo "Firmware evidence  $evidence"
+    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+      printf 'evidence=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+    fi
+    git rev-parse HEAD > "$evidence/commit.txt"
+    lab=tools/device-lab/lab.py
+    python3 "$lab" setup
+    .runtime/device-lab/venv/bin/python -m unittest discover -s tools/device-lab -v 2>&1 | tee "$evidence/unit.log"
+    node --test tools/device-lab/view.test.js 2>&1 | tee "$evidence/browser.log"
+    # A failure on one transport must not hide failures on the other. Finish
+    # both suites and keep the failing status even if the second one passes.
+    failed=0
+    completed=()
+    for profile in boards streams; do
+      if python3 "$lab" test "$profile" --output "$evidence/$profile" 2>&1 | tee "$evidence/$profile.log"; then
+        completed+=("$profile")
+      else
+        failed=1
+      fi
+    done
+    # Recheck both sets of outputs against the final checkout before use.
+    if [[ ${#completed[@]} -gt 0 ]]; then
+      for profile in "${completed[@]}"; do
+        python3 "$lab" verify "--require-$profile" "$evidence/$profile/suite.json" 2>&1 | tee -a "$evidence/verify.log" || failed=1
+      done
+    fi
+    if [[ $failed -ne 0 ]]; then
+      echo "Firmware acceptance failed. See $evidence" >&2
+      exit 1
+    fi
     for file in firmware/test/*.cpp; do
       "${CXX:-c++}" -std=c++17 -O2 "$file" -o "$work/test"
       "$work/test"
     done
-    "${PLATFORMIO:-pio}" run -d firmware -e folotoy-passport -e esp32s3
     "${CXX:-c++}" -std=c++17 -O2 -Ifirmware/.pio/libdeps/esp32s3/ArduinoJson/src \
       firmware/test/wifi_profile.cc -o "$work/wifi-profile"
     "$work/wifi-profile"
@@ -47,6 +85,7 @@ case "${1:-}" in
     done
     sh firmware/test/passport_sizes.sh
     sh firmware/test/waveshare_font.sh
+    echo 'Both firmware builds, simulator acceptance, evidence and native checks passed.'
     ;;
   installs)
     python3 host/test/install-parity.py "${2:-dist/candidate}"

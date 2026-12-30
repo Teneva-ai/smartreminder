@@ -1,0 +1,31 @@
+name: Firmware branch checks
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'firmware/**'
+      - 'tools/device-lab/**'
+      - 'host/tools/verify.sh'
+      - 'host/agentreminder.js'
+      - 'host/smartreminder.js'
+      - 'host/mac-helper.js'
+      - 'host/bluetooth.js'
+      - 'host/bluetooth/**'
+      - 'host/device-pairing.js'
+      - '.github/actions/firmware/**'
+      - '.github/workflows/firmware-push.yml'
+      - '.github/workflows/verify.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    name: Device lab on branch head
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/firmware
