@@ -150,8 +150,9 @@ establish who produced a report.
 Use [trial.py](../tools/device-lab/trial.py) only after explicit authorization
 for the named board, interruption, application write and restoration. The
 installed SmartReminder service and the recognized release must match the
-target. Resolve pending work first. Leave one USB board connected for the
-service handoff. Install the optional programmer only in the lab environment.
+target. Resolve pending work first. By default, leave only the selected USB
+board connected for the service handoff. Install the optional programmer
+only in the lab environment.
 
 ```sh
 py=.runtime/device-lab/venv/bin/python
@@ -161,9 +162,27 @@ shasum -a 256 .runtime/device-lab/variants/*-stream/.pio/build/*/firmware.bin
   --version "$original_version" --confirm-write "$reviewed_sha256" --output "$out"
 ```
 
+If both models are already paired and online over USB **and** Bluetooth,
+add `--keep-peer-online` to the trial command. This is a separate, explicit
+lab handoff. It needs the macOS command line tools. It does not change the
+bell's single-device upgrade rule or stop the service.
+
+1. Match both USB identities, versions, ports and serial owners to the local
+   service. Check the pending queue and hold its firmware update lock.
+2. While new USB scans are paused, ask macOS to re-enumerate just the target
+   by its unique registry entry and serial number. Use normal device access.
+   Stop if access is refused or the other board's registry entry changes.
+3. Require the original target back on the same port with no reader and the
+   other board still connected. Verify the target again in the ROM loader.
+4. After rollback, release the lock and verify both USB versions, authenticated
+   pairings and Bluetooth links on the same service process. Keep the other
+   board connected until verification finishes.
+
 Supply a **new** output directory. For exploration use `--hold` in a terminal
 instead of `--output`. Wait for `BENCH READY`, run the viewer or tests separately
-and stop them before pressing Enter to restore. Do not unplug the board.
+and stop them before pressing Enter to restore. Close the viewer or suite
+within 30 minutes. Automatic restoration cannot take a port held by another
+session. Do not unplug the board.
 
 Keep `.runtime/device-lab/backups/` private. Each trial stores the exact
 affected sectors, hashes and recovery status. It checks the chip, USB identity,

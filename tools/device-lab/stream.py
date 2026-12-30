@@ -39,6 +39,15 @@ class Receiver(Screen):
         self.total_bytes = self.strip_us = self.raw_bytes = 0
         self.min_heap = None
         self.expected_usb = None
+        self.title_only = False
+        self.published = self.idle_frame = self.version
+
+    def title_strip(self, x, y, w, h, width):
+        # The unpaired board name scrolls in a narrow band. No keys, prompts
+        # or menu actions are in this band on the idle page.
+        if self.board == 'wave':
+            return 134 <= x and x + w <= 182 and 108 <= y and y + h <= 464
+        return width == 240 and 8 <= x and x + w <= 118 and 96 <= y and y + h <= 118
 
     def consume(self, line):
         with self.lock:
@@ -126,6 +135,9 @@ class Receiver(Screen):
                 self.valid, self.coverage = False, None
             if not self.valid and self.coverage is None:
                 self.coverage = bytearray(width * height)
+            if not self.raw_bytes:
+                self.title_only = self.valid and self.lit
+            self.title_only &= self.title_strip(x, y, w, h, width)
             self.rect = x, y, w, h, crc
             self.data = bytearray()
         elif tag == 'data' and self.rect:
@@ -162,13 +174,18 @@ class Receiver(Screen):
                     self.full_strip = self.strips
                 self.pixels = self.buffer.pixels.copy()
                 self.size = self.buffer.size
+                if not self.title_only or self.published != self.version:
+                    self.idle_frame = self.version + 1
                 self.version += 1
-                self.valid, self.coverage = True, None
+                self.published = self.version
                 self.frames += 1
                 physical = dict(rgb565=hashlib.sha256(self.pixels).hexdigest()) if self.expected_usb else {}
                 self.log('usb-frame', frame=self.frames, raw=self.raw_bytes, encoded=self.total_bytes,
                          stripUs=self.strip_us, minHeap=self.min_heap, **physical)
                 self.raw_bytes = self.total_bytes = self.strip_us = 0
+                # Hashing the real frame releases the GIL. Publish readiness
+                # only after the frame record, before sync can log a restart.
+                self.coverage, self.valid = None, True
         elif tag == 'down' and not self.pressed:
             self.pressed = True
         elif tag == 'up' and self.pressed:

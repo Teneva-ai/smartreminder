@@ -205,6 +205,18 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(self.r.frames, 2)
         self.assertNotIn('0123456789abcdef', repr(self.log.mock_calls))
 
+    def test_usb_sync_waits_for_the_physical_frame_record(self):
+        observed = []
+        self.r.expected_usb = ('0' * 12, 'a' * 64)
+        def record(category, **data):
+            if category == 'usb-frame':
+                observed.append((self.r.valid, data['frame'], len(data['rgb565'])))
+        self.log.side_effect = record
+        for y in range(0, 320, 16):
+            self.strip(y, y == 304)
+        self.assertEqual(observed, [(False, 1, 64)])
+        self.assertTrue(self.r.valid)
+
     def test_crc_and_bounded_decode(self):
         self.strip(0, False, corrupt=True)
         self.assertIn('CRC', self.r.error)
@@ -215,6 +227,37 @@ class ReceiverTests(unittest.TestCase):
         self.assertIn('run length', self.r.error)
         self.assertFalse(self.r.valid)
         self.assertEqual(len(self.r.data), 0)
+
+    def test_only_idle_title_strips_can_keep_a_view_across_usb_updates(self):
+        lab = Lab('passport', None, None, 'serial')
+        dev = SimpleNamespace(screen=self.r)
+        lab.state = dict(paired=False, pending=[], inbox=[], macCount=0)
+        for y in range(0, 320, 16):
+            self.strip(y, y == 304)
+
+        def title():
+            word = struct.pack('<H', self.r.frames)
+            self.emit(f'rect 8 96 98 22 240 320 {zlib.crc32(word * 2156)}')
+            self.emit('data ' + base64.b64encode(struct.pack('<H', 2156) + word).decode())
+            self.emit('end 1 120 87000')
+
+        before, version = lab.view_id(dev), self.r.version
+        title()
+        self.assertGreater(self.r.version, version)
+        self.assertEqual(lab.view_id(dev), before)
+        for state in (dict(pending=['item']), dict(paired=True), dict(inbox=['note']), dict(macCount=1)):
+            with patch.dict(lab.state, state):
+                current = lab.view_id(dev)
+                title()
+                self.assertNotEqual(lab.view_id(dev), current)
+        self.strip(0, False)
+        title()
+        self.assertNotEqual(lab.view_id(dev), before)
+        after = lab.view_id(dev)
+        self.emit('lit 0')
+        self.emit('lit 1')
+        title()
+        self.assertNotEqual(lab.view_id(dev), after)
 
     def test_incomplete_refresh_and_resync(self):
         self.strip(0, True)

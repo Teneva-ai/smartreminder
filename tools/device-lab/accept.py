@@ -482,8 +482,12 @@ class Acceptance:
             if self.wave and lab.backend == 'stream':
                 # Stop during the scrolling board name, including mid-strip
                 # boundaries. Every step must match the independent panel.
+                view, frame = lab.view_id(lab.device), lab.device.screen.frames
                 for _ in range(4):
                     self.do('step', ms=10)
+                self.do('step', ms=900)
+                self.check(view == lab.view_id(lab.device) and lab.device.screen.frames > frame,
+                           'Rotated home title moved without invalidating the idle controls')
                 self.screen('rotated_home')
             self.do('reboot')
             self.screen('rotated_home')

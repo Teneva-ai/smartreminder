@@ -8,6 +8,8 @@ On the physical bench keep the clock running. Match each PNG to the received RGB
 
 Bind a serial run to the checkout and four build artifacts before opening a device. Confirm the empty test enrollment after cleanup. Compare dynamic power readings with the firmware's reported values using the same shape references for both boards. Exercise those references through virtual I2C in CI and record them separately from physical evidence. Align the first virtual USB frame using complete display scans so a moving title cannot establish a false offset.
 
+Keep the one-device service handoff as the default. For two paired boards on USB and Bluetooth, offer a separate opt-in macOS handoff. With new scans suspended under the firmware lock, re-enumerate only the named device. Check that the same service still owns the other board and no process holds the target. Verify both pairings after restoration. This leaves the production updater and its single-device safety checks unchanged.
+
 ## 2026-12-30 · Require fresh dual-board acceptance for firmware changes
 
 Use [one firmware command](device-lab.md#firmware-check) locally, on firmware branch pushes and in the existing PR and main checks. Run PlatformIO for each ordinary target and each isolated USB test image. The ordinary outputs feed the native and font checks. Both BLE profiles and both serial profiles are required. Keep the unassisted S3 failure probe as a diagnostic.

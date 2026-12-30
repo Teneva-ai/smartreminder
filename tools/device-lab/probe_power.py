@@ -61,7 +61,10 @@ def check(lab, percent, mode, label):
 def run(board, dest, full):
     with patch('emulator.Bus', GaugeBus), session(board, True, 'stream', runs=dest, reset_lab=True) as lab:
         current_stream(lab.build, source_digest())
-        bus = lab.device.transport.chip.bus
+        chip = lab.device.transport.chip
+        if any(os.getpgid(p.pid) == os.getpgrp() for p in (chip.child, lab.host)):
+            raise AssertionError('Terminal interrupt could kill a child before USB cleanup')
+        bus = chip.bus
         count = 0
         for percent in range(101) if full else (0, 67, 100):
             for mode in (None, 'charging') if bus.wave else ('usb-host',):
@@ -73,9 +76,19 @@ def run(board, dest, full):
                 check(lab, percent, mode, 'home')
                 count += 1
                 if not bus.wave and percent in (0, 67, 100):
+                    view = None
+                    if percent == 67:
+                        view = lab.view_id(lab.device)
+                        frame = lab.device.screen.frames
+                        lab.action('step', {'ms': 900})
+                        if lab.device.screen.frames <= frame:
+                            raise AssertionError('Expected a moving unpaired title')
                     for index in (1, 2, 2, 1, 0):
                         l, t, r, b = controls(board, lab.device.screen.size)[index]
-                        lab.action('tap', dict(x=(l + r) // 2, y=(t + b) // 2))
+                        lab.action('tap', dict(x=(l + r) // 2, y=(t + b) // 2), view=view)
+                        if view is not None and lab.view_id(lab.device) == view:
+                            raise AssertionError('Entering Settings retained the previous input view')
+                        view = None
                     check(lab, percent, mode, 'rotated_home')
                     count += 1
     print(f'{board} passed {count} simulated gauge checks and rejected {count} incorrect readings', flush=True)

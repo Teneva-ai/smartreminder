@@ -73,7 +73,7 @@ python3 tools/device-lab/lab.py verify --require-serial "$out/suite.json"
 
 ## 在 macOS 上临时刷测应用
 
-仅在明确获准对目标设备执行临时中断、应用刷写和恢复后使用 [trial.py](../tools/device-lab/trial.py)。已安装的 SmartReminder 服务与可识别的正式应用需和目标一致。先处理完待办，服务交接时只保留一款 USB 设备。可选的烧录工具仅装入实验室环境。
+仅在明确获准对目标设备执行临时中断、应用刷写和恢复后使用 [trial.py](../tools/device-lab/trial.py)。已安装的 SmartReminder 服务与可识别的正式应用需和目标一致。先处理完待办，默认使用服务交接，只保留目标 USB 设备。可选的烧录工具仅装入实验室环境。
 
 ```sh
 py=.runtime/device-lab/venv/bin/python
@@ -83,6 +83,13 @@ shasum -a 256 .runtime/device-lab/variants/*-stream/.pio/build/*/firmware.bin
   --version "$original_version" --confirm-write "$reviewed_sha256" --output "$out"
 ```
 
-每次传入**新的**输出目录。交互探索时，在终端中将 `--output` 换成 `--hold`，等到 `BENCH READY` 再另开查看器或测试。先结束会话，再按回车恢复，期间不要拔线。
+如果两款设备均已配对，且两台的 USB 和蓝牙都在线，可以在刷测命令中显式加入 `--keep-peer-online`。这个实验室交接模式需要 macOS 命令行工具，主机服务保持运行，铃铛内升级仍要求单台设备。
+
+1. 核对两台板的 USB 身份、版本、端口和串口占用进程。检查待处理请求，持有服务的固件更新锁。
+2. 新的 USB 扫描暂停期间，按唯一注册表条目和序列号请求 macOS 仅重新枚举目标设备。使用正常访问方式，访问被拒或另一台设备的注册表条目改变就停止。
+3. 要求原目标回到原端口，串口无人占用，另一台仍在线。在 ROM 下载模式中再次核对目标。
+4. 恢复后释放锁，在原服务进程上确认两台的 USB 版本、配对认证和蓝牙连接。检查完成前保持另一台设备连接。
+
+每次传入**新的**输出目录。交互探索时，在终端中将 `--output` 换成 `--hold`，等到 `BENCH READY` 再另开查看器或测试。在 30 分钟内结束会话，再按回车恢复。端口被其他会话占用时无法自动恢复。期间不要拔线。
 
 私下保管 `.runtime/device-lab/backups/`。每次记录受影响扇区的完整内容、摘要及恢复状态。工具校验芯片、USB 身份、闪存容量、保护状态和实机分区表，核对原应用与正式包一致，仅从 `0x10000` 写入。校验不符立即停止。换下一台前核对恢复扇区、原版本与配对认证。写入期间若主机或连接故障，保留备份，重新确认原目标和分区布局后再恢复。不得全片擦除或刷全量镜像。

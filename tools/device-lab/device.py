@@ -159,7 +159,9 @@ class Lab:
             chip = Emulator(self, flash, elf)
             self.device = StreamDevice(self, VirtualBench(self, chip)) if self.backend == 'stream' else chip
             self.log('power-on', backend=self.backend, flash=sha(flash), elf=sha(elf) if elf else None)
-        self.host = subprocess.Popen(['node', HERE / 'host.js'], cwd=self.tmp,
+        # Terminal Ctrl-C belongs to the controller. It still needs the Hub
+        # to verify the empty enrollment after resetting the test namespace.
+        self.host = subprocess.Popen(['node', HERE / 'host.js'], cwd=self.tmp, start_new_session=True,
                                      env={'PATH': os.environ['PATH'], 'HOME': str(self.tmp),
                                           'AGENTREMINDER_HOME': str(self.tmp / 'private-host'),
                                           'AGENTREMINDER_LANG': 'en'},
@@ -348,7 +350,15 @@ class Lab:
 
     def view_id(self, dev):
         pending = self.state.get('pending') or []
-        return f'{self.generation}/{dev.screen.version}/' + ','.join(pending)
+        screen = dev.screen
+        revision = screen.version
+        # Only an unenrolled, empty lab may keep the gesture across a title
+        # animation. Approvals, questions and enrolled hosts use the exact frame.
+        if (self.state.get('paired') is False and self.state.get('inbox') == []
+                and self.state.get('pending') == [] and self.state.get('macCount') == 0
+                and getattr(screen, 'published', None) == revision and screen.valid and screen.lit):
+            revision = screen.idle_frame
+        return f'{self.generation}/{revision}/' + ','.join(pending)
 
     def status(self):
         dev = self.device
