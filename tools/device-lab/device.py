@@ -88,7 +88,7 @@ class Lab:
         self.port = port
         self.board, self.build, self.dest, self.backend = board, build, dest, backend
         self.events = deque(maxlen=300)
-        self.last_frame = None
+        self.last_frame = self.ble_write = None
         self.replayed = set()
         self.event_lock = threading.Lock()
         self.actions = threading.Lock()
@@ -136,7 +136,7 @@ class Lab:
     def start(self):
         self.generation += 1
         self.closing = False
-        self.last_frame = self.host = self.device = None
+        self.last_frame = self.ble_write = self.host = self.device = None
         self.state, self.failure, self.inbox = {}, None, queue.Queue()
         self.scratch = tempfile.TemporaryDirectory(prefix='sr-lab-')
         self.tmp = Path(self.scratch.name).resolve()
@@ -267,7 +267,8 @@ class Lab:
             elif 'ble' in msg:
                 radio = self.device.radio
                 future = radio.submit(radio.write(msg['ble']))
-                future.add_done_callback(lambda f: self.fail(f.exception()) if f.exception() else None)
+                self.ble_write = future
+                future.add_done_callback(self.ble_written)
             elif 'outcome' in msg:
                 self.log('outcome', **msg['outcome'])
             elif 'event' in msg:
@@ -288,6 +289,23 @@ class Lab:
                 raise RuntimeError(f'Timed out waiting for {name}')
             self.device.advance(100)
             time.sleep(.005)
+
+    def ble_written(self, delivery):
+        # A cancelled future raises from exception(). Do not lose a dropped
+        # write in an unobserved callback error. fail() ignores shutdown.
+        if delivery.cancelled():
+            self.fail('BLE write cancelled')
+        elif error := delivery.exception():
+            self.fail(error)
+
+    def finish_ble_write(self):
+        # The host acknowledges dispatch before Bumble has sent all fragments.
+        # Radio.write serializes them. Wait for the last submitted write while
+        # advancing the chip so it can return the GATT responses.
+        delivery = self.ble_write
+        if delivery is not None:
+            self.until(delivery.done, 'BLE write acknowledgement')
+            delivery.result()
 
     def snapshot(self, name):
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', name):
@@ -388,6 +406,8 @@ class Lab:
         elif op in ('pair', 'notify', 'approval', 'question'):
             self.heartbeat()
             value = self.request(op, **data)
+            if 'ble' in self.state.get('links', []):
+                self.finish_ble_write()
             # Keep the summary open for inspection before the firmware's
             # 2 s intentional auto-read threshold.
             dev.advance(1300 if op == 'notify' else 2100)
@@ -410,6 +430,7 @@ class Lab:
                 self.until(lambda: self.state.get('links') == ['ble'], 'authenticated BLE hello')
                 self.last_ping = dev.ms
                 self.drain_replay()
+                self.finish_ble_write()
                 dev.advance(1400)
             else:
                 if not dev.radio.conn:

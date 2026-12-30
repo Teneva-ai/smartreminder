@@ -94,6 +94,9 @@ def review_case(case, events):
             label = 'zh_approval_controls' if name == 'Chinese approval after restart' else 'approval_controls'
             require(matches(events, 'pixels', label=label, file=action['file']),
                     f'Unchecked approval controls in {name}')
+        if op == 'question' and name == 'two original callers in the rotated layout':
+            require(matches(events, 'pixels', label='rotated_first', file=action['file']),
+                    'First question must be visible before and after queuing the second')
     labels = {e['label'] for e in matches(events, 'pixels') if any(a.get('file') == e['file'] for a in actions)}
     required = {'home'} if name == STREAM_LOSS else set(CROPS[name].split())
     require(required <= labels, f'Missing crops in {name} {sorted(required - labels)}')

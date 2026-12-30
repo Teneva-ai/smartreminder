@@ -1,5 +1,6 @@
 """Fast contract checks, no hardware, simulator process, downloads or real service."""
 import base64
+from concurrent.futures import Future
 import http.client
 from io import BytesIO
 import json
@@ -354,6 +355,53 @@ class ReceiverTests(unittest.TestCase):
 
 
 class FirmwareCheckTests(unittest.TestCase):
+    def test_cancelled_ble_write_fails_only_a_live_session(self):
+        owner = Lab('passport', None, None)
+        owner.log = Mock()
+        delivery = Future()
+        delivery.cancel()
+        owner.closing = True
+        owner.ble_written(delivery)
+        owner.check()
+        owner.closing = False
+        owner.ble_written(delivery)
+        with self.assertRaisesRegex(RuntimeError, 'BLE write cancelled'):
+            owner.check()
+
+    def test_ble_render_window_starts_after_write_response(self):
+        owner = Lab('passport', None, None)
+        owner.last_ping = 0
+        owner.state = {'links': ['ble']}
+        owner.request = Mock(return_value={'id': 'first'})
+        owner.ble_write = Future()
+
+        def advance(ms):
+            owner.device.ms += ms
+            if owner.device.ms >= 2300 and not owner.ble_write.done():
+                owner.ble_write.set_result(None)
+
+        owner.device = SimpleNamespace(ms=0, advance=advance)
+        with patch('device.time.sleep'):
+            self.assertEqual(owner.perform('question', {}), {'id': 'first'})
+            self.assertEqual(owner.device.ms, 2300 + 2100)
+            owner.ble_write = Future()
+            owner.ble_write.set_exception(RuntimeError('BLE write failed'))
+            with self.assertRaisesRegex(RuntimeError, 'BLE write failed'):
+                owner.perform('approval', {})
+
+    def test_the_second_question_cannot_cover_a_stale_first_screen(self):
+        name = 'two original callers in the rotated layout'
+        case = dict(name=name, actions=[], checks=['checked'], host=dict(results=[], pending=[]))
+        events = [dict(category='check', name='checked')]
+        for file in ('one.png', 'two.png'):
+            case['actions'].append(dict(op='question', data={}, file=file))
+            events.extend([dict(category='action', op='question', data={}),
+                           dict(category='screen', file=file),
+                           dict(category='done', op='question', result=dict(file=file))])
+        for file in ('one.png', 'two.png'):
+            with self.subTest(missing=file), self.assertRaisesRegex(AssertionError, 'First question'):
+                evidence.review_case(case, events + [dict(category='pixels', label='rotated_first', file=file)])
+
     def test_known_diagnostics_are_counted_but_new_failures_stop_acceptance(self):
         sound = dict(category='firmware', message='Notification sound failed')
         partition = dict(category='console', message='E (223) esp_core_dump_flash: No core dump partition found!')

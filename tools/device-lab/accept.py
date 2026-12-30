@@ -425,6 +425,7 @@ class Acceptance:
             self.check(lab.state['links'] == [path], 'Only the intended transport is available')
             first = self.do('question', prompt='First job. Which target?',
                             options=['Local build', 'Staging build', 'All builds'])
+            self.screen('rotated_first')
             second = self.do('question', prompt='Second job. Which color?', options=['Amber', 'Blue', 'Green'])
             pending = [first['id'], second['id']]
             self.check(first['session'] != second['session'] and lab.state['pending'] == pending,
