@@ -1,7 +1,6 @@
-"""Run independent simulated profiles. A known blocker never hides a new failure."""
+"""Run independent profiles. A serial test never substitutes for simulator CI."""
 from collections import Counter
 from datetime import datetime, timezone
-import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -9,10 +8,10 @@ import sys
 
 from PIL import Image
 
-from accept import Acceptance
+from accept import Acceptance, check_wave_battery, pixel_digest, regions
 from build import CACHE, HERE, ROOT, TARGETS, artifacts, sha, source_digest
 from device import run_name, save_json, session, stamp
-from evidence import CROPS, diagnostics, review_trace
+from evidence import CROPS, diagnostics, review_trace, review_serial_frames
 from report import write_report
 
 BOARDS = [('passport', 'emu'), ('wave', 'sim-hci')]
@@ -65,11 +64,22 @@ def review(dest):
     pixels = [e for e in events if e['category'] == 'pixels']
     if not pixels or any(p['actual'] != p['expected'] or p['file'] not in captures for p in pixels):
         raise AssertionError('Missing or mismatched pixel evidence')
-    baseline = json.loads((HERE / 'screens.json').read_text())[result['board']]
-    for p in pixels:
+    baseline = regions(result['board'], result['backend'])
+    power = None
+    for p in events:
+        if p['category'] == 'lab-boot':
+            power = None
+        elif p['category'] == 'wire' and p.get('direction') == 'in' and p.get('t') in ('hello', 'pong'):
+            power = p
+        if p['category'] != 'pixels':
+            continue
         region, expected = baseline[p['label']]
         with Image.open(dest / p['file']) as image:
-            actual = hashlib.sha256(image.crop(region).convert('RGB').tobytes()).hexdigest()
+            actual = pixel_digest(image, region)
+            if (result['board'], result['backend'], p['label']) == ('wave', 'serial', 'home'):
+                if power is None:
+                    raise AssertionError('Missing power status from this boot')
+                check_wave_battery(image, power)
         if region != p['region'] or expected != p['expected'] or actual != expected:
             raise AssertionError(f'Cannot reproduce {p["label"]} from {p["file"]}')
     frames = [e for e in events if e['category'] == 'usb-frame']
@@ -77,6 +87,8 @@ def review(dest):
     if result['backend'] == 'stream':
         if not frames or matches < len(captures):
             raise AssertionError('Missing USB/panel comparisons')
+    if result['backend'] == 'serial':
+        review_serial_frames(dest, events)
     manifest = json.loads((dest / 'manifest.json').read_text())
     if manifest['built'] and (not (dest / 'build.log').is_file() or sha(dest / 'build.log') != manifest['buildLog']):
         raise AssertionError('Incomplete build record')
@@ -85,7 +97,7 @@ def review(dest):
     review_overlay(manifest, events)
     review_trace(manifest, result, events)
     return dict(status=result['status'], counts=dict(Counter(s['status'] for s in result['scenarios'])),
-                diagnostics=diagnostics(events, manifest['board']),
+                diagnostics=diagnostics(events, manifest['board'], physical=manifest.get('physical', False)),
                 checks=sum(len(s.get('checks', [])) for s in result['scenarios']),
                 screenshots=len(captures), crops=len(pixels), panelComparisons=matches, frames=len(frames))
 
@@ -127,14 +139,17 @@ def require_current_board(dest, manifest, commit, sources, *, stream=False):
         raise ValueError(f'{board} requires every scenario to pass with assertions')
 
 
-def verify(path, *, require_boards=False, require_streams=False):
+def verify(path, *, require_boards=False, require_streams=False, require_serial=False):
     """Re-read the original PNGs. Checks integrity relative to a trusted suite, not authorship."""
     source = Path(path)
     try:
         report = json.loads(source.read_text())
         if report.get('status') not in ('pass', 'partial') or not report.get('runs'):
-            raise ValueError('Expected a completed simulator suite without failures')
+            raise ValueError('Expected a completed suite without failures')
         selection = report.get('selection')
+        physical = report.get('evidence') == 'physical serial'
+        if require_serial and not physical:
+            raise ValueError('Expected a physical USB run')
         strict = 'boards' if require_boards else 'streams' if require_streams else None
         if strict and (selection != strict or report['status'] != 'pass'
                        or report.get('evidence') != 'simulator' or report.get('hardware') != 'not run'):
@@ -157,8 +172,9 @@ def verify(path, *, require_boards=False, require_streams=False):
             manifest = json.loads((dest / 'manifest.json').read_text())
             if any(manifest[k] != row[k] for k in ('board', 'backend')):
                 raise ValueError(f'Incorrect board or backend for {name}')
-            if manifest['physical'] or manifest['screenBaselines'] != sha(HERE / 'screens.json'):
-                raise ValueError('Expected the same simulator screen baselines as the tested revision')
+            if (manifest['physical'] is not physical or (row['backend'] == 'serial') != physical
+                    or manifest['screenBaselines'] != sha(HERE / 'screens.json')):
+                raise ValueError('Board type or screen baselines do not match the tested revision')
             revisions.add((manifest['commit'], manifest['sources']))
             if strict:
                 require_current_board(dest, manifest, commit, sources, stream=require_streams)
@@ -166,22 +182,30 @@ def verify(path, *, require_boards=False, require_streams=False):
                 if value != row[key]:
                     raise ValueError(f'Inconsistent {key} for {name}')
             partial |= row['status'] == 'partial'
-        if selection not in GROUPS and (len(profiles) != 1 or selection != profiles[0][0]
+        if physical:
+            if (selection not in TARGETS or profiles != [(selection, 'serial')]
+                    or report['hardware'] != 'USB test image' or partial):
+                raise ValueError('Expected one completed physical USB run')
+        elif selection not in GROUPS and (len(profiles) != 1 or selection != profiles[0][0]
                                         or profiles[0] not in PROFILES + [('wave', 'stock-hci')]):
             raise ValueError('Invalid individual profile')
-        if len(revisions) != 1 or report['hardware'] != 'not run' or report['evidence'] != 'simulator':
+        if len(revisions) != 1 or (not physical and (report['hardware'] != 'not run' or report['evidence'] != 'simulator')):
             raise ValueError('Expected one source revision and simulator-only evidence')
         if report['status'] != ('partial' if partial else 'pass'):
             raise ValueError('Inconsistent suite status')
     except (KeyError, TypeError, IndexError) as exc:
         raise ValueError(f'Incomplete evidence: {exc}') from exc
-    print(f"Evidence verified for {len(report['runs'])} simulator profile(s). Acceptance: {report['status']}")
+    print(f"Evidence verified for {len(report['runs'])} {report['evidence']} profile(s). Acceptance: {report['status']}")
     return 2 if partial else 0
 
 
-def run(board, backend, no_build, allow_blocked, output=None):
+def run(board, backend, no_build, allow_blocked, output=None, *, port=None):
     profiles = GROUPS.get(board, [(board, backend)])
     report = dict(started=stamp(), selection=board, evidence='simulator', hardware='not run', runs=[])
+    if backend == 'serial':
+        if board not in TARGETS or not port or no_build or allow_blocked:
+            raise ValueError('A physical run needs a single named device and port')
+        report.update(evidence='physical serial', hardware='USB test image')
     ident = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     location = output / 'suite.json' if output else CACHE / 'runs' / f'{ident}-suite.json'
     location.parent.mkdir(parents=True, mode=0o700, exist_ok=output is None)
@@ -191,7 +215,8 @@ def run(board, backend, no_build, allow_blocked, output=None):
         name = run_name(model, mode)
         dest = location.parent / name
         try:
-            with session(model, no_build, mode, name=name, runs=location.parent) as lab:
+            bench = dict(port=port, reset_lab=True) if mode in ('stream', 'serial') else {}
+            with session(model, no_build, mode, name=name, runs=location.parent, **bench) as lab:
                 Acceptance(lab).run()
             row.update(review(dest), sha256=records(dest))
         except Exception as exc:

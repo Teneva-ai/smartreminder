@@ -13,15 +13,45 @@ BLE_RESTART = 'BLE-only restart with two pending requests'
 BLE_SCENARIOS = ('BLE replay', BLE_RESTART, 'pending approval after BLE reconnect')
 
 
+def regions(board, backend):
+    table = json.loads((HERE / 'screens.json').read_text())
+    return {**table[board], **table.get(f'{board}-{backend}', {})}
+
+
+def pixel_digest(image, region):
+    boxes = region if isinstance(region[0], list) else [region]
+    return hashlib.sha256(b''.join(image.crop(box).convert('RGB').tobytes() for box in boxes)).hexdigest()
+
+
+def check_wave_battery(image, info):
+    """The 84x18 dynamic slot is checked separately from all other home pixels."""
+    percent = info.get('batteryPercent')
+    pixels = list(image.crop((372, 196, 456, 214)).convert('RGB').getdata())
+    drawn = sum(pixel != (16, 16, 16) for pixel in pixels)
+    if percent is None:
+        if drawn:
+            raise AssertionError('Unexpected battery indicator without a device reading')
+    elif type(percent) is not int or not 0 <= percent <= 100 or drawn < 64:
+        raise AssertionError('Missing or invalid battery indicator')
+    elif info.get('batteryPower') == 'charging' and (98, 222, 172) not in pixels:
+        raise AssertionError('Missing charging indicator')
+
+
 class Acceptance:
     def __init__(self, lab):
         self.lab = lab
         self.wave = lab.board == 'wave'
-        self.regions = json.loads((HERE / 'screens.json').read_text())[lab.board]
+        self.stream = lab.backend in ('stream', 'serial')
+        self.physical = lab.backend == 'serial'
+        self.regions = regions(lab.board, lab.backend)
         self.result = dict(start=stamp(), board=lab.board, backend=lab.backend,
                            evidence='simulator', assertion='deterministic', scenarios=[],
                            visual='not evaluated by this program', hardware='not run',
                            unchecked=['physical display and controls', 'sound and voice', 'power', 'RF', 'OTA'])
+        if self.physical:
+            self.result.update(evidence='physical serial', hardware='USB test image',
+                               unchecked=['optical display', 'mechanical keys and touch sensor', 'sound and voice',
+                                          'power', 'RF', 'service-driven upgrades', 'live agent conversations'])
 
     @contextmanager
     def case(self, name):
@@ -52,7 +82,9 @@ class Acceptance:
     def screen(self, label):
         box, expected = self.regions[label]
         with Image.open(self.lab.dest / self.file) as image:
-            actual = hashlib.sha256(image.crop(box).convert('RGB').tobytes()).hexdigest()
+            actual = pixel_digest(image, box)
+            if self.wave and self.physical and label == 'home':
+                check_wave_battery(image, self.lab.state)
         self.lab.log('pixels', label=label, file=self.file, region=box, expected=expected, actual=actual)
         self.check(actual == expected, f'{label} pixels in {self.file} {box} match the reviewed crop',
                    f'{label} pixel mismatch in {self.file} {box}. Expected {expected}, got {actual}')
@@ -81,7 +113,7 @@ class Acceptance:
     def button(self, which, ms=180):
         # Use ADC and GPIO/PMIC on the board profiles. The Waveshare USB
         # test image only provides touch input.
-        if self.wave and self.lab.backend == 'stream':
+        if self.wave and self.stream:
             self.key(which, 'hold' if ms >= 500 else 'tap')
         else:
             self.do('key', index=which, ms=ms)
@@ -169,11 +201,11 @@ class Acceptance:
             self.check(not lab.state['paired'] and not lab.state['links'], 'No trusted link before enrollment')
             self.screen('home')
             self.screen('home_controls')
-            if lab.backend == 'stream':
+            if self.stream:
                 self.check(lab.state.get('bluetooth') is False and lab.state.get('wifi') is False,
                            'Test image reports both radios disabled')
 
-        if lab.backend == 'stream':
+        if self.stream:
             with self.case('USB stream loss and resync'):
                 self.usb_recovery()
         with self.case('USB enrollment'):
@@ -248,8 +280,8 @@ class Acceptance:
                        'Second option returned to the same fixture caller')
 
         if not lab.device.radio:
-            reason = {'stream': 'Radios disabled in USB test firmware',
-                      'release': 'No matching ELF in the release bundle'}.get(lab.backend)
+            reason = ('Radios disabled in USB test firmware' if self.stream else
+                      'No matching ELF in the release bundle' if lab.backend == 'release' else None)
             for name in BLE_SCENARIOS:
                 self.result['scenarios'].append(dict(name=name, status='excluded' if reason else 'blocked',
                                                      reason=reason or 'S3 IDLE0 canary in ESP-EMU 1.7.0'))
@@ -362,11 +394,11 @@ class Acceptance:
             self.check(not any(n['unread'] for n in lab.state['inbox']), 'Read state retained')
         with self.case('sleep, wake and settings'):
             self.key(0)  # summary → home
-            self.do('step', ms=32000)
+            self.do('wait' if self.physical else 'step', ms=32000)
             self.check(not lab.device.screen.lit, 'Display power off after timeout')
             with Image.open(lab.dest / self.file) as sleeping:
                 self.check(not sleeping.getbbox(), 'No stale frame on the sleeping screen')
-            if lab.backend == 'stream':
+            if self.stream:
                 self.do('sync')
                 self.check(not lab.device.screen.lit, 'Full sync while asleep does not wake the display')
 
@@ -393,7 +425,9 @@ class Acceptance:
         with self.case('clean start'):
             self.do('fresh')
             self.screen('home')
-            self.check(not lab.state['paired'] and not lab.state['inbox'], 'New host and pristine virtual flash')
+            self.check(not lab.state['paired'] and not lab.state['inbox'], 'New host and empty test state')
+            if self.stream:
+                self.check(lab.state['macCount'] == 0, 'No test pairings after clearing only the lab namespace')
 
         with self.case('layout change and restart'):
             for index in (1, 2, 2, 1):  # Settings → Font → Layout → Adjust

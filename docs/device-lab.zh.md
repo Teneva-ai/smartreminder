@@ -1,6 +1,6 @@
 # SmartReminder 设备实验室
 
-[English](device-lab.md) · [选型与硬件](device-lab-research.zh.md) · [微雪蓝牙诊断](device-lab-ble.zh.md) · [验收记录](#acceptance) · [发版真机检查](release-checklist.zh.md)
+[English](device-lab.md) · [选型与硬件](device-lab-research.zh.md) · [真机 USB 验收](device-lab-usb.zh.md) · [微雪蓝牙诊断](device-lab-ble.zh.md) · [验收记录](#acceptance) · [发版真机检查](release-checklist.zh.md)
 
 直接运行 ESP32 应用，连接隔离的 SmartReminder 主机。开发时先启动虚拟设备，观察画面、尝试交互，再将稳定步骤和可观察的结果写入 [accept.py](../tools/device-lab/accept.py)。工具不依赖特定模型。应用和常规固件都不加载实验室代码。
 
@@ -76,7 +76,8 @@ python3 tools/device-lab/lab.py action wave logs
 | `key` | `index` 为 0/1/2，`ms` 可选 100–3000。Passport 对应三个 ADC 电平，虚拟微雪对应 BOOT/−、PWR 和 +。微雪 USB 测试固件仅支持触摸注入。 |
 | `notify`、`approval`、`question` | 可选 `title,detail`、`title,reason` 或 `prompt,options`。选项 2–16 个，每个最多 80 字符。省略参数可直接使用样例。 |
 | `pair`、`usb`、`detach`、`ble`、`disconnect` | USB 配对、连接或断开主机 USB 链路、连接虚拟 BLE、断开虚拟 BLE。配对还需要点按确认。 |
-| `step`、`reboot`、`fresh`、`sync` | 推进 `ms` 10–120000 毫秒、重启、新建模拟器或请求完整 USB 画面。已配对的虚拟蓝牙设备可用 `reboot` 参数 `{"link":"ble"}` 跳过 USB 重连。真机不支持推进时间和新建模拟器。 |
+| `step`、`wait` | 分别用于推进模拟器时间、按真机时间等待，`ms` 范围为 10–120000。 |
+| `reboot`、`fresh`、`sync` | 重启、重新开始或请求完整 USB 画面。已配对的虚拟蓝牙设备可用 `reboot` 参数 `{"link":"ble"}` 跳过 USB 重连。真机只有显式启用 `--reset-lab` 才能用 `fresh`，仅清理 USB 测试设置并重建隔离主机。 |
 
 微雪默认方向三个触摸目标约为 `(90,56)`、`(240,56)` 和 `(390,56)`。Passport 只能点击或长按对应按键提示，竖屏为 `(213,56)`、`(213,160)`、`(213,272)`，横屏为 `(56,26)`、`(160,26)`、`(272,26)`。这款机型没有触摸屏，正文点击和滑动会被拒绝。
 
@@ -101,6 +102,7 @@ python3 tools/device-lab/lab.py verify .runtime/device-lab/runs/RUN-suite.json
 | `wave emu` | 常规 S3 构建，在临时 NVS 中关闭蓝牙 | 当前模拟器受阻 |
 | `wave hci` | 只在 S3 测试构建里将每核空闲任务栈改为 4096 字节 | 虚拟 GATT |
 | `passport stream`、`wave stream` | USB 测试固件走伪终端，另用 SPI/QSPI 独立比对 | 两种无线均关闭 |
+| `passport serial`、`wave serial` | [ESP32 真机](device-lab-usb.zh.md)在指定端口运行匹配的测试应用，必须单独启用 | 两种无线均关闭 |
 | `passport release`、`wave release` | 已打包的应用，在临时 NVS 中关闭蓝牙 | 无匹配 ELF |
 
 `sim-hci` 只在模拟器内存中覆盖两处栈大小常量，保留栈保护。重启前检查模拟器保存的 Flash 除 NVS 和空白填充外没有变化。它绕过 ROM 和引导程序，不能验证未经调整的 S3 栈空间。`diagnose-ble` 可单独构建最小 Arduino 程序复现原始问题，详见[对照及证据](device-lab-ble.zh.md)。
@@ -114,7 +116,7 @@ python3 tools/device-lab/lab.py verify .runtime/device-lab/runs/RUN-suite.json
 - [控制器](../tools/device-lab/device.py) 负责生命周期、主机、操作和取证。按用户和型号跨工作树加系统锁。真机另有归一化端口锁和串口独占。拒绝并发操作。浏览器输入会带上 `state` 返回的 `view` 值，CLI 或 API 也可把它放进操作 JSON，拒绝基于旧画面的输入。
 - [模拟器](../tools/device-lab/emulator.py) 解析实际总线事务。[画面层](../tools/device-lab/screen.py) 处理 RGB565 和手势。[无线层](../tools/device-lab/radio.py) 经 HCI 将固件 Bluedroid 接到本地 Bumble 控制器。[主机适配](../tools/device-lab/host.js) 在临时目录中复用真实 Hub、Link、问题卡和加密 Session。使用测试调用方和模拟传输，不运行桌面桥接、系统蓝牙或用户守护进程。虚拟中心设备沿用 [Mac 服务筛选条件](../host/bluetooth/Bridge.swift)，要求广播和 GATT 都包含配对设备的完整服务 UUID，检查可确认写和通知属性，写入分片上限为 180 字节。
 - [USB 接收器](../tools/device-lab/stream.py) 复用同一套手势。[隔离构建](../tools/device-lab/build.py) 只在 `.runtime/device-lab/variants` 中加入 `SR_LAB_STREAM`。真实显示写入后再发送像素条，游程长度与 RGB565 均按小端编码，经 base64 分行，带序号和 CRC32。设备使用 384 和 576 字节的缓冲区，整帧由电脑组装。丢块立即标记无效，直到 `sync` 完成前禁止交互。输入采样和释放均有回执。重启后必须收到不同的启动随机数。真机串口超过 6 秒未收到信标即停用旧画面，需重新同步。长按从固件首次采样开始计时，滑动结束前单独采样终点。
-- 对于**已获授权、已运行对应测试镜像的专用板**，使用 `python3 tools/device-lab/lab.py serve wave --backend serial --port /dev/cu.usbmodemTEST`，替换为实际型号和端口。工具不扫描、不烧录、不擦除、不切换复位线。先被动等到对应测试信标才发数据。启动随机数防止跨次误操作，无法防护另一名能直接访问 USB 的操作者。不要给日常设备装测试镜像。无线关闭，设置改用独立命名空间。测试配对会写入该空间，主机密钥是临时的。重复配对可能占用测试槽位。USB 重新枚举后可能要重新打开会话。**本次未连接真机。**
+- [真机 USB 会话](device-lab-usb.zh.md)只打开指定串口。写入前比对枚举的 USB 身份、测试信标中的机型和完整 ELF 摘要。主动重启时只允许原设备在原端口重新连接。启动随机数防止跨次误操作，无法防护另一名能直接访问 USB 的操作者。只有单独的临时刷测工具可以烧录已授权设备，查看器和 CI 都不调用它。
 - HTTP 只绑定 `127.0.0.1`，读取状态和发操作均需本地会话令牌。主机、测试板及证据应妥善保管。不要转发端口。自动化优先通过 CLI 接入。
 
 ## 复现失败

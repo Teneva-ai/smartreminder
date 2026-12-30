@@ -14,6 +14,16 @@ import zlib
 from screen import Screen
 
 
+def usb_identity(path):
+    """Enumerate without opening. ESP32 USB-JTAG exposes its base MAC in wire order."""
+    from serial.tools.list_ports import comports
+    callout = path.replace('/dev/tty.', '/dev/cu.')
+    entries = [p for p in comports() if p.device == callout and (p.vid, p.pid) == (0x303a, 0x1001)]
+    if len(entries) != 1 or not re.fullmatch(r'(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}', entries[0].serial_number or ''):
+        raise ValueError('Expected one identifiable Espressif USB-JTAG device at the named port')
+    return bytes.fromhex(entries[0].serial_number.replace(':', ''))[::-1].hex()
+
+
 class Receiver(Screen):
     def __init__(self, board, log):
         super().__init__(board)
@@ -27,6 +37,7 @@ class Receiver(Screen):
         self.sequence = self.frames = self.strips = self.releases = 0
         self.total_bytes = self.strip_us = self.raw_bytes = 0
         self.min_heap = None
+        self.expected_usb = None
 
     def consume(self, line):
         with self.lock:
@@ -58,8 +69,10 @@ class Receiver(Screen):
         if not parts or parts[0] != '@SR1':
             raise ValueError('wrong USB prefix')
         if parts[1] == 'id':
-            if (len(parts) != 5 or parts[2] != self.board or not re.fullmatch('[0-9a-f]{16}', parts[3])
-                    or not re.fullmatch('[0-9]{1,10}', parts[4])):
+            identity = tuple(v.lower() for v in parts[5:])
+            if (len(parts) not in (5, 7) or parts[2] != self.board or not re.fullmatch('[0-9a-f]{16}', parts[3])
+                    or not re.fullmatch('[0-9]{1,10}', parts[4])
+                    or (self.expected_usb is not None and self.expected_usb != identity)):
                 self.cookie = self.last_beacon = None
                 self.wait_sync = True
                 raise ValueError('wrong test device')
@@ -70,7 +83,8 @@ class Receiver(Screen):
                 self.valid, self.wait_sync, self.sequence = False, True, 0
                 self.sync_cookie = None
                 self.version += 1
-                self.log('lab-boot', model=self.board)
+                self.log('lab-boot', model=self.board, boot=hashlib.sha256(self.cookie.encode()).hexdigest(),
+                         elf=identity[1] if identity else None)
             elif not self.wait_sync and tail != self.sequence and not self.error:
                 raise ValueError('missing tail, request sync')
             return
@@ -95,6 +109,8 @@ class Receiver(Screen):
             if values not in (['0'], ['1']):
                 raise ValueError('invalid panel power')
             self.power(values[0] == '1')
+            if self.expected_usb:
+                self.log('usb-power', lit=self.lit)
         elif tag == 'rect':
             if self.rect:
                 raise ValueError('unterminated strip')
@@ -145,8 +161,9 @@ class Receiver(Screen):
                 self.version += 1
                 self.valid, self.coverage = True, None
                 self.frames += 1
+                physical = dict(rgb565=hashlib.sha256(self.pixels).hexdigest()) if self.expected_usb else {}
                 self.log('usb-frame', frame=self.frames, raw=self.raw_bytes, encoded=self.total_bytes,
-                         stripUs=self.strip_us, minHeap=self.min_heap)
+                         stripUs=self.strip_us, minHeap=self.min_heap, **physical)
                 self.raw_bytes = self.total_bytes = self.strip_us = 0
         elif tag == 'down' and not self.pressed:
             self.pressed = True
@@ -171,34 +188,78 @@ class SerialBench:
         self.path = path
         self.port = None
         self.started = time.monotonic()
+        self.reset_deadline = 0
 
     @property
     def ms(self):
         return int(1000 * (time.monotonic() - self.started))
 
     def start(self):
+        if self.lab.backend == 'serial':
+            self.ident = usb_identity(self.path)
+            self.lab.device.screen.expected_usb = (self.ident, self.lab.expected_elf)
+        self.open_port()
+        self.lab.worker(self.read)
+
+    def open_port(self):
         import serial
-        if not stat.S_ISCHR(os.stat(self.path).st_mode):
+        if not stat.S_ISCHR(os.lstat(self.path).st_mode):
             raise ValueError('Expected a serial character device')
         self.port = serial.Serial(port=None, baudrate=115200, timeout=.25, write_timeout=1, exclusive=True)
         self.port.dtr = self.port.rts = False
         self.port.port = self.path
         self.port.open()
-        self.lab.worker(self.read)
+        if self.lab.backend == 'serial':
+            if usb_identity(self.path) != self.ident:
+                self.close()
+                raise RuntimeError('USB device changed during open')
+            self.lab.log('usb-port', vid=0x303a, pid=0x1001, matched=True)
+
+    def reopen(self):
+        # Only an expected ESP.restart may cause a temporary USB removal.
+        # Never follow the first serial device to reappear.
+        import serial
+        self.close()
+        while time.monotonic() < self.reset_deadline and not self.lab.closing:
+            time.sleep(.2)
+            try:
+                ident = usb_identity(self.path)
+            except ValueError:
+                continue
+            if ident != self.ident:
+                raise RuntimeError('Another device appeared during USB reboot')
+            try:
+                self.open_port()
+                return
+            except (serial.SerialException, FileNotFoundError):
+                self.close()
+        if not self.lab.closing:
+            raise RuntimeError('Lost USB device during reboot')
 
     def read(self):
         pending = bytearray()
         while not self.lab.closing:
-            pending.extend(self.port.read(max(1, min(8192, self.port.in_waiting))))
+            try:
+                pending.extend(self.port.read(max(1, min(8192, self.port.in_waiting))))
+            except OSError:
+                if self.lab.closing:
+                    return
+                if time.monotonic() >= self.reset_deadline:
+                    raise
+                pending.clear()
+                self.reopen()
+                continue
             if self.lab.backend == 'serial':
-                self.lab.device.screen.expire()
+                if not self.reset_deadline:
+                    self.lab.device.screen.expire()
             while b'\n' in pending:
                 end = pending.index(b'\n')
                 line = pending[:end].decode(errors='replace').strip()
                 del pending[:end + 1]
                 if line.startswith('@SR1 '):
                     self.on_stream(line)
-                elif self.lab.device.armed or self.lab.backend == 'stream':
+                elif self.lab.device.armed or self.lab.backend == 'stream' or (
+                        self.reset_deadline and not line.startswith('{')):
                     self.lab.console(line)
             if len(pending) > 32768:
                 raise ValueError('Serial line exceeds the device limit')
@@ -359,21 +420,27 @@ class StreamDevice:
         if g.ms <= 400 and self.screen.duration >= 500:
             raise RuntimeError('Requested short contact reached the hold threshold at the firmware input sampler')
 
-    def reboot(self):
+    def reboot(self, clear=False):
         # The USB driver can still contain a queued beacon from the old boot.
         # Never resync using it, even if it arrives after we sent the reset.
         with self.screen.lock:
             previous = self.screen.cookie
             if isinstance(self.transport, VirtualBench):
                 self.transport.chip.bus.expect_reset = True
-            self.write({'t': 'lab-reboot'})
+            if self.lab.backend == 'serial':
+                self.transport.reset_deadline = time.monotonic() + 12
+            self.write({'t': 'lab-fresh' if clear else 'lab-reboot'})
             self.screen.valid = self.armed = False
             # Retire this boot's decoder immediately. Queued final strips
             # and sync packets cannot begin a refresh on the next boot.
             self.screen.wait_sync, self.screen.sync_cookie = True, None
-        self.lab.until(lambda: self.screen.cookie and self.screen.cookie != previous,
-                       'a new test boot identity', 10000)
+        try:
+            self.lab.until(lambda: self.screen.cookie and self.screen.cookie != previous,
+                           'a new test boot identity', 15000)
+        finally:
+            self.transport.reset_deadline = 0
         self.sync()
+        self.lab.log('usb-restart', clearedLab=clear)
 
     def close(self):
         self.transport.close()

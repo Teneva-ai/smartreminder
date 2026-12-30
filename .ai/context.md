@@ -49,6 +49,8 @@ The app and CLI share Git-tracked host/help.zh.md and host/help.en.md. Follow do
 
 For firmware or lab changes run `bash host/tools/verify.sh firmware` after each change and repair. Follow the [required dual-board loop](../docs/device-lab.md#firmware-check) and [AGENTS.md](../AGENTS.md). Use `serve passport` or `serve wave --backend sim-hci` for exploration. Read the [S3 virtual stack adjustment and controls](../docs/device-lab-ble.md) before interpreting BLE results. The separate `test all` includes the unassisted S3 control. Exit 2 means partial acceptance. Keep physical upgrade results separate.
 
+For an authorized [USB bench](../docs/device-lab-usb.md), the `serial` backend drives one matching physical test image at a time. Only the separate `trial.py` tool can temporarily flash and restore the device. The simulator suites and CI never select a physical port.
+
 GitHub Actions uses `bash host/tools/verify.sh` with mac, firmware, package and installs as separate commands. The installs job consumes the exact candidate from package. See [publishing](../docs/smartreminder-migration.md). CI cannot replace the pre-merge physical update checks.
 
 ```sh

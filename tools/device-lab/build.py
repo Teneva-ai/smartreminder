@@ -129,7 +129,7 @@ def compile_board(board, project, log):
 
 def check_profile(path, stream):
     data = path.read_bytes()
-    for marker in (b'@SR1 id', b'lab-contact', b'lab-reboot', b'sr-device-lab'):
+    for marker in (b'@SR1 id', b'lab-contact', b'lab-reboot', b'lab-fresh', b'sr-device-lab'):
         if (marker in data) != stream:
             raise ValueError(f'Unexpected USB test profile in {path.name}')
 

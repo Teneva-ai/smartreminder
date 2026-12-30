@@ -1,0 +1,59 @@
+# 真机 USB 验收
+
+[English](device-lab-usb.md) · [设备实验室](device-lab.zh.md) · [发布检查](release-checklist.zh.md)
+
+## 方案与边界
+
+先在虚拟设备上运行独立构建的 USB 测试应用，再在已获授权的指定真机上运行同一应用。产品协议与正式镜像独立于实验室。USB 会话使用一次性主机，不能处理真实 Agent 的请求或覆盖正式配对。AI Passport 的屏幕标签映射到三枚 ADC 按键。微雪使用触摸坐标，可从审批键滑出以取消。
+
+在 marsMBP 上初次评估时，两款 ESP32 应用均已构建。虚拟 USB 查看器验证了配对、Passport 的长按保护和微雪的滑出取消。已安装的服务占用两个串口。服务要求只有一个已验证的 USB 设备，没有待处理审批，且机型、身份、版本和端口一致才能交接。不要与服务争用串口。
+
+已获授权的刷测也要先检查芯片和分区表，备份并校验原应用。所有刷写限于应用分区。结束后恢复并确认原服务能重新认证。不要写入全量镜像。
+
+真机和模拟器复用 USB 场景及离线检查。真机按实际时间运行，只重置测试命名空间。每一轮真机记录都绑定到枚举出的 USB 设备、实际运行的镜像以及每次重启后的新标识。真机不具备独立的模拟 SPI 解码器。比对收到的 RGB565 画面与审阅过的区域，单独注明未做光学验证。电量会变化，不能为了通过而删除按键检查或直接覆盖基线。
+
+输入注入会经过固件采样。除像素外还要核对主机回执和原调用方。此构建关闭 BLE 和 Wi-Fi。无线、实体按键与触控面板、音频、电池、真实会话和应用内升级另行记录。常规固件 CI 只在模拟器上运行，不得打开硬件端口。
+
+## 从模拟器开始
+
+在当前工作树运行 `bash host/tools/verify.sh firmware`，保留打印出的证据目录。先看两款常规固件的 BLE 结果，再看两款 USB 结果。排查失败后再决定是否上真机。复用 `.runtime/device-lab/variants/BOARD-stream` 中的应用和 ELF。工具校验应用描述符与 ELF 的对应关系。SDK 打印接口只返回摘要前缀，因此设备直接发送完整 ELF 摘要。
+
+在 Apple Silicon 上分别为两款 ESP-EMU 虚拟设备做了存储隔离实验。在 `ar` 下放入对照记录，在 `sr-device-lab` 下配对隔离主机。测试重置后，两款设备都报告主机数为零，旧配对无法通过认证。保存的两份虚拟 NVS 中，对照记录均仍有效。首次退出实验时伪终端早于读取线程关闭，修正退出顺序后两款均通过。
+
+在 ESP-EMU 中通过 AXP2101 寄存器模拟 67% 和 100% 两种充电读数。67% 的完整场景中，只有首页比对区域出现差异。审阅完整画面后确定电量指示变化范围为 `[372,196,456,214)`。微雪真机逐像素核对首页基线范围内的其余部分，另按 USB 上报状态检查指示可见性和充电颜色。程序不从屏幕识读确切百分比。其他区域和两个模拟器配置的参考像素均保持不变。
+
+## 使用专用测试板
+
+以下命令要求已获授权的设备运行对应测试镜像。按核实结果替换型号及端口，每次只运行一个会话。私下保管控制网址、主机记录和证据。
+
+```sh
+board=wave
+port=/dev/cu.usbmodemTEST
+python3 tools/device-lab/lab.py serve "$board" --backend serial --port "$port" --reset-lab
+```
+
+打开本机查看器，按[交互指南](device-lab.zh.md)探索。仅发送测试请求。开始运行套件前用 Ctrl-C 退出查看器。测试应用关闭 BLE 和 Wi-Fi，时钟持续运行。屏幕休眠后的首次按键只唤醒屏幕。配对会占用测试槽位。`--reset-lab` 在进入和正常退出时清除测试槽位及设置。连接中断后先重新核实 USB 身份，再从清洁状态启动。
+
+```sh
+out=".runtime/hardware/$board-$(date -u +%Y%m%dT%H%M%SZ)"
+python3 tools/device-lab/lab.py test "$board" --backend serial --port "$port" --reset-lab --output "$out"
+python3 tools/device-lab/lab.py verify --require-serial "$out/suite.json"
+```
+
+运行和离线复核均需通过。保留原始 `suite.html`、`suite.json` 及相邻的运行目录。套件覆盖故意丢弃一条 USB 数据包、拒绝在无效画面上操作、恢复、两位原始提问方和真实待机超时。三项 BLE 场景排除。临时目录中的真实 Hub 接收独立的测试请求。离线复核只能检查证据内部一致性，无法证明报告作者身份。
+
+## 在 macOS 上临时刷测应用
+
+仅在明确获准对目标设备执行临时中断、应用刷写和恢复后使用 [trial.py](../tools/device-lab/trial.py)。已安装的 SmartReminder 服务与可识别的正式应用需和目标一致。先处理完待办，服务交接时只保留一款 USB 设备。可选的烧录工具仅装入实验室环境。
+
+```sh
+py=.runtime/device-lab/venv/bin/python
+"$py" -m pip install esptool==4.9.0
+shasum -a 256 .runtime/device-lab/variants/*-stream/.pio/build/*/firmware.bin
+"$py" tools/device-lab/trial.py "$board" --port "$port" --suffix "$confirmed_suffix" \
+  --version "$original_version" --confirm-write "$reviewed_sha256" --output "$out"
+```
+
+每次传入**新的**输出目录。交互探索时，在终端中将 `--output` 换成 `--hold`，等到 `BENCH READY` 再另开查看器或测试。先结束会话，再按回车恢复，期间不要拔线。
+
+私下保管 `.runtime/device-lab/backups/`。每次记录受影响扇区的完整内容、摘要及恢复状态。工具校验芯片、USB 身份、闪存容量、保护状态和实机分区表，核对原应用与正式包一致，仅从 `0x10000` 写入。校验不符立即停止。换下一台前核对恢复扇区、原版本与配对认证。写入期间若主机或连接故障，保留备份，重新确认原目标和分区布局后再恢复。不得全片擦除或刷全量镜像。

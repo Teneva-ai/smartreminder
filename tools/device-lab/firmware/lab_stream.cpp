@@ -1,5 +1,7 @@
 #include "lab_stream.h"
+#include <esp_ota_ops.h>
 #include <esp_rom_crc.h>
+#include <nvs.h>
 #include <lvgl.h>
 #include <mbedtls/base64.h>
 
@@ -12,6 +14,7 @@ constexpr char board[] = "wave";
 #endif
 bool active, lit;
 char cookie[17];
+char elf[65];
 uint32_t lastBeacon, sequence;
 struct {
   uint32_t started, ms;
@@ -52,7 +55,10 @@ void flushRuns(size_t words) {
 
 void beacon() {
   lastBeacon = millis();
-  Serial.printf("@SR1 id %s %s %lu\n", board, cookie, (unsigned long)sequence);
+  // Match the attached USB serial number and the exact locally built ELF
+  // before the first command. Neither the ID nor the nonce goes in a report.
+  Serial.printf("@SR1 id %s %s %lu %012llx %s\n", board, cookie, (unsigned long)sequence,
+                (unsigned long long)ESP.getEfuseMac(), elf);
 }
 
 bool gesture(JsonDocument &m) {
@@ -75,6 +81,9 @@ bool gesture(JsonDocument &m) {
 
 void begin() {
   Serial.setTxTimeoutMs(40);
+  // The SDK's printable helper truncates to the boot log prefix.
+  const auto &hash = esp_ota_get_app_description()->app_elf_sha256;
+  for (size_t i = 0; i < sizeof(hash); ++i) snprintf(elf + i * 2, 3, "%02x", hash[i]);
   snprintf(cookie, sizeof(cookie), "%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
   beacon();
 }
@@ -105,6 +114,17 @@ bool accept(JsonDocument &m) {
   }
   if (!strcmp(type, "lab-reboot")) {
     ESP.restart();
+    return false;
+  }
+  if (!strcmp(type, "lab-fresh")) {
+    // Only this test namespace. Never erase a partition or the product's keys.
+    nvs_handle_t handle;
+    if (nvs_open("sr-device-lab", NVS_READWRITE, &handle) == ESP_OK) {
+      const bool ok = nvs_erase_all(handle) == ESP_OK && nvs_commit(handle) == ESP_OK;
+      nvs_close(handle);
+      if (ok) ESP.restart();
+    }
+    emit("reset-failed\n");
     return false;
   }
   for (const char *allowed : {"hello", "ping", "ble-pair", "approval", "notify", "resolved",

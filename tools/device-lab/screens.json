@@ -25,6 +25,9 @@
     "rotated_second": [[2, 76, 314, 106], "83e8df48dd514f97ac6ebf3b17d0bdd6f0ee13a6f761e7257f832931a5d2639d"],
     "rotated_amber": [[4, 4, 316, 236], "fa0edb4e10fc5c7541d6de6754f494d59bd433647cf9ea9a6bb9927c2193ee24"]
   },
+  "wave-serial": {
+    "home": [[[0,160,480,196], [0,196,372,214], [456,196,480,214], [0,214,480,420]], "2b35daad41fb8e1874198e4c96362e98b2fa981a8bfd79a64d114d557bbad270"]
+  },
   "wave": {
     "home": [[0, 160, 480, 420], "a0c9f8307d8d59c8c9065e7bb3b7749df5a27bbdb74eb6eaa02d0137e2ad75d6"],
     "completion": [[20, 190, 462, 303], "6cd4e4425b482a9b26d4528f14e9e978567c7bfec1c7fa1b93153b1c2eeddc90"],

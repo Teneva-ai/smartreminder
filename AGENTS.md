@@ -57,6 +57,12 @@ For every firmware change, including board configuration, assets and build scrip
 
    获准提交 PR 后跟进最新提交的 CI。检查失败任务与 `device-lab-*` 附件，修复并本地复验，再更新原分支并继续检查 CI。记录两款结果、[微雪模拟器辅助](docs/device-lab-ble.zh.md)、修复与证据。分开报告程序断言、视觉观察和真机待验项。固件验收不授权刷机、合并或发布。
 
+### Optional physical USB acceptance / 可选真机 USB 验收
+
+Use the [physical USB procedure](docs/device-lab-usb.md) only on an explicitly authorized target. Confirm any temporary write and restoration scope first. Keep the application backup private, work on one device at a time and verify readback, the original version and pairing after restoration. Never run a programmer from CI. Keep the serial report, simulator report, visual observations and release checks separate. A serial test image has no radio coverage.
+
+仅在明确授权的目标上执行[真机 USB 验收](docs/device-lab-usb.zh.md)。临时刷写前确认操作及恢复范围。原应用私下备份，逐台操作，恢复后核对回读、原版本及配对。CI 不得烧录。分开记录真机串流、模拟器、视觉观察和发布验收。串流测试镜像不覆盖无线功能。
+
 ## Device compatibility and feature preservation / 设备兼容与功能保留
 
 - 默认在所有受支持的设备类型上同步实现和测试每项设备功能，包括 AI Passport 和微雪。保持操作含义和屏幕提示一致，保留各机型的硬件特性和默认值。硬件确有限制时，说明原因、替代操作或降级行为，并验证新旧服务与固件的兼容性。

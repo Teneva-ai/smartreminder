@@ -1,0 +1,209 @@
+"""Offline guard and evidence tests. No access to the service, USB or a programmer."""
+from hashlib import md5, sha256
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
+import unittest
+from unittest.mock import Mock, call, patch
+
+from PIL import Image
+
+from accept import check_wave_battery, regions
+from build import app_binary, release
+import evidence
+from screen import Screen
+from stream import Receiver, usb_identity
+import suite
+import trial
+
+
+class SerialTests(unittest.TestCase):
+    def test_only_the_dynamic_battery_slot_is_separate_on_waveshare(self):
+        ordinary, physical = regions('wave', 'stream'), regions('wave', 'serial')
+        self.assertEqual([k for k in ordinary if physical[k] != ordinary[k]], ['home'])
+        def pixels(box):
+            l, t, r, b = box
+            return {(x, y) for y in range(t, b) for x in range(l, r)}
+        excluded = pixels((372, 196, 456, 214))
+        checked = set().union(*(pixels(box) for box in physical['home'][0]))
+        self.assertEqual(checked, pixels(ordinary['home'][0]) - excluded)
+        blank = Image.new('RGB', (480, 480), (16, 16, 16))
+        check_wave_battery(blank, {})
+        with self.assertRaisesRegex(AssertionError, 'Missing'):
+            check_wave_battery(blank, dict(batteryPercent=68))
+        blank.paste((200, 200, 200), (388, 197, 424, 207))
+        with self.assertRaisesRegex(AssertionError, 'charging'):
+            check_wave_battery(blank, dict(batteryPercent=68, batteryPower='charging'))
+        with self.assertRaisesRegex(AssertionError, 'without a device reading'):
+            check_wave_battery(blank, {})
+
+    def test_usb_serial_is_bound_to_the_named_port(self):
+        port = SimpleNamespace(device='/dev/cu.usbmodem124', vid=0x303a, pid=0x1001,
+                               serial_number='0a:11:22:33:44:5B')
+        with patch('serial.tools.list_ports.comports', return_value=[port]):
+            self.assertEqual(usb_identity(port.device), '5b443322110a')
+            with self.assertRaises(ValueError):
+                usb_identity('/dev/cu.usbmodem999')
+            port.pid = 0
+            with self.assertRaises(ValueError):
+                usb_identity(port.device)
+
+    def test_wrong_board_elf_or_silicon_cannot_activate_a_session(self):
+        screen = Receiver('wave', Mock())
+        ident, elf = 'b8' * 6, 'ab' * 32
+        screen.expected_usb = (ident, elf)
+        for suffix in ('', f' {ident} {elf[:16]}', f' {ident} {"c" * 64}', f' {"a" * 12} {elf}'):
+            screen.consume('@SR1 id wave 0123456789abcdef 0' + suffix)
+            self.assertIsNone(screen.cookie)
+            self.assertFalse(screen.valid)
+        screen.consume(f'@SR1 id wave 0123456789abcdef 0 {ident} {elf}')
+        self.assertTrue(screen.cookie)
+        self.assertNotIn(ident, str(screen.log.mock_calls))
+        self.assertNotIn(screen.cookie, str(screen.log.mock_calls))
+
+    def test_serial_cli_rejects_implicit_board_or_virtual_evidence(self):
+        with patch.object(suite, 'session') as start:
+            for board, port in [('boards', '/dev/ttyACM1'), ('passport', None)]:
+                with self.assertRaises(ValueError):
+                    suite.run(board, 'serial', False, False, port=port)
+            start.assert_not_called()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'suite.json'
+            path.write_text('{"status":"pass","selection":"wave","runs":[{}],"evidence":"simulator"}')
+            with self.assertRaisesRegex(ValueError, 'physical USB'):
+                suite.verify(path, require_serial=True)
+        with self.assertRaisesRegex(AssertionError, 'sound failed'):
+            evidence.diagnostics([dict(category='firmware', message='Notification sound failed')],
+                                 'wave', physical=True)
+
+    def test_physical_pixels_must_match_the_current_frame(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            screen = Screen('passport')
+            screen.pixels[:8] = bytes.fromhex('1234f80007e0001f')
+            (dest / 'lit.png').write_bytes(screen.png())
+            frame = dict(category='usb-frame', frame=7, rgb565=sha256(screen.pixels).hexdigest())
+            shot = dict(category='screen', frame=7, file='lit.png', lit=True)
+            power = dict(category='usb-power', lit=True)
+            evidence.review_serial_frames(dest, [power, frame, shot])
+            for preceding in ([power], [power, frame, dict(category='stream-error')],
+                              [power, frame, dict(frame, frame=8)], [power, dict(frame, rgb565='bad')]):
+                with self.assertRaises(AssertionError):
+                    evidence.review_serial_frames(dest, [*preceding, shot])
+
+    def test_end_user_pairing_cannot_be_assumed(self):
+        info = dict(board='folotoy-passport', id='FA0000000000', fw='0.1.0', usbPairVerified=True)
+        link = dict(kind='usb', name='cu.usbmodem101', info=info)
+        def check(links):
+            return trial.check_link(dict(usbDevices=links), 'passport', '/dev/cu.usbmodem101',
+                                    info['id'].lower(), info['fw'])
+        self.assertEqual(check([link]), info)
+        for links in ([], [link, link], [dict(link, name='cu.usbmodem201')]):
+            with self.assertRaises(RuntimeError):
+                check(links)
+        for error in (dict(board='other'), dict(fw='0.2.0'), dict(id='FB0000000000'), dict(usbPairVerified=False)):
+            with self.assertRaises(RuntimeError):
+                check([dict(link, info={**info, **error})])
+
+    def test_only_the_matching_application_and_unmodified_layout_are_eligible(self):
+        for model, other in [('wave', 'passport'), ('passport', 'wave')]:
+            folder = release(model)
+            app = app_binary(model, folder, 'release').read_bytes()
+            trial.validate_image(model, app)
+            table = ((folder / 'partitions.bin').read_bytes() if model == 'wave' else
+                     next(folder.glob('*-full.bin')).read_bytes()[0x8000:0x8c00])
+            trial.validate_table(model, table)
+            with self.assertRaises(RuntimeError):
+                trial.validate_image(other, app)
+            with self.assertRaises(RuntimeError):
+                trial.validate_image(model, app[:-1])
+            with self.assertRaises(RuntimeError):
+                trial.validate_table(other, table)
+            changed = bytearray(table)
+            changed[4:8] = (0x10000).to_bytes(4, 'little')
+            checksum = changed.index(b'\xeb\xeb' + b'\xff' * 14)
+            changed[checksum + 16:checksum + 32] = md5(changed[:checksum]).digest()
+            with self.assertRaisesRegex(RuntimeError, 'overlap'):
+                trial.validate_table(model, changed)
+
+    def test_backup_must_match_flash_and_the_recognized_release(self):
+        esp = Mock()
+        with tempfile.TemporaryDirectory() as tmp:
+            backup = Path(tmp) / 'backup'
+            for data, wrong_sum in [(b'old', False), (b'other', False), (b'old00', True)]:
+                esp.read_flash.return_value = data
+                esp.flash_md5sum.return_value = 'wrong' if wrong_sum else md5(data).hexdigest()
+                with self.assertRaisesRegex(RuntimeError, 'Nothing written'):
+                    trial.save_original(esp, 5, b'old', backup)
+                self.assertFalse(backup.exists())
+
+    def test_restore_exact_sectors_on_partial_write_and_interruption(self):
+        # In-memory programmer doubles exercise control flow only.
+        saved = b'old' + bytes(range(256)) + b'padding'
+        for failure in ('write', 'session', 'log', 'none'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
+                first, second = Mock(), Mock()
+                first.read_flash.return_value = saved
+                first.flash_md5sum.return_value = md5(saved).hexdigest()
+                check = Mock(side_effect=[nullcontext(first), nullcontext(second)])
+                write = Mock(side_effect=[RuntimeError('partial write'), None] if failure == 'write' else None)
+                def log(stage, **record):
+                    if failure == 'log' and stage.startswith('Restoring'):
+                        raise OSError('lost log')
+                backup = Path(tmp) / 'original.bin'
+                target = ('wave', '/dev/cu.usbmodemTEST', 'abc', b'layout')
+                error = {'write': RuntimeError, 'session': KeyboardInterrupt}.get(failure)
+                with patch.object(trial, 'reserve', side_effect=lambda *a, **k: nullcontext()), \
+                        patch.object(trial, 'loader', check), patch.object(trial, 'write_app', write), \
+                        patch.object(trial.time, 'sleep'), self.assertRaises(error) if error else nullcontext():
+                    with trial.temporary_app(*target, b'old', b'test', len(saved), backup, log):
+                        self.assertEqual(backup.read_bytes(), saved)
+                        if failure == 'session':
+                            raise KeyboardInterrupt
+                self.assertEqual(check.call_args_list, [call(*target), call(*target)])
+                self.assertEqual(write.call_args_list, [call(first, b'test'), call(second, saved)])
+
+    def test_serial_reattach_refuses_a_changed_board(self):
+        from stream import SerialBench
+        port = SerialBench(SimpleNamespace(closing=False), '/dev/cu.usbmodemTEST')
+        port.ident = 'a' * 12
+        port.reset_deadline = float('inf')
+        with patch('stream.usb_identity', return_value='b' * 12), patch('stream.time.sleep'), \
+                patch.object(port, 'open_port') as opened:
+            with self.assertRaisesRegex(RuntimeError, 'Another device'):
+                port.reopen()
+            opened.assert_not_called()
+
+    def test_installed_service_has_exclusive_handoff_and_can_veto_the_write(self):
+        import os
+        port = SimpleNamespace(device='/dev/cu.usbmodemTEST', vid=0x303a, pid=0x1001)
+        info = dict(board='folotoy-passport', id='FA0000000000', fw='0.1.0', usbPairVerified=True)
+        state = dict(pending=[], pid=42, usbDevices=[dict(kind='usb', name='cu.usbmodemTEST', info=info)])
+        target = ('passport', port.device, info['id'].lower(), info['fw'])
+        with tempfile.TemporaryDirectory() as tmp, patch.object(trial, 'HOME', Path(tmp)), \
+                patch('serial.tools.list_ports.comports', return_value=[port]) as ports, \
+                patch.object(trial, 'status', return_value=state), patch('trial.subprocess.run') as run:
+            (Path(tmp) / 'daemon.pid').write_text('42')
+            lock = Path(tmp) / 'firmware-update.pid'
+            with trial.update_lock():
+                with self.assertRaisesRegex(RuntimeError, 'already active'), trial.handoff(*target):
+                    self.fail('another updater owns the board')
+                self.assertEqual(lock.read_text().strip(), str(os.getpid()))
+            ports.return_value = [port, port]
+            with self.assertRaisesRegex(RuntimeError, 'just one'), trial.handoff(*target):
+                self.fail('ambiguous target')
+            ports.return_value = [port]
+            state['pending'] = [{}]
+            with self.assertRaisesRegex(RuntimeError, 'Pending'), trial.handoff(*target):
+                self.fail('pending work must be preserved')
+            run.assert_not_called()
+            state['pending'] = []
+            run.return_value.returncode = 1
+            with self.assertRaisesRegex(RuntimeError, 'refused'), trial.handoff(*target):
+                self.fail('the service refused')
+            self.assertEqual(lock.read_text(), '')
+            run.return_value.returncode = 0
+            with trial.handoff(*target):
+                self.assertEqual(lock.read_text().strip(), str(os.getpid()))
+            self.assertEqual(lock.read_text(), '')

@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-30 · Separate hardware access from USB test actions
+
+Run the same [USB scenarios](device-lab-usb.md) on ESP-EMU and an explicitly selected ESP32. Require the USB hardware identity, board model, complete ELF digest and a fresh boot identifier before control. Drive both through the firmware input sampler and verify replies in the isolated Hub. Use the same test-namespace reset in both runs so an empty virtual disk cannot hide a broken reset.
+
+On the physical bench keep the clock running. Match each PNG to the received RGB565 frame and panel power. Preserve independent SPI/QSPI checks on the simulator. Only an explicitly invoked trial utility may replace an authorized application. Require the original application's backup, readback and renewed pairing. Keep all lab images and reports out of the product and never attach a programmer to CI.
+
 ## 2026-12-30 · Require fresh dual-board acceptance for firmware changes
 
 Use [one firmware command](device-lab.md#firmware-check) locally, on firmware branch pushes and in the existing PR and main checks. Run PlatformIO for each ordinary target and each isolated USB test image. The ordinary outputs feed the native and font checks. Both BLE profiles and both serial profiles are required. Keep the unassisted S3 failure probe as a diagnostic.

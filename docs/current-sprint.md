@@ -1,5 +1,11 @@
 # Current Sprint
 
+## Physical USB acceptance · Development
+
+The [USB bench](device-lab-usb.md) shares the viewer, gestures, isolated host and USB scenarios with ESP-EMU. The physical adapter requires an exact board and image match and measures elapsed time. Dual-board virtual tests exercised reset of the test namespace on the same chip. A separate charging probe isolated the changing Waveshare indicator. Keep physical results, optical review and service-driven upgrades separate.
+
+[真机 USB 验收](device-lab-usb.zh.md)与 ESP-EMU 共用查看器、手势、隔离主机和 USB 场景。真机适配器严格匹配设备和镜像，使用实际经过的时间。两款虚拟设备都验证了在同一芯片上重置测试命名空间。另用充电模拟实验确定了微雪电量指示的变化区域。真机结果、实物观察和服务内升级分别记录。
+
 ## Agent device testing · Development
 
 Use the [dual-board check](device-lab.md#firmware-check) after each firmware or lab change. Both ordinary applications passed 16 simulator scenarios each with virtual BLE. A BLE-only restart must replay a pending approval and question in order and resolve each with the original caller. Both USB test images passed 14 each over pseudo-terminals with three BLE exclusions per image. The [PR review](device-lab.md#review) reproduced false passes involving display configuration, approval labels, BLE discovery and stale records. CI now retains the evidence from both transports on failure. The coding agent diagnoses, fixes and reruns the full check.

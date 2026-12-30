@@ -9,7 +9,8 @@ if (process.env.AGENTREMINDER_HOME !== path.join(process.cwd(), 'private-host'))
 }
 const {Hub, Link, loadConfig, passportPairing, questionCard} = require('../../host/agentreminder');
 const {Session} = require('../../host/bluetooth');
-const hub = new Hub(loadConfig(), () => {}, () => true);
+const isolatedHub = () => new Hub(loadConfig(), () => {}, () => true);
+let hub = isolatedHub();
 const fixture = {agent: 'codex', project: 'Device lab', host: 'Lab', conversation: 'Smoke test',
   sessionId: 'lab-turn-1'};
 const results = [];
@@ -20,7 +21,8 @@ function emit(event) { process.stdout.write(JSON.stringify(event) + '\n'); }
 function state() {
   const info = hub.connectedLinks()[0]?.info || {};
   emit({state: {
-    fw: info.fw, board: info.board, font: info.font_ok, orientation: info.orientation,
+    fw: info.fw, board: info.board, font: info.font_ok, orientation: info.orientation, macCount: info.macCount,
+    batteryPercent: info.batteryPercent, batteryPower: info.batteryPower,
     bluetooth: info.bluetooth_enabled, wifi: info.wifiStatus?.enabled,
     volume: info.soundLevel, picker: info.questionPicker, history: info.notificationHistory,
     paired: hub.pairings().size === 1, usbVerified: !!usb && !usb.closed && hub.usbPaired(usb),
@@ -30,11 +32,12 @@ function state() {
   }});
 }
 function record(direction, transport, line) {
-  const {t, id, ids, kind, decision, index, history, unread, fw, board, font_ok, questionOptions} = JSON.parse(line);
+  const {t, id, ids, kind, decision, index, history, unread, fw, board, font_ok, questionOptions,
+    batteryPercent, batteryPower} = JSON.parse(line);
   const safe = value => typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value);
   emit({event: {direction, transport, t, kind, id: safe(id) ? id : undefined,
     ids: Array.isArray(ids) ? ids.filter(safe) : undefined, decision, index, history, unread,
-    fw, board, font_ok, choices: questionOptions?.length}});
+    fw, board, font_ok, batteryPercent, batteryPower, choices: questionOptions?.length}});
 }
 function attachUsb() {
   usb?.close();
@@ -102,6 +105,12 @@ function dispatch(msg) {
   switch (msg.op) {
     case 'usb': attachUsb(); break;
     case 'detach': usb?.close(); break;
+    case 'new-usb-host':
+      if (session || hub.pending.size || hub.connectedLinks().length) throw new Error('Host still busy');
+      usb = undefined;
+      hub = isolatedHub();
+      results.length = questionNumber = 0;
+      break;
     case 'radio-target': {
       const pairs = hub.pairings();
       if (pairs.size !== 1) throw new Error('BLE needs one enrolled device');

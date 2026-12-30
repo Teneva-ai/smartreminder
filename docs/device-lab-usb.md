@@ -1,0 +1,124 @@
+# Physical USB acceptance
+
+[简体中文](device-lab-usb.zh.md) · [Device lab](device-lab.md) · [Release checklist](release-checklist.md)
+
+## Plan and limits
+
+Use the same staged USB application on a virtual board first and on a named,
+authorized physical board second. Keep the product protocol and release
+images independent of the lab. A USB test session runs a disposable host.
+It must never answer a request from a live agent or overwrite a production
+pairing. The Passport has three ADC keys. Its labels represent those keys.
+Waveshare uses touch coordinates, including drags off the approval button.
+
+In the initial review on marsMBP both ESP32 applications built and the
+existing virtual USB viewer confirmed pairing, hold protection on Passport
+and drag cancellation on Waveshare. The installed service owns both serial
+ports. Its firmware handoff requires one verified board, no pending approval
+and a matching model, identity, version and port. Do not race that reader.
+
+Before any approved write, identify the actual chip, check the partition
+table, save and verify the original application and restrict all writes to
+its partition. Restore that copy after the trial. Verify the original service
+can authenticate the board again. Do not use a full flash image for this.
+
+Share the USB scenarios and offline checks with the simulator. Replace
+virtual clock advances with elapsed time and fresh virtual flash with a reset
+of the test namespace only. Bind each physical run to an enumerated USB
+device, the running image and new boot identities. A real board has no
+second simulated SPI decoder. Verify its captured RGB565 output against
+reviewed regions and record the lack of independent optical confirmation.
+Battery readings vary. Do not drop controls or replace existing baselines
+to make a physical screenshot pass.
+
+An injected contact exercises the firmware sampler. Check the host receipt
+and the original caller in addition to the pixels. BLE and Wi-Fi are disabled
+in this build. Record radio, physical buttons and glass, audio, battery,
+real conversations and in-service upgrades separately. The ordinary firmware
+CI remains simulation-only and must never open a hardware port.
+
+## Start with the simulator
+
+Run `bash host/tools/verify.sh firmware` from this checkout and keep the printed
+evidence directory. Check both ordinary BLE runs, then both USB runs. Look
+at any failed scenario before deciding whether to try hardware. Use the same
+staged application and ELF in `.runtime/device-lab/variants/BOARD-stream`.
+The lab checks the application descriptor against the ELF. The device sends
+the complete ELF digest because the printable SDK helper returns a prefix.
+
+On Apple Silicon, a separate ESP-EMU storage probe on each board wrote a
+control record under `ar` and enrolled the isolated host under `sr-device-lab`.
+After the test reset the device reported zero hosts and rejected the old
+enrollment. Both saved virtual NVS partitions retained the active control
+record. The first probe shutdown closed the pseudo-terminal while its
+reader was still active. The completed probe stopped the reader first.
+
+An ESP-EMU probe supplied AXP2101 register values for 67% and 100% while
+charging. Only the home crop differed in the 67% scenario sequence. Full
+screen review located the changing indicator at `[372,196,456,214)`.
+The serial Waveshare check keeps every other pixel in the original home
+region and checks indicator visibility and charging color against the USB
+status. It does not read the exact number from the display. All other crops
+and both simulator profiles keep their previous reference pixels.
+
+## Use a dedicated test board
+
+These commands assume the matching test image is already running on an
+authorized device. Replace the model and port with the verified target.
+Use one session at a time. Keep the URL, host records and evidence private.
+
+```sh
+board=wave
+port=/dev/cu.usbmodemTEST
+python3 tools/device-lab/lab.py serve "$board" --backend serial --port "$port" --reset-lab
+```
+
+Open the local viewer and follow the [interaction guide](device-lab.md#first-run).
+Use fixture requests only. Stop the viewer with Ctrl-C before starting a
+suite. The test application has BLE and Wi-Fi disabled. Time runs continuously.
+The first press wakes a sleeping display. Pairing consumes a test slot.
+`--reset-lab` clears test slots and settings on entry and clean exit.
+After a lost connection, check the USB identity and repeat a clean session.
+
+```sh
+out=".runtime/hardware/$board-$(date -u +%Y%m%dT%H%M%SZ)"
+python3 tools/device-lab/lab.py test "$board" --backend serial --port "$port" --reset-lab --output "$out"
+python3 tools/device-lab/lab.py verify --require-serial "$out/suite.json"
+```
+
+Require a successful run and offline verification. Keep the original
+`suite.html`, `suite.json` and adjacent run directory. The suite includes a
+deliberately lost USB packet, refusal to act on an invalid screen, recovery,
+two original question callers and a real display timeout. Three BLE cases
+are excluded. The test uses the real Hub with synthetic callers in a
+temporary home. The offline verifier checks evidence consistency. It cannot
+establish who produced a report.
+
+## Temporary application trial on macOS
+
+Use [trial.py](../tools/device-lab/trial.py) only after explicit authorization
+for the named board, interruption, application write and restoration. The
+installed SmartReminder service and the recognized release must match the
+target. Resolve pending work first. Leave one USB board connected for the
+service handoff. Install the optional programmer only in the lab environment.
+
+```sh
+py=.runtime/device-lab/venv/bin/python
+"$py" -m pip install esptool==4.9.0
+shasum -a 256 .runtime/device-lab/variants/*-stream/.pio/build/*/firmware.bin
+"$py" tools/device-lab/trial.py "$board" --port "$port" --suffix "$confirmed_suffix" \
+  --version "$original_version" --confirm-write "$reviewed_sha256" --output "$out"
+```
+
+Supply a **new** output directory. For exploration use `--hold` in a terminal
+instead of `--output`. Wait for `BENCH READY`, run the viewer or tests separately
+and stop them before pressing Enter to restore. Do not unplug the board.
+
+Keep `.runtime/device-lab/backups/` private. Each trial stores the exact
+affected sectors, hashes and recovery status. It checks the chip, USB identity,
+flash capacity, protections and live partition table, verifies the original
+bytes against the release and writes only at `0x10000`. Any mismatch stops the
+trial. Verify the restored sectors, original version and authenticated pairing
+before moving on. If the host or cable fails during a write, keep the backup
+and verify the original target and layout again before recovery. Never use
+full-chip erase or a full image as a shortcut.
