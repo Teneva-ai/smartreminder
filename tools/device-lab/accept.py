@@ -354,6 +354,19 @@ class Acceptance:
             self.do('reboot')
             self.check(lab.state.get('volume') == 'soft' and lab.state['usbVerified'],
                        'High → Low retained with the same pairing after a second boot')
+
+        with self.case('Chinese approval after restart'):
+            for index in (1, 2, 2, 2, 2, 2, 2, 1):  # Settings → Language → Adjust
+                self.key(index)
+            self.screen('zh_language')
+            self.do('reboot')
+            self.check(lab.state['usbVerified'], 'Reconnected after saving Chinese')
+            approval = self.do('approval')['id']
+            self.pending(approval)
+            self.screen('zh_approval_controls')
+            self.key(0)
+            self.check(self.decision(approval, 'deny')['decision'] == 'deny', '拒绝 returned a denial')
+
         with self.case('clean start'):
             self.do('fresh')
             self.screen('home')

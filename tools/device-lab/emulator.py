@@ -71,12 +71,28 @@ class Bus(Device):
 
     def spi(self, transaction):
         data = transaction.get(3, b'')
+        if transaction.get(11):
+            raise ValueError('Panel requires MSB-first transfers')
         if self.wave:
-            address = wire.decode(transaction[7]).get(3, b'') if 7 in transaction else b''
-            if address:
+            # CO5300 register writes use 02 00 <cmd> 00. The first pixel
+            # block uses 32 00 3C 00, followed by headerless quad blocks.
+            if 6 in transaction or 7 in transaction:
+                opcode = wire.decode(transaction.get(6, b'')).get(3, b'')
+                address = wire.decode(transaction.get(7, b'')).get(3, b'')
+                if len(address) != 3 or address[::2] != b'\0\0':
+                    raise ValueError('Malformed CO5300 QSPI address')
+                if opcode != (b'\x32' if address[1] == 0x3c else b'\x02'):
+                    raise ValueError(f'Incorrect CO5300 QSPI opcode {opcode.hex()} for {address.hex()}')
                 self.panel.command(address[1])
+            elif self.panel.cmd != 0x3c:
+                raise ValueError('Missing CO5300 QSPI command')
             if data:
+                lines = 4 if self.panel.cmd == 0x3c else 1
+                if transaction.get(9) != lines or not transaction.get(13, b'').startswith(b'\x04\x05\x06\x07'[:lines]):
+                    raise ValueError('Wrong CO5300 QSPI data width or pins')
                 self.panel.data(data)
+        elif transaction.get(9) != 1 or not transaction.get(13, b'').startswith(b'\x09'):
+            raise ValueError('Wrong ST7789P3 SPI data width or MOSI pin')
         elif transaction.get(5, 0) & (1 << 20):
             self.panel.data(data)
         else:

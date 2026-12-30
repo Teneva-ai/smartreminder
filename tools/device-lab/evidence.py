@@ -18,11 +18,25 @@ CROPS = {
     'pending approval after BLE reconnect': 'approval approval_controls',
     'reboot and restore': '',
     'sleep, wake and settings': '',
+    'Chinese approval after restart': 'zh_language zh_approval_controls',
     'clean start': 'home',
     'layout change and restart': 'layout_changed rotated_home',
     'two original callers in the rotated layout': 'rotated_first rotated_staging rotated_second rotated_amber',
 }
 STREAM_LOSS = 'USB stream loss and resync'
+
+# A consistent decision, acknowledgement and result can all describe the wrong
+# action. Check the expected meaning independently of the logged check names.
+OUTCOMES = {
+    'USB enrollment': ['allow'],
+    'approval safeguards': ['deny', 'allow'],
+    'return approval to Mac': [None],
+    'answer a question': [(1, 'Full suite')],
+    'BLE-only restart and approval': ['deny'],
+    'pending approval after BLE reconnect': ['allow'],
+    'Chinese approval after restart': ['deny'],
+    'two original callers in the rotated layout': ['allow', (1, 'Staging build'), (0, 'Amber')],
+}
 
 
 def require(ok, message):
@@ -40,9 +54,12 @@ def review_case(case, events):
     require(checks and all(checks) and checks == case['checks'], f'Incomplete assertions in {name}')
     starts = [(e['op'], e['data']) for e in matches(events, 'action')]
     require(starts and starts == [(a['op'], a['data']) for a in actions], f'Missing operations in {name}')
-    ends = [e for e in events if e['category'] in ('done', 'rejected')]
-    require(len(actions) == len(ends), f'Unfinished action in {name}')
-    for action, end in zip(actions, ends):
+    boundaries = [i for i, e in enumerate(events) if e['category'] in ('action', 'done', 'rejected')]
+    require(len(boundaries) == 2 * len(actions), f'Unfinished action in {name}')
+    for action, start, stop in zip(actions, boundaries[::2], boundaries[1::2]):
+        end = events[stop]
+        require(events[start]['category'] == 'action' and end['category'] != 'action',
+                f'Overlapping actions in {name}')
         op = action['op']
         if end['category'] == 'rejected':
             require(name == STREAM_LOSS and op == end['op'] and action['rejected'] == end['error'],
@@ -52,14 +69,20 @@ def review_case(case, events):
                 f'Inconsistent result for {op} in {name}')
         # Pairing screens contain a transient code, so the lab does not capture them.
         if op != 'pair':
-            require(len(matches(events, 'screen', file=action.get('file'))) == 1, f'No screen for {op} in {name}')
+            require(len(matches(events[start:stop], 'screen', file=action.get('file'))) == 1,
+                    f'No screen for {op} in {name}')
         if op == 'approval':
-            require(matches(events, 'pixels', label='approval_controls', file=action['file']),
+            label = 'zh_approval_controls' if name == 'Chinese approval after restart' else 'approval_controls'
+            require(matches(events, 'pixels', label=label, file=action['file']),
                     f'Unchecked approval controls in {name}')
     labels = {e['label'] for e in matches(events, 'pixels') if any(a.get('file') == e['file'] for a in actions)}
     required = {'home'} if name == STREAM_LOSS else set(CROPS[name].split())
     require(required <= labels, f'Missing crops in {name} {sorted(required - labels)}')
-    for event in matches(events, 'outcome'):
+    outcomes = matches(events, 'outcome')
+    answers = [(e['index'], e['answer']) if e['kind'] == 'question' else e['decision'] for e in outcomes]
+    require(answers == OUTCOMES.get(name, []), f'Wrong decision or answer in {name}')
+    require(not case['host']['pending'], f'Unresolved host requests in {name}')
+    for event in outcomes:
         outcome = {k: v for k, v in event.items() if k not in ('utc', 'ms', 'category')}
         require(case['host']['results'].count(outcome) == 1, f'Host result differs from trace in {name}')
 
@@ -74,6 +97,12 @@ def review_decisions(events, cases):
             for group in (replies, resolved, outcomes)), 'Missing, duplicate or reordered device/host decisions')
     for req, reply, ack, result in zip(requests, replies, resolved, outcomes):
         decision = reply['decision']
+        sent = matches(events, 'wire', direction='out', id=req['id'],
+                       t='ble-pair' if req['op'] == 'pair' else 'approval')
+        require(sent and all(events.index(item) < events.index(reply)
+                             and item['transport'] == reply['transport'] for item in sent)
+                and (req['op'] != 'question' or sent[0].get('choices') == 3),
+                'Missing request or mismatched transport before decision')
         require(events.index(reply) < events.index(ack) < events.index(result)
                 and reply['transport'] == ack['transport'] and result['kind'] == req['op']
                 and ack['decision'] == ('answered' if decision == 'choice' else decision),
@@ -84,6 +113,41 @@ def review_decisions(events, cases):
         else:
             require(decision in ('allow', 'deny', 'skip') and
                     result['decision'] == (None if decision == 'skip' else decision), 'Wrong host resolution')
+
+
+def review_read(events, ident, transport):
+    receipt = matches(events, 'wire', t='read', transport=transport)
+    require([e['direction'] for e in receipt] == ['in', 'out'] and all(e['ids'] == [ident] for e in receipt),
+            f'Expected the device read and host acknowledgement for the same {transport} notification')
+
+
+def review_inbox(cases, groups, radio):
+    enrolled = cases['USB enrollment']['host']
+    require(enrolled['usbVerified'] and enrolled['paired'] and enrolled['links'] == ['usb'],
+            'Missing USB enrollment proof')
+    note, = matches(groups['completion'], 'done', op='notify')
+    ident = note['result']['id']
+    sent = matches(groups['completion'], 'wire', direction='out', transport='usb', t='notify', kind='done')
+    require(len(sent) == 1 and sent[0]['id'] == ident and not sent[0].get('history'),
+            'Missing or duplicate completion dispatch')
+    review_read(groups['read receipt'], ident, 'usb')
+    for name, unread in [('completion', True), ('read receipt', False)]:
+        inbox = cases[name]['host']['inbox']
+        require(len(inbox) == 1 and inbox[0]['id'] == ident and inbox[0]['unread'] is unread,
+                f'Incorrect host inbox in {name}')
+    items = [ident]
+    if radio:
+        offline, = matches(groups['BLE replay'], 'done', op='notify')
+        items.append(offline['result']['id'])
+    restored = groups['reboot and restore']
+    host = cases['reboot and restore']['host']
+    history = matches(restored, 'wire', direction='out', transport='usb', t='notify', history=True)
+    require(host['paired'] and host['usbVerified'] and host['links'] == ['usb']
+            and sorted(e['id'] for e in history) == sorted(items)
+            and [e['id'] for e in host['inbox']] == items
+            and all(e['unread'] is False for e in history + host['inbox'])
+            and matches(restored, 'pixels', label='offline' if radio else 'completion'),
+            'Missing read history or displayed notification after reboot')
 
 
 def review_ble(groups):
@@ -110,13 +174,36 @@ def review_ble(groups):
         history = matches(group, 'wire', direction='out', transport='ble', t='notify', id=ident)
         require(len(history) == 1 and history[0]['history'] and history[0]['unread'] is unread,
                 'Missing or duplicate BLE history, or wrong read state')
-    require(any(ident in e['ids'] for e in matches(replay, 'wire', direction='in', transport='ble', t='read')),
-            'No BLE read receipt for replay')
+    review_read(replay, ident, 'ble')
     sent = matches(pending, 'wire', direction='out', transport='ble', t='approval')
     subscription, = matches(pending, 'gatt', state='subscribed')
     require(len(sent) == 2 and sent[0]['id'] == sent[1]['id']
             and pending.index(sent[0]) < pending.index(subscription) < pending.index(sent[1]),
             'Missing original approval on BLE reconnect')
+
+
+def review_inputs(events, board, stream):
+    """Every injected contact must be sampled in the action that sent it."""
+    if not stream and board != 'wave':
+        return  # The C3 ADC is driven directly, with no separate touch controller.
+    sample = 'contact' if stream else 'touch'
+    gestures = ('tap', 'hold', 'swipe', 'key') if stream else ('tap', 'hold', 'swipe')
+    action = observed = None
+    for event in events:
+        category = event['category']
+        if category == 'action' and event['op'] in gestures:
+            action = event
+        elif category == sample:
+            require(action and not observed and event['samples'] > 0, 'Unexpected or unsampled input')
+            if stream:
+                hold = action['op'] == 'hold' or action['data'].get('ms', 0) >= 500
+                require(event['durationMs'] > 0 and (event['durationMs'] >= 500) == hold,
+                        'Wrong contact duration at the firmware sampler')
+            observed = event
+        elif action and category in ('done', 'rejected'):
+            require(bool(observed) == (category == 'done'), 'Contact does not match input result')
+            action = observed = None
+    require(action is None, 'Unfinished input')
 
 
 def review_stream(events):
@@ -134,6 +221,10 @@ def review_stream(events):
     require(len(errors) == 1 and 'sequence gap' in errors[0] and len(matches(events, 'fault')) == 1
             and [e['op'] for e in matches(events, 'rejected')] == ['sync', 'tap'],
             f'Expected one deliberate USB packet loss and refusal before resync. Observed {errors}')
+    require(not matches(events, 'gatt') and not matches(events, 'wire', transport='ble'),
+            'Unexpected Bluetooth traffic in the USB-only image')
+    require(len(matches(events, 'lab-boot')) == len(matches(events, 'power-on')) + len(matches(events, 'chip-reset')),
+            'Missing or unexpected USB boot identity')
 
 
 def review_trace(manifest, result, events):
@@ -141,7 +232,10 @@ def review_trace(manifest, result, events):
     radio = virtual_ble(board, backend)
     blocked = board == 'wave' and backend == 'emu'
     require(result['hardware'] == 'not run' and result['evidence'] == 'simulator'
+            and result['visual'] == 'not evaluated by this program'
             and result['assertion'] == 'deterministic' and manifest['virtualBle'] is radio
+            and manifest['testStream'] is (backend == 'stream')
+            and manifest['btDisabledInVirtualNvs'] is (blocked or backend == 'release')
             and result['status'] == ('partial' if blocked else 'pass'), 'Incorrect simulator verdict or scope')
     require(events[-1]['category'] == 'end' and not events[-1].get('error')
             and not any(e['category'] in ('panic', 'failure', 'serial-error') for e in events),
@@ -168,20 +262,28 @@ def review_trace(manifest, result, events):
     require(list(groups) == [s['name'] for s in active], 'Missing or reordered scenario events')
     for case in active:
         review_case(case, groups[case['name']])
+    by_name = {s['name']: s for s in active}
+    controls = groups['approval safeguards']
+    require(len(matches(controls, 'done', op='hold')) == 1
+            and len(matches(controls, 'done', op='swipe')) == (2 if board == 'wave' else 0),
+            'Missing hold or cancelled swipe coverage')
+    hello = matches(events, 'wire', t='hello')
+    require({e['direction'] for e in hello if e['transport'] == 'usb'} == {'in', 'out'}
+            and all(e['board'] == BOARDS[board] and e['fw'] == manifest['reportedVersion'] and e['font_ok']
+                    for e in hello if e['direction'] == 'in')
+            and all(s['host']['board'] == BOARDS[board] and s['host']['fw'] == manifest['reportedVersion']
+                    for s in active), 'Wrong or missing USB hello, model, firmware or font')
+    review_inbox(by_name, groups, radio)
+    review_inputs(events, board, backend == 'stream')
     review_decisions(events, active)
     if radio:
         review_ble(groups)
     if backend == 'stream':
+        boot = by_name['boot']['host']
+        require(boot['bluetooth'] is False and boot['wifi'] is False, 'USB test image must disable both radios')
         review_stream(events)
     else:
         require(not matches(events, 'rejected'), 'Unexpected rejected operation')
-    by_name = {s['name']: s for s in active}
-    note, = matches(groups['completion'], 'done', op='notify')
-    ident = note['result']['id']
-    for name, unread in [('completion', True), ('read receipt', False)]:
-        host = by_name[name]['host']
-        require(host['board'] == BOARDS[board] and any(n['id'] == ident and n['unread'] is unread for n in host['inbox']),
-                f'Incorrect host inbox in {name}')
     resets = len(matches(events, 'done', op='reboot'))
     require(resets and len(matches(events, 'chip-reset')) == (0 if backend == 'sim-hci' else resets),
             'Missing or unexpected chip reset')

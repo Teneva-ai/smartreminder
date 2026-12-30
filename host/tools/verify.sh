@@ -48,14 +48,27 @@ case "${1:-}" in
     python3 "$lab" setup
     .runtime/device-lab/venv/bin/python -m unittest discover -s tools/device-lab -v 2>&1 | tee "$evidence/unit.log"
     node --test tools/device-lab/view.test.js 2>&1 | tee "$evidence/browser.log"
-    # The suite invokes PlatformIO for both ordinary targets and boots the
-    # matching images. Verify this exact run before using its build outputs.
-    python3 "$lab" test boards --output "$evidence/boards" 2>&1 | tee "$evidence/boards.log"
-    # Exercise both test-only USB images over private pseudo-terminals.
-    # Their radio exclusions must never substitute for either ordinary run.
-    python3 "$lab" test streams --output "$evidence/streams" 2>&1 | tee "$evidence/streams.log"
-    python3 "$lab" verify --require-boards "$evidence/boards/suite.json" 2>&1 | tee "$evidence/verify.log"
-    python3 "$lab" verify --require-streams "$evidence/streams/suite.json" 2>&1 | tee -a "$evidence/verify.log"
+    # A failure on one transport must not hide failures on the other. Finish
+    # both suites and keep the failing status even if the second one passes.
+    failed=0
+    completed=()
+    for profile in boards streams; do
+      if python3 "$lab" test "$profile" --output "$evidence/$profile" 2>&1 | tee "$evidence/$profile.log"; then
+        completed+=("$profile")
+      else
+        failed=1
+      fi
+    done
+    # Recheck both sets of outputs against the final checkout before use.
+    if [[ ${#completed[@]} -gt 0 ]]; then
+      for profile in "${completed[@]}"; do
+        python3 "$lab" verify "--require-$profile" "$evidence/$profile/suite.json" 2>&1 | tee -a "$evidence/verify.log" || failed=1
+      done
+    fi
+    if [[ $failed -ne 0 ]]; then
+      echo "Firmware acceptance failed. See $evidence" >&2
+      exit 1
+    fi
     for file in firmware/test/*.cpp; do
       "${CXX:-c++}" -std=c++17 -O2 "$file" -o "$work/test"
       "$work/test"

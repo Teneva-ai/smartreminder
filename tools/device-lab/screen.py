@@ -112,7 +112,7 @@ class Panel(Screen):
         self.reset()
 
     def reset(self):
-        self.cmd = self.madctl = self.format = None
+        self.cmd = self.madctl = self.format = self.spi_mode = None
         self.pending.clear()
         self.cols = self.rows = (0, 0)
         self.awake = self.enabled = self.inverted = False
@@ -128,9 +128,10 @@ class Panel(Screen):
         if not self.awake or not self.enabled or (boot and not self.lit):
             raise RuntimeError(f'Panel off (awake={self.awake}, display_on={self.enabled}, '
                                f'brightness={self.bright})')
-        if self.format != 0x55 or self.madctl != expected or (self.board == 'passport' and not self.inverted):
+        if (self.format != 0x55 or self.madctl != expected or self.inverted != (self.board == 'passport')
+                or (self.board == 'wave' and self.spi_mode != 0x80)):
             raise RuntimeError(f'Panel configuration mismatch (COLMOD={self.format}, MADCTL={self.madctl}, '
-                               f'expected MADCTL={expected}, inversion={self.inverted})')
+                               f'expected MADCTL={expected}, inversion={self.inverted}, SPI mode={self.spi_mode})')
 
     def command(self, cmd):
         # RAMWRC retains the partially received window.
@@ -153,6 +154,8 @@ class Panel(Screen):
             self.power(bool(data[0]))
         if self.cmd == 0x3a and data:
             self.format = data[0]
+        if self.cmd == 0xc4 and self.board == 'wave' and data:
+            self.spi_mode = data[0]
         if self.cmd == 0x36 and data:
             self.madctl = data[0]
         if self.cmd not in (0x2a, 0x2b, 0x2c, 0x3c, 0x36):

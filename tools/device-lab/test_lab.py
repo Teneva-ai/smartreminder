@@ -77,8 +77,11 @@ class InputTests(unittest.TestCase):
 
 def initialized_panel(board):
     panel = Panel(board)
-    for cmd in (0x11, 0x21, 0x29):
+    for cmd in (0x11, 0x21 if board == 'passport' else 0x20, 0x29):
         panel.command(cmd)
+    if board == 'wave':
+        panel.command(0xc4)
+        panel.data(b'\x80')
     for cmd, value in [(0x36, 0xa0 if board == 'wave' else 0), (0x3a, 0x55)]:
         panel.command(cmd)
         panel.data(bytes([value]))
@@ -88,6 +91,20 @@ def initialized_panel(board):
 
 
 class PanelTests(unittest.TestCase):
+    def test_qspi_command_width_and_wiring_are_not_inferred_from_pixels(self):
+        from emulator import Bus, wire
+        bus = Bus('wave', Mock())
+        bus.panel.command(0x2c)
+        transfer = {3: b'\xf8\0', 6: wire.ld(3, b'\x32'), 7: wire.ld(3, b'\x00\x3c\x00'),
+                    9: 4, 13: bytes([4, 5, 6, 7])}
+        for error in ({6: wire.ld(3, b'\x02')}, {7: wire.ld(3, b'\x00\x3c')},
+                      {9: 1}, {11: 1}, {13: bytes([4, 5, 7, 6])}):
+            with self.subTest(error=error), self.assertRaises(ValueError):
+                bus.spi({**transfer, **error})
+        self.assertEqual(bus.panel.windows, 0)
+        bus.spi(transfer)
+        self.assertEqual(bus.panel.windows, 1)
+
     def test_controller_state_is_required_even_with_valid_ram(self):
         for board in ('passport', 'wave'):
             for cmd in (0x10, 0x28, 0x01, 0x3a, 0x36, 0x20):
@@ -362,17 +379,63 @@ class FirmwareCheckTests(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, 'matching panel'):
                 evidence.review_stream(changes)
 
+    def test_actions_require_their_own_input_samples(self):
+        tap = dict(category='action', op='tap', data={})
+        hold = dict(tap, op='hold')
+        done = dict(category='done')
+        rejected = dict(category='rejected')
+        contact = dict(category='contact', samples=9, durationMs=180)
+        touch = dict(category='touch', samples=9)
+        evidence.review_inputs([tap, contact, done, tap, rejected], 'passport', True)
+        evidence.review_inputs([hold, dict(contact, durationMs=750), done], 'wave', True)
+        evidence.review_inputs([tap, touch, done], 'wave', False)
+        for events in ([tap, done], [tap, contact, contact, done], [tap, contact, rejected],
+                       [tap, dict(contact, durationMs=500), done], [hold, contact, done],
+                       [tap, dict(contact, samples=0), done], [contact, tap, done]):
+            with self.subTest(events=events), self.assertRaises(AssertionError):
+                evidence.review_inputs(events, 'passport', True)
+        with self.assertRaises(AssertionError):
+            evidence.review_inputs([tap, done], 'wave', False)
+
     def test_duplicate_reply_and_wrong_caller_are_rejected(self):
         cases = [dict(actions=[dict(id='a', op='question', session='first')])]
+        request = dict(category='wire', t='approval', id='a', direction='out', transport='ble', choices=3)
         reply = dict(category='wire', t='decision', id='a', direction='in', transport='ble',
                      decision='choice', index=1)
         ack = dict(reply, direction='out', t='resolved', decision='answered')
         outcome = dict(category='outcome', id='a', kind='question', session='first', index=1, answer='Second')
-        evidence.review_decisions([reply, ack, outcome], cases)
-        for events in ([reply, reply, ack, outcome], [reply, ack, dict(outcome, session='other')],
-                       [reply, dict(ack, transport='usb'), outcome], [ack, outcome]):
+        evidence.review_decisions([request, reply, ack, outcome], cases)
+        for events in ([request, reply, reply, ack, outcome], [request, reply, ack, dict(outcome, session='other')],
+                       [request, reply, dict(ack, transport='usb'), outcome], [request, ack, outcome],
+                       [reply, ack, outcome], [reply, request, ack, outcome],
+                       [dict(request, choices=2), reply, ack, outcome]):
             with self.assertRaises(AssertionError):
                 evidence.review_decisions(events, cases)
+
+    def test_read_requires_the_original_id_and_ordered_ack_on_the_same_link(self):
+        read = dict(category='wire', t='read', transport='usb', ids=['a'], direction='in')
+        ack = dict(read, direction='out')
+        evidence.review_read([read, ack], 'a', 'usb')
+        for events in ([read], [read, ack, ack], [ack, read], [read, dict(ack, ids=['b'])],
+                       [read, dict(ack, transport='ble')]):
+            with self.subTest(events=events), self.assertRaises(AssertionError):
+                evidence.review_read(events, 'a', 'usb')
+
+    def test_consistent_but_wrong_host_result_cannot_pass(self):
+        # Even if both the trace and the result agree, hand-back cannot grant permission.
+        action = dict(op='approval', data={}, file='x.png')
+        result = dict(kind='approval', decision=None)
+        case = dict(name='return approval to Mac', actions=[action], checks=['checked'],
+                    host=dict(results=[result], pending=[]))
+        events = [dict(category='action', op='approval', data={}),
+                  dict(category='screen', file='x.png'),
+                  dict(category='done', op='approval', result=dict(file='x.png')),
+                  dict(category='pixels', file='x.png', label='approval_controls'),
+                  dict(category='check', name='checked'), dict(category='outcome', **result)]
+        evidence.review_case(case, events)
+        result['decision'] = events[-1]['decision'] = 'allow'
+        with self.assertRaisesRegex(AssertionError, 'Wrong decision'):
+            evidence.review_case(case, events)
 
     def test_pixel_failure_names_the_image_and_both_hashes(self):
         with tempfile.TemporaryDirectory() as tmp:
