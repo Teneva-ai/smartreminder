@@ -122,7 +122,8 @@ class Acceptance:
 
     def screen(self, label):
         with Image.open(self.lab.dest / self.file) as image:
-            box, expected = screen_reference(self.regions, label, image, self.lab.state,
+            box, expected = screen_reference(self.regions, label, image,
+                                             self.lab.state if self.physical else None,
                                              self.lab.board if self.physical else None)
             actual = pixel_digest(image, box)
         self.lab.log('pixels', label=label, file=self.file, region=box, expected=expected, actual=actual)
