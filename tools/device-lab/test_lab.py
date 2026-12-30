@@ -259,6 +259,16 @@ class ReceiverTests(unittest.TestCase):
 
 
 class FirmwareCheckTests(unittest.TestCase):
+    def test_pixel_failure_names_the_image_and_both_hashes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            owner = SimpleNamespace(board='passport', backend='emu', dest=Path(tmp), log=Mock())
+            test = suite.Acceptance(owner)
+            test.file = 'sample.png'
+            Image.new('RGB', (240, 320)).save(owner.dest / test.file)
+            expected = test.regions['home'][1]
+            with self.assertRaisesRegex(AssertionError, f'home pixel mismatch in sample.png .*Expected {expected}, got'):
+                test.screen('home')
+
     def test_only_passing_dual_board_suites_are_eligible(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / 'suite.json'

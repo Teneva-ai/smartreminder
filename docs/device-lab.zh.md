@@ -4,6 +4,26 @@
 
 直接运行 ESP32 应用，连接隔离的 SmartReminder 主机。开发时先启动虚拟设备，观察画面、尝试交互，再将稳定步骤和可观察的结果写入 [accept.py](../tools/device-lab/accept.py)。工具不依赖特定模型。应用和常规固件都不加载实验室代码。
 
+<a id="firmware-check"></a>
+
+## 固件修改必须执行的检查
+
+每次修改固件或实验室后，在仓库根目录运行与 CI 相同的命令。它会自动安装实验室。除下述依赖外还需准备好 C++17 编译器。
+
+```sh
+bash host/tools/verify.sh firmware
+```
+
+命令先运行工具测试，构建两款常规固件，各自连接隔离主机启动。随后对本轮套件执行 `verify --require-boards`，复用同一批构建产物完成原有的原生、Wi-Fi、字体和尺寸检查。必须使用虚拟 BLE，Passport 走 `emu`，微雪走 `sim-hci`，后者调整模拟器内的空闲任务栈并从应用启动。部分通过、排除场景、缺少必测项、没有实际构建、提交或镜像摘要不符，均不能通过。可在本地未提交状态验收，清单会记录此状态。同一提交下再改代码也要重新构建。
+
+1. 界面或交互改动先探索两款虚拟设备，补充预期行为和恢复流程的断言。确需变更已审阅的区域基线时，保留前后完整截图。
+2. 必须返回 0。失败时保留命令打印的 **Firmware evidence** 目录，默认位于 `.runtime/device-lab/checks/`。从 `boards/suite.html` 的首个失败步骤开始，安装阶段失败看命令输出。用各次运行的 `build.log`、`manifest.json`、`events.jsonl`、`result.json` 和 PNG 复现。一款失败后套件仍会尝试另一款。
+3. 在范围内修复根因，再跑完整命令。可用单项测试定位。禁止跳过 BLE、盲目刷新基线，或仅凭重试成功忽略故障。记录失败和通过的两次证据。确实受阻时列出剩余故障和证据。
+
+[开发分支推送](../.github/workflows/firmware-push.yml)涉及固件、实验室或检查本身时，以及 [PR、main 推送和手动验证](../.github/workflows/verify.yml)时，使用[同一个操作](../.github/actions/firmware/action.yml)。分支推送和 PR 分别检查分支提交与预期集成结果。成功或失败均将本轮已有证据作为独立 `device-lab-*` 附件保留 7 天。解压后打开 `boards/suite.html`。使用匹配基线的工作树执行 `python3 tools/device-lab/lab.py verify PATH/boards/suite.json` 可离线检查完整性。严格本地复核还需要原构建产物。
+
+CI 只负责确定性检查。当前 Agent 跟进最新任务，修复后重跑本地检查和已获授权的 PR 检查。视觉判断和真机实测另记。固件检查命令不接触真机。
+
 ## 首次运行
 
 使用 Git 工作副本、Python 3.11 或 3.12、Node.js 20 以上版本、Git、curl 和常规 PlatformIO 构建环境。本次实测 Apple Silicon macOS、Python 3.12.5、Node 20.19.6。已锁定的模拟器包还包括 Linux arm64 和 x86-64，这两个平台未实测。首次安装和编译需要联网。在仓库根目录执行以下命令。

@@ -6,7 +6,7 @@
 
 主路线采用虚拟芯片直接运行 **PlatformIO 构建的原应用**，在固件使用的总线上接入屏幕、按键和触控外设。独立的测试主机通过 USB 或虚拟 GATT 收发。浏览器与 Agent API 共用操作入口。发版清单要求的真机验收仍需单独完成。
 
-基线为 Apple Silicon、macOS 27.3.1，`origin/main` 的 `b3ca60a`。开放的 [PR #28](https://github.com/Teneva-ai/smartreminder/pull/28) 修改两份 README。另有事件适配器、收件箱、启动器和通用固件分支在开发。通用固件分支还包含 BOX-3、微雪 AMOLED 2.06 和 LCD 4.3、5、7 五款**预览**目标、新的屏幕抽象和进程内 UI 测试。此次检查的分支、工作树、Hub 文档、组织代码和 Drive 中尚未找到单独的 MessageHub 或 Message Protocol V2 规范。测试适配器在守护进程外运行，不复用产品消息传测试命令，不预设 V2 的格式或兼容性。新增机型需单独配置和验证。
+基线为 Apple Silicon、macOS 27.3.1，`origin/main` 的 `b3ca60a`。本次范围为两款已发布机型。其他预览目标、MessageHub 和 Message Protocol V2 均不在验证范围。测试适配器在守护进程外运行，不复用产品消息传测试命令，不预设 V2 的格式或兼容性。新增机型需单独配置和验证。
 
 ## 主线硬件和软件
 

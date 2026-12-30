@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-30 · Require fresh dual-board acceptance for firmware changes
+
+Use [one firmware command](device-lab.md#firmware-check) locally, on firmware branch pushes and in the existing PR and main checks. PlatformIO runs once per target inside the suite. The same outputs feed the native and font checks. Verify the exact new report against the current commit, application hashes, required scenarios and saved pixels. Keep failed evidence separate from retries and from release artifacts. Accept only the two full BLE profiles. Preserve the unassisted S3 failure probe as a diagnostic.
+
+Assign diagnosis, code changes and rechecks to the active coding agent. CI has read access to the checkout, runs deterministic checks and retains evidence. It receives no model key, device access or permission to push repairs. Physical upgrades and their explicit acceptance remain separate.
+
 ## 2026-12-29 · Keep the ESP-EMU S3 BLE workaround in the simulator
 
 A [standalone Arduino control and callback traces](device-lab-ble.md) reproduce the IDLE0 write watchpoint independently of SmartReminder. Keep the SDK defaults, stack protection, ordinary firmware and bundles unchanged. Run Passport normally and Waveshare with an explicit `sim-hci` profile in `test boards`. For the pinned layout only, the virtual loader sets both idle stacks to 1536 bytes in instruction RAM. It starts at the app and reloads the adjustment on each virtual power cycle. Preserve and check the private flash so BLE-only recovery must authenticate with the existing pairing.

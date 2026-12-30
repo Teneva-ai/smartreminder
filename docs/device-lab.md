@@ -4,6 +4,26 @@
 
 Run the actual ESP32 application with a private SmartReminder host. Start with a virtual device. Inspect the panel, try an interaction, then add the stable steps and their observable outcomes to [accept.py](../tools/device-lab/accept.py). The program has no AI provider dependency. Neither the app nor the normal firmware loads the lab.
 
+<a id="firmware-check"></a>
+
+## Required firmware check
+
+After any firmware or lab change, run the same command as CI from the repository root. It sets up the lab automatically. Have a C++17 compiler and the prerequisites below available.
+
+```sh
+bash host/tools/verify.sh firmware
+```
+
+The check runs the lab tests, builds both ordinary targets and boots each with an isolated host. It then runs `verify --require-boards` on that exact suite and uses its build outputs for the existing native, Wi-Fi, font and size checks. It requires AI Passport `emu` and Waveshare `sim-hci` with virtual BLE. The latter adjusts the simulated idle stacks and starts at the app. A partial suite, exclusions, missing required scenarios, unbuilt images and mismatched commits or image hashes fail the check. Local work in progress is allowed and marked in the manifests. Rebuild after editing, even on the same commit.
+
+1. Explore UI or control changes on both virtual devices first. Add checks for the intended behavior and recovery. Keep the full before and after screens if a reviewed crop changes.
+2. Require exit 0. On failure keep the **Firmware evidence** directory under `.runtime/device-lab/checks/`. Start with the earliest failing step in `boards/suite.html` or the console if setup failed. Use each run's `build.log`, `manifest.json`, `events.jsonl`, `result.json` and PNGs to reproduce it. The suite attempts the other board even if one fails.
+3. Fix the cause in scope and rerun the entire command. A targeted run can help diagnosis. Never skip BLE, refresh expected hashes blindly, or accept a retry without understanding the failure. Record the failing and passing runs. If blocked, include the remaining failure and evidence.
+
+[Branch pushes](../.github/workflows/firmware-push.yml) affecting firmware, lab code or the check itself and [PR, main and manual verification](../.github/workflows/verify.yml) use the [same action](../.github/actions/firmware/action.yml). Branch and PR runs check the branch commit and proposed integration respectively. The job keeps each run's available evidence for seven days in a separate `device-lab-*` artifact, including on failure. Extract it and open `boards/suite.html`. Use `python3 tools/device-lab/lab.py verify PATH/boards/suite.json` for offline integrity checks with the matching baselines. The stricter local check also requires the original build outputs.
+
+CI runs deterministic checks. The active agent inspects the latest run, implements repairs and repeats local and authorized PR checks. Record visual observations and physical checks separately. No physical devices are contacted by the firmware command.
+
 ## First run
 
 Use a Git checkout with Python 3.11 or 3.12, Node.js 20+, Git, curl and the normal PlatformIO build prerequisites. Tested on Apple Silicon macOS with Python 3.12.5 and Node 20.19.6. The pinned emulator kits also include Linux arm64 and x86-64. Those platforms have not been exercised here. Initial setup and the first compile need network access. Run from the repository root.

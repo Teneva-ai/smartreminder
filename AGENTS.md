@@ -35,11 +35,29 @@ Write a short, plain-language summary for each version in English and Simplified
 - Never add secrets, credentials, or sensitive user data.
 - Surface contradictions between code, tests, and documentation instead of silently choosing one.
 
+## Required firmware acceptance / 固件修改必须双机验收
+
+For every firmware change, including board configuration, assets and build scripts, complete this loop on the current branch. Apply it to device lab changes as well.
+
+每次修改固件（含板级配置、资源和构建脚本）或设备实验室，都要在当前任务分支完成以下闭环。
+
+1. For UI or input changes, first use Computer Use to explore both [virtual devices](docs/device-lab.md). Cover the intended behavior and recovery with deterministic checks in `tools/device-lab/accept.py`. Review the full before and after screens before deliberately changing any expected pixels.
+
+   改动界面或输入时，先用 Computer Use 探索[两款虚拟设备](docs/device-lab.zh.md)，再把预期行为和恢复路径写成 `tools/device-lab/accept.py` 的确定性断言。确需更新画面基线时，先审阅改动前后的完整截图。
+
+2. **Run `bash host/tools/verify.sh firmware` from the repository root after changes and again after every fix.** It installs the lab, builds and runs AI Passport and Waveshare, verifies this run's evidence and runs the native checks. Require exit 0 on the final changes before reporting success or opening a PR. A previous build, one board, a partial suite or a skipped BLE case cannot satisfy this check.
+
+   **完成改动后及每次修复后，都从仓库根目录运行 `bash host/tools/verify.sh firmware`。** 命令会安装实验室、构建并运行 AI Passport 和微雪、复核本轮证据并执行原生检查。只有最终改动退出码为 0 才能报通过或提交 PR。不得以旧构建、单机、部分通过或跳过 BLE 代替。
+
+3. On failure, keep the printed evidence directory. Find the first failure in `boards/suite.html`, build logs, `events.jsonl`, screenshots and host results. Reproduce, diagnose, fix the cause within scope and add regression coverage. Repeat step 2 on **both** boards without waiting for routine confirmation. Never weaken checks or regenerate baselines just to pass. If genuinely blocked, report the failure, evidence and missing access or dependency.
+
+   失败时保留打印出的证据目录，从 `boards/suite.html`、构建日志、`events.jsonl`、截图和主机结果定位首个故障。自主复现、排查、在任务范围内修复根因并补回归测试，然后回到第 2 步重跑**两款**设备。不要为变绿而放宽断言或重录基线。确实受阻时说明失败点、证据和缺少的权限或依赖。
+
+4. When authorized to submit a PR, follow CI on the latest commit. Inspect any failed job and its `device-lab-*` artifact, fix and recheck locally, then update the same branch and check CI again. Record both board results, [S3 simulator assistance](docs/device-lab-ble.md), fixes and evidence. Separate program checks, visual observations and outstanding hardware work. The firmware check does not authorize flashing, merging or publishing.
+
+   获准提交 PR 后跟进最新提交的 CI。检查失败任务与 `device-lab-*` 附件，修复并本地复验，再更新原分支并继续检查 CI。记录两款结果、[微雪模拟器辅助](docs/device-lab-ble.zh.md)、修复与证据。分开报告程序断言、视觉观察和真机待验项。固件验收不授权刷机、合并或发布。
+
 ## Device compatibility and feature preservation / 设备兼容与功能保留
-
-- 开发固件时可用[设备实验室](docs/device-lab.zh.md)启动两款虚拟设备。先观察实际画面和交互，再固化断言。分别记录模拟、真机、程序检查和视觉判断，保留受阻及未验证项。模拟器结果不能替代下方真机升级检查。
-
-  Use the [device lab](docs/device-lab.md) to run both virtual boards during firmware work. Explore the rendered UI before adding assertions. Distinguish simulator, physical, automated and visual evidence, including blocked and untested cases. Physical upgrade checks below still apply.
 
 - 默认在所有受支持的设备类型上同步实现和测试每项设备功能，包括 AI Passport 和微雪。保持操作含义和屏幕提示一致，保留各机型的硬件特性和默认值。硬件确有限制时，说明原因、替代操作或降级行为，并验证新旧服务与固件的兼容性。
 

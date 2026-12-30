@@ -10,11 +10,6 @@ from build import HERE
 from device import save_json, stamp
 
 
-def require(condition, message):
-    if not condition:
-        raise AssertionError(message)
-
-
 class Acceptance:
     def __init__(self, lab):
         self.lab = lab
@@ -45,8 +40,9 @@ class Acceptance:
             self.case_data['host'] = self.lab.state
             print(f"{self.lab.board}  {self.case_data['status']:4}  {name}", flush=True)
 
-    def check(self, condition, name):
-        require(condition, name)
+    def check(self, condition, name, failure=None):
+        if not condition:
+            raise AssertionError(failure or f'Failed assertion: {name}')
         self.case_data['checks'].append(name)
 
     def screen(self, label):
@@ -54,7 +50,8 @@ class Acceptance:
         with Image.open(self.lab.dest / self.file) as image:
             actual = hashlib.sha256(image.crop(box).convert('RGB').tobytes()).hexdigest()
         self.lab.log('pixels', label=label, file=self.file, region=box, expected=expected, actual=actual)
-        self.check(actual == expected, f'{label} pixels in {self.file} {box} match the reviewed crop')
+        self.check(actual == expected, f'{label} pixels in {self.file} {box} match the reviewed crop',
+                   f'{label} pixel mismatch in {self.file} {box}. Expected {expected}, got {actual}')
 
     def do(self, op, **data):
         action = dict(op=op, data=data)

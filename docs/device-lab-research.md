@@ -6,7 +6,7 @@
 
 Run the **unmodified PlatformIO application** on a virtual chip. Attach the display, buttons and touch controller to the buses the firmware actually uses. Put a private test host on the other end of USB or virtual GATT. Give an agent a local browser view and the same controls through a narrow API. Treat the hardware-dependent checks in the release checklist as a separate gate.
 
-The baseline was `origin/main` at `b3ca60a` on Apple Silicon, macOS 27.3.1. The open setup-guide PR [#28](https://github.com/Teneva-ai/smartreminder/pull/28) edits the two READMEs. The local event-adapter, inbox, launcher and universal-firmware branches have separate work in progress. The last has five more **preview** targets (BOX-3, AMOLED 2.06, LCD 4.3, 5 and 7), different panel abstractions and an in-process UI test. No standalone MessageHub or Message Protocol V2 specification was located in the checked branches, worktrees, Hub documentation, organization code search or Drive. Keep the host test adapter outside the daemon. Do not repurpose product messages, introduce a new event vocabulary on the wire or assume V2 compatibility. Future ports need an explicit board profile and separate evidence.
+The baseline was `origin/main` at `b3ca60a` on Apple Silicon, macOS 27.3.1. Scope follows the two shipping devices. Additional preview targets and work on MessageHub and Message Protocol V2 are outside this validation. Keep the host test adapter outside the daemon. Do not repurpose product messages, introduce a new event vocabulary on the wire or assume V2 compatibility. Future ports need an explicit board profile and separate evidence.
 
 ## Mainline hardware and software
 
