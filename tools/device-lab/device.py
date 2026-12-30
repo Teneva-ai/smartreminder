@@ -98,6 +98,7 @@ class Lab:
         self.replayed = set()
         self.event_lock = threading.Lock()
         self.actions = threading.Lock()
+        self.exchange = threading.Lock()
         self.seq = itertools.count(1)
         self.shot = itertools.count(1)
         self.generation = 0
@@ -180,11 +181,11 @@ class Lab:
     def keepalive(self):
         while not self.closing:
             time.sleep(.5)
-            if not self.closing and self.device.screen.valid and self.actions.acquire(blocking=False):
+            if not self.closing and self.device.screen.valid and self.exchange.acquire(blocking=False):
                 try:
                     self.heartbeat()
                 finally:
-                    self.actions.release()
+                    self.exchange.release()
 
     def verify(self):
         if hasattr(self.device, 'verify'):
@@ -381,14 +382,26 @@ class Lab:
         if not self.actions.acquire(blocking=False):
             raise ValueError('Another action is in progress')
         try:
+            # Wait out a background ping without queuing another user's input.
+            # Check the displayed view only after the host exchange is free.
+            with self.exchange:
+                return self._action(op, data, view)
+        finally:
+            self.actions.release()
+
+    def check_view(self, view):
+        if view is not None and (self.device is None or view != self.view_id(self.device)):
+            raise ValueError('The displayed frame or pending requests changed. Check the screen and retry.')
+
+    def _action(self, op, data, view):
+        try:
             self.log('action', op=op, data=data)
-            if view is not None and (self.device is None or view != self.view_id(self.device)):
-                raise ValueError('The displayed frame or pending requests changed. Check the screen and retry.')
+            self.check_view(view)
             if op != 'fresh':
                 self.check()
                 if op != 'sync' and not getattr(self.device.screen, 'valid', True):
                     raise RuntimeError(self.device.screen.error or 'No complete USB screen, request sync')
-            result = self.perform(op, data) or {}
+            result = self.perform(op, data, view=view) or {}
             self.request('barrier')
             self.check()
             self.verify()
@@ -399,10 +412,8 @@ class Lab:
         except Exception as exc:
             self.log('rejected', op=op, error=str(exc))
             raise
-        finally:
-            self.actions.release()
 
-    def perform(self, op, data):
+    def perform(self, op, data, *, view=None):
         dev = self.device
         if op == 'sync' and hasattr(dev, 'sync'):
             dev.sync()
@@ -445,6 +456,7 @@ class Lab:
         elif op in ('tap', 'hold', 'swipe', 'key'):
             g = gesture(self.board, dev.screen.size, op, data)
             self.heartbeat()
+            self.check_view(view)
             dev.interact(g)
             dev.advance(1600)
         elif op in ('pair', 'notify', 'approval', 'question'):
@@ -572,7 +584,7 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
                 yield lab
             finally:
                 if lab.reset_lab:
-                    with lab.actions:
+                    with lab.actions, lab.exchange:
                         if lab.device.armed and lab.device.screen.valid and not lab.failure:
                             lab.clear_usb(closing=True)
                         else:

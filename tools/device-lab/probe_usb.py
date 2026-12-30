@@ -10,7 +10,7 @@ def measure(lab, count):
     dev = lab.device
     screen = dev.screen
     times = []
-    with lab.actions:
+    with lab.actions, lab.exchange:
         identity = screen.cookie
         for index in range(count):
             lab.heartbeat()

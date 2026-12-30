@@ -1,6 +1,6 @@
 """Fast contract checks, no hardware, simulator process, downloads or real service."""
 import base64
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 import http.client
 from io import BytesIO
 import json
@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -244,7 +245,8 @@ class ReceiverTests(unittest.TestCase):
             for y in range(0, 320, 16):
                 self.strip(y, y == 304)
         dev = SimpleNamespace(screen=self.r, ms=0, sync=refresh)
-        owner = SimpleNamespace(device=dev, actions=threading.Lock(), heartbeat=Mock(), check=Mock(), log=Mock())
+        owner = SimpleNamespace(device=dev, actions=threading.Lock(), exchange=threading.Lock(),
+                                heartbeat=Mock(), check=Mock(), log=Mock())
         self.assertEqual(probe_usb.measure(owner, 2), [0, 0])
         self.assertEqual(owner.log.call_count, 2)
         # A partial update advances the strip counter but cannot satisfy a new sync.
@@ -890,6 +892,45 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn(self.token, (self.folder / 'events.jsonl').read_text())
         self.owner.device.screen.valid = False
         self.assertEqual(self.call('/screen.png')[0], 409)
+
+    def test_one_caller_can_wait_for_a_ping_but_two_cannot_queue(self):
+        request = '{"op":"capture","name":"test"}'
+        started, resume = threading.Event(), threading.Event()
+
+        def ping():
+            started.set()
+            self.assertTrue(resume.wait(3))
+            self.owner.closing = True
+
+        self.owner.device.screen.valid = True
+        self.owner.heartbeat = ping
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            background = pool.submit(self.owner.keepalive)
+            try:
+                self.assertTrue(started.wait(2))
+                first = pool.submit(self.call, '/action', request)
+                deadline = time.monotonic() + 1
+                while not self.owner.actions.locked() and time.monotonic() < deadline:
+                    time.sleep(.002)
+                self.assertTrue(self.owner.actions.locked())
+                self.assertFalse(first.done())
+                self.assertEqual(self.call('/action', request)[0], 400)
+                self.owner.request.assert_not_called()
+            finally:
+                self.owner.closing = True
+                resume.set()
+            background.result(timeout=2)
+            self.assertEqual(first.result(timeout=2)[0], 200)
+        self.owner.request.assert_called_once_with('barrier')
+
+    def test_inline_ping_cannot_redirect_a_gesture_to_another_request(self):
+        view = self.owner.view_id(self.owner.device)
+        self.owner.heartbeat = Mock(side_effect=lambda: self.owner.state.update(pending=['new']))
+        self.owner.device.interact = Mock()
+        code, body = self.call('/action', json.dumps(dict(op='tap', x=240, y=58, view=view)))
+        self.assertEqual(code, 400)
+        self.assertIn('displayed frame', json.loads(body)['error'])
+        self.owner.device.interact.assert_not_called()
 
 
 if __name__ == '__main__':
