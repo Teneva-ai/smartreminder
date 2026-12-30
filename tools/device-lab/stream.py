@@ -144,6 +144,8 @@ class Receiver(Screen):
             if len(values) != 1 or len(values[0]) > 512:
                 raise ValueError('overlong run packet')
             payload = base64.b64decode(values[0], validate=True)
+            if not payload or len(payload) % 4:
+                raise ValueError(f'incomplete RGB565 run packet ({len(payload)} bytes), request sync')
             for count, word in struct.iter_unpack('<H2s', payload):
                 if not count or len(self.data) + 2 * count > self.rect[2] * self.rect[3] * 2:
                     raise ValueError('invalid run length')

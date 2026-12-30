@@ -449,12 +449,22 @@ class Lab:
             dev.advance(1600)
         elif op in ('pair', 'notify', 'approval', 'question'):
             self.heartbeat()
+            previous = self.last_frame
             value = self.request(op, **data)
             if 'ble' in self.state.get('links', []):
                 self.finish_ble_write()
             # Keep the summary open for inspection before the firmware's
             # 2 s intentional auto-read threshold.
             dev.advance(1300 if op == 'notify' else 2100)
+            if (self.backend == 'serial' and self.board == 'passport' and op == 'notify'
+                    and value.get('delivered') and not self.state.get('pending')):
+                # The physical C3 can spend most of the first 1.3 s drawing the
+                # card. PassportKeys needs 120 ms of neutral samples *after*
+                # that redraw. Include time for the first poll and scheduling.
+                self.until(lambda: self.last_frame is not previous, 'notification refresh', 3000)
+                remaining = self.last_frame['ms'] + 220 - dev.ms
+                if remaining > 0:
+                    dev.advance(remaining)
             return value
         elif op == 'usb':
             self.connect_usb()

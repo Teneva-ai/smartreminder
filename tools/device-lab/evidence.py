@@ -343,6 +343,22 @@ def review_usb_resets(manifest, events, groups):
                 'Missing USB hello after restart')
 
 
+def review_serial_read(board, groups):
+    # The firmware also marks a card read after 2 s of exposure. Require the
+    # user's sampled Details gesture to precede the matching receipt within
+    # that window, in addition to checking the actual details pixels.
+    summary, details = groups['completion'], groups['read receipt']
+    screen, = matches(summary, 'screen')
+    frame, = matches(summary, 'usb-frame', frame=screen['frame'])
+    tap, = matches(details, 'action', op='tap')
+    contact, = matches(details, 'contact')
+    receipt, = matches(details, 'wire', t='read', direction='in', transport='usb')
+    quiet = 120 if board == 'passport' else 0
+    require(frame['ms'] + quiet <= tap['ms'] <= contact['ms'] <= receipt['ms'] < frame['ms'] + 2000
+            and details.index(tap) < details.index(contact) < details.index(receipt),
+            'Expected a sampled Details tap before the automatic read deadline')
+
+
 def review_physical(manifest, events, groups):
     forbidden = {'power-on', 'pseudo-terminal', 'panel-ready', 'panel-match', 's3-overlay', 'chip-reset'}
     require(manifest['physical'] and manifest['emulator'] is None and not manifest['built']
@@ -352,6 +368,7 @@ def review_physical(manifest, events, groups):
     starts = matches(events, 'attach', backend='serial')
     require(len(ports) >= len(starts) == 1 and all(e['vid'] == 0x303a and e['pid'] == 0x1001 and e['matched']
             for e in ports), 'Missing physical USB session or wrong adapter')
+    review_serial_read(manifest['board'], groups)
     sleep = groups['sleep, wake and settings']
     wait, = matches(sleep, 'action', op='wait', data={'ms': 32000})
     end, = matches(sleep, 'done', op='wait')

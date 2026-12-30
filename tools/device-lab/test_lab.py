@@ -217,6 +217,23 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(observed, [(False, 1, 64)])
         self.assertTrue(self.r.valid)
 
+    def test_incomplete_rgb565_pair_blocks_input_until_fresh_scan(self):
+        for y in range(0, 320, 16):
+            self.strip(y, y == 304)
+        self.assertTrue(self.r.valid)
+        self.emit('rect 0 0 240 16 240 320 0')
+        self.emit('data ' + base64.b64encode(bytes(255)).decode())
+        self.assertIn('incomplete RGB565 run packet (255 bytes)', self.r.error)
+        self.assertFalse(self.r.valid)
+        self.assertEqual(self.r.frames, 1)
+        self.assertEqual(self.r.data, bytearray())
+        self.r.request_sync()
+        self.r.consume('@SR1 1 sync 1')
+        for y in range(0, 320, 16):
+            self.strip(y, y == 304)
+        self.assertTrue(self.r.valid)
+        self.assertEqual(self.r.frames, 2)
+
     def test_crc_and_bounded_decode(self):
         self.strip(0, False, corrupt=True)
         self.assertIn('CRC', self.r.error)

@@ -22,6 +22,37 @@ import trial
 
 
 class SerialTests(unittest.TestCase):
+    def test_physical_passport_rearms_after_actual_refresh(self):
+        for latency, expected in [(380, 1300), (1250, 1470), (1500, 1720)]:
+            lab = Lab('passport', None, None, 'serial')
+            dev = lab.device = SimpleNamespace(ms=0)
+            lab.last_frame = dict(ms=0)
+            lab.heartbeat = Mock()
+            lab.request = Mock(return_value=dict(delivered=1))
+            def advance(ms):
+                if dev.ms < latency <= dev.ms + ms:
+                    lab.last_frame = dict(ms=latency)
+                dev.ms += ms
+            dev.advance = advance
+            lab.perform('notify', {})
+            self.assertEqual(dev.ms, expected)
+            # No new foreground card when an approval is already visible.
+            lab.state = dict(pending=['busy'])
+            lab.perform('notify', {})
+            self.assertEqual(dev.ms, expected + 1300)
+
+    def test_automatic_or_premature_read_cannot_prove_an_explicit_tap(self):
+        groups = {'completion': [dict(category='usb-frame', ms=1200, frame=5),
+                                 dict(category='screen', frame=5)],
+                  'read receipt': [dict(category='action', op='tap', ms=1440),
+                                   dict(category='contact', ms=1620),
+                                   dict(category='wire', t='read', direction='in', transport='usb', ms=1740)]}
+        evidence.review_serial_read('passport', groups)
+        for index, time in [(0, 1260), (1, 1800), (2, 1350), (2, 3200)]:
+            with self.subTest(index=index, ms=time), patch.dict(groups['read receipt'][index], ms=time):
+                with self.assertRaisesRegex(AssertionError, 'automatic read'):
+                    evidence.review_serial_read('passport', groups)
+
     def test_exit_checks_the_new_hello_and_never_answers_an_outstanding_request(self):
         lab = Lab('wave', None, None, 'serial')
         lab.device = Mock()

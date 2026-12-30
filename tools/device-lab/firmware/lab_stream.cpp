@@ -25,11 +25,25 @@ struct {
 
 // A single write keeps other tasks' JSON log lines out of the encoded payload.
 char line[576];
+#ifdef AGENTREMINDER_PASSPORT
+// HWCDC starts with a 256-byte TX ring. Fit the entire line in that ring
+// (144 binary bytes become 192 Base64 characters, plus framing).
+uint16_t runs[72];
+#else
 uint16_t runs[192];
+#endif
 
 void writeLine(int size) {
-  if (size <= 0 || size >= int(sizeof(line)) || Serial.write(
-      reinterpret_cast<uint8_t *>(line), size) != size) active = false;
+  if (size <= 0 || size >= int(sizeof(line))) { active = false; return; }
+#ifdef AGENTREMINDER_PASSPORT
+  const uint32_t started = millis();
+  while (Serial.availableForWrite() < size) {
+    // Stop streaming on a stalled host. A partial frame must never be accepted.
+    if (millis() - started >= 40) { active = false; return; }
+    delay(1);
+  }
+#endif
+  if (Serial.write(reinterpret_cast<uint8_t *>(line), size) != size) active = false;
 }
 
 template <typename... Args>
