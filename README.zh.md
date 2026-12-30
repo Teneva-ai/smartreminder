@@ -98,6 +98,14 @@ repo=Teneva-ai/smartreminder
 
 在设置中发送一条测试通知，确认设备连接正常。测试通知为只读；要验证审批功能，请让已接入的 Agent 发出一条真实的权限请求，并在确认请求内容后进行操作。
 
+**[v0.6.18](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.18) 分步教程（英文）**
+
+- [在 macOS 上接收 Claude Code 通知](https://www.teneva.ai/smartreminder/claude-code-notifications-macos/)
+- [在 Mac 菜单栏或呼叫器上处理 Codex 审批](https://www.teneva.ai/smartreminder/codex-approvals/)
+- [为 Claude Code 和 Codex 制作并配对 ESP32 呼叫器](https://www.teneva.ai/smartreminder/esp32-pager/)
+
+如果你从 `main` 分支安装，请参考[当前菜单指南](docs/menu-and-updates.zh.md)查看最新设置。
+
 ## 没有硬件？直接使用 Mac 菜单栏
 
 即使没有 ESP32 开发板，SmartReminder 也能独立运行。

@@ -98,6 +98,14 @@ Connect a supported board via USB, choose **Add Device** from the menu bar, and 
 
 Send a test notification from Settings to verify the connection. Test notifications are read-only; try a real permission request from a supported agent to verify approvals.
 
+**Step-by-step guides for [v0.6.18](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.18)**
+
+- [Get Claude Code notifications on macOS](https://www.teneva.ai/smartreminder/claude-code-notifications-macos/)
+- [Review Codex approvals from the Mac menu bar or pager](https://www.teneva.ai/smartreminder/codex-approvals/)
+- [Build and pair an ESP32 pager for Claude Code and Codex](https://www.teneva.ai/smartreminder/esp32-pager/)
+
+If you installed from `main`, see [the current menu guide](docs/menu-and-updates.md) for the latest settings.
+
 ## No hardware? Use the Mac menu bar
 
 SmartReminder also works without an ESP32. The Mac app provides a unified inbox for agent notifications and supported approvals.
