@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 final class DesktopSettingsController: NSWindowController, NSWindowDelegate {
     enum Option: Hashable {
-        case language, retention, voice, login, dock, sleep, updates, test
+        case language, retention, voice, codex, login, dock, sleep, updates, test
     }
 
     private struct Row: Equatable {
@@ -84,6 +84,7 @@ final class DesktopSettingsController: NSWindowController, NSWindowDelegate {
                 }
                 Section(label("通知与回复", "Notifications and Replies")) {
                     option(.retention)
+                    option(.codex)
                     option(.voice)
                     option(.test)
                 }
@@ -103,6 +104,10 @@ final class DesktopSettingsController: NSWindowController, NSWindowDelegate {
                             if index != row.selected { model.perform(key, selection: index) }
                         })) {
                             ForEach(row.choices.indices, id: \.self) { index in Text(row.choices[index]).tag(index) }
+                        }
+                    } else if key == .codex {
+                        LabeledContent(label("任务通知、审批与桌面同步", "Task notifications, approvals and desktop sync")) {
+                            Button(row.title) { model.perform(key) }
                         }
                     } else if key == .test {
                         HStack {

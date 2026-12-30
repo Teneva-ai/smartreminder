@@ -9,7 +9,7 @@ Open **Bell → Help** for offline instructions. Search by topic or message, the
 | Symptom | First step |
 | --- | --- |
 | No board or account | Choose Set up later and try Settings → Send test notification. Local use needs no sign-in. |
-| Bell missing after installation | Open `~/Applications/SmartReminder.app` in Finder. In the development build, use the desktop menus or right-click the Dock icon. Finish active device operations before quitting an older bell and retrying. |
+| Bell missing after installation | Open `~/Applications/SmartReminder.app` in Finder. This restores the current page or opens the inbox. If the shortcut menu appears at the pointer, choose **Open Inbox**. Finish active device operations before quitting an older bell and retrying. |
 | A message is missing from the desktop inbox | Select **All** and clear the search. Check **Settings → Keep notifications**. The default is 30 days. A saved choice overrides the default. Select up to 90 days. A longer period cannot restore expired or cleared messages. If a storage warning appears, check free space and whether only your user can read and write `~/.agentreminder/desktop-inbox/`. |
 | No reply box or no confirmation | Test and forwarded notifications are read-only. A pending question may accept only a choice. Update the local service and reopen ChatGPT after updating its bridge. For a busy or missing original chat, check that conversation in Codex. If delivery is uncertain, check it before sending again. |
 | New board only lights up, or a known board shows First firmware installation | Connect one board directly using a data cable. Wait about nine seconds. Reconnect known boards first. A first flash overwrites the existing program. Back it up and verify the model. |
@@ -20,7 +20,9 @@ Connect only one board when flashing. When the Waveshare USB port is missing, ho
 
 If the bell cannot reach the local service, choose **Devices → Add device…** to see the problem and retry. If the board missed a local test, wake it and reconnect paired USB. In setup, send a test to just that board. A Mac update and a firmware write are separate steps. For this version check **SmartReminder 0.6.18**, **AI Passport 0.3.64** and **Waveshare 0.3.48**.
 
-**Question missing or read-only.** Check the Codex Desktop approvals connection. Save your work and reopen ChatGPT after a service update. Handle any earlier approval first. Middle opens Details. Check the option number before pressing middle again. If you see Continue on Mac, answer in the original chat. Check that chat before retrying an uncertain submission.
+**Codex works but desktop sync is disconnected after login.** Check **Launch at login** and **Sync desktop approvals and questions**. Allow SmartReminder in the background in **System Settings → Login Items & Extensions** if requested. If the desktop app started before sync was ready, save your work and choose [Settings → Codex → Reconnect… → Restart Now](menu-and-updates.md#codex). The bell leaves the running app open until you confirm.
+
+**Question missing or read-only.** Open **Settings → Codex** and check the connection under **Sync desktop approvals and questions**. Save your work and reopen ChatGPT after a service update. Handle any earlier approval first. Middle opens Details. Check the option number before pressing middle again. If you see Continue on Mac, answer in the original chat. Check that chat before retrying an uncertain submission.
 
 ### Switching Macs and signing in from a board
 
@@ -44,9 +46,10 @@ If the bell cannot reach the local service, choose **Devices → Add device…**
 
 ## Missing notifications or approvals
 
-- If a test arrives but tasks do not, check **Agents** (called **Local agent integrations** in 0.6.18), review hook trust in Codex and reopen the agent. [Review hooks and reconnect the desktop app](menu-and-updates.md#agent-setup).
-- Codex may handle an action automatically. Desktop approvals require a connected bridge for simultaneous prompts. In the CLI, hand the request back to see the native prompt. WorkBuddy confirms its own commands.
-- For a second Mac, check **Devices → Teneva Hub → Account devices** on both Macs and the grant on the originating Mac. After a Keychain failure choose **Retry account access**. Keep your account and data folder in place. [Hub setup and connection checks](menu-and-updates.md#multiple-computers-and-devices)
+- If a test arrives but tasks do not, check **Agents** and reopen the agent. For Codex, use **Settings → Codex → Check hook trust…**. [Review hooks and reconnect the desktop app](menu-and-updates.md#codex).
+- Codex may handle an action automatically. Desktop sync must be connected for simultaneous prompts. In the CLI, hand the request back to see the native prompt. WorkBuddy confirms its own commands.
+- **Antigravity** shows native prompts in the original client. Check the `smartreminder` entry in `~/.gemini/config/hooks.json`, reopen the client and check CLI `/hooks` if applicable. For actionable command cards, enable [Review commands before execution](menu-and-updates.md#antigravity). Long waits can trigger reminders even during normal work.
+- For a second Mac, check **Teneva Hub → Account devices** on both Macs and the grant on the originating Mac. After a Keychain failure choose **Retry account access**. Keep your account and data folder in place. [Hub setup and connection checks](menu-and-updates.md#multiple-computers-and-devices)
 
 ## Registration email
 

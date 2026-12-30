@@ -250,6 +250,10 @@ exit 1
 test('installer stages firmware, and its uninstaller removes only managed files and hooks', { timeout: 15000 }, async t => {
   const { home, state, codex, env } = fixture(t);
   const workbuddyFile = path.join(home, '.workbuddy', 'settings.json');
+  const gravityFile = path.join(home, '.gemini/config/hooks.json');
+  const gravityConfig = { custom: { Stop: [{ type: 'command', command: 'echo keep' }] } };
+  fs.mkdirSync(path.dirname(gravityFile), { recursive: true });
+  fs.writeFileSync(gravityFile, JSON.stringify(gravityConfig));
   const workbuddyConfig = { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo keep' }] }] }, preference: 'keep' };
   fs.mkdirSync(path.dirname(workbuddyFile));
   fs.writeFileSync(workbuddyFile, JSON.stringify(workbuddyConfig));
@@ -259,7 +263,7 @@ test('installer stages firmware, and its uninstaller removes only managed files 
   env.AGENTREMINDER_FLASH_PYTHON = fakePython;
   env.FLASH_LOG = flashLog;
   const { stdout } = await run('bash', ['install.sh', '--no-menu-bar', '--lang', 'en', '--flash', '--port', '/dev/null',
-    '--no-pair', '--agent', 'codex', '--agent', 'claude', '--agent', 'dsh', '--agent', 'workbuddy'], { cwd: root, env });
+    '--no-pair', '--agent', 'codex', '--agent', 'claude', '--agent', 'dsh', '--agent', 'workbuddy', '--agent', 'antigravity'], { cwd: root, env });
   assert.match(stdout, /Firmware SHA-256 verification passed/);
   assert.match(stdout, /SmartReminder is installed/);
   const app = path.join(state, 'app');
@@ -272,6 +276,18 @@ test('installer stages firmware, and its uninstaller removes only managed files 
   assert(fs.statSync(firmware).size > 1_000_000);
   assert(fs.readFileSync(flashLog, 'utf8').split('\n').includes(firmware));
   assert(!fs.existsSync(path.join(state, 'daemon.pid')));
+  const gravityHooks = JSON.parse(fs.readFileSync(gravityFile));
+  assert.deepEqual(gravityHooks.custom, gravityConfig.custom);
+  assert.equal(gravityHooks.smartreminder.PreToolUse[0].matcher, '*');
+  assert.match(gravityHooks.smartreminder.Stop[0].command, /\/host\/smartreminder\.js' hook --agent antigravity --event stop$/);
+  assert.equal(gravityHooks.smartreminder.PreToolUse[0].hooks[0].timeout, 330);
+  await run(process.execPath, [path.join(app, 'host/agentreminder.js'), 'install', 'antigravity'], { env });
+  assert.deepEqual(JSON.parse(fs.readFileSync(gravityFile)), gravityHooks);
+  // Upgrading managed hooks must keep a disabled integration and unrelated commands intact.
+  gravityHooks.smartreminder.enabled = false;
+  fs.writeFileSync(gravityFile, JSON.stringify(gravityHooks).replaceAll('/host/smartreminder.js', '/host/agentreminder.js'));
+  await run(process.execPath, [path.join(app, 'host/smartreminder.js'), 'install', 'antigravity'], { env });
+  assert.deepEqual(JSON.parse(fs.readFileSync(gravityFile)), gravityHooks);
   const workbuddyHooks = JSON.parse(fs.readFileSync(workbuddyFile)).hooks;
   assert.deepEqual(Object.keys(workbuddyHooks), ['Stop']);
   assert.match(workbuddyHooks.Stop[1].hooks[0].command, /--agent workbuddy --event stop$/);
@@ -305,6 +321,7 @@ test('installer stages firmware, and its uninstaller removes only managed files 
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, '.claude/settings.json'))), { hooks: {} });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, 'dsh-hooks.json'))), { hooks: {} });
   assert.deepEqual(JSON.parse(fs.readFileSync(workbuddyFile)), workbuddyConfig);
+  assert.deepEqual(JSON.parse(fs.readFileSync(gravityFile)), gravityConfig);
   assert.equal(fs.readFileSync(configPath, 'utf8'), config);
   assert(fs.existsSync(path.join(state, 'daemon.log')));
   assert.deepEqual(fs.readdirSync(app), ['mine.txt']);
@@ -782,6 +799,7 @@ test('downloaded macOS installer uses two anonymous downloads for one SHA and la
   delete env.GITHUB_TOKEN;
   fs.mkdirSync(codex);
   fs.mkdirSync(path.join(home, '.workbuddy'));
+  fs.mkdirSync(path.join(home, '.gemini/antigravity-cli'), { recursive: true });
   await run('bash', [downloaded, '--ref', revision, '--init-tailnet'], { cwd: home, env });
   const bundle = path.join(state, 'app', 'SmartReminder.app');
   assert(!fs.lstatSync(path.join(state, 'app', 'AgentReminder.app'), { throwIfNoEntry: false }));
@@ -808,6 +826,7 @@ test('downloaded macOS installer uses two anonymous downloads for one SHA and la
   }
   assert(JSON.parse(fs.readFileSync(path.join(codex, 'hooks.json'), 'utf8')).hooks.Stop);
   assert(JSON.parse(fs.readFileSync(path.join(home, '.workbuddy/settings.json'), 'utf8')).hooks.Stop);
+  assert(JSON.parse(fs.readFileSync(path.join(home, '.gemini/config/hooks.json'))).smartreminder.Stop);
   const installation = JSON.parse(fs.readFileSync(path.join(bundle, 'Contents/Resources/Installation.json'), 'utf8'));
   assert(path.isAbsolute(installation.node));
   assert(path.isAbsolute(installation.python));
@@ -848,7 +867,7 @@ test('Codex CLI and other hook agents can be configured and paused independently
     if (inbox?.canManageIntegrations) break;
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  assert.deepEqual(inbox.agentIntegrations, { codex: 'unconfigured', claude: 'unconfigured', dsh: 'unconfigured', workbuddy: 'unconfigured' });
+  assert.deepEqual(inbox.agentIntegrations, { codex: 'unconfigured', claude: 'unconfigured', dsh: 'unconfigured', workbuddy: 'unconfigured', antigravity: 'unconfigured' });
   const token = fs.readFileSync(path.join(state, 'menu-setup.token'), 'utf8').trim();
   const post = (route, body, authenticated = false) => fetch(address + route, {
     method: 'POST', headers: {
@@ -858,6 +877,8 @@ test('Codex CLI and other hook agents can be configured and paused independently
   const toggle = (agent, enabled) => post('/agent-integrations', { agent, enabled }, true);
   assert.equal((await post('/agent-integrations', { agent: 'claude', enabled: true })).status, 403);
   assert.equal((await toggle('unknown', true)).status, 400);
+  assert.deepEqual(await (await toggle('antigravity', true)).json(), { status: 'enabled', installedHooks: true });
+  assert.deepEqual(await (await toggle('antigravity', true)).json(), { status: 'enabled' });
   assert.deepEqual(await (await toggle('claude', true)).json(), { status: 'enabled', installedHooks: true });
   assert.deepEqual(await (await toggle('dsh', true)).json(), { status: 'enabled', installedHooks: true });
   assert.deepEqual(await (await toggle('workbuddy', false)).json(), { status: 'disabled' });
@@ -871,7 +892,7 @@ test('Codex CLI and other hook agents can be configured and paused independently
   const dshBytes = fs.readFileSync(dshFile, 'utf8');
 
   assert.deepEqual(await (await toggle('claude', false)).json(), { status: 'disabled' });
-  assert.deepEqual((await get('/inbox')).agentIntegrations, { codex: 'unconfigured', claude: 'disabled', dsh: 'enabled', workbuddy: 'enabled' });
+  assert.deepEqual((await get('/inbox')).agentIntegrations, { codex: 'unconfigured', claude: 'disabled', dsh: 'enabled', workbuddy: 'enabled', antigravity: 'enabled' });
   async function stop(agent, extraEnv = {}) {
     const processHandle = spawn(process.execPath, [host, 'hook', '--agent', agent, '--event', 'stop'], {
       env: { ...env, AGENTREMINDER_CODEX_DUAL_APPROVAL: '', ...extraEnv },
@@ -914,11 +935,14 @@ test('Codex CLI and other hook agents can be configured and paused independently
   assert(notes.some(note => note.kind === 'done' && note.detail === 'workbuddy'));
   assert.deepEqual((await get('/status')).pending, []);
   assert.deepEqual(await (await toggle('workbuddy', false)).json(), { status: 'disabled' });
+  assert.deepEqual(await (await toggle('antigravity', false)).json(), { status: 'disabled' });
+  await post('/antigravity/event', { host: 'test', sessionId: 'chat', event: 'stop',
+    info: { agent: 'antigravity', host: 'test', sessionId: 'chat', kind: 'done' } });
   await stop('workbuddy');
   ask('while-disabled');
   await new Promise(resolve => setTimeout(resolve, 1100));
   assert.deepEqual((await get('/inbox')).notifications, notes);
-  assert.deepEqual((await get('/inbox')).agentIntegrations, { codex: 'unconfigured', claude: 'enabled', dsh: 'disabled', workbuddy: 'disabled' });
+  assert.deepEqual((await get('/inbox')).agentIntegrations, { codex: 'unconfigured', claude: 'enabled', dsh: 'disabled', workbuddy: 'disabled', antigravity: 'disabled' });
 
   assert.deepEqual(await (await toggle('codex', true)).json(), { status: 'enabled', installedHooks: true });
   assert.deepEqual(await (await toggle('codex', false)).json(), { status: 'disabled' });

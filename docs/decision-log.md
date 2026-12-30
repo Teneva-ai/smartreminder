@@ -1,5 +1,11 @@
 # Decision Log
 
+## 2026-12-30 · Share the inbox window with Codex settings
+
+Settings and Agents open one Codex page in the existing Mac window so a draft survives switching pages. The voice shortcut uses the same confirmation and preference as the page. Reopening restores the current page first. With no window, a hidden bell and Dock persistence off, show the shortcut menu at the pointer to keep recovery commands accessible without starting Wi-Fi setup.
+
+The bundled Codex login agent uses the SmartReminder executable. Only the default installation manages that agent. Keep existing hook commands working through the legacy entry point, including Antigravity. Keep live command approvals out of desktop history.
+
 ## 2026-12-29 · Longer Mac notification history
 
 Extend the earlier one-week limit to 90 days. Keep 30 days by default so users can find older work across projects. Honor saved periods, including each of the original seven choices. The daemon supplies the choices to every Mac control. Older services continue to offer 1–7 days. Retention applies only to the private Mac history, with no extension of device replay, live approvals or voice reply eligibility.
@@ -49,6 +55,20 @@ Mac dictation fills an editable draft using on-device recognition and requires e
 Keep each Mac notification for a rolling 1–7 days, initially 3, so consecutive updates in a conversation remain searchable across restarts. The bell keeps its grouped view and boards retain their ten-card replay budget. Store notifications as private per-user files. Keep drafts in the window and live requests in memory to avoid replaying decisions. Expiration and reducing retention do not dismiss cards on other devices.
 
 Address a text reply by notification UUID. Only the local daemon can resolve the original Codex thread from a verified completion. Never trust a destination supplied by the window, a peer or a legacy handoff. Reuse the original-thread checks and read-only delivery path, independent of voice opt-in. If a submission might have reached the original chat, report uncertainty and leave retry to the user.
+
+## 2026-12-27 · Prepare Codex desktop sync at GUI login
+
+macOS can reopen ChatGPT before it launches the bell. The desktop inherits its CLI path at launch. With both launch at login and desktop sync enabled, register a one-shot agent inside the signed application using Service Management. It prepares only the existing SmartReminder launcher. This supplements the menu restore in ADR-0008 and keeps the old shell login item retired.
+
+macOS controls launch order. If the selected app already started its own unbridged server, show a passive reminder and keep the session running. Only the existing restart confirmation may quit the app. Leave third-party CLI paths and hook trust untouched.
+
+## 2026-12-27 · Share one Codex settings window
+
+Settings and Local agent integrations open the same modeless window. The local hook preference, desktop connection and device voice consent have different owners and can change independently. Keep each choice separate and show unknown values without selecting Off. A single trust check shows the results and recovery steps. Only Codex can grant trust. Keep the bell reminder, manual recheck, desktop app picker, restart confirmation and voice consent.
+
+## 2026-12-27 · Separate Antigravity reminders from command decisions
+
+Use the [native hook contract](https://antigravity.google/docs/hooks/) shared by the app, CLI and IDE. A slow call does not prove that permission is pending. The daemon sends a tentative reminder and never authorizes a tool from that signal. Keep pre-execution command review opt-in because PreToolUse also runs for already allowed commands. Only an explicit decision bound to that request may return `auto_approve` or `deny`. The hook cannot submit a native question answer. Keep questions in their original conversation and do not synthesize replies through another client.
 
 ## 2026-12-25 · Run the same host under a Linux user manager
 

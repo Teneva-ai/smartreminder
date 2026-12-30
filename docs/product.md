@@ -16,6 +16,10 @@ Support keyboard navigation, range selection and confirmed batch operations on v
 
 Keep individual Mac notifications for a rolling 1–7, 14, 30, 60 or 90 days. Use 30 days unless a period was explicitly saved. Confirm any reduction or full clear. Keep separate limits for the grouped bell and the ten newest messages on a board. Live requests can be answered once and are never restored as actionable history. Typed replies to verified local Codex completions must continue only the original conversation. Explain unavailable targets and uncertain delivery without resending.
 
+## Antigravity integration
+
+Receive questions, review reminders, errors, prolonged waits and task results while working in the app, CLI or IDE. Verify a silent fast tool, two parallel calls and cancellation. With optional command review on, test approval, denial and return to the original client on both boards. Keep questions read-only. See [setup and limits](menu-and-updates.md#antigravity).
+
 ## What to verify in 0.6.18
 
 A new Codex question can alert while an approval is pending. For a supported single-choice question, Details opens the numbered options without submitting. Check the counter, Next during scrolling, Back and reopening the question on both boards. A separate confirmation submits only to the original question. Keep ordinary approvals and older binary prompts unchanged.
@@ -55,6 +59,7 @@ New installations use English. The menu bar icon’s SmartReminder → Language 
 | User task | Expected result | Limits and recovery |
 | --- | --- | --- |
 | Find instructions | Bell → Help searches bundled topics offline even if the daemon is unavailable. The guide’s question mark opens pairing. The CLI reads the same language files. | With no paired board, Bell → Check device firmware offers the setup guide. |
+| Configure Codex | Settings → Codex and Agents → Codex open [the same page in the desktop window](menu-and-updates.md#codex). Choose task notifications and CLI approvals, desktop sync and voice replies independently. | Check hook trust shows both results and next steps. With launch at login enabled, prepare desktop sync early. If the desktop starts first, prompt to reopen it and require confirmation before restarting. Voice requires separate consent and stays unavailable when the service cannot provide it. |
 | Review service notices | A brief banner and a bell entry flag Codex hook trust or a new Mac requesting access. Informational pages leave the menu usable. | Review in Codex opens the selected app’s settings. Search in the language used by Codex and open Hooks → User config (钩子 → 用户配置 in Simplified Chinese). The bell explains both hook roles and reports every manual recheck, including unchanged results and errors. The local switch and desktop connection are separate from trust. Open Teneva Hub to compare codes and decide on each request. Dismissing a notice never grants trust or access. |
 | Receive notifications locally | The bell groups updates by origin, project and conversation. Local use requires no Teneva account. | Keep the Mac service running. Use a test notification to check delivery. |
 | Pair a board | Connect one board by USB, compare the Mac name and any six-digit code, then confirm on the board. The menu shows the active transport. | Bluetooth LE takes priority. Saved Wi-Fi and paired USB are fallback paths. Follow the guide if an old Passport needs Bluetooth verification. |

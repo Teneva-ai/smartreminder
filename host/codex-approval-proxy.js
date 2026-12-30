@@ -492,15 +492,19 @@ async function askDevice(info, signal, desktopOnly = false) {
   return call('POST', info.interaction ? '/interaction' : '/approval', { timeoutSec, info }, (timeoutSec + 10) * 1000, signal);
 }
 
-function run(args) {
-  const realCli = process.env.AGENTREMINDER_CODEX_REAL_CLI;
-  if (!realCli || !fs.existsSync(realCli)) throw new Error('Set AGENTREMINDER_CODEX_REAL_CLI to the Codex CLI executable.');
+function isStdioAppServer(args) {
   const index = args.indexOf('app-server');
   const serverArgs = index < 0 ? [] : args.slice(index + 1);
   const management = new Set(['daemon', 'proxy', 'generate-ts', 'generate-json-schema', 'help', '-h', '--help', '--print-startup-config']);
-  const mirror = index >= 0 && !serverArgs.some(arg => management.has(arg)) &&
+  return index >= 0 && !serverArgs.some(arg => management.has(arg)) &&
     serverArgs.every((arg, position) => arg.startsWith('--listen=') ? arg === '--listen=stdio://' :
       arg !== '--listen' || serverArgs[position + 1] === 'stdio://');
+}
+
+function run(args) {
+  const realCli = process.env.AGENTREMINDER_CODEX_REAL_CLI;
+  if (!realCli || !fs.existsSync(realCli)) throw new Error('Set AGENTREMINDER_CODEX_REAL_CLI to the Codex CLI executable.');
+  const mirror = isStdioAppServer(args);
   const env = { ...process.env };
   if (mirror) env.AGENTREMINDER_CODEX_DUAL_APPROVAL = '1';
   const child = spawn(realCli, args, { env, stdio: mirror ? ['pipe', 'pipe', 'inherit'] : 'inherit' });
@@ -543,4 +547,4 @@ if (require.main === module) {
   try { run(process.argv.slice(2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }
-module.exports = { ApprovalBridge, approvalCard };
+module.exports = { ApprovalBridge, approvalCard, isStdioAppServer };

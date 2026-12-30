@@ -30,7 +30,7 @@ Both boards display battery status to the right of the computer name. A green bo
 
 ## Board controls
 
-**Codex permissions.** Reopen ChatGPT after updating the Mac service. With desktop approvals enabled, check the tool or file and network access on the card. Press middle to allow, left to deny or right to hand back to the Mac. Tool consent is for one call. Listed file and network permissions apply only to this turn.
+**Codex permissions.** Reopen ChatGPT after updating the Mac service. With **Sync desktop approvals and questions** enabled under **Settings → Codex**, check the tool or file and network access on the card. Press middle to allow, left to deny or right to hand back to the Mac. Tool consent is for one call. Listed file and network permissions apply only to this turn.
 
 On both devices, top, middle and bottom correspond to left, middle and right in landscape. The first press wakes a dark screen.
 
@@ -107,7 +107,7 @@ Enterprise setup reuses the current Mac’s authenticated PEAP/MSCHAPv2 session 
 
 ## Codex voice replies
 
-1. On the paired Mac, choose **Settings → Codex voice replies (preview)**. This is off by default. You need the Codex runtime bundled with ChatGPT, a model that accepts audio and **Details** enabled on the board. No Teneva account is needed.
+1. On the paired Mac, choose **Settings → Codex → Device voice replies (preview)**. This is off by default. You need the Codex runtime bundled with ChatGPT, a model that accepts audio and **Details** enabled on the board. No Teneva account is needed.
 2. Find a local Codex completion marked **Reply in details**. Press middle for **Details**, then middle for **Reply**. Verify the computer and conversation. A gray Reply explains why a card is read-only. Test cards, remote notifications and cards without a trusted destination cannot take a voice reply.
 3. To cancel before recording, press left. To record, hold right (bottom in portrait). Speak after **Recording** appears and watch the green level meter. **Release to send**. Capture stops at 30 seconds, so release promptly when full. On Waveshare, hold the on-screen control and release in place to send or slide off to cancel.
 4. The board streams audio to the paired Mac’s memory. Releasing submits a read-only turn at the end of the original conversation. The audio can remain in its history. Read cards and earlier cards among the last ten can still be eligible. If Codex is busy or delivery is interrupted, [check the original conversation](troubleshooting.md#voice-replies) before retrying.

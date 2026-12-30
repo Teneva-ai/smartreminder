@@ -10,7 +10,7 @@ New installs start in English. Close the setup guide and choose **SmartReminder 
 
 The menu bar icon stays available with the window closed. It shows unread groups as a number and flags pending approvals and updates separately. Hover over the icon for the online count. In **Devices**, open a device row to rename it, configure Wi-Fi or update firmware. **Devices → Add device…** opens the guide and changes to **Continue pairing…** when pairing is pending.
 
-If the menu bar is crowded, reopen `~/Applications/SmartReminder.app` in Finder. Choose **Devices → Wi-Fi Settings…** in the macOS menu bar or open **Devices** from the toolbar.
+Reopen `~/Applications/SmartReminder.app` in Finder to return to the current page. If the window is closed, the inbox opens. When the bell is hidden and **Show in Dock when closed** is off, the shortcut menu opens at the pointer instead. Choose **Open Inbox**. To configure Wi-Fi, choose **Devices → Wi-Fi Settings…** in the menu bar or toolbar.
 
 In the development build, click the menu bar icon or right-click the Dock icon. Open or hide the inbox, search, refresh, review approvals and open notification groups directly. Pairing codes, connection retries, hook reviews, Hub join requests and available updates appear as needed. Choose **Settings…** for the full settings page or **SmartReminder** for quick changes. The released version lists devices and update checks directly and calls **Agents** “Local agent integrations”.
 
@@ -30,7 +30,7 @@ In the development build, click the menu bar icon or right-click the Dock icon. 
 | **Devices → Board → Pair device and sync Wi-Fi…** | Appears when this device is detected over USB. Pair again or sync its backup network. |
 | **Devices → Board → Backup Wi-Fi settings…** | Review the selected network, the saved count and the service link. The item can also read **Wi-Fi settings…**. [Sync over paired Bluetooth or USB](hardware-and-buttons.md#wi-fi-and-bluetooth). |
 | **Devices → Board → Update firmware…** | Connecting USB automatically shows the firmware version reported over USB, even when notifications use Bluetooth. The device row shows “installed → available” for updates. Reconnect USB if the version is unknown. On a paired pre-Wi-Fi AI Passport (0.3.0–0.3.21) without USB verification, select **Upgrade legacy firmware…**. Enable Bluetooth, leave just this board connected by USB and confirm the upgrade in the guide. Only the application partition is written. Confirm pairing after restart if prompted. Other unverified devices cannot update directly. Connect only that device over USB and confirm before flashing. You can reinstall the same version. Downgrades are disabled. Keep USB connected during the update. |
-| **Agents** | Manages integrations on this Mac only. Shows Codex hook trust and provides independent controls for Codex Hooks, Codex Desktop approvals, Claude Code CLI, dsh, and WorkBuddy. Codex Desktop changes apply after reopening ChatGPT. |
+| **Agents** | Manage integrations on this Mac. Open **Codex…** for hook trust, desktop sync and device voice replies. Reopen ChatGPT after changing sync. Enable Claude Code CLI, dsh, WorkBuddy and Antigravity individually. Antigravity command review has its own switch. |
 | **Devices → Teneva Hub** | Register or sign in for multi-Mac sync, view online nodes, copy the account key or sign out. |
 | **Devices → Check device firmware…** | Compare devices with the firmware on this Mac without an online catalog request. More than one board can be checked. Flash only one at a time. |
 | **SmartReminder → Check for updates…** | Check online for Mac and firmware packages. When available, the version number or **Firmware update available…** appears in this same row. Review the summary before installation. Installing a package reopens SmartReminder and keeps pairings and network settings. Flashing a board requires separate confirmation. |
@@ -105,7 +105,7 @@ Text editing takes priority in the search and reply fields. ⌘Return in search 
 
 The board shows one approval at a time with a five-minute default deadline. For a question with two preset answers, use the indicated buttons. Return to the original conversation for extra choices, text input, or authentication. Press right (bottom in portrait) on either current build to hand a question back.
 
-**Codex permission requests.** After updating SmartReminder, reopen ChatGPT with Codex Desktop approvals enabled. Review the request on the active Mac’s board. Press middle to allow, left to deny or right to return to Codex. Waveshare also accepts a tap on the matching button. Tool consent applies once. Network and listed file permissions last only for the current turn. Use the computer for sign-in, typed input, unclear requests or permissions that do not fit on the card. Automatic review still runs first when enabled.
+**Codex permission requests.** Under Settings → Codex, turn on Sync desktop approvals and questions. Reopen ChatGPT after updating SmartReminder. Review the request on the active Mac’s board. Press middle to allow, left to deny or right to return to Codex. Waveshare also accepts a tap on the matching button. Tool consent applies once. Network and listed file permissions last only for the current turn. Use the computer for sign-in, typed input, unclear requests or permissions that do not fit on the card. Automatic review still runs first when enabled.
 
 Synced dismissal requires host 0.5.11, Waveshare firmware 0.3.17, and Passport firmware 0.3.21 or later. It also works across hosts with the Tailnet service enabled.
 
@@ -119,7 +119,7 @@ Press **Control–Command–Q** to lock the screen while keeping the menu and ag
 
 ## Agent setup
 
-The installer detects Codex CLI, Claude Code CLI, dsh, and WorkBuddy and merges the required hooks. For a CLI installed in a custom location, run the installer from a terminal that can run the command. If you use an alias, add the executable's directory to `PATH`, or use `--agent codex`, `--agent claude`, or `--agent dsh` to write the hooks explicitly. The installer remembers the Claude executable it finds so the menu bar service can check its version after login.
+The installer detects Codex CLI, Claude Code CLI, dsh, Antigravity, and WorkBuddy and merges the required hooks. For a CLI installed in a custom location, run the installer from a terminal that can run the command. If you use an alias, add the executable's directory to `PATH`, or use `--agent codex`, `--agent claude`, or `--agent dsh` to write the hooks explicitly. The installer remembers the Claude executable it finds so the menu bar service can check its version after login.
 
 Codex CLI defaults to `~/.codex/hooks.json` and Claude Code to `~/.claude/settings.json`. For custom paths, set only the variables you need. In [Quick start](../README.md#quick-start), expand **Or install directly without cloning** and replace the last line with the command below.
 
@@ -131,23 +131,51 @@ bash smartreminder-install.sh --ref "$revision"
 
 When installing from a checkout, keep the same environment variables and use `bash install.sh` as the final line. Use **Agents** to enable agents installed later.
 
-For a relocated Codex Desktop app, the bell looks through running apps and apps registered with macOS. If there are multiple copies or none is detected, use **Agents → Codex Desktop approvals → Choose Desktop App…** and select the `.app` you use. After relocating WorkBuddy, open it once and enable its integration from the bell. Configure the dsh profile you actually use as shown below.
+### Codex
+
+Open **Settings → Codex…** or **Agents → Codex…**. Both show the same page in the SmartReminder window. Each setting is independent. Opening the page keeps your current choices.
+
+| Setting | When to use it |
+| --- | --- |
+| **Task notifications and CLI approvals** | Receive task completions and handle terminal requests. Choose **On** to install missing hooks. **Off** keeps existing hooks. A connected desktop app can still send task notifications through trusted hooks. |
+| **Sync desktop approvals and questions** | Respond in Codex, the bell or on a paired board. Choose **On**, then **Restart Now** or **Reopen Later**. A change takes effect when the desktop app reopens. |
+| **Device voice replies (preview)** | Allow AI Passport and Waveshare to reply to the original chat on this Mac. Off by default. Confirm separately, enable Show Details on the board and use an audio-capable model with the Codex runtime bundled with ChatGPT. [Voice instructions](passport-voice.md) |
+
+**Review hooks.** Choose **Check hook trust…** for the status of task notifications (`Stop`) and approvals (`PermissionRequest`), the source of the check and next steps. Choose **Install missing hooks** if offered. For a pending review, choose **Review in Codex…** in the window or report. Search Codex Settings for **Hooks → User config** or **钩子 → 用户配置** in Simplified Chinese. Without the desktop app, enter `/hooks` in the Codex CLI. Expand each event and trust only the `smartreminder.js` or legacy `agentreminder.js` commands you recognize. Re-enable disabled hooks in Codex. Choose **Recheck** in the report. It shows unchanged results and errors too. The local setting, desktop connection and checks never grant trust.
+
+**Connect the desktop app.** SmartReminder looks for running apps and apps registered with macOS. If the app moved or you have multiple copies, use **Choose Desktop App…** to select the right `.app`. When you see **Configured, waiting for the desktop app**, open Codex in the selected app.
+
+**At login.** With **Launch at login** and **Sync desktop approvals and questions** on, a helper prepares sync before the bell window is needed. Turning either off removes the helper from startup. If macOS requests approval, allow SmartReminder to run in the background under **System Settings → Login Items & Extensions**.
+
+If the desktop app opens too early, the bell shows **Reopen the desktop app to connect Codex**. SmartReminder never quits the app automatically. When you’re ready, save your work and choose **Settings → Codex → Reconnect… → Restart Now**. You can also quit the app completely and reopen it from the Dock. Use the same steps after an update if prompted. Handle requests in Codex until connected.
+
+With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. **To Mac** leaves the choice with Codex.
+
+### Other agents
+
+After relocating WorkBuddy, open it once and enable it from **Agents**. Configure the dsh profile you actually use.
 
 | Agent | After installation |
 | --- | --- |
-| Codex Hooks | If the bell flags pending review after installation or an update, choose **Agents → Codex Hooks → Review in Codex**. The same shortcut appears under **View status and next steps**. In Codex Settings, search for **Hooks**, open **Hooks → User config** and expand each event’s hook entries. In Simplified Chinese, search for **钩子** and open **钩子 → 用户配置**. The local switch and a connected desktop approval channel do not grant trust. In Codex **Settings → Hooks** or CLI `/hooks`, inspect pending `smartreminder.js` or legacy `agentreminder.js` commands for task notifications (`Stop`) and approval requests (`PermissionRequest`). Trust only commands you recognize. Choose **Recheck** in the result window. The check reports unchanged results and errors without blocking the bell or granting trust. |
-| Codex Desktop | Choose **Agents → Codex Desktop approvals → Enable** from the bell, then choose **Restart Now** or **Reopen Later**. |
 | Claude Code CLI | Start a new `claude` session. SmartReminder supports `AskUserQuestion` and, on version 2.1.76 or later, `Elicitation`. |
 | dsh | Install the Claude Code hooks bridge in your profile, merge the Cordis example, and set `configPath` to the absolute path of `~/.agentreminder/dsh-hooks.json`. [Cordis configuration](../integrations/dsh/cordis.patch.yml) |
+| [Antigravity](#antigravity) | Reopen the app, CLI or IDE for reminders. Enable command review separately. |
 | WorkBuddy (macOS) | Reopen WorkBuddy. Task completions are forwarded automatically. When a command triggers WorkBuddy's local security approval, the device prompts you to return to WorkBuddy to confirm. Approval reminders appear under **Notifications**. |
 
-With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. **To Mac** leaves the choice with Codex. If the bell shows Configured, disconnected, save your work, choose Enable again and select Restart Now. Until the bridge connects, handle desktop requests in Codex.
+### Antigravity
+
+Enable **Agents → Antigravity** or run `smartreminder install antigravity`, then reopen the client. The installer also accepts `--agent antigravity`. The app, CLI and IDE share the `smartreminder` entry in `~/.gemini/config/hooks.json`. If alerts are missing, check that it is loaded in CLI `/hooks` or the client’s Hooks settings. Disabling the integration clears pending timers and keeps the configuration.
+
+- Alerts cover completions, ongoing background work, questions and options, review requests, tool failures, sign-in, permissions, quotas and execution limits. Canceling a turn sends no completion. Answer questions, review files and handle native prompts in the original conversation.
+- [Antigravity hooks](https://antigravity.google/docs/hooks/) do not signal when a native approval dialog appears. A tool still outstanding about 15 seconds beyond its expected wait may trigger a reminder. A gap of about two minutes during a model call or 30 seconds after it also triggers a reminder. Long tasks can still be progressing. Prompts outside the hook lifecycle can go undetected.
+- **Review commands before execution** is off by default. Enable it in the same menu to pause short, fully displayable single-line `run_command` calls, even those that would normally proceed immediately. Check the directory, command and sandbox warning. Press middle to allow once, left to deny or right to return to Antigravity. Timeouts, no available reviewer, long commands and detected sensitive fields leave the native policy in control. Explicit permission rules still apply. Without the menu, set `"antigravityApprovals": true` in `~/.agentreminder/config.json` and restart the service. Command review needs a local service.
+- Alerts can include questions, options and a short preview of the latest visible response in this conversation. Approval cards also show the directory and command. These can be sensitive. Check paired devices and forwarding settings before enabling.
 
 ### Test a real request
 
 1. Choose **Inbox → Send test notification** from the menu bar icon. To send a sample approval to the bell and any connected boards, run `smartreminder test`.
 2. Start a new session in your project. To test with Codex CLI, run `codex --sandbox read-only --ask-for-approval on-request` and complete the trust review in `/hooks`. For Claude Code, run `claude --permission-mode default`. Ask the agent to perform a harmless operation that requires permission, such as creating a temporary test file. Operations already allowed by the active policy run directly.
-3. Approve or deny from the bell or a board. If you hand the request back to the agent or the wait expires, handle it in the original terminal. With manual review, the CLI waits for the approval hook before showing its own prompt. Simultaneous prompts are available through Codex Desktop approvals.
+3. Approve or deny from the bell or a board. If you hand the request back to the agent or the wait expires, handle it in the original terminal. With manual review, the CLI waits for the approval hook before showing its own prompt. Turn on **Sync desktop approvals and questions** to keep the prompt available in Codex Desktop at the same time.
 4. After the task finishes, look for its completion in the bell's **Notifications**. If Codex cannot start or has no `/hooks` command, check `codex --version` and install a version that supports hooks.
 
 [Codex hooks documentation](https://learn.chatgpt.com/docs/hooks) · [Claude Code hooks documentation](https://code.claude.com/docs/en/hooks)

@@ -5,7 +5,7 @@
 1. Install from a signed-in Mac desktop. You need macOS 13 or later, Node.js 18 or later and Xcode Command Line Tools. The app compiles locally during installation and updates. Writing firmware requires Python 3 with venv. The first write may download esptool 4.9.0 using pip. Click the SmartReminder icon in the menu bar.
 2. Local use requires no Teneva account. You can read notifications and handle approvals without a board. Choose Set up later and return through Devices → Add device.
 3. Choose Inbox → Send test notification. Then enable your client under Agents, reopen its session and finish a real task. The default is English. Close the setup guide before switching languages. Choose SmartReminder → Language → English or 简体中文 under the menu bar icon. CLI help follows this setting. Use --lang zh or --lang en to override it.
-4. If the menu bar icon is missing, open ~/Applications/SmartReminder.app in Finder or run smartreminder open. Upgrades keep the old path working. If the local service is unavailable, choose Inbox → Retry connection. For a port conflict, finish any device operation and quit the previous app before reopening SmartReminder.
+4. If the menu bar icon is missing, open ~/Applications/SmartReminder.app in Finder or run smartreminder open. Upgrades keep the old path working. Reopening restores your current page. With the window closed and the bell hidden, the shortcut menu can open at the pointer. Choose Open Inbox. If the local service is unavailable, choose Inbox → Retry connection. For a port conflict, finish any device operation and quit the previous app before reopening SmartReminder.
 
 Open SmartReminder from Finder, the Dock or File → Open Inbox (⌘O). Window → Hide Inbox keeps your drafts. Closing the window discards them and leaves the menu bar app running. Choose SmartReminder → Settings… (⌘,) to change the language, notification history or Show in Dock when closed.
 
@@ -77,21 +77,27 @@ If both wireless links fail, reconnect paired USB. A live firmware check require
 
 A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
 
-**Codex permission requests.** After updating SmartReminder, reopen ChatGPT with Codex Desktop approvals enabled. Review the request on the active Mac’s board. Press middle to allow, left to deny or right to return to Codex. Waveshare also accepts a tap on the matching button. Tool consent applies once. Network and listed file permissions last only for the current turn. Use the computer for sign-in, typed input, unclear requests or permissions that do not fit on the card. Automatic review still runs first when enabled.
+**Antigravity.** Enable Agents → Antigravity and reopen the client. Check the smartreminder entry in /hooks in the CLI. Questions, reviews, errors and possible stalls appear in Notifications. A long task can still be running. Answer questions and handle native prompts in the original conversation.
+
+Review commands before execution is off by default. It pauses supported commands, even those normally allowed. Cards show the directory and command, which may contain sensitive information. Press middle to allow once, left to deny or right to use Antigravity’s own rules. Timeout and unavailable reviewers also fall back to those rules.
+
+**Codex permission requests.** Under Settings → Codex, turn on Sync desktop approvals and questions. Reopen ChatGPT after updating SmartReminder. Review the request on the active Mac’s board. Press middle to allow, left to deny or right to return to Codex. Waveshare also accepts a tap on the matching button. Tool consent applies once. Network and listed file permissions last only for the current turn. Use the computer for sign-in, typed input, unclear requests or permissions that do not fit on the card. Automatic review still runs first when enabled.
 
 If even a test is missing, check the service, connection and pairing. If the Mac receives it but the board does not, reconnect USB and send a targeted test from the setup guide. Press once to wake a dark screen.
 
-After installation or an update, a brief banner and an entry in Agents flag pending Codex hook reviews. The menu remains usable. A local integration can be enabled and desktop approvals connected while Codex still requires trust.
+Settings → Codex and Agents → Codex open the same page in the SmartReminder window. Choose task notifications and CLI approvals, desktop sync or device voice replies independently. Voice is off by default (topic 06). The bell flags hooks that need review with a brief banner and a menu entry.
 
-1. Open Agents → Codex Hooks → View status and next steps. Stop sends task notifications. PermissionRequest handles approval requests.
-2. Choose Review in Codex in the report or directly in Agents → Codex Hooks. In Codex Settings, search for Hooks, open Hooks → User config and expand each event’s hook entries. In Simplified Chinese, search for 钩子 and open 钩子 → 用户配置. Without the desktop app, enter /hooks in the Codex CLI. Check the pending commands containing smartreminder.js or the legacy agentreminder.js. Trust only commands you recognize.
-3. Choose Recheck in the window or Recheck hook trust in the menu. A result appears even when unchanged. This check never grants trust. If a hook is missing, choose Enable local integration. If Codex disabled it, enable it in Codex. If the check fails, confirm Codex is available and retry.
+1. Under Task notifications and CLI approvals, choose On to install missing hooks. Off keeps the hook definitions. A connected desktop app can still send task notifications through trusted hooks. Choose Check hook trust for the status of task notifications (Stop) and approval requests (PermissionRequest), the source of the check and next steps. Use Install missing hooks if offered.
+2. Choose Review in Codex in the window or report. In Codex Settings, search for Hooks, open Hooks → User config and expand each event. In Simplified Chinese, search for 钩子 and open 钩子 → 用户配置. Without the desktop app, use /hooks in the Codex CLI. Inspect commands containing smartreminder.js or the legacy agentreminder.js and trust only those you recognize. Enable disabled entries in Codex.
+3. Choose Recheck in the report. You get a result even when unchanged. If it fails, check that Codex is available and retry. The local setting, desktop connection and checks never grant trust.
 
-If tests work but real tasks are silent, check Agents. Reopen ChatGPT after configuring desktop approvals. Reopen Claude Code or WorkBuddy after setup. WorkBuddy command approvals stay on the Mac. dsh also needs the hooks bridge.
+If tests arrive but real tasks do not, check Agents. For desktop requests, turn on Sync desktop approvals and questions and reopen ChatGPT. Choose Desktop App lets you select a different copy. Reopen Claude Code or WorkBuddy after setup. WorkBuddy command approvals stay on the Mac. dsh also needs the hooks bridge.
 
 Previously granted operations may proceed directly. Read each request before deciding. When unsure, continue on the computer. The first valid decision wins. Reading a card never grants permission.
 
-With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, SmartReminder and all connected, authorized boards. One decision clears the other copies. To Mac leaves the choice with Codex. If SmartReminder shows Configured, disconnected, save your work, choose Enable again and select Restart Now. Until the bridge connects, handle desktop requests in Codex.
+With automatic review, Codex decides first. Only a supported request that still needs your input appears in Codex Desktop, the bell and all connected, authorized boards. One decision clears the other copies. To Mac leaves the choice with Codex.
+
+With Launch at login and desktop sync on, SmartReminder prepares sync early at sign-in. Turning either off stops this helper. If prompted, allow SmartReminder to run in the background in System Settings → Login Items & Extensions. If the bell is waiting for the desktop app, open Codex. If the app opened too early, the bell asks you to reopen it. It never quits the app automatically. Save your work first, then choose Settings → Codex → Reconnect → Restart Now. Until connected, handle desktop requests in Codex.
 
 ## 05 · Controls and notification history on both boards
 
@@ -115,7 +121,7 @@ Read the question, then press the middle button (Details) to see the options wit
 
 ## 06 · Codex voice replies and recording problems
 
-1. You need AI Passport 0.3.50+ or Waveshare 0.3.36+, an audio-capable model and the Codex runtime bundled with ChatGPT on this Mac. Enable Show Details on the device and Settings → Codex voice replies (preview) on the Mac. Voice is off by default.
+1. You need AI Passport 0.3.50+ or Waveshare 0.3.36+, an audio-capable model and the Codex runtime bundled with ChatGPT on this Mac. Enable Show Details on the device and Settings → Codex → Device voice replies (preview) on the Mac. Voice is off by default.
 2. When you see “进入详情可回复” (open details to reply), press middle to open the local Codex completion, press middle again for Reply and verify the destination. Left cancels before recording. Hold right, or bottom in portrait. Speak once recording starts. Release to send. Capture stops at 30 seconds. Release promptly when full. Later speech will be lost.
 3. Audio is appended to the original conversation and may stay in its history. The turn runs read-only. No new thread is created. If the older Record and Stop controls appear, follow the confirmation prompt.
 
@@ -123,7 +129,7 @@ For a live Codex question, open Details and select **Write your own reply** when
 
 Press middle on a gray Reply to see why it is unavailable. Test notifications, remote messages and older cards with no trusted destination are read-only. Try a fresh local Codex completion.
 
-If no voice is detected, speak a full sentence near the microphone and watch the level meter. Short or silent clips are discarded. If ChatGPT keeps the original chat open, enable Agents → Codex Desktop approvals and reopen ChatGPT after updating. SmartReminder can then reply through the open chat once it is idle. It never creates a new chat or switches models. If the chat stays busy, wait for the task to finish or continue in its original window. If resuming fails, check the original conversation, model and voice setting. Check the conversation before resending after an uncertain result.
+If no voice is detected, speak a full sentence near the microphone and watch the level meter. Short or silent clips are discarded. If ChatGPT keeps the original chat open, enable Settings → Codex → Sync desktop approvals and questions and reopen ChatGPT after updating. SmartReminder can then reply through the open chat once it is idle. It never creates a new chat or switches models. If the chat stays busy, wait for the task to finish or continue in its original window. If resuming fails, check the original conversation, model and voice setting. Check the conversation before resending after an uncertain result.
 
 ## 07 · Waveshare 2.16-inch touch and buttons
 
@@ -186,6 +192,6 @@ For one topic, run smartreminder help 06 --lang en.
 
 For a default installation, run smartreminder help --lang en in Terminal. Replace help --lang en with version, status or log to check the version, service or recent logs. Redact sensitive data before sharing diagnostics.
 
-Use start and stop to manage the service, pair to start USB pairing or test for a notification and a simulated approval. Use install codex, install claude, install dsh or install workbuddy to set up an integration. On the Mac, you can also use the menus in SmartReminder.
+Use start and stop to manage the service, pair to start USB pairing or test for a notification and a simulated approval. Use install codex, install claude, install dsh, install antigravity or install workbuddy to set up an integration. On the Mac, you can also use the menus in SmartReminder.
 
 Finish active work and quit SmartReminder before running smartreminder uninstall --lang en. Uninstall keeps pairings and logs. Use your own directory if you set AGENTREMINDER_HOME.

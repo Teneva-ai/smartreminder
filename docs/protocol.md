@@ -185,6 +185,8 @@ The host supplies a UTC clock anchor over USB. The device retains its latest kno
 
 ## Hook ↔ daemon (127.0.0.1:47321)
 
+- `POST /antigravity/event` accepts reduced hook events keyed by host, session and optional tool ID. It schedules or clears reminders and never answers a prompt.
+- `POST /antigravity/approvals {enabled}` uses the menu setup token to toggle pre-execution command review. For Antigravity only, `/approval` also takes a fresh 16-byte hex nonce. The hook checks a local HMAC over the nonce, original card and explicit decision before returning a native decision.
 - `POST /approval {timeoutSec, info}` → long-polls until it returns `{decision: "allow"|"deny"|null, reason}`
 - `POST /notify {info}` → `{delivered: n}`. Host 0.5.41 also
   accepts `{info, background: true}` from hooks. HTTP 202 with
@@ -207,7 +209,7 @@ The host supplies a UTC clock anchor over USB. The device retains its latest kno
   - `POST /inbox/answer {id, index}` or `{id, text}` answers an active question once, before its deadline. Indices are zero-based. Only an authenticated question with `questionText: true` accepts free text. An empty option array is allowed for a text-only question. The local bridge returns the answer to the original RPC or steers the matching active turn.
   - `POST /inbox/reply {id, text, attempt}` accepts a notification UUID, nonblank text of up to 4,000 UTF-16 units and a fresh 16-byte hex attempt ID. Only the service selects the original Codex thread. The response includes `status` and never creates a fallback conversation. Do not retry an unconfirmed submission automatically.
 - An authenticated local stop or notification hook may supply `desktopDetail` to `POST /notify` (up to 16,000 UTF-16 units). This detail stays on the Mac. The grouped response, peers and devices keep the shorter payload. Only a local Codex completion with a valid thread ID from this path is eligible for a typed follow-up.
-- `POST /agent-integrations {agent:"codex"|"claude"|"dsh"|"workbuddy", enabled}` → changes forwarding for one local agent. Enabling installs its managed hooks when missing and returns `installedHooks: true` in that case. Disabling preserves hook files and leaves pending requests intact. The Codex switch applies to terminal hooks and the desktop proxy manages approvals independently. Uses the owner-only menu setup token.
+- `POST /agent-integrations {agent:"codex"|"claude"|"dsh"|"workbuddy"|"antigravity", enabled}` → changes forwarding for one local agent. Enabling installs its managed hooks when missing and returns `installedHooks: true` in that case. Disabling preserves hook files and leaves pending requests intact. The Codex switch applies to terminal hooks and the desktop proxy manages approvals independently. Uses the owner-only menu setup token.
 - `POST /tailnet/setup` returns 403. The legacy shared-key endpoint cannot activate online mode.
 - `POST /codex-voice {enabled}` changes local voice consent with the owner-only setup token. The default is off. The service accepts `peers: false` from earlier menus, rejects `peers: true` and omits `codexVoicePeers` from the inbox.
 - `POST /sleep-prevention {enabled: true|false}` → persists and applies macOS idle-sleep prevention. Requires a loopback request and the owner-only setup token. The `sleepPrevention` status reports support, preference, and whether the assertion helper is running.

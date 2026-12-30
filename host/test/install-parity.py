@@ -129,6 +129,16 @@ def snapshot(home, env, info, revision, pinned):
     def run(*args):
         return subprocess.check_output(args, cwd=home, env=env)
     run("codesign", "--verify", "--strict", bundle.parent)
+    label = "io.github.popomars.agentreminder.codex-login"
+    plist = bundle / "Library/LaunchAgents" / (label + ".plist")
+    check(plist.read_bytes() == (ROOT / "host/menu-bar" / plist.name).read_bytes(), "Codex login agent mismatch")
+    agent = plistlib.loads(plist.read_bytes())
+    check(agent == {"Label": label, "BundleProgram": "Contents/MacOS/SmartReminder",
+                    "ProgramArguments": ["SmartReminder", "--prepare-codex-login"],
+                    "LimitLoadToSessionType": "Aqua", "RunAtLoad": True}, "Unexpected login agent behavior")
+    # Custom installs must exit without opening the bell or changing the GUI session.
+    subprocess.run([bundle.parent / agent["BundleProgram"], *agent["ProgramArguments"][1:]],
+                   cwd=home, env=env, timeout=5, check=True)
     mesh = app / "host/smartreminder-mesh"
     run("codesign", "--verify", "--strict", mesh)
     # Invalid input exits before enrollment. Exercise the native loader with no developer PATH.
@@ -182,6 +192,13 @@ def snapshot(home, env, info, revision, pinned):
                           "⌘Return in search never sends" if lang == "en" else "在搜索框按 ⌘Return 不会发送")
                 check(all(term in output for term in terms), f"Missing desktop inbox instructions in {name}")
             check("主菜单" not in output and "main menu" not in output.lower(), f"Obsolete menu name in {name}")
+            if topic == "04":
+                terms = (("Settings → Codex", "Check hook trust", "Reconnect", "Launch at login", "Login Items & Extensions")
+                         if lang == "en" else ("设置 → Codex", "检查信任状态", "重新连接", "登录时启动", "登录项与扩展"))
+                check(all(term in output for term in terms), f"Missing Codex settings in {name}")
+                routes = ("Agents → Codex", "Agents → Antigravity") if lang == "en" else ("Agent → Codex", "Agent → Antigravity")
+                check(all(term in output for term in (*routes, "smartreminder.js", "agentreminder.js")),
+                      f"Missing agent menu paths or hook names in {name}")
             if topic == "05":
                 terms = ("Scroll speed", "2×", "4×") if lang == "en" else ("滚动速度", "2 倍速", "4 倍速")
                 check(all(term in output for term in terms), f"Missing scroll speeds in {name}")
@@ -189,6 +206,8 @@ def snapshot(home, env, info, revision, pinned):
                 check(all(term in output for term in controls), f"Missing question controls in {name}")
             if topic == "06":
                 check(("original" if lang == "en" else "原会话") in output, f"Missing voice target in {name}")
+                path = "Settings → Codex → Device voice replies" if lang == "en" else "设置 → Codex → 设备语音回复"
+                check(path in output, f"Missing voice setting in {name}")
     for board in info["AgentReminderFirmwareVersions"]:
         run("/bin/bash", app / "flash.sh", "--check", "--board", board)
     # Code signatures and compiler output can encode absolute build paths.
@@ -251,8 +270,8 @@ esac''')
         # Exercise a fresh user's default install whenever the host has no global agents.
         # Otherwise avoid engaging integrations outside the test home.
         search = env["PATH"] + ":/opt/homebrew/bin:/usr/local/bin"
-        if (any(shutil.which(tool, path=search) for tool in ("codex", "claude", "dsh"))
-                or Path("/Applications/ChatGPT.app").exists() or Path("/Applications/WorkBuddy.app").exists()):
+        if (any(shutil.which(tool, path=search) for tool in ("codex", "claude", "dsh", "agy", "antigravity"))
+                or Path("/Applications/Antigravity.app").exists() or Path("/Applications/ChatGPT.app").exists() or Path("/Applications/WorkBuddy.app").exists()):
             command.append("--skip-hooks")
         subprocess.run([*command, "--check-env"], cwd=home, env=env, check=True)
         check(not (home / ".agentreminder").exists(), "Preflight wrote application state")

@@ -38,14 +38,29 @@ function currentOverride() {
   return environment.match(/^\s*CODEX_CLI_PATH\s*=>\s*(.+)$/m)?.[1].trim() || '';
 }
 
-function bridgeStatus() {
+// A hook check, a terminal command and the desktop can all use the same CLI.
+// Only a direct app-server child of the selected bundle missed the bridge.
+function directDesktopServer(pid, parent) {
+  if (!parent?.startsWith(path.join(app, 'Contents') + path.sep) || parent === cli) return false;
+  const result = spawnSync('/bin/ps', ['-ww', '-p', pid, '-o', 'args='],
+    { encoding: 'utf8', timeout: 1000 });
+  if (result.status !== 0) return false;
+  return require('./codex-approval-proxy').isStdioAppServer(result.stdout.trim().split(/\s+/));
+}
+
+function bridgeStatus(dockOverrideActive) {
   const result = spawnSync('/bin/ps', ['-axww', '-o', 'pid=,ppid=,comm='],
     { encoding: 'utf8', timeout: 1000, maxBuffer: 4 * 1024 * 1024 });
   if (result.status !== 0) return { bridgeRunning: null };
+  const processes = new Map();
+  const servers = [];
   let connected = false;
   for (const line of result.stdout.split('\n')) {
     const row = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
-    if (!row || row[3] !== cli) continue;
+    if (!row) continue;
+    processes.set(row[1], row[3]);
+    if (row[3] !== cli) continue;
+    servers.push(row);
     try {
       const marker = path.join(state, `codex-bridge-${row[2]}.pid`);
       if (fs.readFileSync(marker, 'utf8') !== row[1]) continue;
@@ -54,7 +69,9 @@ function bridgeStatus() {
       connected = true;
     } catch { /* A direct launch has no proxy marker. */ }
   }
-  return { bridgeRunning: connected };
+  const directDesktop = dockOverrideActive && !connected &&
+    servers.some(([, pid, ppid]) => directDesktopServer(pid, processes.get(ppid)));
+  return { bridgeRunning: connected, directDesktop };
 }
 
 function running() {
@@ -134,6 +151,15 @@ function restore() {
   if (legacy) removeLegacyAgent(legacy);
 }
 
+// Run once at GUI login, before the menu needs to discover the desktop app.
+// Leave installation, app relocation and legacy migration to the normal restore.
+function prepareLogin() {
+  if (!owned(enabledFile) || !owned(shim)) return;
+  fs.accessSync(shim, fs.constants.X_OK);
+  fs.accessSync(proxy, fs.constants.R_OK);
+  applyOverride();
+}
+
 function install() {
   const override = currentOverride();
   if (override && override !== shim) {
@@ -199,13 +225,18 @@ function main() {
       install();
       console.log(localize('Configured. Quit ChatGPT and reopen it from the Dock.', '已配置。退出 ChatGPT 后，可从原来的 Dock 图标启动。'));
       break;
-    case 'status':
+    case 'status': {
+      const dockOverrideActive = currentOverride() === shim;
       console.log(JSON.stringify({
         loginAgentLoaded: running(),
-        dockOverrideActive: currentOverride() === shim,
-        ...bridgeStatus(),
+        dockOverrideActive,
+        ...bridgeStatus(dockOverrideActive),
         shim,
       }, null, 2));
+      break;
+    }
+    case 'prepare-login':
+      prepareLogin();
       break;
     case 'restore':
       restore();

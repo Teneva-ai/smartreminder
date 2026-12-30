@@ -26,11 +26,18 @@ function fixture(t, settings) {
     const childProcess = require('node:child_process');
     const launchd = process.env.DOCK_TEST_STATE;
     childProcess.spawnSync = (program, args) => {
-      if (program === '/bin/ps') return { status: 0, stdout: ' 201 101 ' + process.env.AGENTREMINDER_CODEX_REAL_CLI };
-      if (program !== '/bin/launchctl') throw new Error('unexpected executable');
       const [command, target] = args;
       const state = JSON.parse(fs.readFileSync(launchd));
       const success = stdout => ({ status: 0, stdout: stdout || '', stderr: '' });
+      if (program === '/bin/ps') {
+        if (state.psFailed) return { status: 1 };
+        if (args.includes('args=')) {
+          if (args[2] !== '201' || !state.command) throw new Error('unrelated process arguments');
+          return success(state.command);
+        }
+        return success(' 201 101 ' + process.env.AGENTREMINDER_CODEX_REAL_CLI + '\\n 101 1 ' + (state.parent || '/usr/bin/node'));
+      }
+      if (program !== '/bin/launchctl') throw new Error('unexpected executable');
       if (command === 'print' && target.includes('codex-dock')) {
         return state.loaded ? success() : { status: 1 };
       }
@@ -55,8 +62,78 @@ function fixture(t, settings) {
   const run = (command, overrideEnv = {}) => execFileSync(process.execPath, ['--require', preload, path.resolve(__dirname, '../configure-codex-dock.js'), command], {
     env: { ...process.env, HOME: home, AGENTREMINDER_CODEX_REAL_CLI: cli, DOCK_TEST_STATE: stateFile, ...overrideEnv }, encoding: 'utf8',
   });
-  return { plist, enabled, shim, status, resetEnvironment, legacy, run };
+  return { plist, enabled, shim, status, resetEnvironment, legacy, run,
+    update: changes => fs.writeFileSync(stateFile, JSON.stringify({ ...status(), ...changes })) };
 }
+
+test('GUI login can prepare sync before the bell starts, without rewriting the installation', { skip: process.platform !== 'darwin' }, t => {
+  const { run, shim, enabled, plist, status, resetEnvironment } = fixture(t, {});
+  run('prepare-login');
+  assert.deepEqual(status(), {});
+  run('install');
+  const original = fs.statSync(shim);
+  resetEnvironment();
+  run('prepare-login');
+  const inherited = status().override;
+  assert.equal(inherited, shim);
+  run('restore');
+  assert.equal(status().override, inherited);
+  assert.equal(fs.statSync(shim).ino, original.ino);
+  assert(!fs.existsSync(plist));
+  assert(fs.existsSync(enabled));
+  resetEnvironment('/another/cli');
+  run('prepare-login');
+  assert.equal(status().override, '/another/cli');
+  run('uninstall');
+  resetEnvironment();
+  run('prepare-login');
+  assert.equal(status().override, '');
+});
+
+test('early preparation leaves missing, foreign or unusable shims alone', { skip: process.platform !== 'darwin' }, t => {
+  const { shim, run, resetEnvironment, status } = fixture(t, {});
+  run('install');
+  resetEnvironment();
+  fs.chmodSync(shim, 0o600);
+  assert.throws(() => run('prepare-login'), /EACCES/);
+  fs.unlinkSync(shim);
+  run('prepare-login');
+  fs.symlinkSync(process.execPath, shim);
+  assert.throws(() => run('prepare-login'), /Existing configuration|已存在其他配置/);
+  assert.equal(status().override, '');
+  assert.equal(fs.readlinkSync(shim), process.execPath);
+});
+
+test('late bell restore distinguishes a direct desktop server from CLI, probes and a live bridge', { skip: process.platform !== 'darwin' }, t => {
+  const app = '/Custom Apps/ChatGPT.app';
+  const parent = app + '/Contents/Frameworks/Codex Helper.app/Contents/MacOS/Codex Helper';
+  const { shim, run, update, resetEnvironment } = fixture(t, { parent, command: 'codex app-server' });
+  const read = () => JSON.parse(run('status', { AGENTREMINDER_CODEX_APP: app }));
+  assert.equal(read().directDesktop, false);
+  run('install');
+  resetEnvironment();
+  run('restore');
+  assert.equal(read().dockOverrideActive, true);
+  assert.equal(read().directDesktop, true);
+  assert.equal(read().bridgeRunning, false);
+  update({ command: 'codex app-server --listen stdio://' });
+  assert.equal(read().directDesktop, true);
+  for (const command of ['codex --version', 'codex app-server daemon', 'codex app-server --print-startup-config',
+    'codex app-server --listen=unix://']) {
+    update({ command });
+    assert.equal(read().directDesktop, false);
+  }
+  for (const parent of ['/usr/bin/node', '/usr/bin/zsh', '/Other/ChatGPT.app/Contents/MacOS/ChatGPT']) {
+    update({ parent, command: null });
+    assert.equal(read().directDesktop, false);
+  }
+  update({ psFailed: true });
+  assert.equal(read().bridgeRunning, null);
+  update({ psFailed: false, parent, command: 'codex app-server' });
+  fs.writeFileSync(path.join(path.dirname(shim), 'codex-bridge-101.pid'), '201');
+  assert.equal(read().bridgeRunning, true);
+  assert.equal(read().directDesktop, false);
+});
 
 test('restoring an enabled Codex bridge uses the desktop app at its new location', { skip: process.platform !== 'darwin' }, t => {
   const { shim, run, status, resetEnvironment } = fixture(t, { loaded: false });

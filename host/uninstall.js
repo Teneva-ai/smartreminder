@@ -8,6 +8,7 @@ const { execFileSync } = require('node:child_process');
 const { stopLocalDaemon, HOME_DIR, hookSettings, shellQuote, managedHookAgent } = require('./smartreminder');
 const { uninstallIfInstalled } = require('./configure-codex-dock');
 const { removeDesktopInbox } = require('./desktop-inbox');
+const antigravity = require('./antigravity');
 const defaultState = path.join(os.homedir(), '.agentreminder');
 const customInstallation = path.resolve(HOME_DIR) !== defaultState;
 const launchers = require('./launchers');
@@ -29,6 +30,10 @@ function hookEdits(agent, file) {
   let settings;
   try { settings = JSON.parse(fs.readFileSync(target, 'utf8')); }
   catch (error) { throw new Error(`无法读取 hook 配置 ${file}`, { cause: error }); }
+  if (agent === 'antigravity') {
+    const removed = antigravity.removeHooks(settings, hook => managedHookAgent(hook) === agent && matchesHost(hook));
+    return removed ? { target, mode, settings, removed } : null;
+  }
   const hooks = settings?.hooks;
   if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return null;
 
@@ -64,7 +69,7 @@ const privateApps = launchers.names.filter(name => launchers.inspect(path.join(r
 const installedFiles = [
   'language', 'device-guide-shown', 'host/help.zh.md', 'host/help.en.md',
   'host/smartreminder.js', 'host/agentreminder.js', 'host/launchers.js', 'host/mac-helper.js', 'host/linux-service.js',
-  'host/device-pairing.js', 'host/tailnet.js', 'host/smartreminder-mesh', 'host/smart-mesh', 'host/workbuddy.js', 'host/desktop-inbox.js',
+  'host/device-pairing.js', 'host/tailnet.js', 'host/smartreminder-mesh', 'host/smart-mesh', 'host/workbuddy.js', 'host/antigravity.js', 'host/desktop-inbox.js',
   'host/bluetooth.js', 'host/wifi.js', 'host/bluetooth/smartreminder-helper', 'host/bluetooth/agentreminder-bluetooth',
   'host/codex-hooks.js', 'host/codex-voice.js', 'host/voice-history.js', 'host/voice-desktop.js', 'host/codex-approval-proxy.js', 'host/codex-approval-cli', 'host/open-codex.sh', 'host/configure-codex-dock.js',
   'host/tools/hardware-check.js', 'integrations/dsh/cordis.patch.yml', 'flash.sh',
@@ -74,13 +79,14 @@ const installedFiles = [
     .map(file => `firmware/release/folotoy-ai-passport/${file}`),
   ...privateApps.flatMap(name => [
     'Info.plist', 'MacOS/SmartReminder', 'MacOS/AgentReminder', 'Resources/Installation.json', '_CodeSignature/CodeResources',
+    'Library/LaunchAgents/io.github.popomars.agentreminder.codex-login.plist',
     'Resources/SmartReminder.icns', 'Resources/help.zh.md', 'Resources/help.en.md', 'Resources/waveshare-amoled-2.16.sha256',
     'Resources/folotoy-ai-passport.sha256', 'Resources/en.lproj/InfoPlist.strings', 'Resources/zh-Hans.lproj/InfoPlist.strings',
   ].map(file => `${name}/Contents/${file}`)),
   'host/uninstall.js', 'uninstall.sh',
 ];
 const installedDirs = ['', 'host', 'host/bluetooth', 'host/tools', 'integrations', 'integrations/dsh',
-  ...privateApps.flatMap(name => ['', 'Contents', 'Contents/MacOS',
+  ...privateApps.flatMap(name => ['', 'Contents', 'Contents/MacOS', 'Contents/Library', 'Contents/Library/LaunchAgents',
     'Contents/Resources', 'Contents/_CodeSignature', 'Contents/Resources/en.lproj', 'Contents/Resources/zh-Hans.lproj']
     .map(dir => path.join(name, dir))),
   'firmware', 'firmware/release', 'firmware/release/waveshare-amoled-2.16', 'firmware/release/folotoy-ai-passport']

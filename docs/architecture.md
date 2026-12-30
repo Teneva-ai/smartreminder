@@ -8,6 +8,10 @@ The Mac executable `SmartReminder` handles application launch and login preparat
 
 The daemon is named `smartreminderd`. One on-demand `smartreminder-helper` handles idle sleep prevention and all Mac Bluetooth connections. Each board has its own channel, session and retry timer. The helper creates a Bluetooth manager only for a paired board and exits when its owner closes the pipe. If the helper cannot hold the assertion, macOS can still use `caffeinate`. The Codex desktop bridge (`smartreminder-codex`) and Hub transport (`smartreminder-mesh`) run only for their own connections. The installer keeps old paths usable through handoff. [Migration details](smartreminder-migration.md#application-and-command-names)
 
+## Antigravity
+
+`host/antigravity.js` converts native invocation, tool and stop hooks to existing notification cards. The hook reads at most 64 KiB from the current local transcript tail for a fresh completed model response. It excludes prompts, internal reasoning, tool results and raw errors. One-shot timers live in the daemon and are cleared by progress, stop or disable. Optional command review uses the existing approval transport on both boards. See [protocol](protocol.md#hook--daemon-12700147321).
+
 ## Context
 
 [Describe where this system sits, who or what calls it, and the external systems it relies on.]
@@ -122,6 +126,12 @@ InboxKeyboard.swift routes events in the inbox window. The active desktop page, 
 The Mac menu keeps the latest message per conversation. A separate in-memory window keeps the ten most recent notification UUIDs for Passport 0.3.48+ and Waveshare 0.3.36+. A message in both views shares one read flag. Reading an older turn cannot mark a newer turn read. The board keeps its own ten cards in RAM, newest first by receipt time and sequence. The [device protocol](protocol.md) describes silent replay, read synchronization and dismissal.
 
 Home shows the unread count and opens the newest unread message, falling back to the newest card. Opening Details or displaying the same summary continuously for two seconds marks that message read in place. A card change, leaving the list, sleep or an approval interrupts the interval. A replay that changes the visible card's index preserves the timer for that UUID. During an approval or voice reply the board defers the latest live arrival. Silent replay and duplicate deliveries do not take focus.
+
+## Codex desktop startup
+
+The default Mac installation registers a bundled LaunchAgent through `SMAppService` when both launch at login and desktop sync are enabled. The same executable handles `--prepare-codex-login` before AppKit starts. It checks the main login item and delegates to `configure-codex-dock.js prepare-login` to restore the managed shim in the user's GUI environment. The bell still handles app relocation, legacy migration and normal startup. Disabling either option or uninstalling unregisters the agent.
+
+A matching live proxy and child PID pair identifies a connection. A direct stdio app server under the selected desktop bundle indicates a missed connection. Command-line tools and the bell's own hook checks do not trigger a restart reminder. See [desktop sync](menu-and-updates.md#codex).
 
 ## Codex voice preview
 

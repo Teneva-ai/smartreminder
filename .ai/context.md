@@ -28,8 +28,9 @@
 
 - `host/smartreminder.js` runs the `smartreminder` CLI and `smartreminderd` service. `host/agentreminder.js` forwards existing hooks in-process. `host/launchers.js` checks Mac app ownership and manages the CLI link. `host/mac-helper.js` manages the shared Swift Bluetooth and power helper.
 - `host/desktop-inbox.js` stores individual notifications on macOS for 1–7, 14, 30, 60 or 90 days (default 30). `host/menu-bar/DesktopInbox.swift` presents the inbox and live actions. Keep the grouped bell, board replay and Linux CLI independent of the desktop history.
+- `host/antigravity.js` handles native Antigravity hooks, wait reminders and optional command review. See [setup](../docs/menu-and-updates.md#antigravity).
 - `host/codex-voice.js` submits confirmed replies. `host/voice-desktop.js` handles idle original threads still owned by the desktop bridge. `host/voice-history.js` manages the bounded reply records and `host/tailnet.js` routes peer requests.
-- `host/menu-bar/` contains the macOS app and update checker. `PortableKey.swift` encrypts the optional Hub copy. `host/device-pairing.js` handles USB proofs and transfer consent.
+- `host/menu-bar/` contains the macOS app and update checker. `CodexSettings.swift` presents the [shared Codex settings](../docs/menu-and-updates.md#codex). `PortableKey.swift` encrypts the optional Hub copy. `host/device-pairing.js` handles USB proofs and transfer consent.
 - `firmware/src/mac_pairing.cpp`, `radio_session.cpp` and `portable_key.cpp` implement shared enrollment, radio sessions and opaque key storage for both models.
 - `install.sh` stages the host and app. `host/tools/release-package.py` builds the archive.
 - `firmware/release/` contains both device bundles.
@@ -41,7 +42,7 @@ SmartReminder 0.6.13 adds verification for new Teneva Hub accounts. The browser 
 
 Read [the migration guide](../docs/smartreminder-migration.md) before changing update or installation behavior.
 SmartReminder through 0.6.2 checks GitHub. Versions from 0.6.3 use signed metadata. The new bell retries transport errors on smartreminder-updates.pages.dev. The installer can use a pinned official GitHub tar only after both Cloudflare hosts fail to supply a valid chunk. The 0.6.18 branch bundles Passport 0.3.64 and Waveshare 0.3.48. Live Codex single-choice cards open Details before answering. Both support four independent Mac pairings, one active Mac and an optional passphrase-protected Hub key over verified USB. Both boards request Wi-Fi sync over paired USB or Bluetooth, test before saving up to four Wi-Fi profiles and track the authenticated Mac separately from association. When the Mac changes networks, a verified USB attachment can offer one optional sync while the Wi-Fi link to the service is down. See firmware/src/wifi_roaming.h and docs/protocol.md. MicroLink is a separate experimental build, excluded from published firmware. English is the default for new installs. The menu and each board store separate language preferences. Both use middle to approve. Waveshare through 0.3.35 used right. Test both pairing instructions and both hardware targets. See host/tools/update-site.mjs for the Pages build.
-Preserve the existing bundle identifier, executable, installation paths and firmware protocol.
+Preserve the existing bundle identifier, legacy launch and hook paths, state directory and firmware protocol. Use the SmartReminder executable for new installs and the bundled Codex login agent.
 
 The app and CLI share Git-tracked host/help.zh.md and host/help.en.md. Follow docs/release-checklist.md before every service or firmware release. Package checks cover version headers and topic IDs. Compare instructions with real controls and defaults separately.
 

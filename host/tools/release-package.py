@@ -14,10 +14,11 @@ host/help.zh.md host/help.en.md host/linux-service.js host/smartreminder.js host
 host/codex-approval-cli host/codex-approval-proxy.js host/codex-hooks.js host/codex-voice.js host/voice-history.js host/voice-desktop.js
 host/configure-codex-dock.js host/open-codex.sh host/tools/hardware-check.js
 host/tsnet/darwin-arm64.gz host/tsnet/darwin-amd64.gz
-host/device-pairing.js host/tailnet.js host/uninstall.js host/wifi.js host/workbuddy.js
+host/device-pairing.js host/tailnet.js host/uninstall.js host/wifi.js host/workbuddy.js host/antigravity.js
 host/menu-bar/Info.plist host/menu-bar/Help.swift host/menu-bar/DesktopInbox.swift host/menu-bar/Main.swift host/menu-bar/DeviceSetup.swift
 host/menu-bar/InboxKeyboard.swift host/menu-bar/InboxImages.swift host/menu-bar/InboxDictation.swift host/menu-bar/DesktopWorkspace.swift host/menu-bar/DesktopSettings.swift host/menu-bar/SmartReminder.icns
 host/menu-bar/UpdateCheck.swift host/menu-bar/WiFiSettings.swift host/menu-bar/PortableKey.swift
+host/menu-bar/CodexSettings.swift host/menu-bar/CodexLogin.swift host/menu-bar/io.github.popomars.agentreminder.codex-login.plist
 host/menu-bar/en.lproj/InfoPlist.strings host/menu-bar/zh-Hans.lproj/InfoPlist.strings
 firmware/release/waveshare-amoled-2.16/SHA256SUMS
 firmware/release/waveshare-amoled-2.16/boot_app0.bin

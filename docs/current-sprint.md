@@ -28,6 +28,34 @@ Isolated Mac checks covered 9,000 notifications over 90 days, shortening the ret
 
 Mac 隔离测试覆盖了 90 天内的 9,000 条通知、缩短为 30 天后保留的 3,000 条记录、重启后的保留期与已读状态、同版本服务接管、双语菜单和窗口控件，以及模拟 Codex 原会话的回复。混合问题在设备上仍合并为一条提醒。尚未向真实 Codex 会话发送回复，未进行真机升级验收。
 
+## Reopening the Mac bell · Development
+
+Reopening SmartReminder restores the current page or opens the inbox. With no window, a hidden bell and Dock persistence off, the shortcut menu appears at the pointer. Wi-Fi settings remain available from each device and through pairing and sync requests.
+
+重新打开 SmartReminder 时，应用会回到当前页面或打开收件箱。若窗口已关闭、铃铛不可见且未启用常驻程序坞，鼠标指针旁会展开快捷菜单。仍可从设备菜单、配对流程和同步请求进入 Wi-Fi 设置。
+
+## Codex desktop startup · Development
+
+With launch at login and desktop sync enabled, the Mac prepares [Codex sync](menu-and-updates.md#codex) at sign-in. If the desktop opens first, the bell offers a reminder and keeps the current session running. Existing settings, hook trust and firmware versions stay in place.
+
+同时开启「登录时启动」和桌面端同步后，Mac 会在登录时提前准备 [Codex 同步](menu-and-updates.zh.md#codex)。若桌面端先启动，铃铛会提醒用户重开，保留当前会话。现有设置、Hooks 信任和固件版本不变。
+
+## Codex settings · Development
+
+Settings and Agents open [one Codex page](menu-and-updates.md#codex) in the inbox window. It separates task notifications and CLI approvals, desktop sync and device voice replies. A trust check includes recovery steps. Desktop sync offers a reconnect action. Existing preferences, hook definitions and both firmware packages are unchanged.
+
+「设置」和「Agent」都能在收件箱窗口中打开[同一个 Codex 页面](menu-and-updates.zh.md#codex)。任务通知与命令行审批、桌面端同步、设备语音回复分别设置。检查信任状态时会显示处理步骤，桌面端可直接重连。现有偏好、Hooks 定义和两款固件包保持不变。
+
+## Antigravity · Development
+
+The development branch adds native app, IDE and CLI hooks, reminders and optional command review. Isolated hooks, delayed reminders and simulated cards on both models passed. In Antigravity App 2.43.1 the local inbox received completion previews from `transcript_full.jsonl`, plain-text questions and a native question with options. Answering in Antigravity resumed the original conversation. Approving, denying and returning a command to Antigravity all worked through the Mac inbox API.
+
+Test cards changed to read while Waveshare was the only board online. AI Passport was offline. Screen and physical button checks on both models, plus live CLI and IDE checks, remain pending. Released versions are unchanged.
+
+开发分支已加入 Antigravity 应用、IDE 和 CLI 的原生 hooks、等待提醒及可选命令审批。隔离环境下的 hooks、延迟提醒与双机型模拟卡片测试已通过。Antigravity 应用 2.43.1 真实会话的完成通知、文字提问和带选项的原生问题已送达本机收件箱。完成通知可显示 `transcript_full.jsonl` 中的回答正文。在 Antigravity 作答后，原会话继续运行。通过 Mac 收件箱接口同意、拒绝和交回命令均已验证。
+
+仅微雪在线时，测试卡片从未读变为已读。AI Passport 当时离线。两款真机的屏幕和实体按键、CLI 和 IDE 真实会话仍待验证。已发布版本不变。
+
 ## Linux host · Development
 
 [PR #21](https://github.com/Teneva-ai/smartreminder/pull/21) adds optional systemd user services and a read-only CLI inbox. [CI on 131df5e](https://github.com/Teneva-ai/smartreminder/actions/runs/51869197142) passed on Ubuntu x64 and ARM64, including stopping and starting the service. Debian 12 and Rocky Linux 9 passed the headless container tests. Run `bash host/tools/verify.sh linux` on Linux. Physical USB and Wi-Fi checks on both boards are pending. Released versions are unchanged.

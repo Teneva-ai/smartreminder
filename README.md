@@ -81,7 +81,10 @@ repo=Teneva-ai/smartreminder
 
 ### 2. Connect your agent
 
-Enable the integrations you use from the Mac app. For Codex Desktop, enable the local Desktop approvals integration and restart the app. For Claude Code CLI, start a new session after setup.
+In the Mac bell menu, open **Agents** (**Local agent integrations** in 0.6.18) and choose your agent.
+
+- **Codex** also opens from **Settings → Codex**. [Choose the features you need](docs/menu-and-updates.md#codex). Review hooks in Codex for task notifications and CLI approvals. To sync desktop approvals and questions, turn on desktop sync and reopen the app. With **Launch at login** on, SmartReminder prepares sync early at sign-in. If the app opens first, the bell reminds you to reopen it when ready. Device voice replies are off by default.
+- **Claude Code CLI** needs a new session after setup.
 
 If you installed the Claude Code or Codex plugin separately, its new ID is `smartreminder`. Disable the previous plugin before enabling the new one to avoid duplicate notifications. Existing hooks installed by the Mac app can stay in place.
 
@@ -94,6 +97,14 @@ Connect a supported board via USB, choose **Devices → Add device…** in the d
 ### 4. Try it
 
 Send a test notification from Settings to verify the connection. Test notifications are read-only; try a real permission request from a supported agent to verify approvals.
+
+**Step-by-step guides for [v0.6.18](https://github.com/Teneva-ai/smartreminder/releases/tag/v0.6.18)**
+
+- [Get Claude Code notifications on macOS](https://www.teneva.ai/smartreminder/claude-code-notifications-macos/)
+- [Review Codex approvals from the Mac menu bar or pager](https://www.teneva.ai/smartreminder/codex-approvals/)
+- [Build and pair an ESP32 pager for Claude Code and Codex](https://www.teneva.ai/smartreminder/esp32-pager/)
+
+If you installed from `main`, see [the current menu guide](docs/menu-and-updates.md) for the latest settings.
 
 ## No hardware? Use the Mac menu bar
 
@@ -136,7 +147,7 @@ bash install.sh --systemd --no-pair
 ~/.local/bin/smartreminder inbox
 ```
 
-- Setup configures hooks for detected agents. Select one with `--agent codex` or `--agent claude`, or defer with `--skip-hooks`. Reopen the session and review and trust the hooks in Codex using `/hooks`. Finish a task and check `inbox`. When no device is available, approve in the original terminal.
+- Setup configures hooks for detected agents. Select one with `--agent codex`, `--agent claude` or `--agent antigravity`, or defer with `--skip-hooks`. Reopen the session and review and trust the hooks in Codex using `/hooks`. Finish a task and check `inbox`. When no device is available, approve in the original terminal.
 - `--systemd` uses the default directory and your systemd user session. It starts the service now and at login. Check `systemctl --user status smartreminder`. For boot startup and continued operation after logout, ask the administrator to enable lingering for your user. To upgrade, rerun setup and use `smartreminder restart` after pending work finishes. A direct systemd restart can clear in-memory notifications.
 - **Without a systemd user session**, omit `--systemd` from both commands and run `smartreminder daemon` in the foreground or under another supervisor. Use `start` and `stop` for a detached process. Finish pending work and stop that process before switching to systemd.
 - For either board, check for `stty` and read/write access to `/dev/ttyACM*` (often the `dialout` group). Connect one board with firmware installed. Run `smartreminder pair`, compare the name and pairing code, confirm on the board, then run `smartreminder test`. A saved Wi-Fi network can work if the host resolves the board’s .local name or can reach its remembered address. The menu bar, Bluetooth, automatic Wi-Fi password lookup and embedded Hub sign-in require a Mac.
@@ -150,6 +161,7 @@ bash install.sh --systemd --no-pair
 | Claude Code CLI | Completion alerts, permission requests, and supported questions |
 | OpenAI Codex CLI & Desktop | Completion alerts, permission requests, synchronized Desktop approvals |
 | DeepSeek dsh | Claude Code-compatible hooks bridge |
+| Google Antigravity App, CLI and IDE | [Setup](docs/menu-and-updates.md#antigravity) for completions, questions, reviews, errors, possible stalls and optional command approvals |
 | WorkBuddy (macOS) | Completion and approval reminders; approve in WorkBuddy |
 
 ## Connectivity and privacy
