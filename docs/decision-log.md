@@ -1,5 +1,25 @@
 # Decision Log
 
+## 2026-12-30 · Require fresh dual-board acceptance for firmware changes
+
+Use [one firmware command](device-lab.md#firmware-check) locally, on firmware branch pushes and in the existing PR and main checks. Run PlatformIO for each ordinary target and each isolated USB test image. The ordinary outputs feed the native and font checks. Both BLE profiles and both serial profiles are required. Keep the unassisted S3 failure probe as a diagnostic.
+
+The [independent review](device-lab.md#review) found that screen RAM could look correct with a disabled panel, virtual discovery could succeed without the service the Mac scans for, and a visible decision could disagree with its action. Check display configuration, discovery, controls and evidence from the same operation. Compare the current sources, ELF, flash components and logs with the run. Keep failed evidence separate from retries and from release artifacts.
+
+Assign diagnosis, code changes and rechecks to the active coding agent. CI has read access to the checkout, runs deterministic checks and retains evidence. It receives no model key, device access or permission to push repairs. Physical upgrades and their explicit acceptance remain separate.
+
+## 2026-12-29 · Keep the ESP-EMU S3 BLE workaround in the simulator
+
+A [standalone Arduino control and callback traces](device-lab-ble.md) reproduce the IDLE0 write watchpoint independently of SmartReminder. Keep the SDK defaults, stack protection, ordinary firmware and bundles unchanged. Run Passport normally and Waveshare with an explicit `sim-hci` profile in `test boards`. For the pinned layout only, the virtual loader sets both idle stacks to 1536 bytes in instruction RAM. It starts at the app and reloads the adjustment on each virtual power cycle. Preserve and check the private flash so BLE-only recovery must authenticate with the existing pairing.
+
+Record the assist on each boot. Keep a separate ordinary-boot control, a failing BLE probe and the minimal reproducer. The assisted run excludes ROM, bootloader and unadjusted stack headroom. Reassess at simulator or SDK changes and retire the workaround once the unassisted boot passes the same BLE scenarios. Continue to require separate physical release checks.
+
+## 2026-12-29 · Exercise the actual firmware and isolate optional USB controls
+
+Drive the [device lab](device-lab.md) at display, input and transport boundaries. The [bench probes](device-lab-research.md) showed that ESP-EMU can run both applications. Share a small set of actions between the browser, CLI and deterministic tests. Keep the real host's message handling behind a private test adapter with synthetic callers. This leaves the product protocol and future Hub integration independent of the tooling.
+
+Build USB instrumentation and the separate S3 idle-stack experiment in disposable PlatformIO projects. Keep ordinary binaries and the release catalog free of injection code. Record the application hash, profile and any virtual NVS overrides so a test build cannot stand in for an ordinary build. Keep the stock S3 BLE blocker visible until the stock probe passes. Physical acceptance remains a separate requirement.
+
 ## 2026-12-27 · Prepare Codex desktop sync at GUI login
 
 macOS can reopen ChatGPT before it launches the bell. The desktop inherits its CLI path at launch. With both launch at login and desktop sync enabled, register a one-shot agent inside the signed application using Service Management. It prepares only the existing SmartReminder launcher. This supplements the menu restore in ADR-0008 and keeps the old shell login item retired.

@@ -11,7 +11,7 @@ Thanks for your interest in contributing to **SmartReminder** (by Teneva). Contr
 
 ## Local setup & verification
 
-Requires macOS 13+, Node.js 18+, and Xcode Command Line Tools. Firmware builds also require Python 3 and PlatformIO (`pio`).
+Requires macOS 13+, Node.js 18+, and Xcode Command Line Tools. For the [firmware check](docs/device-lab.md#firmware-check) use Python 3.11 or 3.12, Node.js 20+ and a C++17 compiler. The check installs PlatformIO and the simulator locally.
 
 Run the same checks that GitHub Actions runs before opening a pull request:
 
@@ -22,7 +22,7 @@ bash host/tools/verify.sh mac
 # Packaging and bilingual doc link checks
 bash host/tools/verify.sh package
 
-# Firmware unit tests, builds, and font checks (requires PlatformIO)
+# Both boards with virtual BLE and USB streaming, evidence, native tests and fonts
 bash host/tools/verify.sh firmware
 ```
 

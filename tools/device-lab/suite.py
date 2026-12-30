@@ -1,0 +1,222 @@
+"""Run independent simulated profiles. A known blocker never hides a new failure."""
+from collections import Counter
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from PIL import Image
+
+from accept import Acceptance
+from build import CACHE, HERE, ROOT, TARGETS, artifacts, sha, source_digest
+from device import run_name, save_json, session, stamp
+from evidence import CROPS, diagnostics, review_trace
+from report import write_report
+
+BOARDS = [('passport', 'emu'), ('wave', 'sim-hci')]
+STREAMS = [('passport', 'stream'), ('wave', 'stream')]
+PROFILES = BOARDS + [('wave', 'emu'), ('wave', 'hci')] + STREAMS + [('passport', 'release'), ('wave', 'release')]
+GROUPS = {'all': PROFILES, 'boards': BOARDS, 'streams': STREAMS}
+# A green subset, including one without BLE, must never satisfy the firmware check.
+REQUIRED = set(CROPS)
+
+
+def review_overlay(manifest, events):
+    """Require one declared virtual overlay per assisted start, and none elsewhere."""
+    assisted = manifest['backend'] == 'sim-hci'
+    overlays = [e for e in events if e['category'] == 's3-overlay']
+    cycles = [e for e in events if e['category'] == 'power-cycle']
+    if not assisted:
+        if overlays or cycles or manifest.get('s3Assist'):
+            raise AssertionError('Unexpected S3 virtual overlay')
+        return
+    from s3 import ASSIST
+    boots = [e for e in events if e['category'] == 'power-on']
+    restarts = sum(e['category'] == 'done' and e['op'] == 'reboot' for e in events)
+    if (manifest['board'] != 'wave' or manifest.get('s3Assist') != ASSIST
+            or not manifest['virtualBle'] or manifest['btDisabledInVirtualNvs']
+            or not restarts or len(cycles) != restarts or not boots or len(overlays) != len(boots) + restarts
+            or any(e['category'] in ('chip-reset', 'panic', 'failure') for e in events)
+            or any(not e['outsideNvsUnchanged'] for e in cycles)
+            or not any(e['nvsChanged'] for e in cycles)
+            or any(e['firmware'] != manifest['firmware'] for e in cycles + overlays)
+            or any(e['elf'] != boots[0]['elf'] for e in boots + overlays)
+            or any(e.get(k) != v for e in overlays for k, v in ASSIST.items())):
+        raise AssertionError('Incomplete or inconsistent S3 virtual boot evidence')
+
+
+def review(dest):
+    """Check that action screenshots and explicit comparison evidence are recoverable."""
+    result = json.loads((dest / 'result.json').read_text())
+    events = [json.loads(line) for line in (dest / 'events.jsonl').read_text().splitlines()]
+    captures = {e['file']: e for e in events if e['category'] == 'screen'}
+    if len(captures) != sum(e['category'] == 'screen' for e in events):
+        raise AssertionError('Repeated screenshot filename')
+    for name, event in captures.items():
+        if (not event.get('valid') or Path(name).name != name or not name.endswith('.png')
+                or sha(dest / name) != event['sha256']):
+            raise AssertionError(f'Missing or invalid frame {name}')
+    for item in result['scenarios']:
+        for action in item.get('actions', []):
+            if 'file' in action and action['file'] not in captures:
+                raise AssertionError(f'No capture record for {action["file"]}')
+    pixels = [e for e in events if e['category'] == 'pixels']
+    if not pixels or any(p['actual'] != p['expected'] or p['file'] not in captures for p in pixels):
+        raise AssertionError('Missing or mismatched pixel evidence')
+    baseline = json.loads((HERE / 'screens.json').read_text())[result['board']]
+    for p in pixels:
+        region, expected = baseline[p['label']]
+        with Image.open(dest / p['file']) as image:
+            actual = hashlib.sha256(image.crop(region).convert('RGB').tobytes()).hexdigest()
+        if region != p['region'] or expected != p['expected'] or actual != expected:
+            raise AssertionError(f'Cannot reproduce {p["label"]} from {p["file"]}')
+    frames = [e for e in events if e['category'] == 'usb-frame']
+    matches = sum(e['category'] == 'panel-match' for e in events)
+    if result['backend'] == 'stream':
+        if not frames or matches < len(captures):
+            raise AssertionError('Missing USB/panel comparisons')
+    manifest = json.loads((dest / 'manifest.json').read_text())
+    if manifest['built'] and (not (dest / 'build.log').is_file() or sha(dest / 'build.log') != manifest['buildLog']):
+        raise AssertionError('Incomplete build record')
+    if manifest.get('error') or any(result[k] != manifest[k] for k in ('board', 'backend')):
+        raise AssertionError('Unexpected result or simulator manifest')
+    review_overlay(manifest, events)
+    review_trace(manifest, result, events)
+    return dict(status=result['status'], counts=dict(Counter(s['status'] for s in result['scenarios'])),
+                diagnostics=diagnostics(events, manifest['board']),
+                checks=sum(len(s.get('checks', [])) for s in result['scenarios']),
+                screenshots=len(captures), crops=len(pixels), panelComparisons=matches, frames=len(frames))
+
+
+def records(dest):
+    return {name: sha(dest / name) for name in ('manifest.json', 'result.json', 'events.jsonl')}
+
+
+def failure_progress(dest):
+    """Count saved work without accepting an incomplete or mismatched run."""
+    result = json.loads((dest / 'result.json').read_text())
+    cases = result.get('scenarios', [])
+    step = next((c['name'] for c in cases if c['status'] in ('fail', 'running')),
+                result.get('phase', 'post-run checks'))
+    return dict(failedStep=step, counts=dict(Counter(c['status'] for c in cases)),
+                checks=sum(len(c.get('checks', [])) for c in cases),
+                screenshots=sum(1 for p in dest.glob('*.png') if p.is_file()))
+
+
+def require_current_board(dest, manifest, commit, sources, *, stream=False):
+    board = manifest['board']
+    project = CACHE / 'variants' / f'{board}-stream' if stream else ROOT / 'firmware'
+    current = artifacts(project / '.pio/build' / TARGETS[board])
+    if (manifest['commit'] != commit or manifest['built'] is not True or not (dest / 'build.log').is_file()
+            or manifest['sources'] != sources or manifest['artifacts'] != current
+            or manifest['buildLog'] != sha(dest / 'build.log')
+            or manifest['firmware'] != current['app'] or manifest['virtualBle'] is stream
+            or manifest['btDisabledInVirtualNvs'] or manifest['testStream'] is not stream):
+        raise ValueError(f'{board} requires a current build for the selected profile')
+    if stream:  # review_trace checks exactly which cases must be excluded for a radio-free image.
+        return
+    result = json.loads((dest / 'result.json').read_text())
+    cases = result['scenarios']
+    names = {case['name'] for case in cases}
+    if REQUIRED - names:
+        raise ValueError(f'{board} missing required scenarios: {sorted(REQUIRED - names)}')
+    if (result['status'] != 'pass' or result['assertion'] != 'deterministic'
+            or len(cases) != len(names) or any(c['status'] != 'pass' or not c.get('checks') for c in cases)):
+        raise ValueError(f'{board} requires every scenario to pass with assertions')
+
+
+def verify(path, *, require_boards=False, require_streams=False):
+    """Re-read the original PNGs. Checks integrity relative to a trusted suite, not authorship."""
+    source = Path(path)
+    try:
+        report = json.loads(source.read_text())
+        if report.get('status') not in ('pass', 'partial') or not report.get('runs'):
+            raise ValueError('Expected a completed simulator suite without failures')
+        selection = report.get('selection')
+        strict = 'boards' if require_boards else 'streams' if require_streams else None
+        if strict and (selection != strict or report['status'] != 'pass'
+                       or report.get('evidence') != 'simulator' or report.get('hardware') != 'not run'):
+            raise ValueError(f'Firmware verification requires a passing test {strict} suite')
+        profiles = [(r['board'], r['backend']) for r in report['runs']]
+        if selection in GROUPS and profiles != GROUPS[selection]:
+            raise ValueError('Missing or unexpected profiles for this suite')
+        if strict:
+            commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+            sources = source_digest()
+        partial = False
+        revisions = set()
+        for row in report['runs']:
+            name = row['run']
+            if Path(name).name != name or not name.endswith(f"-{row['board']}-{row['backend']}"):
+                raise ValueError('Invalid run directory')
+            dest = source.parent / name
+            if records(dest) != row['sha256']:
+                raise ValueError(f'Changed evidence in {name}')
+            manifest = json.loads((dest / 'manifest.json').read_text())
+            if any(manifest[k] != row[k] for k in ('board', 'backend')):
+                raise ValueError(f'Incorrect board or backend for {name}')
+            if manifest['physical'] or manifest['screenBaselines'] != sha(HERE / 'screens.json'):
+                raise ValueError('Expected the same simulator screen baselines as the tested revision')
+            revisions.add((manifest['commit'], manifest['sources']))
+            if strict:
+                require_current_board(dest, manifest, commit, sources, stream=require_streams)
+            for key, value in review(dest).items():
+                if value != row[key]:
+                    raise ValueError(f'Inconsistent {key} for {name}')
+            partial |= row['status'] == 'partial'
+        if selection not in GROUPS and (len(profiles) != 1 or selection != profiles[0][0]
+                                        or profiles[0] not in PROFILES + [('wave', 'stock-hci')]):
+            raise ValueError('Invalid individual profile')
+        if len(revisions) != 1 or report['hardware'] != 'not run' or report['evidence'] != 'simulator':
+            raise ValueError('Expected one source revision and simulator-only evidence')
+        if report['status'] != ('partial' if partial else 'pass'):
+            raise ValueError('Inconsistent suite status')
+    except (KeyError, TypeError, IndexError) as exc:
+        raise ValueError(f'Incomplete evidence: {exc}') from exc
+    print(f"Evidence verified for {len(report['runs'])} simulator profile(s). Acceptance: {report['status']}")
+    return 2 if partial else 0
+
+
+def run(board, backend, no_build, allow_blocked, output=None):
+    profiles = GROUPS.get(board, [(board, backend)])
+    report = dict(started=stamp(), selection=board, evidence='simulator', hardware='not run', runs=[])
+    ident = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+    location = output / 'suite.json' if output else CACHE / 'runs' / f'{ident}-suite.json'
+    location.parent.mkdir(parents=True, mode=0o700, exist_ok=output is None)
+    for model, mode in profiles:
+        row = dict(board=model, backend=mode)
+        report['runs'].append(row)
+        name = run_name(model, mode)
+        dest = location.parent / name
+        try:
+            with session(model, no_build, mode, name=name, runs=location.parent) as lab:
+                Acceptance(lab).run()
+            row.update(review(dest), sha256=records(dest))
+        except Exception as exc:
+            row.update(status='fail', error=str(exc) or type(exc).__name__)
+            if (dest / 'result.json').exists():
+                row.update(failure_progress(dest))
+            else:
+                row['failedStep'] = 'prepare'
+            print(row['error'], file=sys.stderr, flush=True)
+        if (dest / 'result.json').exists():
+            row['run'] = name
+        for message, count in row.get('diagnostics', {}).items():
+            print(f'{model} / {mode}  observed {count}× {message}', flush=True)
+        print(f"{model} / {mode}  {row['status']}  {row.get('counts', {})}", flush=True)
+        save_json(location, report)
+    failed = any(r['status'] == 'fail' for r in report['runs'])
+    blocked = [r for r in report['runs'] if r['status'] == 'partial']
+    report.update(ended=stamp(), status='fail' if failed else 'partial' if blocked else 'pass')
+    save_json(location, report)
+    print(f"Suite  {report['status']}  {location}", flush=True)
+    print(f'Open  {write_report(report, location)}', flush=True)
+    if failed:
+        return 1
+    if blocked:
+        print('Blocked  Unassisted S3 BLE in ESP-EMU. sim-hci uses virtual IRAM, hci is a separate build.')
+        if not allow_blocked or [(r['board'], r['backend']) for r in blocked] != [('wave', 'emu')]:
+            return 2
+    return 0

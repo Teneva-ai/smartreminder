@@ -1,0 +1,452 @@
+"""Black-box acceptance. Send real requests and physical gestures, never UI state."""
+from contextlib import contextmanager
+import hashlib
+import json
+import time
+
+from PIL import Image
+
+from build import HERE
+from device import save_json, stamp
+
+BLE_RESTART = 'BLE-only restart with two pending requests'
+BLE_SCENARIOS = ('BLE replay', BLE_RESTART, 'pending approval after BLE reconnect')
+
+
+class Acceptance:
+    def __init__(self, lab):
+        self.lab = lab
+        self.wave = lab.board == 'wave'
+        self.regions = json.loads((HERE / 'screens.json').read_text())[lab.board]
+        self.result = dict(start=stamp(), board=lab.board, backend=lab.backend,
+                           evidence='simulator', assertion='deterministic', scenarios=[],
+                           visual='not evaluated by this program', hardware='not run',
+                           unchecked=['physical display and controls', 'sound and voice', 'power', 'RF', 'OTA'])
+
+    @contextmanager
+    def case(self, name):
+        self.case_data = dict(name=name, status='running', actions=[], checks=[])
+        self.result['scenarios'].append(self.case_data)
+        self.lab.log('scenario', name=name)
+        self.lab.check()
+        start = time.monotonic()
+        try:
+            yield
+            self.lab.check()
+            self.case_data['status'] = 'pass'
+        except Exception as exc:
+            self.case_data.update(status='fail', error=str(exc) or type(exc).__name__)
+            self.case_data['screenshot'] = self.lab.snapshot('failure')
+            raise
+        finally:
+            self.case_data['seconds'] = round(time.monotonic() - start, 3)
+            self.case_data['host'] = self.lab.state
+            print(f"{self.lab.board}  {self.case_data['status']:4}  {name}", flush=True)
+
+    def check(self, condition, name, failure=None):
+        if not condition:
+            raise AssertionError(failure or f'Failed assertion: {name}')
+        self.case_data['checks'].append(name)
+        self.lab.log('check', name=name)
+
+    def screen(self, label):
+        box, expected = self.regions[label]
+        with Image.open(self.lab.dest / self.file) as image:
+            actual = hashlib.sha256(image.crop(box).convert('RGB').tobytes()).hexdigest()
+        self.lab.log('pixels', label=label, file=self.file, region=box, expected=expected, actual=actual)
+        self.check(actual == expected, f'{label} pixels in {self.file} {box} match the reviewed crop',
+                   f'{label} pixel mismatch in {self.file} {box}. Expected {expected}, got {actual}')
+
+    def do(self, op, **data):
+        action = dict(op=op, data=data)
+        self.case_data['actions'].append(action)
+        try:
+            result = self.lab.action(op, data)
+        except Exception as exc:
+            action['rejected'] = str(exc)
+            raise
+        self.file = result.get('file')
+        action.update(result)
+        return result
+
+    def key(self, which, op='tap'):
+        if self.wave:
+            x, y = (90, 240, 390)[which], 56
+        elif self.lab.device.screen.size[0] == 320:
+            x, y = (56, 160, 272)[which], 26
+        else:
+            x, y = 213, (56, 160, 272)[which]
+        self.do(op, x=x, y=y)
+
+    def button(self, which, ms=180):
+        # Use ADC and GPIO/PMIC on the board profiles. The Waveshare USB
+        # test image only provides touch input.
+        if self.wave and self.lab.backend == 'stream':
+            self.key(which, 'hold' if ms >= 500 else 'tap')
+        else:
+            self.do('key', index=which, ms=ms)
+
+    def wire(self, direction, message_type, ident, transport='usb', **fields):
+        with self.lab.event_lock:
+            return [e for e in self.lab.events if e.get('transport') == transport and
+                    e.get('direction') == direction and e.get('t') == message_type and
+                    (e.get('id') == ident or ident in e.get('ids', [])) and
+                    all(e.get(k) == v for k, v in fields.items())]
+
+    def pending(self, ident):
+        self.check(self.lab.state['pending'] == [ident], 'Only the original request remains pending')
+        self.check(not any(self.wire('in', 'decision', ident, link) for link in ('usb', 'ble')),
+                   'No premature device decision on either link')
+
+    def decision(self, ident, decision, transport='usb', **extra):
+        self.lab.until(lambda: any(r['id'] == ident for r in self.lab.state.get('results', [])),
+                       f'{decision} response')
+        self.check(ident not in self.lab.state['pending'], 'This request left the pending queue')
+        replies = [event for link in ('usb', 'ble') for event in self.wire('in', 'decision', ident, link)]
+        self.check(len(replies) == 1 and replies == self.wire('in', 'decision', ident, transport,
+                                                             decision=decision, **extra),
+                   f'Exactly one device decision {decision} on {transport}')
+        answers = [r for r in self.lab.state['results'] if r['id'] == ident]
+        self.check(len(answers) == 1, 'Original host promise resolved once')
+        return answers[0]
+
+    def run(self):
+        try:
+            self.scenarios()
+            blocked = any(x['status'] == 'blocked' for x in self.result['scenarios'])
+            self.result['status'] = 'partial' if blocked else 'pass'
+            return self.result
+        except BaseException:
+            self.result['status'] = 'fail'
+            raise
+        finally:
+            self.result['end'] = stamp()
+            save_json(self.lab.dest / 'result.json', self.result)
+
+    def usb_recovery(self):
+        # Deliberately discard one real USB packet at the receiver. No invented
+        # pixels, host decisions or acknowledgments are fed into this test.
+        device = self.lab.device
+        receive = device.transport.on_stream
+        dropped = False
+
+        def lose_one(line):
+            nonlocal dropped
+            if not dropped and ' data ' in line:
+                dropped = True
+                self.lab.log('fault', injected='discard one RLE packet at the USB receiver')
+                return
+            receive(line)
+
+        device.transport.on_stream = lose_one
+        try:
+            try:
+                self.do('sync')
+            except RuntimeError as exc:
+                self.check(dropped and 'sequence gap' in str(exc), 'Missing packet invalidated the screen')
+            else:
+                raise AssertionError('Accepted a partial USB frame')
+        finally:
+            device.transport.on_stream = receive
+        before = device.screen.releases
+        try:
+            self.key(1)
+        except RuntimeError as exc:
+            self.check('sequence gap' in str(exc) and before == device.screen.releases,
+                       'Input refused while the screen was invalid')
+        else:
+            raise AssertionError('Accepted a tap on a damaged screen')
+        self.do('sync')
+        self.screen('home')
+        self.check(device.screen.valid and not device.screen.error, 'Full refresh restored the screen')
+
+    def scenarios(self):
+        lab = self.lab
+        with self.case('boot'):
+            self.do('capture', name='initial')
+            self.check(lab.state['font'] and lab.state['fw'], 'Firmware hello and packed font ready')
+            self.check(lab.device.screen.size == ((480, 480) if self.wave else (240, 320)), 'Panel dimensions')
+            self.check(not lab.state['paired'] and not lab.state['links'], 'No trusted link before enrollment')
+            self.screen('home')
+            self.screen('home_controls')
+            if lab.backend == 'stream':
+                self.check(lab.state.get('bluetooth') is False and lab.state.get('wifi') is False,
+                           'Test image reports both radios disabled')
+
+        if lab.backend == 'stream':
+            with self.case('USB stream loss and resync'):
+                self.usb_recovery()
+        with self.case('USB enrollment'):
+            ident = self.do('pair')['id']
+            self.pending(ident)
+            self.key(1)
+            answer = self.decision(ident, 'allow')
+            self.check(answer.get('saved') and lab.state['usbVerified'] and lab.state['links'] == ['usb'],
+                       'Device saved enrollment and passed a fresh two-way USB challenge')
+
+        with self.case('completion'):
+            note = self.do('notify')
+            ident = note['id']
+            self.check(note['delivered'] == 1 and len(self.wire('out', 'notify', ident, kind='done')) == 1,
+                       'Exactly one notification dispatched')
+            self.screen('completion')
+            self.screen('completion_controls')
+            self.check(lab.state['inbox'][0]['unread'], 'Unread before opening Details')
+
+        with self.case('read receipt'):
+            self.key(1)
+            self.screen('details')
+            self.screen('detail_controls')
+            self.check(self.wire('in', 'read', ident) and self.wire('out', 'read', ident),
+                       'Read receipt and host acknowledgement match the notification')
+            self.check(not lab.state['inbox'][0]['unread'], 'Host marked this item read')
+
+        with self.case('approval safeguards'):
+            approval = self.do('approval')['id']
+            self.pending(approval)
+            self.screen('approval')
+            self.screen('approval_controls')
+            self.key(1, 'hold')
+            self.pending(approval)
+            if self.wave:
+                self.do('swipe', x=240, y=56, x2=90, y2=56, ms=400)
+                self.pending(approval)
+                self.do('swipe', x=306, y=56, x2=313, y2=56, ms=350)
+                self.pending(approval)
+            self.screen('approval_controls')
+            self.key(0)
+            self.check(self.decision(approval, 'deny')['decision'] == 'deny', 'Denial received')
+            approval = self.do('approval')['id']
+            self.screen('approval_controls')
+            self.key(1)
+            self.check(self.decision(approval, 'allow')['decision'] == 'allow', 'Short tap allowed')
+
+        with self.case('return approval to Mac'):
+            approval = self.do('approval')['id']
+            self.pending(approval)
+            self.screen('approval_controls')
+            self.button(2)
+            answer = self.decision(approval, 'skip')
+            self.check(answer['decision'] is None and len(self.wire('out', 'resolved', approval, decision='skip')) == 1,
+                       'Handed back to host without granting or denying permission')
+
+        with self.case('answer a question'):
+            question = self.do('question')['id']
+            self.screen('question')
+            self.screen('question_controls')
+            self.check(self.wire('out', 'approval', question, choices=3), 'Three real picker options dispatched')
+            self.key(1)
+            self.screen('first')
+            self.screen('picker_controls')
+            self.key(2)
+            self.screen('second')
+            self.screen('picker_controls')
+            self.pending(question)
+            self.key(1)
+            answer = self.decision(question, 'choice', index=1)
+            self.check(answer.get('answer') == 'Full suite' and answer.get('session') == 'lab-turn-1',
+                       'Second option returned to the same fixture caller')
+
+        if not lab.device.radio:
+            reason = {'stream': 'Radios disabled in USB test firmware',
+                      'release': 'No matching ELF in the release bundle'}.get(lab.backend)
+            for name in BLE_SCENARIOS:
+                self.result['scenarios'].append(dict(name=name, status='excluded' if reason else 'blocked',
+                                                     reason=reason or 'S3 IDLE0 canary in ESP-EMU 1.7.0'))
+        else:
+            with self.case('BLE replay'):
+                self.do('ble')
+                self.check(lab.state['links'] == ['ble'], 'Encrypted GATT hello with USB detached')
+                self.do('disconnect')
+                self.check(not lab.state['connected'], 'No fallback link')
+                offline = self.do('notify', title='Offline build')
+                ident = offline['id']
+                self.check(offline['delivered'] == 0 and lab.state['inbox'][-1]['unread'], 'Queued offline')
+                self.do('ble')
+                self.check(lab.state['links'] == ['ble'] and not self.wire('out', 'notify', ident),
+                           'BLE-only reconnection')
+                self.check(len(self.wire('out', 'notify', ident, 'ble', history=True, unread=True)) == 1,
+                           'One history replay with the original unread ID')
+                self.screen('detail_controls' if self.wave else 'details')  # Replays must leave the open card in place.
+                self.key(0)  # Details → summary
+                self.key(0)  # Summary → home
+                self.key(2)  # Alerts → first unread
+                self.screen('offline')
+                self.check(lab.state['inbox'][-1]['unread'], 'Replay still unread before Details')
+                self.key(1)
+                self.check(self.wire('in', 'read', ident, 'ble') and not lab.state['inbox'][-1]['unread'],
+                           'Opening the replay updated this host item via BLE')
+
+            with self.case(BLE_RESTART):
+                previous = lab.state['fw']
+                approval = self.do('approval')
+                self.pending(approval['id'])
+                self.screen('approval_controls')
+                question = self.do('question', prompt='Pick the target after reboot?',
+                                   options=['Local', 'Staging', 'Sandbox'])
+                pending = [approval['id'], question['id']]
+                self.check(approval['session'] != question['session'] and lab.state['pending'] == pending,
+                           'Both callers are waiting before restart')
+                # The firmware loses its RAM queue. The original host must
+                # replay both requests over the newly authenticated link.
+                self.do('reboot', link='ble')
+                self.check(lab.state['fw'] == previous and lab.state['paired']
+                           and lab.state['links'] == lab.state['connected'] == ['ble']
+                           and not lab.state['usbVerified'], 'Same pairing authenticated without a USB link')
+                with lab.event_lock:
+                    events = list(lab.events)
+                start = max(i for i, e in enumerate(events) if e['category'] == 'action' and e['op'] == 'reboot')
+                reboot = events[start:]
+                self.check(any(e['category'] == 'gatt' and e['state'] == 'subscribed' and e['mtu'] == 185
+                               and e['matchedService'] and e['writeLimit'] == 180 for e in reboot),
+                           'Enrolled service advertised and subscribed with MTU 185 and 180-byte writes')
+                messages = [e for e in reboot if e['category'] == 'wire']
+                self.check(all(e['transport'] == 'ble' for e in messages)
+                           and {e['direction'] for e in messages if e['t'] == 'hello'} == {'in', 'out'},
+                           'Two-way BLE hello after restart with no USB traffic')
+                history = [e for e in messages if e['direction'] == 'out' and e.get('t') == 'notify'
+                           and e.get('id') == ident]
+                self.check(len(history) == 1 and history[0].get('history') and history[0].get('unread') is False,
+                           'Original read history restored over BLE exactly once')
+                sent = [e for e in messages if e['direction'] == 'out' and e['t'] == 'approval']
+                self.check([e['id'] for e in sent] == pending and sent[1].get('choices') == 3
+                           and lab.state['pending'] == pending, 'Both original requests replayed once in order')
+                self.screen('approval')
+                self.screen('approval_controls')
+                self.key(0)
+                answer = self.decision(approval['id'], 'deny', 'ble')
+                self.check(answer['decision'] == 'deny' and answer['session'] == approval['session'],
+                           'Denial reached the original approval caller')
+                self.pending(question['id'])
+                self.screen('replayed_question')
+                self.screen('question_controls')
+                self.key(1)
+                self.key(2)
+                self.pending(question['id'])
+                self.screen('replayed_second')
+                self.screen('picker_controls')
+                self.key(1)
+                answer = self.decision(question['id'], 'choice', 'ble', index=1)
+                self.check(answer['session'] == question['session'] and answer['answer'] == 'Staging'
+                           and not lab.state['pending'], 'Only the second caller received Staging')
+
+            with self.case('pending approval after BLE reconnect'):
+                approval = self.do('approval')['id']
+                self.pending(approval)
+                self.screen('approval_controls')
+                self.do('disconnect')
+                self.check(not lab.state['connected'], 'No transport while approval is pending')
+                self.pending(approval)
+                self.do('ble')
+                self.pending(approval)
+                self.check(lab.state['links'] == ['ble'] and not self.wire('out', 'approval', approval)
+                           and len(self.wire('out', 'approval', approval, 'ble')) == 2,
+                           'One initial dispatch and one BLE resend of the same approval')
+                self.screen('approval')
+                self.screen('approval_controls')
+                self.button(1, 750)
+                self.pending(approval)
+                self.button(1)
+                self.check(self.decision(approval, 'allow', 'ble')['decision'] == 'allow'
+                           and len(self.wire('out', 'resolved', approval, 'ble', decision='allow')) == 1,
+                           'Short hardware key press resolved the replay once')
+
+        with self.case('reboot and restore'):
+            previous = lab.state['fw']
+            self.do('reboot')
+            self.check(lab.state['usbVerified'] and lab.state['fw'] == previous, 'NVS pairing survived reset')
+            self.check(self.wire('out', 'notify', ident, history=True, unread=False),
+                       'Read history replayed after reset')
+            self.key(2)
+            self.screen('offline' if lab.device.radio else 'completion')
+            self.check(not any(n['unread'] for n in lab.state['inbox']), 'Read state retained')
+        with self.case('sleep, wake and settings'):
+            self.key(0)  # summary → home
+            self.do('step', ms=32000)
+            self.check(not lab.device.screen.lit, 'Display power off after timeout')
+            with Image.open(lab.dest / self.file) as sleeping:
+                self.check(not sleeping.getbbox(), 'No stale frame on the sleeping screen')
+            if lab.backend == 'stream':
+                self.do('sync')
+                self.check(not lab.device.screen.lit, 'Full sync while asleep does not wake the display')
+
+            self.button(1)
+            self.check(lab.device.screen.lit, 'First input only wakes the screen')
+            for index in (1, 1, 2, 0):
+                self.button(index)
+            self.do('reboot')
+            self.check(lab.state.get('volume') == 'soft' and lab.state['usbVerified'],
+                       'High → Low retained with the same pairing after a second boot')
+
+        with self.case('Chinese approval after restart'):
+            for index in (1, 2, 2, 2, 2, 2, 2, 1):  # Settings → Language → Adjust
+                self.key(index)
+            self.screen('zh_language')
+            self.do('reboot')
+            self.check(lab.state['usbVerified'], 'Reconnected after saving Chinese')
+            approval = self.do('approval')['id']
+            self.pending(approval)
+            self.screen('zh_approval_controls')
+            self.key(0)
+            self.check(self.decision(approval, 'deny')['decision'] == 'deny', '拒绝 returned a denial')
+
+        with self.case('clean start'):
+            self.do('fresh')
+            self.screen('home')
+            self.check(not lab.state['paired'] and not lab.state['inbox'], 'New host and pristine virtual flash')
+
+        with self.case('layout change and restart'):
+            for index in (1, 2, 2, 1):  # Settings → Font → Layout → Adjust
+                self.key(index)
+            self.screen('layout_changed')
+            size = (480, 480) if self.wave else (320, 240)
+            self.check(lab.device.screen.size == size, 'Changed layout uses the correct panel coordinates')
+            # The S3 rotates in software. Its touch targets stay near the same physical edge.
+            self.key(0)
+            self.screen('rotated_home')
+            if self.wave and lab.backend == 'stream':
+                # Stop during the scrolling board name, including mid-strip
+                # boundaries. Every step must match the independent panel.
+                for _ in range(4):
+                    self.do('step', ms=10)
+                self.screen('rotated_home')
+            self.do('reboot')
+            self.screen('rotated_home')
+            self.check(lab.state.get('orientation') == ('portrait' if self.wave else 'landscape'),
+                       'Firmware independently reported the saved orientation')
+
+        with self.case('two original callers in the rotated layout'):
+            pairing = self.do('pair')['id']
+            self.key(1)
+            self.decision(pairing, 'allow')
+            path = 'ble' if lab.device.radio else 'usb'
+            if path == 'ble':
+                self.do('ble')
+            self.check(lab.state['links'] == [path], 'Only the intended transport is available')
+            first = self.do('question', prompt='First job. Which target?',
+                            options=['Local build', 'Staging build', 'All builds'])
+            self.screen('rotated_first')
+            second = self.do('question', prompt='Second job. Which color?', options=['Amber', 'Blue', 'Green'])
+            pending = [first['id'], second['id']]
+            self.check(first['session'] != second['session'] and lab.state['pending'] == pending,
+                       'Two distinct fixture callers waiting in order')
+            self.screen('rotated_first')
+            for index in (1, 2, 0, 1):  # Select the second option, Back, reopen
+                self.key(index)
+                self.check(lab.state['pending'] == pending, 'No early answer or reordered request')
+            self.screen('rotated_staging')
+            self.key(1)
+            choice = self.decision(first['id'], 'choice', path, index=1)
+            self.pending(second['id'])
+            self.check(choice.get('answer') == 'Staging build' and choice['session'] == first['session'],
+                       'Back preserved the selection for the first caller only')
+            self.screen('rotated_second')
+            self.key(1)
+            self.screen('rotated_amber')
+            self.key(1)
+            choice = self.decision(second['id'], 'choice', path, index=0)
+            self.check(choice.get('answer') == 'Amber' and choice['session'] == second['session'],
+                       'The next question started at option one for the second caller')
+            self.check(not lab.state['pending'] and all(
+                len(self.wire('out', 'resolved', item, path, decision='answered')) == 1 for item in pending),
+                'Both IDs resolved exactly once')
