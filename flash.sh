@@ -163,7 +163,7 @@ PY
 )"
 fi
 [[ -c "$port" ]] || { say "找不到串口：$port" "Serial port not found: $port" >&2; exit 1; }
-host="$root/host/agentreminder.js"
+host="$root/host/smartreminder.js"
 table_dir=
 restart_daemon=false
 lock="$state_dir/firmware-update.pid"

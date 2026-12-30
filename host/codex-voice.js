@@ -4,7 +4,7 @@ const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const fs = require('node:fs');
 const { VoiceHistory, completion, validAttempt } = require('./voice-history');
-const { submitDesktop } = require('./voice-desktop');
+const { submitDesktop, validText, textInput } = require('./voice-desktop');
 const desktop = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -52,8 +52,10 @@ function wav(samples, codec) {
 }
 
 // Keep the app-server alive through completion. Never retry an ambiguous turn/start.
-function submit(threadId, audio, valid, accepted, binary = desktop, authorize) {
+function submit(threadId, content, valid, accepted, binary = desktop, authorize) {
   if (!uuid.test(threadId)) return Promise.reject(new Error('thread'));
+  const typed = typeof content === 'string';
+  if (typed && (authorize || !validText(content))) return Promise.reject(new Error('invalid'));
   let handoff;
   return new Promise((resolve, reject) => {
     const child = spawn(binary, ['app-server'], { cwd: require('node:os').homedir(), stdio: ['pipe','pipe','ignore'] });
@@ -91,7 +93,8 @@ function submit(threadId, audio, valid, accepted, binary = desktop, authorize) {
           if (id === 4 && /already has an active writer/i.test(error.message)) {
             // Only a definitive pre-submit conflict permits a local handoff.
             if (authorize) return finish('busy');
-            handoff = { threadId, model, lastTurn: original.id, audio, valid: () => valid(original), accepted };
+            handoff = { threadId, model, lastTurn: original.id, ...(typed ? { text: content } : { audio: content }),
+              valid: () => valid(original), accepted };
             return finish();
           }
           if ((id === 2 || id === 4) && /not found|missing|does not exist|no rollout/i.test(error.message)) return finish('missing');
@@ -109,14 +112,16 @@ function submit(threadId, audio, valid, accepted, binary = desktop, authorize) {
           if (!valid(last)) return finish('changed');
           if (id === 2) {
             model = t.model;
+            if (!model || typeof model !== 'string') return finish('unsupported');
             original = last;
-            rpc(3, 'model/list', {});
+            if (typed) rpc(4, 'thread/resume', { threadId, model, sandbox: 'read-only', approvalPolicy: 'never' });
+            else rpc(3, 'model/list', {});
           } else {
             if (last.id !== original.id || result.model !== model) return finish('changed');
             if (authorize && !(await authorize())) return finish('denied');
             if (closed || !valid(last)) return finish('changed');
             rpc(5, 'turn/start', { threadId, model, input: [
-              { type: 'audio', url: 'data:audio/wav;base64,' + audio.toString('base64') }
+              typed ? textInput(content) : { type: 'audio', url: 'data:audio/wav;base64,' + content.toString('base64') }
             ] });
           }
         } else if (id === 3) {
@@ -197,7 +202,7 @@ class VoiceReplies extends VoiceHistory {
     if (this.crossEnabled && completion(note) && this.local.has(note) &&
         grant?.scope === scope && grant.peers.includes(address)) return note;
   }
-  deliverLocal(note, audio, valid, reply, authorize) {
+  deliverLocal(note, content, valid, reply, authorize) {
     if (this.running.has(note.sessionId)) return reply('busy');
     this.running.add(note.sessionId);
     let sent = false;
@@ -205,11 +210,11 @@ class VoiceReplies extends VoiceHistory {
       if (sent) return;
       const status = ['busy', 'changed', 'missing', 'unsupported', 'denied', 'unavailable'].includes(error.message)
         ? error.message : 'unknown';
-      this.log?.('Codex voice reply failed', status);
+      this.log?.('Codex reply failed', status);
       reply(status);
     };
     try {
-      this.deliver(note.sessionId, audio, valid, () => { sent = true; reply('sent'); }, undefined, authorize)
+      this.deliver(note.sessionId, content, valid, () => { sent = true; reply('sent'); }, undefined, authorize)
         .catch(failed).finally(() => this.running.delete(note.sessionId));
     } catch (error) {
       this.running.delete(note.sessionId);
@@ -298,4 +303,4 @@ class VoiceReplies extends VoiceHistory {
     delete link.voice;
   }
 }
-module.exports = { VoiceReplies, submit, wav, available: () => fs.existsSync(desktop) };
+module.exports = { VoiceReplies, submit, wav, validText, available: () => fs.existsSync(desktop) };

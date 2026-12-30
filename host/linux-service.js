@@ -80,7 +80,7 @@ async function install({ HOME_DIR, call, localize }, receipt) {
     throw Error(localize('Another smartreminder.service already exists.', '已有其他 smartreminder.service 服务。'));
   }
   const previous = existing && fs.readFileSync(unit, 'utf8');
-  const content = render(process.execPath, path.join(__dirname, 'agentreminder.js'));
+  const content = render(process.execPath, path.join(__dirname, 'smartreminder.js'));
   fs.mkdirSync(path.dirname(unit), { recursive: true, mode: 0o700 });
   const temporary = unit + '.' + process.pid;
   const enabled = existing && systemctl('show', '--property=UnitFileState', '--value', name) === 'enabled';
@@ -97,8 +97,8 @@ async function install({ HOME_DIR, call, localize }, receipt) {
       const status = await call('GET', '/status', null, 500).catch(() => null);
       if (status?.pid > 1 && status.pid === Number(systemctl('show', '--property=MainPID', '--value', name))) {
         fs.writeFileSync(receipt, JSON.stringify(original), { flag: 'wx', mode: 0o600 });
-        if (active) console.log(localize('Already running. After pending work finishes, run systemctl --user restart smartreminder.',
-          '服务正在运行。处理完待办后，请执行 systemctl --user restart smartreminder。'));
+        if (active) console.log(localize('Already running. After pending work finishes, run smartreminder restart.',
+          '服务正在运行。处理完待办后，请执行 smartreminder restart。'));
         return;
       }
       await delay(100);
@@ -113,7 +113,7 @@ async function install({ HOME_DIR, call, localize }, receipt) {
 
 async function main() {
   const [action, receipt] = process.argv.slice(2);
-  if (action === 'install') return install(require('./agentreminder'), receipt);
+  if (action === 'install') return install(require('./smartreminder'), receipt);
   if (action === 'restore' && owned(state)) restore(JSON.parse(fs.readFileSync(receipt, 'utf8')));
 }
 

@@ -1,32 +1,32 @@
 # Pair a board, use the buttons and reply by voice
 
-[SmartReminder home](../README.md) · [简体中文](hardware-and-buttons.zh.md) · [0.6.18 release notes](release-0.6.18.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](hardware-and-buttons.zh.md) · [0.6.19 release notes](release-0.6.19.md) · [Offline help](../host/help.en.md)
 
 [Pairing](#pairing) · [Buttons](#board-controls) · [Wireless connections](#wi-fi-and-bluetooth) · [Voice replies](#codex-voice-replies)
 
-Use SmartReminder **0.6.18** with [AI Passport **0.3.64**](../firmware/release/folotoy-ai-passport/README.md) or [Waveshare ESP32-S3-Touch-AMOLED-2.16 **0.3.48**](../firmware/release/waveshare-amoled-2.16/README.md). For paired devices, [update the Mac first](menu-and-updates.md#update-or-uninstall), then check each board through the bell.
+Use SmartReminder **0.6.19** with [AI Passport **0.3.64**](../firmware/release/folotoy-ai-passport/README.md) or [Waveshare ESP32-S3-Touch-AMOLED-2.16 **0.3.48**](../firmware/release/waveshare-amoled-2.16/README.md). For paired devices, [update the Mac first](menu-and-updates.md#update-or-uninstall), then check each board through the bell.
 
 ## Pairing
 
-**Device setup** opens once on first launch if no devices are paired. Choose **Set up later** to skip it and reopen it from **Add device…** in the bell menu. Macs with existing pairings skip automatic setup. If the local service is unavailable, open **Add device…** to see the issue and retry. Setup resumes when the service connects. Local pairing works without signing in to Teneva Hub.
+**Device setup** opens once on first launch if no devices are paired. Choose **Set up later** to skip it and reopen it from **Devices → Add device…** or **Add device…** in 0.6.18. Macs with existing pairings skip automatic setup. If the local service is unavailable, open **Add device…** to see the issue and retry. Setup resumes when the service connects. Local pairing works without signing in to Teneva Hub.
 
 1. Connect one board with a USB data cable. Choose your model during the nine-second check. Both boards share a USB identifier, so check the actual board. If existing firmware responds, setup goes straight to pairing. Back up the original firmware before the first write. Setup uses the bundled firmware or offers **Download and verify** if files are missing or damaged. Confirm the write and keep USB connected through restart.
 2. Check the Mac name and any pairing code before confirming on the board. If pairing times out, choose **Retry pairing** in the guide or **Continue pairing…** from the bell menu, then confirm on the board. Press middle on both current builds. On Waveshare 0.3.34 or 0.3.35 press right. Check the labels on screen.
-3. After pairing, choose **Send test notification** in the guide to test just that device. Check its screen. To test all local devices, choose **Settings → Send test notification**. Check **Notifications** in the bell menu and look for the same card on the board. This test goes to the local service and its connected devices.
+3. After pairing, choose **Send test notification** in the guide to test just that device. Check its screen. To test all local devices, choose **Inbox → Send test notification** or use **Settings → Send test notification** in 0.6.18. Check **Notifications** in the bell menu and look for the same card on the board. This test goes to the local service and its connected devices.
 
 **Pairing includes optional backup Wi-Fi.** When you confirm a pairing or start one manually, the service tries to sync the current 2.4 GHz network. If you need to choose a network or fill in missing details, one window opens. Choose Skip to use Bluetooth alone.
 
-**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.48, Passport 0.3.64 and host 0.6.18. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
+**Waveshare and AI Passport prefer Bluetooth LE** with Waveshare 0.3.48, Passport 0.3.64 and host 0.6.19. Allow Bluetooth when macOS asks. Reconnect USB once after upgrading to reuse an existing enrollment. The bell menu shows the active transport and USB attachment separately. You can unplug when Bluetooth LE or backup Wi-Fi is active and the board has power.
 
 Both boards display battery status to the right of the computer name. A green bolt on Waveshare indicates charging. The USB symbol on Passport indicates a USB host connection and does not confirm charging. When a reading is unavailable, Passport shows “--%” and retains its USB indicator. Waveshare hides the battery.
 
-**Add another Mac.** Use SmartReminder 0.6.18 with AI Passport 0.3.64 or Waveshare 0.3.48. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
+**Add another Mac.** Use SmartReminder 0.6.19 with AI Passport 0.3.64 or Waveshare 0.3.48. Connect one board over USB. Compare the Mac name and six digits with the bell, setup guide or `pair` command. If they match, press the middle button or tap Allow on Waveshare within 60 seconds. Decline a mismatch. Choose Continue pairing to retry. Upgrading retains the original Mac. The board remembers up to four Macs, each with its own key. Older single-Mac firmware replaces its previous pairing on approval. Update it before adding another Mac.
 
 **Switch computers.** On the board, use Settings → Mac → Switch. The header shows the Mac name. The number identifies its slot even for duplicate names. Each press selects the next Mac, then returns to Auto after one pass. Manual selection survives restart. In Auto, a verified USB connection can select a Mac. With no active link, the first authenticated Bluetooth or Wi-Fi connection selects one. Finish approvals, replies and network tests before switching. Both radios serve the same Mac. Bluetooth connects to one Mac at a time and can be off during USB pairing. A Mac can still use multiple boards.
 
 **Free a slot.** Select the Mac on the board, open Forget Mac → Review and confirm its name and number. This removes that pairing and its local cards, returns to Auto and keeps other Macs, saved networks and the encrypted Hub key. No computer is evicted automatically. The bell’s Unpair action removes only this Mac’s copy. To remove both copies, use both controls. If a legacy USB service requests access with several Macs saved, check the selected Mac before allowing it. Update the service for automatic verification.
 
-**Unpairing.** On the bell’s device row, choose **Unpair…**, check the ID suffix and confirm. This works even offline. The Mac forgets this pairing and its local name. The board keeps its history and Wi-Fi settings. To pair again, connect USB and confirm on the board. If the cable is already attached, choose **Continue pairing… → Retry pairing**.
+**Unpairing.** In **Devices**, select the board and choose **Unpair…**, check the ID suffix and confirm. This works even offline. The Mac forgets this pairing and its local name. The board keeps its history and Wi-Fi settings. To pair again, connect USB and confirm on the board. If the cable is already attached, choose **Continue pairing… → Retry pairing**.
 
 ## Board controls
 

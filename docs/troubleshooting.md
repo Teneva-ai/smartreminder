@@ -1,6 +1,6 @@
 # Troubleshooting and offline help
 
-[SmartReminder home](../README.md) · [简体中文](troubleshooting.zh.md) · [0.6.18 release notes](release-0.6.18.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](troubleshooting.zh.md) · [0.6.19 release notes](release-0.6.19.md) · [Offline help](../host/help.en.md)
 
 Open **Bell → Help** for offline instructions. Search by topic or message, then clear the search to restore all ten topics. The **?** button in Device setup opens the pairing instructions. Help works even when the local service is disconnected.
 
@@ -9,14 +9,16 @@ Open **Bell → Help** for offline instructions. Search by topic or message, the
 | Symptom | First step |
 | --- | --- |
 | No board or account | Choose Set up later and try Settings → Send test notification. Local use needs no sign-in. |
-| Bell missing after installation | Open `~/Applications/AgentReminder.app` in Finder. If SmartReminder is already running, reopening it brings an existing window forward or shows the bell menu at the pointer. Finish active device operations before quitting an older bell and retrying. |
+| Bell missing after installation | Open `~/Applications/SmartReminder.app` in Finder. This restores the current page or opens the inbox. If the shortcut menu appears at the pointer, choose **Open Inbox**. Finish active device operations before quitting an older bell and retrying. |
+| A message is missing from the desktop inbox | Select **All** and clear the search. Check **Settings → Keep notifications**. The default is 30 days. A saved choice overrides the default. Select up to 90 days. A longer period cannot restore expired or cleared messages. If a storage warning appears, check free space and whether only your user can read and write `~/.agentreminder/desktop-inbox/`. |
+| No reply box or no confirmation | Test and forwarded notifications are read-only. A pending question may accept only a choice. Update the local service and reopen ChatGPT after updating its bridge. For a busy or missing original chat, check that conversation in Codex. If delivery is uncertain, check it before sending again. |
 | New board only lights up, or a known board shows First firmware installation | Connect one board directly using a data cable. Wait about nine seconds. Reconnect known boards first. A first flash overwrites the existing program. Back it up and verify the model. |
 | Two boards attached | Compare versions together. Use the last four characters of the device ID and leave only the target attached for pairing or flashing. With no pairings, Check device firmware links to setup. |
 | Firmware version unconfirmed | Keep the board powered, reconnect the original device, complete pairing and check its version before considering another flash. |
 
 Connect only one board when flashing. When the Waveshare USB port is missing, hold **BOOT/−** while plugging in USB, then release it. Back up your Passport before its first flash. The flasher checks the existing partition layout and installs esptool when needed. [Waveshare flashing guide](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16/Instructions-For-Use) · [Passport backup and recovery](../firmware/release/folotoy-ai-passport/README.md#安装与恢复)
 
-If the bell cannot reach the local service, choose **Add device…** to see the problem and retry. If the board missed a local test, wake it and reconnect paired USB. In setup, send a test to just that board. A Mac update and a firmware write are separate steps. For this version check **SmartReminder 0.6.18**, **AI Passport 0.3.64** and **Waveshare 0.3.48**.
+If the bell cannot reach the local service, choose **Devices → Add device…** to see the problem and retry. If the board missed a local test, wake it and reconnect paired USB. In setup, send a test to just that board. A Mac update and a firmware write are separate steps. For this version check **SmartReminder 0.6.19**, **AI Passport 0.3.64** and **Waveshare 0.3.48**.
 
 **Codex works but desktop sync is disconnected after login.** Check **Launch at login** and **Sync desktop approvals and questions**. Allow SmartReminder in the background in **System Settings → Login Items & Extensions** if requested. If the desktop app started before sync was ready, save your work and choose [Settings → Codex → Reconnect… → Restart Now](menu-and-updates.md#codex). The bell leaves the running app open until you confirm.
 
@@ -44,7 +46,7 @@ If the bell cannot reach the local service, choose **Add device…** to see the 
 
 ## Missing notifications or approvals
 
-- If a test arrives but tasks do not, check **Local agent integrations** and reopen the agent. For Codex, use **Settings → Codex → Check hook trust…**. [Review hooks and reconnect the desktop app](menu-and-updates.md#codex).
+- If a test arrives but tasks do not, check **Agents** and reopen the agent. For Codex, use **Settings → Codex → Check hook trust…**. [Review hooks and reconnect the desktop app](menu-and-updates.md#codex).
 - Codex may handle an action automatically. Desktop sync must be connected for simultaneous prompts. In the CLI, hand the request back to see the native prompt. WorkBuddy confirms its own commands.
 - **Antigravity** shows native prompts in the original client. Check the `smartreminder` entry in `~/.gemini/config/hooks.json`, reopen the client and check CLI `/hooks` if applicable. For actionable command cards, enable [Review commands before execution](menu-and-updates.md#antigravity). Long waits can trigger reminders even during normal work.
 - For a second Mac, check **Teneva Hub → Account devices** on both Macs and the grant on the originating Mac. After a Keychain failure choose **Retry account access**. Keep your account and data folder in place. [Hub setup and connection checks](menu-and-updates.md#multiple-computers-and-devices)
@@ -52,7 +54,7 @@ If the bell cannot reach the local service, choose **Add device…** to see the 
 ## Registration email
 
 - To create an account, update SmartReminder first. Existing users can still choose **Sign in with key**. Offline use requires no registration.
-- Open the verification page from the bell. A refreshed or bookmarked page lacks the link to the Mac. Choose **Teneva Hub → Enter email code → Reopen email page**. Allow JavaScript and access to `hub.teneva.ai` and `challenges.cloudflare.com`. Closing the Mac window before verification cancels this attempt.
+- Open the verification page from the bell. A refreshed or bookmarked page lacks the link to the Mac. Choose **Devices → Teneva Hub → Enter email code → Reopen email page**. Allow JavaScript and access to `hub.teneva.ai` and `challenges.cloudflare.com`. Closing the Mac window before verification cancels this attempt.
 - Check spam for `noreply@notify.teneva.ai` and check the address you entered. Choose **Resend or change email**. Wait one minute between requests. An hourly or daily limit can require a longer wait. A message about `api.resend.com` means the Hub could not confirm sending. Try again later.
 - Enter the latest six digits on the same Mac within ten minutes. A replacement code, five mistakes or a Hub restart invalidates the old code. A new Mac's eight-character join code is separate. Never send either code to support. Preserve the account key for future sign-ins.
 
@@ -62,7 +64,7 @@ Press middle on a gray **Reply** for the reason. Use a new completion from the p
 
 ## Downloads
 
-Check the exact hostname shown in the error. If an update stops, choose **Bell → Check for updates…** and confirm the same version to reuse verified chunks. If verification fails, obtain a fresh verified copy. For missing or damaged firmware, use **Add device…** to download and verify the files or reinstall the same service version. [Download sources and integrity checks](menu-and-updates.md#resuming-a-download)
+Check the exact hostname shown in the error. If an update stops, choose **SmartReminder → Check for updates…** and confirm the same version to reuse verified chunks. If verification fails, obtain a fresh verified copy. For missing or damaged firmware, use **Devices → Add device…** to download and verify the files or reinstall the same service version. [Download sources and integrity checks](menu-and-updates.md#resuming-a-download)
 
 The graphical Mac installer and bell updates use macOS network settings, including the system proxy and automatic proxy configuration. If you set `HTTPS_PROXY` or `ALL_PROXY` in the installer environment, package downloads use curl with those settings. The initial [GitHub installation commands](../README.md#quick-start) and headless installs use curl. If your network requires a proxy, set it in the terminal first or use a browser to download the Release archive.
 
@@ -73,6 +75,6 @@ From a checkout or an extracted release, run `bash install.sh --check-env`. Add 
 The default installation uses the path below. The CLI follows the menu language unless you specify `--lang en` or `--lang zh`. Use 02 for pairing, 03 for connectivity, 06 for voice and 08 for updates. Adjust the path for a custom install.
 
 ```bash
-node ~/.agentreminder/app/host/agentreminder.js help --lang en
-node ~/.agentreminder/app/host/agentreminder.js help 06 --lang en
+~/.local/bin/smartreminder help --lang en
+~/.local/bin/smartreminder help 06 --lang en
 ```

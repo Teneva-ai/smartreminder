@@ -1,18 +1,34 @@
 
 // Appended to WiFiSettings.swift by menu-bar.sh. No live USB or network writes.
 extension WifiSettingsController {
+    func verifyEmbeddedForm(_ workspace: DesktopWorkspace) {
+        let source = window!
+        let size = workspace.window.frame.size
+        onPageSize = { [weak workspace] page, size in workspace?.resize(page, to: size) }
+        workspace.present(source)
+        updateFields()
+        precondition(!source.isVisible && formVisible && network.window === workspace.window)
+        let form = network.window!
+        password.stringValue = "fixture"
+        toggleAdvanced()
+        form.contentView!.layoutSubtreeIfNeeded()
+        precondition(form.frame.size == size && advanced && certificateButton.window === form)
+        workspace.showInbox()
+        precondition(!formVisible && workspace.contains(source))
+        workspace.present(source)
+        precondition(formVisible && password.stringValue == "fixture")
+        serviceConnected = true
+        editingConfiguration = false
+        updateFields()
+        precondition(doneButton.window === form && form.defaultButtonCell === doneButton.cell)
+        close()
+        precondition(password.stringValue.isEmpty && !workspace.contains(source) && !formVisible)
+        precondition(workspace.isInbox && network.window === source && form.defaultButtonCell == nil)
+    }
+
     func verifyCompletion() {
         let id = "00112233ABCD"
-        var opened = 0
-        precondition(bellButton.isHidden)
-        onShowBell = { button in
-            precondition(button.accessibilityLabel() == "SmartReminder")
-            opened += 1
-        }
-        precondition(!bellButton.isHidden && bellButton.window === window)
-        precondition(bellButton.toolTip == text("打开 SmartReminder 菜单", "Open the SmartReminder menu"))
-        bellButton.performClick(nil)
-        precondition(opened == 1)
+        precondition(window?.titlebarAccessoryViewControllers.isEmpty == true)
         precondition(wifiSummary([:]) == nil)
         precondition(wifiSummary(["profiles": 2, "connected": true, "service": true]) == text("Wi-Fi 服务在线 · 已保存 2/4", "Wi-Fi linked to Mac · 2/4 saved"))
         precondition(wifiSummary(["profiles": 1, "connected": true, "service": false]) == text("已连接 Wi-Fi，等待服务 · 已保存 1/4", "Wi-Fi joined, waiting for Mac · 1/4 saved"))
@@ -62,16 +78,11 @@ extension WifiSettingsController {
         precondition(window?.defaultButtonCell === doneButton.cell && saveButton.isHidden)
         setBusy(true)
         precondition(!changeButton.isEnabled)
-        precondition(!bellButton.isEnabled)
-        openBell()
-        precondition(opened == 1)
         renderedViewMode = nil
         updateFields()
         setBusy(false)
         precondition(changeButton.isEnabled)
-        precondition(bellButton.isEnabled)
-        bellButton.performClick(nil)
-        precondition(opened == 2 && window?.defaultButtonCell === doneButton.cell)
+        precondition(window?.defaultButtonCell === doneButton.cell)
         changeNetwork()
         precondition(dismissAction == .cancelChange && changeButton.isHidden && checkmark.isHidden)
         precondition(headerLabel?.stringValue.contains("USB") == true && window?.defaultButtonCell == nil)

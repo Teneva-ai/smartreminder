@@ -16,7 +16,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-BUNDLE = Path("AgentReminder.app/Contents")
+BUNDLE = Path("SmartReminder.app/Contents")
 
 
 def check(ok, message):
@@ -34,15 +34,15 @@ def verify_mesh(source):
     sdk = re.search(r"(?m)^\s*tailscale\.com\s+(v\S+)", module).group(1)
     for arch, cpu in [("arm64", 0x0100000C), ("amd64", 0x01000007)]:
         data = gzip.decompress((source / f"host/tsnet/darwin-{arch}.gz").read_bytes())
-        check(struct.unpack_from("<II", data) == (0xFEEDFACF, cpu), f"Wrong smart-mesh CPU for {arch}")
+        check(struct.unpack_from("<II", data) == (0xFEEDFACF, cpu), f"Wrong smartreminder-mesh CPU for {arch}")
         for marker in ["tailscale.com/tsnet", f"dep\ttailscale.com\t{sdk}\t", "build\tCGO_ENABLED=0",
                        "build\tGOOS=darwin", f"build\tGOARCH={arch}"]:
-            check(marker.encode() in data, f"Missing smart-mesh build metadata for {arch}: {marker}")
-        binary = source.parent / f"smart-mesh-{arch}"
+            check(marker.encode() in data, f"Missing smartreminder-mesh build metadata for {arch}: {marker}")
+        binary = source.parent / f"smartreminder-mesh-{arch}"
         binary.write_bytes(data)
         libs = subprocess.check_output(["otool", "-L", binary], text=True).splitlines()[1:]
         check(libs and all(line.strip().startswith(("/usr/lib/", "/System/Library/")) for line in libs),
-              f"Non-system smart-mesh dependency on {arch}")
+              f"Non-system smartreminder-mesh dependency on {arch}")
         commands = subprocess.check_output(["otool", "-l", binary], text=True)
         version = re.search(r"\bminos (\d+)\.(\d+)", commands)
         check(version and tuple(map(int, version.groups())) <= (13, 0), f"Unsupported macOS minimum on {arch}")
@@ -133,20 +133,23 @@ def snapshot(home, env, info, revision, pinned):
     plist = bundle / "Library/LaunchAgents" / (label + ".plist")
     check(plist.read_bytes() == (ROOT / "host/menu-bar" / plist.name).read_bytes(), "Codex login agent mismatch")
     agent = plistlib.loads(plist.read_bytes())
-    check(agent == {"Label": label, "BundleProgram": "Contents/MacOS/AgentReminder",
-                    "ProgramArguments": ["AgentReminder", "--prepare-codex-login"],
+    check(agent == {"Label": label, "BundleProgram": "Contents/MacOS/SmartReminder",
+                    "ProgramArguments": ["SmartReminder", "--prepare-codex-login"],
                     "LimitLoadToSessionType": "Aqua", "RunAtLoad": True}, "Unexpected login agent behavior")
     # Custom installs must exit without opening the bell or changing the GUI session.
     subprocess.run([bundle.parent / agent["BundleProgram"], *agent["ProgramArguments"][1:]],
                    cwd=home, env=env, timeout=5, check=True)
-    mesh = app / "host/smart-mesh"
+    mesh = app / "host/smartreminder-mesh"
     run("codesign", "--verify", "--strict", mesh)
     # Invalid input exits before enrollment. Exercise the native loader with no developer PATH.
     probe = subprocess.run([mesh], input=b"!", capture_output=True, cwd=home,
                            env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, timeout=10)
-    check(probe.returncode == 1 and not probe.stdout and not probe.stderr, "smart-mesh failed startup probe")
+    check(probe.returncode == 1 and not probe.stdout and not probe.stderr, "smartreminder-mesh failed startup probe")
     probe_mesh(mesh, home)
     check(plistlib.loads((bundle / "Info.plist").read_bytes()) == info, "Changed installed plist")
+    icon = info["CFBundleIconFile"]
+    check((bundle / "Resources" / icon).read_bytes() == (ROOT / "host/menu-bar" / icon).read_bytes(),
+          "Application icon missing or changed")
     config = json.loads((bundle / "Resources/Installation.json").read_text())
     check(Path(config.pop("statePath")).samefile(state), "Unexpected state directory")
     if pinned:
@@ -156,7 +159,20 @@ def snapshot(home, env, info, revision, pinned):
               "Unexpected update source")
     expected = {"node", "language", "python"}
     check(config.keys() <= expected and config["language"] == "en", "Unexpected defaults or identity")
-    cli = app / "host/agentreminder.js"
+    cli = app / "host/smartreminder.js"
+    command = home / ".local/bin/smartreminder"
+    check(command.is_symlink() and command.samefile(cli), "Missing CLI launcher")
+    check(run(command, "--version") == run(config["node"], app / "host/agentreminder.js", "version"), "Legacy CLI mismatch")
+    check(info["CFBundleExecutable"] == "SmartReminder", "Wrong Mac app executable")
+    check((bundle / "MacOS/AgentReminder").samefile(bundle / "MacOS/SmartReminder"), "Legacy Mac command mismatch")
+    check((app / "host/smart-mesh").samefile(mesh), "Legacy mesh path mismatch")
+    helper = app / "host/bluetooth/smartreminder-helper"
+    run("codesign", "--verify", "--strict", helper)
+    check(set(run("lipo", "-archs", helper).split()) == {b"x86_64", b"arm64"}, "Mac helper architectures")
+    check((app / "host/bluetooth/agentreminder-bluetooth").samefile(helper), "Legacy Bluetooth path mismatch")
+    acknowledgements = subprocess.check_output([helper, "--shared"], cwd=home, env=env, timeout=5,
+        input=b'{"op":"power","channel":1,"enabled":true}\n{"op":"power","channel":2,"enabled":false}\n')
+    check([json.loads(line)["status"] for line in acknowledgements.splitlines()] == ["awake", "idle"], "Power control")
     check(run(config["node"], cli, "version").decode().strip() == info["CFBundleShortVersionString"], "CLI version")
     for lang in ("en", "zh"):
         name = f"help.{lang}.md"
@@ -165,11 +181,24 @@ def snapshot(home, env, info, revision, pinned):
         for topic in (f"{i:02}" for i in range(1, 11)):
             output = run(config["node"], cli, "help", topic, "--lang", lang).decode()
             check(output.startswith(topic + " "), f"CLI help {lang} {topic}")
+            if topic == "01":
+                terms = (("SmartReminder → Settings…", "⌘,", "Back to Inbox", "Window → Open Pages", "File → Open Inbox",
+                          "Hide Inbox", "Ungrouped", "Group by Project", "Group by Date", "Right-click a notification",
+                          "Delete Notification…", "Command-click", "Shift-click", "Dictate", "1–7 days", "14 days", "30 days by default", "60 days", "90 days")
+                         if lang == "en" else ("SmartReminder → 设置…", "⌘,", "返回收件箱", "窗口 → 打开的页面",
+                                               "文件 → 打开收件箱", "隐藏收件箱", "不分组", "按工程分组", "按日期分组",
+                                               "右键点通知", "删除通知…", "按住 ⌘ 点选", "按住 ⇧ 点选", "语音输入", "1–7 天", "14 天", "30 天", "60 天", "90 天"))
+                terms += ("⌘T", "⇧⌘T", "⇧↑", "⌘A", "⌘C", "⌘4", "⇧Tab", "⌘0", "⌘Return", "Delete", "Esc",
+                          "⌘Return in search never sends" if lang == "en" else "在搜索框按 ⌘Return 不会发送")
+                check(all(term in output for term in terms), f"Missing desktop inbox instructions in {name}")
+            check("主菜单" not in output and "main menu" not in output.lower(), f"Obsolete menu name in {name}")
             if topic == "04":
                 terms = (("Settings → Codex", "Check hook trust", "Reconnect", "Launch at login", "Login Items & Extensions")
                          if lang == "en" else ("设置 → Codex", "检查信任状态", "重新连接", "登录时启动", "登录项与扩展"))
                 check(all(term in output for term in terms), f"Missing Codex settings in {name}")
-                check("Antigravity" in output, f"Missing Antigravity setup in {name}")
+                routes = ("Agents → Codex", "Agents → Antigravity") if lang == "en" else ("Agent → Codex", "Agent → Antigravity")
+                check(all(term in output for term in (*routes, "smartreminder.js", "agentreminder.js")),
+                      f"Missing agent menu paths or hook names in {name}")
             if topic == "05":
                 terms = ("Scroll speed", "2×", "4×") if lang == "en" else ("滚动速度", "2 倍速", "4 倍速")
                 check(all(term in output for term in terms), f"Missing scroll speeds in {name}")
@@ -190,7 +219,7 @@ def snapshot(home, env, info, revision, pinned):
         path = file.relative_to(app)
         if path == BUNDLE / "Resources/Installation.json" or "_CodeSignature" in path.parts:
             continue
-        if path == BUNDLE / "MacOS/AgentReminder":
+        if path in {BUNDLE / "MacOS/SmartReminder", BUNDLE / "MacOS/AgentReminder"}:
             fingerprint = run("lipo", "-archs", file).strip()
         else:
             fingerprint = sha256(file.read_bytes()).digest()

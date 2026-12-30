@@ -1,3 +1,5 @@
 "NSLocationUsageDescription" = "macOS 要求获得定位权限才能读取 Wi-Fi 名称和扫描接入点。SmartReminder 仅将此权限用于设备配网，不获取位置坐标。";
 "NSLocationWhenInUseUsageDescription" = "macOS 要求获得定位权限才能读取 Wi-Fi 名称和扫描接入点。SmartReminder 仅将此权限用于设备配网，不获取位置坐标。";
 "NSBluetoothAlwaysUsageDescription" = "SmartReminder 使用蓝牙向已配对且支持蓝牙的设备发送通知和审批。";
+"NSMicrophoneUsageDescription" = "在收件箱使用语音输入时，SmartReminder 会使用麦克风。请核对草稿后再发送。";
+"NSSpeechRecognitionUsageDescription" = "SmartReminder 在本机将语音转换成可编辑的回复草稿。";

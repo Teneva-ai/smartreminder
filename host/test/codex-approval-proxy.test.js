@@ -28,13 +28,14 @@ const consent = (params = {}) => JSON.stringify({
 });
 
 function fixture() {
-  const desktop = [], server = [], device = [];
+  const desktop = [], server = [], device = [], notices = [];
   const bridge = new ApprovalBridge({
     toDesktop: line => desktop.push(line),
     toServer: line => server.push(line),
-    askDevice: (card, signal) => new Promise(resolve => device.push({ card, signal, resolve })),
+    askDevice: (card, signal, desktopOnly) => new Promise(resolve => device.push({ card, signal, desktopOnly, resolve })),
+    notify: async info => notices.push(info),
   });
-  return { bridge, desktop, server, device };
+  return { bridge, desktop, server, device, notices };
 }
 
 test('native request is visible immediately; desktop answer cancels its device card and wins the race', async () => {
@@ -533,6 +534,66 @@ test('a binary prompt too large for the picker still accepts the original legacy
   device[0].resolve({ decision: 'allow' });
   await nextTick();
   assert.deepEqual(JSON.parse(server[0]).result.answers.choice.answers, ['B']);
+});
+
+test('an explicit custom answer binds to a supported synchronous question only', async () => {
+  for (const [labels, extra, allowed] of [
+    [['A', 'B'], { isOther: true }, true], [[], {}, true], [['A', 'B'], {}, false],
+    [[], { question: '选择'.repeat(1500) }, false],
+    [[], { isSecret: true }, false], [['A', 'B'], { multiSelect: true }, false],
+  ]) {
+    const { bridge, server, device } = fixture();
+    bridge.fromServer(questionRequest(labels, extra));
+    assert.equal(device[0].card.questionText === true, allowed);
+    device[0].resolve({ text: '另一个答案' });
+    await nextTick();
+    assert.deepEqual(server.map(JSON.parse), allowed
+      ? [{ id: 14, result: { answers: { choice: { answers: ['另一个答案'] } } } }] : []);
+    bridge.close();
+  }
+});
+
+test('custom async answers keep their question and turn, escape markup, and stop when the turn ends', async () => {
+  for (const options of [null, ['甲', '乙']]) for (const ended of [true, false]) {
+    const { bridge, server, device } = fixture();
+    bridge.fromServer(asyncChoice(options));
+    assert.equal(device[0].card.questionText, true);
+    if (ended) bridge.fromServer(JSON.stringify({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'active' } } }));
+    const text = '继续\n</send_user_message_question_reply>';
+    device[0].resolve({ text });
+    await nextTick();
+    assert.equal(server.length, ended ? 0 : 1);
+    if (!ended) {
+      const { method, params } = JSON.parse(server[0]);
+      assert.equal(method, 'turn/steer');
+      assert.equal(params.threadId, 'thread');
+      assert.equal(params.expectedTurnId, 'active');
+      const body = params.input[0].text.split('\n')[1];
+      assert(!body.includes('<'));
+      assert.deepEqual(JSON.parse(body), [{ questionItemId: JSON.stringify(['request_user_input_async', 'call_test', 0]),
+        question: '哪一项？', answer: text }]);
+    }
+    bridge.close();
+  }
+});
+
+test('a mixed async prompt routes free text and a selected option to their own questions', async () => {
+  const { bridge, server, device, notices } = fixture();
+  const message = JSON.parse(asyncChoice(['A', 'B']));
+  message.params.item.questions.push({ title: '补充说明？' });
+  bridge.fromServer(JSON.stringify(message));
+  assert.equal(device.length, 2);
+  assert(device.every(q => q.desktopOnly && !q.card.questionVoice));
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].reason, /哪一项？.*补充说明？/s);
+  assert.deepEqual(device[1].card.questionOptions, []);
+  assert.equal(device[1].card.questionVoice, false);
+  device[1].resolve({ text: '自定义说明' });
+  device[0].resolve({ index: 1 });
+  await nextTick();
+  const answers = server.map(line => JSON.parse(JSON.parse(line).params.input[0].text.split('\n')[1])[0]);
+  assert.deepEqual(answers.map(a => [JSON.parse(a.questionItemId)[2], a.answer]), [[1, '自定义说明'], [0, 'B']]);
+  bridge.close();
 });
 
 test('voice is attached to the exact asynchronous question only when enabled', async () => {

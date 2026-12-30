@@ -26,7 +26,7 @@ class VoiceHistory {
   get crossEnabled() {
     return this.peerRepliesAvailable && this.hub.cfg.codexVoiceReplies === true && this.hub.cfg.codexVoicePeers === true;
   }
-  open(file, write, log, restoredTitle = 'Codex task complete') {
+  open(file, write, log, restoredTitle = 'Codex task complete', onLocal) {
     this.file = file;
     this.write = write;
     this.log = log;
@@ -52,6 +52,7 @@ class VoiceHistory {
         if (!completion(note) || note.sessionId !== sessionId || note.host !== host || note.ts !== ts) continue;
         if (origin === 'local') {
           this.local.add(note);
+          onLocal?.(saved);
           if (this.crossEnabled && scopeId.test(scope) && Array.isArray(peers) && peers.every(address))
             this.shared.set(note, { scope, peers });
         } else {

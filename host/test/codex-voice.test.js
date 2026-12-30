@@ -89,7 +89,7 @@ test('skip other agents, missing thread identities and silent recordings', t => 
   assert.throws(() => wav(Buffer.alloc(3000, 255)), /silent/);
 });
 
-test('voice resumes only the original thread, with no fallback to creating or forking a thread', async t => {
+test('voice and text resume only the original thread, with no fallback to creating or forking a thread', async t => {
   const fs = require('node:fs');
   const path = require('node:path');
   const { submit } = require('../codex-voice');
@@ -171,6 +171,23 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       assert.deepEqual(desktopCalls.map(c => c.method), ['thread/read', 'turn/start']);
       assert(desktopCalls.every(c => c.params.threadId === threadId));
       assert.equal(desktopCalls[1].params.input[0].url, 'data:audio/wav;base64,' + audio.toString('base64'));
+    }
+    // Text skips the audio model probe. It must still stop on every ambiguous
+    // or changed destination and hand off only on a definite writer conflict.
+    if (mode === 'ok' || mode === 'unsupported') continue;
+    fs.writeFileSync(trace, '');
+    const textAck = [];
+    desktopCalls.length = 0;
+    const typed = submit(threadId, '继续', () => true, turn => textAck.push(turn), binary);
+    if (error) await assert.rejects(typed, error);
+    else await typed;
+    assert.deepEqual(fs.readFileSync(trace, 'utf8').trim().split('\n'),
+      steps.slice(0, count).filter(step => step !== 'model/list'), mode);
+    assert.deepEqual(textAck, owner ? ['reply'] : []);
+    if (owner) {
+      assert.deepEqual(desktopCalls.map(c => c.method), ['thread/read', 'turn/start']);
+      assert(desktopCalls.every(c => c.params.threadId === threadId));
+      assert.deepEqual(desktopCalls[1].params.input, [{ type:'text', text:'继续', text_elements:[] }]);
     }
   }
 });

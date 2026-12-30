@@ -57,15 +57,19 @@ jobs:
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           sudo systemctl start "user@$(id -u).service"
           bash install.sh --skip-hooks --no-pair --systemd
-          host="$HOME/.agentreminder/app/host/agentreminder.js"
+          host="$HOME/.local/bin/smartreminder"
           systemctl --user is-enabled smartreminder.service
           systemctl --user is-active smartreminder.service
           systemctl --user stop smartreminder.service
-          node "$host" start
+          "$host" start
           systemctl --user is-active smartreminder.service
-          echo '{"last_assistant_message":"Linux smoke"}' | node "$host" hook --agent claude --event stop
-          node "$host" inbox | grep -F 'Linux smoke'
-          bash "$HOME/.agentreminder/app/uninstall.sh"
+          echo '{"last_assistant_message":"Linux smoke"}' | "$host" hook --agent claude --event stop
+          "$host" inbox | grep -F 'Linux smoke'
+          "$host" restart
+          systemctl --user is-active smartreminder.service
+          "$host" inbox | grep -F 'Linux smoke'
+          "$host" uninstall
+          test ! -L "$host"
           test ! -e "$HOME/.config/systemd/user/smartreminder.service"
       - name: Test the headless installer without systemd on Debian and RHEL-compatible Linux
         if: matrix.runner == 'ubuntu-24.04'

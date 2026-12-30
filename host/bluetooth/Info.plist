@@ -5,7 +5,7 @@
   <key>CFBundleIdentifier</key>
   <string>com.agentreminder.bluetooth</string>
   <key>CFBundleName</key>
-  <string>SmartReminder Bluetooth</string>
+  <string>SmartReminder Helper</string>
   <key>NSBluetoothAlwaysUsageDescription</key>
   <string>SmartReminder 通过蓝牙向你配对的 ESP32 发送审批和任务完成提醒。</string>
 </dict>

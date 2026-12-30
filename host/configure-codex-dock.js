@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { localize, shellQuote } = require('./agentreminder');
+const { localize, shellQuote } = require('./smartreminder');
 
 const label = 'com.agentreminder.codex-dock';
 const domain = `gui/${process.getuid()}`;

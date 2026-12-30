@@ -105,10 +105,6 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     private let changeButton = NSButton()
     private let firmwareButton = NSButton()
     var onCheckFirmware: (() -> Void)?
-    private let bellButton = NSButton()
-    var onShowBell: ((NSButton) -> Void)? {
-        didSet { bellButton.isHidden = onShowBell == nil }
-    }
     private let checkmark = NSImageView()
     private var changeRequestedID: String?
     private var headerLabel: NSTextField?
@@ -165,6 +161,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     private var busy = false
     private var refreshing = false
     private var timer: Timer?
+    var onPageSize: ((NSWindow, NSSize) -> Void)?
+    private var formVisible: Bool { network.window?.isVisible == true }
 
     init(endpoint: URL, tokenFile: URL, helper: URL, language: String) {
         self.endpoint = endpoint; self.tokenFile = tokenFile; self.helper = helper
@@ -179,22 +177,6 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         super.init(window: window)
         window.title = text("Wi-Fi 设置", "Wi-Fi settings")
         window.delegate = self
-        // Reopening the app can be the only way to reach the bell on a
-        // crowded or notched display. Keep the network form and its defaults.
-        bellButton.image = NSImage(systemSymbolName: "bell", accessibilityDescription: "SmartReminder")
-        bellButton.imagePosition = .imageOnly
-        bellButton.bezelStyle = .texturedRounded
-        bellButton.toolTip = text("打开 SmartReminder 菜单", "Open the SmartReminder menu")
-        bellButton.setAccessibilityLabel("SmartReminder")
-        bellButton.target = self
-        bellButton.action = #selector(openBell)
-        bellButton.isHidden = true
-        bellButton.frame = NSRect(x: 0, y: 2, width: 36, height: 24)
-        let accessory = NSTitlebarAccessoryViewController()
-        accessory.layoutAttribute = .right
-        accessory.view = NSView(frame: NSRect(x: 0, y: 0, width: 44, height: 28))
-        accessory.view.addSubview(bellButton)
-        window.addTitlebarAccessoryViewController(accessory)
         window.center()
         build()
         let args = ProcessInfo.processInfo.arguments
@@ -204,13 +186,12 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     required init?(coder: NSCoder) { fatalError("init(coder:) is unsupported") }
     private func text(_ zh: String, _ en: String) -> String { english ? en : zh }
 
-    @objc private func openBell() {
-        guard !busy, !saving else { return }
-        onShowBell?(bellButton)
-    }
-
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
+        beginPresentation()
+    }
+
+    func beginPresentation() {
         fitWindow()
         if timer == nil {
             timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
@@ -267,7 +248,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         applyingProfile = true; network.stringValue = ""; applyingProfile = false
         clearLoadedSecrets()
         if !keychain.deviceSync { pendingConnect = Date() }
-        if window?.isVisible == true { Task { await refresh() } }
+        if formVisible { Task { await refresh() } }
     }
     var onClose: (() -> Void)?
     func windowWillClose(_ notification: Notification) {
@@ -401,7 +382,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         updateFields()
     }
     private func fitWindow() {
-        guard let window, let content = window.contentView else { return }
+        guard let window else { return }
         let compact = viewMode != .configuration
         let width: CGFloat = compact ? 460 : 640
         let needsAccount = formGrid?.row(at: 3).isHidden == false || formGrid?.row(at: 5).isHidden == false
@@ -411,6 +392,11 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         contentWidth?.constant = width
         window.contentMinSize = NSSize(width: width, height: 180)
         let size = NSSize(width: width, height: height)
+        if let onPageSize {
+            onPageSize(window, size)
+            return
+        }
+        guard let content = window.contentView else { return }
         if abs(content.frame.width - width) < 1 && abs(content.frame.height - height) < 1 { return }
         var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
         frame.origin = NSPoint(x: round(old.midX - frame.width / 2), y: round(old.midY - frame.height / 2))
@@ -439,7 +425,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         changeButton.isHidden = viewMode == .configuration || waitingForUSB
         doneButton.title = waitingForUSB ? text("取消更换", "Cancel change")
             : dismissAction == .skip ? text("跳过", "Skip") : text("完成", "Done")
-        dismissAction.apply(to: doneButton, save: saveButton, window: window,
+        dismissAction.apply(to: doneButton, save: saveButton, window: doneButton.window ?? window,
                             allowSaveKey: viewMode == .configuration && !saving && !awaitingConnection)
         if usbOffer != nil && dismissAction == .skip { doneButton.keyEquivalent = "\u{1b}" }
         if viewMode != .configuration {
@@ -509,8 +495,8 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         } else if let id = pairingDeviceID {
             headerLabel?.stringValue = text("设备已配对", "Device paired")
             let target = (deviceName?(id).map { $0 + " " } ?? "") + id.suffix(4)
-            descriptionLabel?.stringValue = text("为设备 " + target + " 设置备用 Wi-Fi（可选）。优先使用蓝牙，也可以跳过，稍后从铃铛菜单设置。",
-                                                  "Set up optional backup Wi-Fi for " + target + ". Bluetooth takes priority. You can skip this and use the bell menu later.")
+            descriptionLabel?.stringValue = text("为设备 " + target + " 设置备用 Wi-Fi（可选）。优先使用蓝牙，也可以跳过，稍后在「设备」中设置。",
+                                                  "Set up optional backup Wi-Fi for " + target + ". Bluetooth takes priority. You can skip this and set it up later in Devices.")
         }
         if !firmwareButton.isHidden {
             noteLabel?.stringValue = text("当前固件只保存一个网络。建议先更新固件，验证成功后再保存，并保留原网络。",
@@ -610,7 +596,6 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
     }
     private func setBusy(_ value: Bool) {
         busy = value; scanButton.isEnabled = !value; readButton.isEnabled = !value
-        bellButton.isEnabled = !value
         saveButton.isEnabled = !value && !ids.isEmpty; updateFields()
     }
 
@@ -652,7 +637,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         let generation = networkGeneration
         do {
             let response = try await request("status")
-            guard generation == networkGeneration, window?.isVisible == true, !saving else { return }
+            guard generation == networkGeneration, formVisible, !saving else { return }
             let devices = response["devices"] as? [[String: Any]] ?? []
             let usb = response["usbDevices"] as? [[String: Any]] ?? devices.filter { $0["kind"] as? String == "usb" }
             let previous = ids.indices.contains(device.indexOfSelectedItem) ? ids[device.indexOfSelectedItem] : nil
@@ -719,7 +704,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                 saveButton.isEnabled = false
                 status.textColor = .secondaryLabelColor
                 status.stringValue = text("请先在设备上确认重新配对。", "Confirm pairing on your device first.")
-                feedback.stringValue = text("若设备没有提示，请从铃铛菜单重新配对。", "If you see no prompt, pair again from the bell menu.")
+                feedback.stringValue = text("若设备没有提示，请在「设备」菜单中重新配对。", "If you see no prompt, pair again in Devices.")
                 return
             }
             if profilePhase == "pair-first" { clearLoadedSecrets() }
@@ -802,7 +787,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             if let intent = pendingConnect, Date().timeIntervalSince(intent) > 300 { pendingConnect = nil }
             if pendingConnect != nil && !busy && profilePhase == "ready" && provisionIds.contains(id) { save() }
         } catch {
-            guard generation == networkGeneration, window?.isVisible == true else { return }
+            guard generation == networkGeneration, formVisible else { return }
             serviceConnected = false
             status.textColor = .secondaryLabelColor
             status.stringValue = text("无法连接本机服务，请从菜单重试连接。", "Cannot reach the local service. Retry from the menu.")
@@ -849,7 +834,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             defer { setBusy(false) }
             do {
                 let result = try await probe("--wifi-radio", target: network.stringValue)
-                guard window?.isVisible == true else { return }
+                guard formVisible else { return }
                 if result["phase"] as? String == "read-timeout" {
                     feedback.stringValue = text("扫描超时，已停止等待。请重试或手动输入 2.4 GHz 网络名称。", "Scan timed out. Retry or enter a 2.4 GHz network name manually."); return
                 }
@@ -880,7 +865,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         defer { preparing = false; if !background { setBusy(false) } }
         do {
             func stillSelected() -> Bool {
-                generation == networkGeneration && viewMode == .configuration && window?.isVisible == true &&
+                generation == networkGeneration && viewMode == .configuration && formVisible &&
                     ids.indices.contains(device.indexOfSelectedItem) && ids[device.indexOfSelectedItem] == id &&
                     network.stringValue.utf8.elementsEqual(target.utf8)
             }
@@ -970,7 +955,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
             if profilePhase == "ready", pendingConnect != nil, provisionIds.contains(id) {
                 Task { @MainActor in
                     // prepareProfile's defer releases its busy flag before this task runs.
-                    if !self.busy && self.pendingConnect != nil && self.window?.isVisible == true && generation == self.networkGeneration { self.save() }
+                    if !self.busy && self.pendingConnect != nil && self.formVisible && generation == self.networkGeneration { self.save() }
                 }
             }
         } catch {
@@ -980,8 +965,17 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         }
     }
     @objc private func chooseCertificate() {
+        guard let parent = certificateButton.window, parent.attachedSheet == nil else { return }
         let panel = NSOpenPanel(); panel.allowsMultipleSelection = false; panel.canChooseDirectories = false
-        guard panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url), data.count <= 4096 else { return }
+        let generation = networkGeneration
+        panel.beginSheetModal(for: parent) { [weak self] result in
+            guard let self, result == .OK, let url = panel.url, self.networkGeneration == generation,
+                  self.formVisible else { return }
+            self.loadCertificate(url)
+        }
+    }
+    private func loadCertificate(_ url: URL) {
+        guard let data = try? Data(contentsOf: url), data.count <= 4096 else { return }
         if let pem = String(data: data, encoding: .utf8), pem.contains("-----BEGIN CERTIFICATE-----") { caPem = pem }
         else if SecCertificateCreateWithData(nil, data as CFData) != nil {
             caPem = "-----BEGIN CERTIFICATE-----\n" + data.base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed]) + "\n-----END CERTIFICATE-----\n"
@@ -1067,13 +1061,13 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
         Task {
             defer {
                 saving = false; setBusy(false)
-                if window?.isVisible == true { Task { await refresh() } }
+                if formVisible { Task { await refresh() } }
             }
             do {
                 var body: [String: Any] = ["deviceId": id, "config": config]
                 if let offerAtConfirmation { body["wifiOffer"] = offerAtConfirmation }
                 let result = try await request("wifi/configure", body: body)
-                guard generation == networkGeneration, window?.isVisible == true else { return }
+                guard generation == networkGeneration, formVisible else { return }
                 if result["ok"] as? Bool == true {
                     backupSaved = true
                     awaitingConnection = true
@@ -1087,7 +1081,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                     let code = result["error"] as? String ?? ""
                     switch code {
                     case "wifi-offer-expired":
-                        feedback.stringValue = text("USB 连接状态已变，请关闭窗口后从铃铛重新选择设备。", "USB connection changed. Close this window and choose the board in the bell again.")
+                        feedback.stringValue = text("USB 连接状态已变，请关闭窗口后从「设备」重新选择。", "USB connection changed. Close this window and choose the board under Devices again.")
                     case "wifi-deferred":
                         password.stringValue = ""
                         feedback.stringValue = text("请在重启前打开设备 Wi-Fi。验证结果见设备「同步网络」。", "Enable Wi-Fi before restarting the board. Check Wi-Fi sync on the board for the result.")
@@ -1100,7 +1094,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                     case "wifi-sync-timeout":
                         feedback.stringValue = text("未收到设备确认，请先查看设备网络状态。", "No confirmation received. Check Status on the board before retrying.")
                     case "wifi-password-required": feedback.stringValue = text("未能确认这是免密网络，请输入 Wi-Fi 密码。", "The network could not be confirmed as open. Enter its Wi-Fi password.")
-                    case "pair-first": feedback.stringValue = text("请先从铃铛菜单重新配对。", "Pair again from the bell menu first.")
+                    case "pair-first": feedback.stringValue = text("请先在「设备」菜单中重新配对。", "Pair again in Devices first.")
                     case "paired-usb-required": feedback.stringValue = text("请连接选中的已配对设备。", "Connect the selected paired device via Bluetooth or USB.")
                     case "wifi-setup-busy": feedback.stringValue = text("请先完成审批、配对或刷机，再保存 Wi-Fi。", "Finish pending approvals, pairing or flashing before saving Wi-Fi.")
                     case "wifi-firmware-update-required": feedback.stringValue = text("请先更新设备固件以支持企业 Wi-Fi。", "Update the device firmware for enterprise Wi-Fi first.")
@@ -1108,7 +1102,7 @@ final class WifiSettingsController: NSWindowController, NSWindowDelegate, NSComb
                     }
                 }
             } catch {
-                guard generation == networkGeneration, window?.isVisible == true else { return }
+                guard generation == networkGeneration, formVisible else { return }
                 feedback.stringValue = text("保存失败，请检查本机服务和设备连接。", "Save failed. Check the service and device connection.")
             }
         }
