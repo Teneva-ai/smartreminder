@@ -354,6 +354,29 @@ class ReceiverTests(unittest.TestCase):
 
 
 class FirmwareCheckTests(unittest.TestCase):
+    def test_known_diagnostics_are_counted_but_new_failures_stop_acceptance(self):
+        sound = dict(category='firmware', message='Notification sound failed')
+        partition = dict(category='console', message='E (223) esp_core_dump_flash: No core dump partition found!')
+        counts = evidence.diagnostics([sound, sound, partition], 'passport')
+        self.assertEqual(sorted(counts.values()), [1, 2])
+        for issue in (partition, dict(sound, message='BLE subscription failed'),
+                      dict(partition, message='E (246) nvs: write error')):
+            with self.subTest(issue=issue), self.assertRaisesRegex(AssertionError, 'Unexpected device'):
+                evidence.diagnostics([sound, issue], 'wave')
+
+    def test_both_pending_requests_must_reach_the_restarted_device_in_order(self):
+        approval = dict(category='wire', t='approval', id='a', direction='out', transport='ble')
+        question = dict(approval, id='q', choices=3)
+        before = [approval, dict(category='done', op='approval', result=dict(id='a', session='one')),
+                  question, dict(category='done', op='question', result=dict(id='q', session='two')),
+                  dict(category='action', op='reboot', data={'link': 'ble'}),
+                  dict(category='gatt', state='subscribed')]
+        evidence.review_pending_restart(before + [approval, question])
+        for replay in ([approval], [question, approval], [approval, question, question],
+                       [approval, dict(question, id='other')], [approval, dict(question, choices=2)]):
+            with self.subTest(replay=replay), self.assertRaises(AssertionError):
+                evidence.review_pending_restart(before + list(replay))
+
     def test_source_digest_tracks_uncommitted_inputs(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(build, 'ROOT', Path(tmp)):
             root = Path(tmp)

@@ -62,6 +62,8 @@ def entry(root, row, title):
         html.append(f'<p>First failure · <strong>{escape(row["failedStep"])}</strong></p>')
     if 'error' in row:
         html.append(f'<p>{escape(row["error"])}</p>')
+    for message, count in row.get('diagnostics', {}).items():
+        html.append(f'<p><b class="blocked">Observed {count}×</b> {escape(message)}</p>')
     if row.get('frames'):
         html.append(f'<p>{row["frames"]} serial refreshes · {row["panelComparisons"]} panel comparisons</p>')
     points = {}

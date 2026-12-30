@@ -12,7 +12,7 @@ from PIL import Image
 from accept import Acceptance
 from build import CACHE, HERE, ROOT, TARGETS, artifacts, sha, source_digest
 from device import run_name, save_json, session, stamp
-from evidence import CROPS, review_trace
+from evidence import CROPS, diagnostics, review_trace
 from report import write_report
 
 BOARDS = [('passport', 'emu'), ('wave', 'sim-hci')]
@@ -85,6 +85,7 @@ def review(dest):
     review_overlay(manifest, events)
     review_trace(manifest, result, events)
     return dict(status=result['status'], counts=dict(Counter(s['status'] for s in result['scenarios'])),
+                diagnostics=diagnostics(events, manifest['board']),
                 checks=sum(len(s.get('checks', [])) for s in result['scenarios']),
                 screenshots=len(captures), crops=len(pixels), panelComparisons=matches, frames=len(frames))
 
@@ -202,6 +203,8 @@ def run(board, backend, no_build, allow_blocked, output=None):
             print(row['error'], file=sys.stderr, flush=True)
         if (dest / 'result.json').exists():
             row['run'] = name
+        for message, count in row.get('diagnostics', {}).items():
+            print(f'{model} / {mode}  observed {count}× {message}', flush=True)
         print(f"{model} / {mode}  {row['status']}  {row.get('counts', {})}", flush=True)
         save_json(location, report)
     failed = any(r['status'] == 'fail' for r in report['runs'])

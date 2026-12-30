@@ -9,7 +9,8 @@ from PIL import Image
 from build import HERE
 from device import save_json, stamp
 
-BLE_SCENARIOS = ('BLE replay', 'BLE-only restart and approval', 'pending approval after BLE reconnect')
+BLE_RESTART = 'BLE-only restart with two pending requests'
+BLE_SCENARIOS = ('BLE replay', BLE_RESTART, 'pending approval after BLE reconnect')
 
 
 class Acceptance:
@@ -276,8 +277,18 @@ class Acceptance:
                 self.check(self.wire('in', 'read', ident, 'ble') and not lab.state['inbox'][-1]['unread'],
                            'Opening the replay updated this host item via BLE')
 
-            with self.case('BLE-only restart and approval'):
+            with self.case(BLE_RESTART):
                 previous = lab.state['fw']
+                approval = self.do('approval')
+                self.pending(approval['id'])
+                self.screen('approval_controls')
+                question = self.do('question', prompt='Pick the target after reboot?',
+                                   options=['Local', 'Staging', 'Sandbox'])
+                pending = [approval['id'], question['id']]
+                self.check(approval['session'] != question['session'] and lab.state['pending'] == pending,
+                           'Both callers are waiting before restart')
+                # The firmware loses its RAM queue. The original host must
+                # replay both requests over the newly authenticated link.
                 self.do('reboot', link='ble')
                 self.check(lab.state['fw'] == previous and lab.state['paired']
                            and lab.state['links'] == lab.state['connected'] == ['ble']
@@ -297,15 +308,27 @@ class Acceptance:
                            and e.get('id') == ident]
                 self.check(len(history) == 1 and history[0].get('history') and history[0].get('unread') is False,
                            'Original read history restored over BLE exactly once')
-                approval = self.do('approval')['id']
-                self.pending(approval)
+                sent = [e for e in messages if e['direction'] == 'out' and e['t'] == 'approval']
+                self.check([e['id'] for e in sent] == pending and sent[1].get('choices') == 3
+                           and lab.state['pending'] == pending, 'Both original requests replayed once in order')
                 self.screen('approval')
                 self.screen('approval_controls')
                 self.key(0)
-                answer = self.decision(approval, 'deny', 'ble')
-                self.check(answer['decision'] == 'deny' and len(self.wire('out', 'approval', approval, 'ble')) == 1
-                           and len(self.wire('out', 'resolved', approval, 'ble', decision='deny')) == 1
-                           and not self.wire('out', 'approval', approval), 'Denial resolved once over BLE only')
+                answer = self.decision(approval['id'], 'deny', 'ble')
+                self.check(answer['decision'] == 'deny' and answer['session'] == approval['session'],
+                           'Denial reached the original approval caller')
+                self.pending(question['id'])
+                self.screen('replayed_question')
+                self.screen('question_controls')
+                self.key(1)
+                self.key(2)
+                self.pending(question['id'])
+                self.screen('replayed_second')
+                self.screen('picker_controls')
+                self.key(1)
+                answer = self.decision(question['id'], 'choice', 'ble', index=1)
+                self.check(answer['session'] == question['session'] and answer['answer'] == 'Staging'
+                           and not lab.state['pending'], 'Only the second caller received Staging')
 
             with self.case('pending approval after BLE reconnect'):
                 approval = self.do('approval')['id']

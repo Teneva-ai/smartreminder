@@ -1,6 +1,9 @@
 """Offline cross-checks for completed runs, independent of their summary counters."""
 
-from accept import BLE_SCENARIOS
+from collections import Counter
+import re
+
+from accept import BLE_RESTART, BLE_SCENARIOS
 from build import BOARDS, virtual_ble
 
 # The body of a card and its actions can regress independently. A single
@@ -14,7 +17,7 @@ CROPS = {
     'return approval to Mac': 'approval_controls',
     'answer a question': 'question question_controls first second picker_controls',
     'BLE replay': 'offline',
-    'BLE-only restart and approval': 'approval approval_controls',
+    BLE_RESTART: 'approval approval_controls replayed_question question_controls replayed_second picker_controls',
     'pending approval after BLE reconnect': 'approval approval_controls',
     'reboot and restore': '',
     'sleep, wake and settings': '',
@@ -32,7 +35,7 @@ OUTCOMES = {
     'approval safeguards': ['deny', 'allow'],
     'return approval to Mac': [None],
     'answer a question': [(1, 'Full suite')],
-    'BLE-only restart and approval': ['deny'],
+    BLE_RESTART: ['deny', (1, 'Staging')],
     'pending approval after BLE reconnect': ['allow'],
     'Chinese approval after restart': ['deny'],
     'two original callers in the rotated layout': ['allow', (1, 'Staging build'), (0, 'Amber')],
@@ -46,6 +49,22 @@ def require(ok, message):
 
 def matches(events, category, **fields):
     return [e for e in events if e['category'] == category and all(e.get(k) == v for k, v in fields.items())]
+
+
+def diagnostics(events, board):
+    """Keep observed simulator limitations visible without ignoring new device errors."""
+    warnings = Counter()
+    for event in events:
+        category, message = event['category'], event.get('message', '')
+        if category == 'firmware' and message == 'Notification sound failed':
+            warnings['Notification sound failed (audio not simulated)'] += 1
+        elif category == 'console' and board == 'passport' and re.fullmatch(
+                r'E \(\d+\) esp_core_dump_flash: No core dump partition found!', message):
+            warnings['Passport has no core dump partition'] += 1
+        elif ((category == 'console' and message.startswith('E ('))
+              or (category == 'firmware' and re.search(r'\b(failed|unavailable)\b', message, re.I))):
+            raise AssertionError('Unexpected device diagnostic: ' + message)
+    return dict(warnings)
 
 
 def review_case(case, events):
@@ -107,8 +126,10 @@ def review_decisions(events, cases):
                 and reply['transport'] == ack['transport'] and result['kind'] == req['op']
                 and ack['decision'] == ('answered' if decision == 'choice' else decision),
                 'Mismatched device decision and acknowledgement')
+        if req['op'] != 'pair':
+            require(result['session'] == req['session'], 'Decision returned to the wrong caller')
         if req['op'] == 'question':
-            require(decision == 'choice' and result['session'] == req['session'] and result['answer']
+            require(decision == 'choice' and result['answer']
                     and reply['index'] == result['index'], 'Question returned to the wrong caller or choice')
         else:
             require(decision in ('allow', 'deny', 'skip') and
@@ -150,6 +171,23 @@ def review_inbox(cases, groups, radio):
             'Missing read history or displayed notification after reboot')
 
 
+def review_pending_restart(events):
+    requests = [e for e in matches(events, 'done') if e['op'] in ('approval', 'question')]
+    require([e['op'] for e in requests] == ['approval', 'question']
+            and requests[0]['result']['session'] != requests[1]['result']['session'],
+            'Expected two distinct callers before restart')
+    expected = [(requests[0]['result']['id'], None), (requests[1]['result']['id'], 3)]
+    reboot, = matches(events, 'action', op='reboot', data={'link': 'ble'})
+    subscription, = matches(events, 'gatt', state='subscribed')
+    start, ready = events.index(reboot), events.index(subscription)
+    require(events.index(requests[-1]) < start < ready
+            and not matches(events[:ready], 'wire', t='decision'), 'Premature decision or missing BLE restart')
+    for batch in (events[:start], events[ready:]):
+        sent = matches(batch, 'wire', direction='out', transport='ble', t='approval')
+        require([(e['id'], e.get('choices')) for e in sent] == expected, 'Missing or reordered BLE requests')
+    require(not matches(events[start:ready], 'wire', t='approval'), 'Dispatch before BLE subscription')
+
+
 def review_ble(groups):
     replay, restart, pending = (groups[k] for k in BLE_SCENARIOS)
     for group, states in [(replay, ['subscribed', 'disconnected', 'subscribed']),
@@ -168,8 +206,8 @@ def review_ble(groups):
                     == {'in', 'out'}, 'Missing two-way BLE hello')
     note, = matches(replay, 'done', op='notify')
     ident = note['result']['id']
-    require(note['result']['delivered'] == 0 and matches(restart, 'action', op='reboot', data={'link': 'ble'}),
-            'Missing offline dispatch or BLE-only restart')
+    require(note['result']['delivered'] == 0, 'Missing offline dispatch')
+    review_pending_restart(restart)
     for group, unread in [(replay, True), (restart, False)]:
         history = matches(group, 'wire', direction='out', transport='ble', t='notify', id=ident)
         require(len(history) == 1 and history[0]['history'] and history[0]['unread'] is unread,

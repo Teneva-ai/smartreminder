@@ -43,6 +43,12 @@ runs:
               jq -r '.runs[] | "| \(.board) | \(.backend) | \(.status) | \(.counts.pass // 0) | \(.counts.excluded // 0) | \(.checks // "—") | \(.screenshots // "—") | \(.failedStep // "—") |"' "$EVIDENCE/$suite/suite.json"
             fi
           done
+          echo
+          for suite in boards streams; do
+            if [[ -f "$EVIDENCE/$suite/suite.json" ]]; then
+              jq -r '.runs[] | . as $run | (.diagnostics // {}) | to_entries[] | "- \($run.board) / \($run.backend) · \(.key) (\(.value)×)"' "$EVIDENCE/$suite/suite.json"
+            fi
+          done
           if [[ -n "$ARTIFACT" ]]; then
             echo
             printf '[Download the evidence](%s). Open `boards/suite.html` and `streams/suite.html` after extraction.\n' "$ARTIFACT"
