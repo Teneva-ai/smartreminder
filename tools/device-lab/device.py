@@ -16,7 +16,7 @@ import threading
 import time
 
 from build import (BOARDS, CACHE, HERE, ROOT, TARGETS, VERSION, app_binary, artifacts, check_profile,
-                   compile_board, image, project_for, release, sha, source_digest, virtual_ble)
+                   compile_board, current_stream, image, project_for, release, sha, source_digest, virtual_ble)
 from screen import controls, gesture
 
 
@@ -216,6 +216,21 @@ class Lab:
         self.drain_replay()
         self.device.advance(400)
 
+    def clear_usb(self, *, closing=False):
+        # A reboot alone cannot prove the lab enrollment was removed.
+        if self.state.get('pending') and not closing:
+            raise ValueError('Resolve the isolated requests before clearing test state')
+        self.request('detach')
+        self.device.reboot(clear=True)
+        if self.state.get('pending'):
+            self.log('cleanup-unconfirmed', reason='Viewer closed with pending requests')
+            return
+        self.request('new-usb-host')
+        self.generation += 1
+        self.connect_usb()
+        if self.state.get('macCount') != 0 or self.state.get('usbVerified'):
+            raise RuntimeError('The previous USB enrollment survived a test reset')
+
     def drain_replay(self):
         # Hub schedules replay one item per 100 ms of wall time. Give it a
         # chance to send every queued item before advancing the chip further.
@@ -385,15 +400,7 @@ class Lab:
             if self.reset_lab:
                 # Keep the same serial descriptor and chip. Replacing virtual
                 # flash here would conceal a broken reset on a physical board.
-                if self.state.get('pending'):
-                    raise ValueError('Resolve the isolated requests before clearing test state')
-                self.request('detach')
-                dev.reboot(clear=True)
-                self.request('new-usb-host')
-                self.generation += 1
-                self.connect_usb()
-                if self.state.get('macCount') != 0 or self.state.get('usbVerified'):
-                    raise RuntimeError('The previous USB enrollment survived a test reset')
+                self.clear_usb()
                 return
             if self.backend == 'serial':
                 raise ValueError('Fresh start requires explicit --reset-lab')
@@ -530,7 +537,7 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
                     check_profile(app, backend in ('stream', 'serial'))
                 manifest['firmware'] = sha(app)
                 if backend != 'release':
-                    manifest['artifacts'] = artifacts(build)
+                    manifest['artifacts'] = current_stream(build, manifest['sources']) if physical else artifacts(build)
                 if manifest['built']:
                     manifest['buildLog'] = sha(dest / 'build.log')
             save_json(dest / 'manifest.json', manifest)
@@ -547,8 +554,7 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
                 if lab.reset_lab:
                     with lab.actions:
                         if lab.device.armed and lab.device.screen.valid and not lab.failure:
-                            lab.request('detach')
-                            lab.device.reboot(clear=True)
+                            lab.clear_usb(closing=True)
                         else:
                             lab.log('cleanup-skipped', reason='No healthy test stream')
         except BaseException as exc:

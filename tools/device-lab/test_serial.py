@@ -1,6 +1,7 @@
 """Offline guard and evidence tests. No access to the service, USB or a programmer."""
 from hashlib import md5, sha256
 from contextlib import nullcontext
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -10,6 +11,8 @@ from unittest.mock import Mock, call, patch
 from PIL import Image
 
 from accept import check_wave_battery, regions
+import build
+from device import Lab
 from build import app_binary, release
 import evidence
 from screen import Screen
@@ -19,6 +22,48 @@ import trial
 
 
 class SerialTests(unittest.TestCase):
+    def test_exit_checks_the_new_hello_and_never_answers_an_outstanding_request(self):
+        lab = Lab('wave', None, None, 'serial')
+        lab.device = Mock()
+        lab.log, lab.connect_usb, lab.request = Mock(), Mock(), Mock()
+        lab.state = dict(pending=['approval'])
+        with self.assertRaisesRegex(ValueError, 'Resolve'):
+            lab.clear_usb()
+        lab.device.reboot.assert_not_called()
+        lab.clear_usb(closing=True)
+        lab.device.reboot.assert_called_once_with(clear=True)
+        lab.request.assert_called_once_with('detach')
+        lab.connect_usb.assert_not_called()
+        self.assertEqual(lab.log.call_args.args[0], 'cleanup-unconfirmed')
+        for state in ({}, dict(macCount=1), dict(macCount=0, usbVerified=True)):
+            lab.state = state
+            with self.assertRaisesRegex(RuntimeError, 'survived'):
+                lab.clear_usb(closing=True)
+        lab.state = dict(macCount=0, usbVerified=False)
+        lab.clear_usb(closing=True)
+        self.assertEqual(lab.request.call_args_list[-2:], [call('detach'), call('new-usb-host')])
+        self.assertEqual(lab.connect_usb.call_count, 4)
+
+    def test_a_consistent_but_stale_elf_and_application_cannot_enter_the_bench(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in ('bootloader.bin', 'partitions.bin', 'firmware.elf'):
+                (folder / name).write_bytes(name.encode())
+            def application():
+                (folder / 'firmware.bin').write_bytes(bytes(176) + bytes.fromhex(build.sha(folder / 'firmware.elf')))
+            application()
+            with self.assertRaisesRegex(ValueError, 'missing build'):
+                build.current_stream(folder, 'first')
+            original = build.artifacts(folder)
+            (folder / 'lab-build.json').write_text(json.dumps(dict(sources='first', artifacts=original)))
+            self.assertEqual(build.current_stream(folder, 'first'), original)
+            with self.assertRaisesRegex(ValueError, 'Stale USB'):
+                build.current_stream(folder, 'next')
+            (folder / 'firmware.elf').write_bytes(b'another valid executable')
+            application()
+            with self.assertRaisesRegex(ValueError, 'Stale USB'):
+                build.current_stream(folder, 'first')
+
     def test_only_the_dynamic_battery_slot_is_separate_on_waveshare(self):
         ordinary, physical = regions('wave', 'stream'), regions('wave', 'serial')
         self.assertEqual([k for k in ordinary if physical[k] != ordinary[k]], ['home'])

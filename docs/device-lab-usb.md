@@ -65,6 +65,27 @@ PlatformIO reported a static RAM increase of 1,080 bytes on Passport and 1,088 b
 
 The simulator run at `06401c5` passed 16 ordinary and 14 USB scenarios on each board. The USB profiles excluded three BLE scenarios each. The four runs recorded 545 assertions, 270 PNGs, 143 crop checks and 220 independent panel comparisons. The offline verifier rejected eight modified traces per board, including reuse of boot identities, a shorter ELF digest, a retained test pairing, an abbreviated hold and a missing final refresh.
 
+### Optional virtual rollback drill
+
+After the dual-board check, exercise the application backup, write, readback
+and restore against disposable ESP-EMU flash. This command has no serial port
+argument. It uses an emulated ROM loader on a loopback UART. It saves logs
+and `simulation.json` in `.runtime/device-lab/drills/`.
+
+```sh
+py=.runtime/device-lab/venv/bin/python
+"$py" -m pip install esptool==4.9.0
+"$py" tools/device-lab/rehearse.py passport
+"$py" tools/device-lab/rehearse.py wave
+```
+
+On ESP-EMU 1.7.0 the C3 default stub hit an unmapped read at
+`0x3FCE0008` when starting a write, including uncompressed writes. The drill
+uses esptool's second stub on the virtual C3 only. The S3 uses the default.
+The tests checked the adjacent sector and the end of flash, then compared
+the restored 8 MiB and 16 MiB images byte for byte. Physical USB, host
+handoff and power loss are outside the drill.
+
 ## Use a dedicated test board
 
 These commands assume the matching test image is already running on an
@@ -90,7 +111,12 @@ python3 tools/device-lab/lab.py test "$board" --backend serial --port "$port" --
 python3 tools/device-lab/lab.py verify --require-serial "$out/suite.json"
 ```
 
-Require a successful run and offline verification. Keep the original
+Require a successful run and offline verification. A test build records the
+sources, application, ELF, bootloader and partition hashes. Stale builds
+are rejected before accessing the bench. `--require-serial` also checks the
+current checkout and build. For archival review use plain `verify` with the
+corresponding version of the verifier. Each successful reset includes a
+new USB hello reporting zero enrolled test hosts. Keep the original
 `suite.html`, `suite.json` and adjacent run directory. The suite includes a
 deliberately lost USB packet, refusal to act on an invalid screen, recovery,
 two original question callers and a real display timeout. Three BLE cases

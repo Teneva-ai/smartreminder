@@ -33,11 +33,12 @@ function state() {
 }
 function record(direction, transport, line) {
   const {t, id, ids, kind, decision, index, history, unread, fw, board, font_ok, questionOptions,
-    batteryPercent, batteryPower} = JSON.parse(line);
+    batteryPercent, batteryPower, macCount, bluetooth_enabled, wifiStatus} = JSON.parse(line);
   const safe = value => typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value);
   emit({event: {direction, transport, t, kind, id: safe(id) ? id : undefined,
     ids: Array.isArray(ids) ? ids.filter(safe) : undefined, decision, index, history, unread,
-    fw, board, font_ok, batteryPercent, batteryPower, choices: questionOptions?.length}});
+    fw, board, font_ok, batteryPercent, batteryPower, macCount, bluetooth: bluetooth_enabled,
+    wifi: wifiStatus?.enabled, choices: questionOptions?.length}});
 }
 function attachUsb() {
   usb?.close();

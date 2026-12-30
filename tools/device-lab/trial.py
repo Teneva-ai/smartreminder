@@ -14,7 +14,7 @@ import subprocess
 import sys
 import time
 
-from build import BOARDS, CACHE, TARGETS, app_binary, artifacts, check_profile, project_for, release
+from build import BOARDS, CACHE, TARGETS, app_binary, check_profile, current_stream, project_for, release, source_digest
 from device import reserve, run_name, save_json, stamp
 from stream import usb_identity
 
@@ -237,7 +237,7 @@ def trial(args, *, acquire=handoff, confirm=confirm_return):
     build = project_for(board, 'stream', prepare=False) / '.pio/build' / TARGETS[board]
     app = build / 'firmware.bin'
     check_profile(app, True)
-    hashes = artifacts(build)
+    hashes = current_stream(build, source_digest())
     test = app.read_bytes()
     require(digest(test) == hashes['app'] == args.confirm_write, 'Review the exact test build SHA-256 before writing')
     table = (build / 'partitions.bin').read_bytes()

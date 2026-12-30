@@ -1,5 +1,6 @@
 """Local, pinned emulator tools and PlatformIO images. No device discovery or upload."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -55,6 +56,15 @@ def artifacts(build):
         raise ValueError('The firmware application and emulator ELF do not match')
     return dict(app=hashlib.sha256(app).hexdigest(), elf=elf, loader=sha(build / 'bootloader.bin'),
                 partitions=sha(build / 'partitions.bin'))
+
+
+def current_stream(build, sources):
+    """Do not silently attribute yesterday's staged USB application to today's checkout."""
+    proof = build / 'lab-build.json'
+    current = artifacts(build)
+    if not proof.is_file() or json.loads(proof.read_text()) != dict(sources=sources, artifacts=current):
+        raise ValueError('Stale USB image or missing build record. Rebuild the stream profile.')
+    return current
 
 
 def download(url, target, checksum):
@@ -123,7 +133,13 @@ def compile_board(board, project, log):
     if result.returncode:
         raise RuntimeError(f'Build failed, see {log}')
     build = project / '.pio/build' / TARGETS[board]
-    check_profile(build / 'firmware.bin', project.name.endswith('-stream'))
+    stream = project.name.endswith('-stream')
+    check_profile(build / 'firmware.bin', stream)
+    if stream:
+        sources = (project / 'lab-sources').read_text()
+        if sources != source_digest():
+            raise RuntimeError('Lab inputs changed during staging or build')
+        (build / 'lab-build.json').write_text(json.dumps(dict(sources=sources, artifacts=artifacts(build))))
     return build
 
 
@@ -186,6 +202,8 @@ def project_for(board, backend, prepare=True):
     if not prepare:
         return project
     project.mkdir(parents=True, exist_ok=True)
+    if backend == 'stream':
+        (project / 'lab-sources').write_text(source_digest())
     # Preserve the compiler cache, but never compile a source removed from Git.
     for folder in ('src', 'lib', 'include', 'scripts'):
         target = project / folder

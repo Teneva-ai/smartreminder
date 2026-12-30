@@ -26,6 +26,19 @@ PlatformIO 报告的静态 RAM 占用较常规固件分别增加 1,080 字节（
 
 在 `06401c5` 上，模拟器每款通过 16 个常规场景和 14 个 USB 场景，USB 配置各排除 3 个 BLE 场景。四轮共记录 545 条断言、270 张 PNG、143 次画面区域检查和 220 次独立面板比对。每款分别修改 8 份轨迹，离线复核全部拒绝，包括复用启动标识、截短 ELF 摘要、残留测试配对、缩短长按及缺失最后一次完整画面。
 
+### 可选的虚拟恢复演练
+
+完成双板检查后，可以用一次性 ESP-EMU 虚拟闪存演练应用区备份、写入、回读和恢复。工具只经本机回环 UART 使用模拟 ROM 下载模式，不接受串口参数。日志和 `simulation.json` 保存在 `.runtime/device-lab/drills/`。
+
+```sh
+py=.runtime/device-lab/venv/bin/python
+"$py" -m pip install esptool==4.9.0
+"$py" tools/device-lab/rehearse.py passport
+"$py" tools/device-lab/rehearse.py wave
+```
+
+ESP-EMU 1.7.0 上，C3 默认下载程序在开始写入时读取未映射地址 `0x3FCE0008`，不压缩也会失败。因此仅虚拟 C3 演练选用 esptool 自带的第二版下载程序，S3 保持默认。实验检查写入范围相邻扇区和闪存末尾，恢复后逐字节比对完整的 8 MiB 和 16 MiB 镜像。演练不涵盖物理 USB、服务交接或断电。
+
 ## 使用专用测试板
 
 以下命令要求已获授权的设备运行对应测试镜像。按核实结果替换型号及端口，每次只运行一个会话。私下保管控制网址、主机记录和证据。
@@ -37,6 +50,8 @@ python3 tools/device-lab/lab.py serve "$board" --backend serial --port "$port" -
 ```
 
 打开本机查看器，按[交互指南](device-lab.zh.md)探索。仅发送测试请求。开始运行套件前用 Ctrl-C 退出查看器。测试应用关闭 BLE 和 Wi-Fi，时钟持续运行。屏幕休眠后的首次按键只唤醒屏幕。配对会占用测试槽位。`--reset-lab` 在进入和正常退出时清除测试槽位及设置。连接中断后先重新核实 USB 身份，再从清洁状态启动。
+
+测试构建记录源码、应用、ELF、引导程序和分区表的摘要。接入前会拒绝过期构建。`--require-serial` 还核对当前提交和构建。复核历史记录时在对应版本上用不加该参数的 `verify`。每次成功清理后都要从新的 USB 握手中确认测试配对数为零。
 
 ```sh
 out=".runtime/hardware/$board-$(date -u +%Y%m%dT%H%M%SZ)"

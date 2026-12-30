@@ -316,6 +316,11 @@ def review_usb_resets(manifest, events, groups):
         finish = events.index(reset)
         require(begin < finish and (not i or events.index(resets[i - 1]) < begin)
                 and matches(events[begin:finish], 'usb-frame'), 'Expected a fresh USB boot and a complete refresh')
+        if reset['clearedLab']:
+            limit = events.index(boots[i + 2]) if i + 2 < len(boots) else len(events)
+            greetings = matches(events[finish:limit], 'wire', t='hello', direction='in', transport='usb')
+            require(greetings and greetings[0].get('macCount') == 0,
+                    'No empty test enrollment confirmed after reset')
     for case in ('reboot and restore', 'sleep, wake and settings', 'Chinese approval after restart',
                  'clean start', 'layout change and restart'):
         segment = groups[case]
@@ -402,7 +407,9 @@ def review_trace(manifest, result, events):
         review_ble(groups)
     if stream:
         boot = by_name['boot']['host']
-        require(boot['bluetooth'] is False and boot['wifi'] is False, 'USB test image must disable both radios')
+        require(boot['bluetooth'] is False and boot['wifi'] is False and all(
+                e.get('bluetooth') is False and e.get('wifi') is False
+                for e in hello if e['direction'] == 'in'), 'USB test image must disable both radios')
         require(boot['macCount'] == by_name['clean start']['host']['macCount'] == 0
                 and by_name['USB enrollment']['host']['macCount'] == 1, 'Unexpected test enrollment count')
         review_stream(events, physical)

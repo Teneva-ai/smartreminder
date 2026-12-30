@@ -9,7 +9,7 @@ import sys
 from PIL import Image
 
 from accept import Acceptance, check_wave_battery, pixel_digest, regions
-from build import CACHE, HERE, ROOT, TARGETS, artifacts, sha, source_digest
+from build import CACHE, HERE, ROOT, TARGETS, artifacts, current_stream, sha, source_digest
 from device import run_name, save_json, session, stamp
 from evidence import CROPS, diagnostics, review_trace, review_serial_frames
 from report import write_report
@@ -157,7 +157,7 @@ def verify(path, *, require_boards=False, require_streams=False, require_serial=
         profiles = [(r['board'], r['backend']) for r in report['runs']]
         if selection in GROUPS and profiles != GROUPS[selection]:
             raise ValueError('Missing or unexpected profiles for this suite')
-        if strict:
+        if strict or require_serial:
             commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
             sources = source_digest()
         partial = False
@@ -178,6 +178,12 @@ def verify(path, *, require_boards=False, require_streams=False, require_serial=
             revisions.add((manifest['commit'], manifest['sources']))
             if strict:
                 require_current_board(dest, manifest, commit, sources, stream=require_streams)
+            if require_serial:
+                board = manifest['board']
+                build = CACHE / 'variants' / f'{board}-stream' / '.pio/build' / TARGETS[board]
+                if (manifest['commit'] != commit or manifest['sources'] != sources
+                        or manifest['artifacts'] != current_stream(build, sources)):
+                    raise ValueError('Serial run does not match the current checkout and USB build')
             for key, value in review(dest).items():
                 if value != row[key]:
                     raise ValueError(f'Inconsistent {key} for {name}')

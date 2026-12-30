@@ -55,7 +55,7 @@ def main():
     gate = verify.add_mutually_exclusive_group()
     gate.add_argument('--require-boards', action='store_true', help='require both current ordinary images with BLE')
     gate.add_argument('--require-streams', action='store_true', help='require both current USB test images')
-    gate.add_argument('--require-serial', action='store_true', help='require an actual USB bench suite')
+    gate.add_argument('--require-serial', action='store_true', help='require a physical run of the current USB build')
     for name in ('build', 'serve', 'action', 'test'):
         sub = commands.add_parser(name)
         sub.add_argument('board', choices=list(TARGETS) + (['boards', 'streams', 'all'] if name == 'test' else []),
