@@ -80,7 +80,8 @@ exit "${FAIL_OPEN:-0}"
 SH
 EXPECTED_SUMMARY=$(plutil -extract SmartReminderChanges.service.en raw host/menu-bar/Info.plist)
 export EXPECTED_SUMMARY
-[[ $EXPECTED_SUMMARY == *'Codex questions'* && $EXPECTED_SUMMARY == *'Details'* && $EXPECTED_SUMMARY == *'original chat'* && $EXPECTED_SUMMARY != *'USB'* ]]
+[[ $EXPECTED_SUMMARY == *'Mac inbox'* && $EXPECTED_SUMMARY == *'30 days'* && $EXPECTED_SUMMARY == *'Codex'* &&
+   $EXPECTED_SUMMARY == *'Antigravity'* && $EXPECTED_SUMMARY != *'USB'* ]]
 cat > "$work/bin/osascript" <<'SH'
 #!/bin/bash
 set -eu
