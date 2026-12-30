@@ -92,6 +92,24 @@ def initialized_panel(board):
 
 
 class PanelTests(unittest.TestCase):
+    def test_contiguous_scan_after_waveshare_rotation(self):
+        panel = initialized_panel('wave')
+        def draw(x, y, w, h):
+            panel.cols, panel.rows = (x, x + w - 1), (y, y + h - 1)
+            panel.command(0x2c)
+            panel.data(bytes(w * h * 2))
+        draw(0, 0, 16, 480)
+        draw(32, 0, 448, 480)  # missing column band
+        self.assertEqual(panel.full_window, 0)
+        draw(0, 0, 480, 16)
+        draw(16, 0, 464, 480)  # changing axes cannot complete a scan
+        self.assertEqual(panel.full_window, 0)
+        for x in range(0, 480, 16):
+            draw(x, 0, 16, 480)
+        self.assertEqual(panel.full_window, 34)
+        draw(8, 96, 96, 22)
+        self.assertEqual((panel.full_window, panel.windows), (34, 35))
+
     def test_qspi_command_width_and_wiring_are_not_inferred_from_pixels(self):
         from emulator import Bus, wire
         bus = Bus('wave', Mock())

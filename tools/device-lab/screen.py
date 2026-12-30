@@ -113,7 +113,7 @@ class Panel(Screen):
 
     def reset(self):
         self.cmd = self.madctl = self.format = self.spi_mode = None
-        self.full_window = self.next_row = 0
+        self.full_window, self.scan = 0, None
         self.pending.clear()
         self.cols = self.rows = (0, 0)
         self.awake = self.enabled = self.inverted = False
@@ -165,6 +165,7 @@ class Panel(Screen):
         if self.cmd == 0x36 and self.board == 'passport' and self.pending:
             size = (320, 240) if self.pending[0] & 0x20 else (240, 320)
             if size != self.size:
+                self.scan = None
                 self.resize(size)
         elif self.cmd in (0x2a, 0x2b) and len(self.pending) == 4:
             bounds = struct.unpack('>HH', self.pending)
@@ -180,12 +181,16 @@ class Panel(Screen):
                 self.region(x, y, w, h, self.pending)
                 self.pending.clear()
                 self.windows += 1
-                # A sync redraw sends consecutive full-width strips. Remember
-                # its boundary even when the next scrolling label is in flight.
-                if x == 0 and w == self.size[0] and y in (0, self.next_row):
-                    self.next_row = y + h
-                    if self.next_row == self.size[1]:
-                        self.full_window = self.windows
-                        self.next_row = 0
+                # LVGL's 90-degree software rotation on Waveshare turns
+                # full-width rows into full-height columns. Track one
+                # contiguous scan, independent of the USB decoder.
+                if w == self.size[0]:
+                    axis, start, end = 1, y, y + h
+                elif h == self.size[1]:
+                    axis, start, end = 0, x, x + w
                 else:
-                    self.next_row = 0
+                    self.scan = None
+                    return
+                self.scan = (axis, end) if start == 0 or self.scan == (axis, start) else None
+                if self.scan == (axis, self.size[axis]):
+                    self.full_window, self.scan = self.windows, None
