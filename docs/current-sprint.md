@@ -1,18 +1,16 @@
 # Current Sprint
 
-## Physical USB acceptance · Development
-
-The [USB bench](device-lab-usb.md) shares the viewer, gestures, isolated host and USB scenarios with ESP-EMU. The physical adapter requires an exact board and image match and measures elapsed time. Dual-board virtual tests exercised reset of the test namespace on the same chip. A separate charging probe isolated the changing Waveshare indicator. Keep physical results, optical review and service-driven upgrades separate.
-
-[真机 USB 验收](device-lab-usb.zh.md)与 ESP-EMU 共用查看器、手势、隔离主机和 USB 场景。真机适配器严格匹配设备和镜像，使用实际经过的时间。两款虚拟设备都验证了在同一芯片上重置测试命名空间。另用充电模拟实验确定了微雪电量指示的变化区域。真机结果、实物观察和服务内升级分别记录。
-
 ## Agent device testing · Development
 
 Use the [dual-board check](device-lab.md#firmware-check) after each firmware or lab change. Both ordinary applications passed 16 simulator scenarios each with virtual BLE. A BLE-only restart must replay a pending approval and question in order and resolve each with the original caller. Both USB test images passed 14 each over pseudo-terminals with three BLE exclusions per image. The [PR review](device-lab.md#review) reproduced false passes involving display configuration, approval labels, BLE discovery and stale records. CI now retains the evidence from both transports on failure. The coding agent diagnoses, fixes and reruns the full check.
 
 Passport boots normally. Waveshare starts at the app with a [virtual idle-stack adjustment](device-lab-ble.md). Unassisted S3 BLE still triggers IDLE0 in ESP-EMU 1.7.0. Physical USB, radio, controls and service-driven upgrades remain open.
 
+The [USB bench](device-lab-usb.md) shares the viewer, gestures, isolated host and USB scenarios with ESP-EMU. The physical adapter requires an exact board and image match and measures elapsed time. Dual-board virtual tests exercised reset of the test namespace on the same chip. A separate charging probe isolated the changing Waveshare indicator. Keep physical results, optical review and service-driven upgrades separate.
+
 每次改动固件或设备实验室后运行[双机检查](device-lab.zh.md#firmware-check)。两款常规应用在虚拟 BLE 环境中各通过 16 个场景。仅经 BLE 重连后必须按顺序补发待审批事项和待答问题，并将结果分别交还原调用方。两款 USB 测试镜像在伪终端上各通过 14 项，各排除 3 项蓝牙测试。[PR 复查](device-lab.zh.md#review)复现了显示配置、审批按键、蓝牙发现和旧记录造成的误通过。CI 在失败时保留两条链路的证据。编程 Agent 负责定位、修复并重跑整套检查。
+
+[真机 USB 验收](device-lab-usb.zh.md)与 ESP-EMU 共用查看器、手势、隔离主机和 USB 场景。真机适配器严格匹配设备和镜像，使用实际经过的时间。两款虚拟设备都验证了在同一芯片上重置测试命名空间。另用充电模拟实验确定了微雪电量指示的变化区域。真机结果、实物观察和服务内升级分别记录。
 
 Passport 正常启动。微雪从应用启动并[调整虚拟空闲任务栈](device-lab-ble.zh.md)。无辅助的 S3 蓝牙在 ESP-EMU 1.7.0 中仍触发 IDLE0 栈保护。真机 USB、无线、实体操作和通过服务升级仍待验证。
 

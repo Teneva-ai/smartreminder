@@ -61,6 +61,10 @@ region and checks indicator visibility and charging color against the USB
 status. It does not read the exact number from the display. All other crops
 and both simulator profiles keep their previous reference pixels.
 
+PlatformIO reported a static RAM increase of 1,080 bytes on Passport and 1,088 bytes on Waveshare. Reported flash use increased by 2,318 and 2,320 bytes respectively. The USB builds disable radios. These differences describe the complete test configurations. They cannot isolate the cost of the encoder or predict CPU utilization.
+
+The simulator run at `06401c5` passed 16 ordinary and 14 USB scenarios on each board. The USB profiles excluded three BLE scenarios each. The four runs recorded 545 assertions, 270 PNGs, 143 crop checks and 220 independent panel comparisons. The offline verifier rejected eight modified traces per board, including reuse of boot identities, a shorter ELF digest, a retained test pairing, an abbreviated hold and a missing final refresh.
+
 ## Use a dedicated test board
 
 These commands assume the matching test image is already running on an
