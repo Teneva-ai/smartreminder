@@ -14,13 +14,15 @@
 bash host/tools/verify.sh firmware
 ```
 
-命令先运行工具测试，构建两款常规固件，各自连接隔离主机启动。随后对本轮套件执行 `verify --require-boards`，复用同一批构建产物完成原有的原生、Wi-Fi、字体和尺寸检查。必须使用虚拟 BLE，Passport 走 `emu`，微雪走 `sim-hci`，后者调整模拟器内的空闲任务栈并从应用启动。部分通过、排除场景、缺少必测项、没有实际构建、提交或镜像摘要不符，均不能通过。可在本地未提交状态验收，清单会记录此状态。同一提交下再改代码也要重新构建。
+命令先检查实验室代码和浏览器输入处理，再构建四个镜像。`test boards` 用虚拟 BLE 运行两款常规固件，AI Passport 使用 `emu`，微雪使用 `sim-hci`，从应用启动并调整模拟器内的空闲任务栈。`test streams` 在伪终端上运行两款隔离 USB 测试镜像，每张 USB 截图都要与当时独立采集的屏幕画面相符。这四个镜像中，只有串流镜像排除三个 BLE 场景。常规固件产物还用于原生、Wi-Fi、字体和尺寸检查。
+
+本地的 `verify --require-boards` 和 `verify --require-streams` 要求本轮按指定配置重新构建，并比对代码、当前应用、ELF、引导程序、分区表和构建日志。SHA-256 摘要覆盖 `firmware`、`host` 和 `tools/device-lab` 下的已跟踪文件及未被忽略的新文件。允许未提交的本地改动，但同一提交下再次修改后也要重建。部分通过不能代替完整验收。
 
 1. 界面或交互改动先探索两款虚拟设备，补充预期行为和恢复流程的断言。确需变更已审阅的区域基线时，保留前后完整截图。
-2. 必须返回 0。失败时保留命令打印的 **Firmware evidence** 目录，默认位于 `.runtime/device-lab/checks/`。从 `boards/suite.html` 的首个失败步骤开始，安装阶段失败看命令输出。用各次运行的 `build.log`、`manifest.json`、`events.jsonl`、`result.json` 和 PNG 复现。一款失败后套件仍会尝试另一款。
+2. 必须返回 0。失败时保留命令打印的 **Firmware evidence** 目录，默认位于 `.runtime/device-lab/checks/`。从 `boards/suite.html` 或 `streams/suite.html` 的首个失败步骤开始，安装阶段失败看命令输出。用各次运行的 `build.log`、`manifest.json`、`events.jsonl`、`result.json` 和 PNG 复现。环境和单元检查通过后，某一配置失败不会中断其他机型和链路的测试。只要有失败，整个命令仍会失败。
 3. 在范围内修复根因，再跑完整命令。可用单项测试定位。禁止跳过 BLE、盲目刷新基线，或仅凭重试成功忽略故障。记录失败和通过的两次证据。确实受阻时列出剩余故障和证据。
 
-[开发分支推送](../.github/workflows/firmware-push.yml)涉及固件、实验室或检查本身时，以及 [PR、main 推送和手动验证](../.github/workflows/verify.yml)时，使用[同一个操作](../.github/actions/firmware/action.yml)。分支推送和 PR 分别检查分支提交与预期集成结果。成功或失败均将本轮已有证据作为独立 `device-lab-*` 附件保留 7 天。解压后打开 `boards/suite.html`。使用匹配基线的工作树执行 `python3 tools/device-lab/lab.py verify PATH/boards/suite.json` 可离线检查完整性。严格本地复核还需要原构建产物。
+[开发分支推送](../.github/workflows/firmware-push.yml)涉及固件、主机链路及配对相关文件、实验室或检查本身时，以及 [PR、main 推送和手动验证](../.github/workflows/verify.yml)时，使用[同一个操作](../.github/actions/firmware/action.yml)。分支推送和 PR 分别检查分支提交与预期集成结果。成功或失败均将本轮已有证据作为独立 `device-lab-*` 附件保留 7 天。解压后打开 `boards/suite.html` 和 `streams/suite.html`。使用匹配基线的工作树执行 `python3 tools/device-lab/lab.py verify PATH/boards/suite.json`，并将路径换成 `PATH/streams/suite.json` 分别离线检查完整性。严格本地复核还需要原构建产物。
 
 CI 只负责确定性检查。当前 Agent 跟进最新任务，修复后重跑本地检查和已获授权的 PR 检查。视觉判断和真机实测另记。固件检查命令不接触真机。
 
@@ -44,7 +46,9 @@ python3 tools/device-lab/lab.py serve wave --backend sim-hci
 4. 在支持 BLE 的配置中，依次选择 **Use virtual BLE**、**Disconnect BLE**、**Send completion**、**Use virtual BLE**。主机会在切到蓝牙前断开 USB。进入 Alerts 查看补发内容。
 5. **Reboot** 保留设备存储和主机，默认恢复 USB。已配对的虚拟蓝牙设备可用 **Reboot to BLE** 验证重启后能否仅经蓝牙连接。**New simulator** 创建新 Flash 和新主机。完成后用 Ctrl-C 停止会话，再运行同型号的自动验收。
 
-`Run clock` 每次推进 250 毫秒。默认情况下，虚拟芯片会在两次操作之间暂停，便于 Agent 看屏。主机仍按真实时间运行，审批和问题有五分钟时限。真机串口模式下设备持续运行。浏览器每 250 毫秒轮询一次。**Rotate view** 只转正方屏预览并反向映射鼠标坐标，保存的图片保留面板原方向。
+`Run clock` 每步推进 250 毫秒。默认情况下虚拟芯片会在操作间暂停。主机仍按真实时间运行，审批和问题有五分钟时限。真机串口模式持续运行。浏览器每 250 毫秒轮询。**Rotate view** 会反向映射鼠标坐标，PNG 保留面板原方向。
+
+指针一旦移出按键标签，页面就取消手势，即使随后移回。画面或待处理队列变化后，原点击也会失效。微雪滑动请从正文区起手。用 CLI 发送跨控件的直线滑动，单独验证固件自身的取消行为。浏览器拦截手势时不会调用驱动。
 
 ## Agent 调用
 
@@ -80,6 +84,7 @@ python3 tools/device-lab/lab.py action wave logs
 
 ```sh
 python3 tools/device-lab/lab.py test boards
+python3 tools/device-lab/lab.py test streams
 python3 tools/device-lab/lab.py test all
 python3 tools/device-lab/lab.py test passport
 python3 tools/device-lab/lab.py test wave --backend sim-hci
@@ -106,9 +111,9 @@ python3 tools/device-lab/lab.py verify .runtime/device-lab/runs/RUN-suite.json
 
 ## 边界和恢复
 
-- [设备控制器](../tools/device-lab/device.py) 负责生命周期、主机、操作和取证。按用户和型号跨工作树加系统锁。真机另有归一化端口锁和串口独占。前一项操作未结束时拒绝下一项。锁协调遵守此约定的工具，不会驱逐其他串口程序。
-- [模拟器](../tools/device-lab/emulator.py) 解析实际总线事务。[画面层](../tools/device-lab/screen.py) 处理 RGB565 和手势。[无线层](../tools/device-lab/radio.py) 经 HCI 将固件 Bluedroid 接到本地 Bumble 控制器。[主机适配](../tools/device-lab/host.js) 在临时目录中复用真实 Hub、Link、问题卡和加密 Session。使用测试调用方和模拟传输，不运行桌面桥接、系统蓝牙或用户守护进程。
-- [USB 接收器](../tools/device-lab/stream.py) 复用同一套手势。[隔离构建](../tools/device-lab/build.py) 只在 `.runtime/device-lab/variants` 中加入 `SR_LAB_STREAM`。真实显示写入后再发送像素条，游程长度与 RGB565 均按小端编码，经 base64 分行，带序号和 CRC32。设备使用 384 和 576 字节的缓冲区，整帧由电脑组装。丢块立即标记无效，直到 `sync` 完成前禁止交互。输入采样和释放均有回执。重启后必须收到不同的启动随机数。
+- [控制器](../tools/device-lab/device.py) 负责生命周期、主机、操作和取证。按用户和型号跨工作树加系统锁。真机另有归一化端口锁和串口独占。拒绝并发操作。浏览器输入会带上 `state` 返回的 `view` 值，CLI 或 API 也可把它放进操作 JSON，拒绝基于旧画面的输入。
+- [模拟器](../tools/device-lab/emulator.py) 解析实际总线事务。[画面层](../tools/device-lab/screen.py) 处理 RGB565 和手势。[无线层](../tools/device-lab/radio.py) 经 HCI 将固件 Bluedroid 接到本地 Bumble 控制器。[主机适配](../tools/device-lab/host.js) 在临时目录中复用真实 Hub、Link、问题卡和加密 Session。使用测试调用方和模拟传输，不运行桌面桥接、系统蓝牙或用户守护进程。虚拟中心设备沿用 [Mac 服务筛选条件](../host/bluetooth/Bridge.swift)，要求广播和 GATT 都包含配对设备的完整服务 UUID，检查可确认写和通知属性，写入分片上限为 180 字节。
+- [USB 接收器](../tools/device-lab/stream.py) 复用同一套手势。[隔离构建](../tools/device-lab/build.py) 只在 `.runtime/device-lab/variants` 中加入 `SR_LAB_STREAM`。真实显示写入后再发送像素条，游程长度与 RGB565 均按小端编码，经 base64 分行，带序号和 CRC32。设备使用 384 和 576 字节的缓冲区，整帧由电脑组装。丢块立即标记无效，直到 `sync` 完成前禁止交互。输入采样和释放均有回执。重启后必须收到不同的启动随机数。真机串口超过 6 秒未收到信标即停用旧画面，需重新同步。长按从固件首次采样开始计时，滑动结束前单独采样终点。
 - 对于**已获授权、已运行对应测试镜像的专用板**，使用 `python3 tools/device-lab/lab.py serve wave --backend serial --port /dev/cu.usbmodemTEST`，替换为实际型号和端口。工具不扫描、不烧录、不擦除、不切换复位线。先被动等到对应测试信标才发数据。启动随机数防止跨次误操作，无法防护另一名能直接访问 USB 的操作者。不要给日常设备装测试镜像。无线关闭，设置改用独立命名空间。测试配对会写入该空间，主机密钥是临时的。重复配对可能占用测试槽位。USB 重新枚举后可能要重新打开会话。**本次未连接真机。**
 - HTTP 只绑定 `127.0.0.1`，读取状态和发操作均需本地会话令牌。主机、测试板及证据应妥善保管。不要转发端口。自动化优先通过 CLI 接入。
 
@@ -118,13 +123,29 @@ CLI 会打印 `.runtime/device-lab/runs` 下的证据目录。套件 JSON/HTML �
 
 1. 从首个失败步骤、设备画面、请求 ID、链路和主机状态定位。保留失败目录，用 `serve` 从相同初态复现。修复后重新构建，比较新一轮结果。
 2. 用[已审阅的画面区域](../tools/device-lab/screens.json)校验稳定文字和控件。摘要覆盖 Pillow 按 `[左, 上, 右, 下)` 裁切后的 RGB 字节。修改预期之前先看完整截图。动态时间、主机标识和滚动文字不做逐像素断言。不能只因摘要变化就接受新基线。
-3. 在相同版本代码上用 `verify` 复核可信的套件 JSON。命令重新读取清单、结果、时间线、PNG 摘要和画面区域，用来发现相对该套件记录的文件损坏。它不能证明作者身份，也不会重放无线通信。程序结果、视觉观察和真机实测分别记录。
+3. 在对应版本上用 `verify` [离线复核](../tools/device-lab/evidence.py)可信的套件 JSON。程序交叉检查操作和断言顺序、屏幕初始化、GATT 与应用层收发、决策、调用方、收件箱回执、复位、PNG 和已审阅的画面区域。它能发现证据内部的矛盾，不能证明作者身份，也不会重放无线通信。分开记录程序、视觉及真机结论。
 
 <a id="acceptance"></a>
 
 ## 验收记录
 
-### 固件 CI · 2026-12-30 UTC
+<a id="review"></a>
+
+### PR 独立复查 · 2026-12-30 UTC
+
+**复现误通过。** 在 `ed3e94a` 的一次性副本中同时注入四项故障，旧命令仍通过 26/26 项。绿色审批键显示 **Deny**，点按却同意。广播缺少已配对设备的服务 UUID。Passport 没有开屏，微雪的屏幕寻址方向错误。另一次单独改错微雪 QSPI 像素写入指令，旧测试仍通过。旧严格复核也会在本地源码修改后接受改动前的结果。
+
+**Computer Use 和视觉复查。** 在 Safari 中，从微雪同意键内滑到键外，移动 7 个设备像素也可能触发同意。现在离开控件、画面改变或待处理请求变化都会取消按下的操作。使用隔离调用方检查短按、长按、越界拖动和旋转界面。两款都从菜单切换到中文，重启后观察三个按钮并点“拒绝”。主机收到 `deny`，待处理数归零。Passport 使用 ADC 按键，点击标签对应实体按键操作。
+
+**USB 恢复。** 独立比对两路画面时发现上次启动的尾部像素条可能延迟抵达。复位即停用旧会话，收到新的启动标识并主动请求全屏同步后才恢复。每款测试都主动丢弃一个真实数据包，验证画面损坏时拒绝输入，随后必须完整恢复。出现任何额外的串流错误都会失败。
+
+**故障回归。** 在一次性副本里逐项还原。新检查在启动阶段识别两款显示故障，在首次审批画面识别两款错误按键。移除服务 UUID 后两款 BLE 验收失败，USB 测试仍跑完，整条命令返回 1。微雪 QSPI 像素写入指令从 `0x32` 改为 `0x02` 也在启动时失败。恢复后完整命令返回 0。同一提交在构建后修改源码，也会使严格复核失效。
+
+**Apple Silicon 上的程序验证。** Passport 0.3.64 和微雪 0.3.48 的常规应用在虚拟 BLE 下各通过全部 16 项。两款隔离串流镜像各通过 14 项，各排除三个 BLE 场景。四组共 509 条断言、262 张 PNG、129 次已审阅区域比对和 218 次 USB 与屏幕写入比对。另通过 52 项 Python 测试、3 项浏览器事件测试和原生检查。独立离线验证中，每款的 44 份异常副本均被拒绝，即使更新副本索引中的文件摘要也无法放行。覆盖问题回答交错、已读确认缺失、拒绝被改成同意、旧画面比对被复用和输入采样缺失等。
+
+**边界。** 屏幕解码器覆盖当前应用使用的指令、引脚映射和显示开关，无法核实真机电气表现、玻璃朝向或实际亮度。模拟 GATT 沿用 Mac 的发现和写入规则，未运行 CoreBluetooth。真实无线、USB 带宽与复位、实体输入、声音、电池、升级和真实 Agent 会话仍需另验。
+
+### 此前的固件 CI · 2026-12-30 UTC
 
 Ubuntu x86-64 上的[分支构建](https://github.com/Teneva-ai/smartreminder/actions/runs/52647493912) `fd527cd` 和 [PR 集成构建](https://github.com/Teneva-ai/smartreminder/actions/runs/52647577647/job/162924602484) `3096832` 各自通过 40 项实验室测试、两款常规固件构建、每款 13 个模拟场景、合计 177 条断言和原生检查。下载的两份附件均与 GitHub 的摘要和实际检出提交一致。离线复核逐份核对了 107 张截图的摘要和 30 个画面区域。两次均未操作真机。
 

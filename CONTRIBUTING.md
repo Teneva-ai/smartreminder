@@ -22,7 +22,7 @@ bash host/tools/verify.sh mac
 # Packaging and bilingual doc link checks
 bash host/tools/verify.sh package
 
-# Both firmware builds, virtual device acceptance, evidence, native tests and fonts
+# Both boards with virtual BLE and USB streaming, evidence, native tests and fonts
 bash host/tools/verify.sh firmware
 ```
 

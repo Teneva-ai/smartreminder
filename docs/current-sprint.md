@@ -2,13 +2,13 @@
 
 ## Agent device testing · Development
 
-Firmware and lab changes now require the [dual-board check](device-lab.md#firmware-check) locally and in CI. A deliberate one-letter change on the Passport home screen in a disposable checkout failed the command and saved the failing frame. Waveshare still finished all 13 cases. Restoring the label and rerunning passed both boards and all native checks. The workflow retains separate evidence for each run. The coding agent owns repairs and retesting.
+Use the [dual-board check](device-lab.md#firmware-check) after each firmware or lab change. Both ordinary applications passed 16 simulator scenarios each with virtual BLE. Both USB test images passed 14 each over pseudo-terminals with three BLE exclusions per image. The [PR review](device-lab.md#review) reproduced false passes involving display configuration, approval labels, BLE discovery and stale records. CI now retains the evidence from both transports on failure. The coding agent diagnoses, fixes and reruns the full check.
 
-固件和实验室改动现在须在本地及 CI 运行[双机检查](device-lab.zh.md#firmware-check)。在一次性副本中故意改错 Passport 首页的一个字母，命令正确失败并保存截图，微雪仍跑完 13 项。恢复文字后两款和原生检查均通过。工作流逐次保留证据，由编程 Agent 修复并复验。
+Passport boots normally. Waveshare starts at the app with a [virtual idle-stack adjustment](device-lab-ble.md). Unassisted S3 BLE still triggers IDLE0 in ESP-EMU 1.7.0. Physical USB, radio, controls and service-driven upgrades remain open.
 
-The [device lab](device-lab.md#acceptance) runs both ordinary applications in a browser or CLI with an isolated host. `test boards` passed 13 scenarios per board including BLE replay and recovery after reboot without USB. Passport uses a normal boot. Waveshare uses a [virtual idle-stack adjustment](device-lab-ble.md) with direct app startup. The unassisted S3 BLE control still hits a watchpoint in ESP-EMU 1.7.0. Eight simulated profiles cover app, release and USB streaming builds. Physical serial interaction, radio behavior of these builds and upgrades remain open.
+每次改动固件或设备实验室后运行[双机检查](device-lab.zh.md#firmware-check)。两款常规应用在虚拟 BLE 环境中各通过 16 个场景。两款 USB 测试镜像在伪终端上各通过 14 项，各排除 3 项蓝牙测试。[PR 复查](device-lab.zh.md#review)复现了显示配置、审批按键、蓝牙发现和旧记录造成的误通过。CI 在失败时保留两条链路的证据。编程 Agent 负责定位、修复并重跑整套检查。
 
-[设备实验室](device-lab.zh.md#acceptance)以浏览器或 CLI 操作两款常规固件，连接隔离主机。`test boards` 每款均通过 13 个场景，涵盖蓝牙补发和重启后仅用蓝牙恢复。Passport 正常启动。微雪直接启动应用并[调整虚拟空闲任务栈](device-lab-ble.zh.md)。无辅助的 S3 蓝牙对照在 ESP-EMU 1.7.0 中仍触发栈保护。八种模拟配置覆盖常规构建、发布包和 USB 串流。真机串口、新构建的无线表现和升级仍待验证。
+Passport 正常启动。微雪从应用启动并[调整虚拟空闲任务栈](device-lab-ble.zh.md)。无辅助的 S3 蓝牙在 ESP-EMU 1.7.0 中仍触发 IDLE0 栈保护。真机 USB、无线、实体操作和通过服务升级仍待验证。
 
 ## Reopening the Mac bell · Development
 

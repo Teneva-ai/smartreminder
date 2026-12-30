@@ -2,7 +2,9 @@
 
 ## 2026-12-30 · Require fresh dual-board acceptance for firmware changes
 
-Use [one firmware command](device-lab.md#firmware-check) locally, on firmware branch pushes and in the existing PR and main checks. PlatformIO runs once per target inside the suite. The same outputs feed the native and font checks. Verify the exact new report against the current commit, application hashes, required scenarios and saved pixels. Keep failed evidence separate from retries and from release artifacts. Accept only the two full BLE profiles. Preserve the unassisted S3 failure probe as a diagnostic.
+Use [one firmware command](device-lab.md#firmware-check) locally, on firmware branch pushes and in the existing PR and main checks. Run PlatformIO for each ordinary target and each isolated USB test image. The ordinary outputs feed the native and font checks. Both BLE profiles and both serial profiles are required. Keep the unassisted S3 failure probe as a diagnostic.
+
+The [independent review](device-lab.md#review) found that screen RAM could look correct with a disabled panel, virtual discovery could succeed without the service the Mac scans for, and a visible decision could disagree with its action. Check display configuration, discovery, controls and evidence from the same operation. Compare the current sources, ELF, flash components and logs with the run. Keep failed evidence separate from retries and from release artifacts.
 
 Assign diagnosis, code changes and rechecks to the active coding agent. CI has read access to the checkout, runs deterministic checks and retains evidence. It receives no model key, device access or permission to push repairs. Physical upgrades and their explicit acceptance remain separate.
 

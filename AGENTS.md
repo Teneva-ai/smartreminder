@@ -41,17 +41,17 @@ For every firmware change, including board configuration, assets and build scrip
 
 每次修改固件（含板级配置、资源和构建脚本）或设备实验室，都要在当前任务分支完成以下闭环。
 
-1. For UI or input changes, first use Computer Use to explore both [virtual devices](docs/device-lab.md). Cover the intended behavior and recovery with deterministic checks in `tools/device-lab/accept.py`. Review the full before and after screens before deliberately changing any expected pixels.
+1. For UI or input changes, first use Computer Use to explore both [virtual devices](docs/device-lab.md). Cover the intended behavior and recovery with deterministic checks in `tools/device-lab/accept.py`. Review the full before and after screens before deliberately changing any expected pixels. For decisions, check the visible labels, cancelled gestures and the outcome for the original request ID.
 
-   改动界面或输入时，先用 Computer Use 探索[两款虚拟设备](docs/device-lab.zh.md)，再把预期行为和恢复路径写成 `tools/device-lab/accept.py` 的确定性断言。确需更新画面基线时，先审阅改动前后的完整截图。
+   改动界面或输入时，先用 Computer Use 探索[两款虚拟设备](docs/device-lab.zh.md)，再把预期行为和恢复路径写成 `tools/device-lab/accept.py` 的确定性断言。确需更新画面基线时，先审阅改动前后的完整截图。涉及审批和问答时，核对可见文案、取消手势和原请求 ID 对应的主机结果。
 
-2. **Run `bash host/tools/verify.sh firmware` from the repository root after changes and again after every fix.** It installs the lab, builds and runs AI Passport and Waveshare, verifies this run's evidence and runs the native checks. Require exit 0 on the final changes before reporting success or opening a PR. A previous build, one board, a partial suite or a skipped BLE case cannot satisfy this check.
+2. **Run `bash host/tools/verify.sh firmware` from the repository root after changes and again after every fix.** It tests both ordinary applications with virtual BLE and both isolated USB streaming images, verifies this run’s evidence and runs the native checks. Only the USB test images exclude BLE. Require exit 0 on the final changes before reporting success or opening a PR. A previous build, one board, a partial suite or a skipped ordinary BLE case cannot satisfy this check.
 
-   **完成改动后及每次修复后，都从仓库根目录运行 `bash host/tools/verify.sh firmware`。** 命令会安装实验室、构建并运行 AI Passport 和微雪、复核本轮证据并执行原生检查。只有最终改动退出码为 0 才能报通过或提交 PR。不得以旧构建、单机、部分通过或跳过 BLE 代替。
+   **完成改动后及每次修复后，都从仓库根目录运行 `bash host/tools/verify.sh firmware`。** 命令构建两款常规固件并用虚拟 BLE 验收，另测两款隔离 USB 串流镜像，复核本轮证据并执行原生检查。只有串流镜像排除 BLE。只有最终改动退出码为 0 才能报通过或提交 PR。不得以旧构建、单机、部分通过或跳过常规固件的 BLE 代替。
 
-3. On failure, keep the printed evidence directory. Find the first failure in `boards/suite.html`, build logs, `events.jsonl`, screenshots and host results. Reproduce, diagnose, fix the cause within scope and add regression coverage. Repeat step 2 on **both** boards without waiting for routine confirmation. Never weaken checks or regenerate baselines just to pass. If genuinely blocked, report the failure, evidence and missing access or dependency.
+3. On failure, keep the printed evidence directory. Find the first failure in `boards/suite.html` or `streams/suite.html`, build logs, `events.jsonl`, screenshots and host results. Reproduce, diagnose, fix the cause within scope and add regression coverage. Repeat step 2 on **both** boards without waiting for routine confirmation. Never weaken checks or regenerate baselines just to pass. If genuinely blocked, report the failure, evidence and missing access or dependency.
 
-   失败时保留打印出的证据目录，从 `boards/suite.html`、构建日志、`events.jsonl`、截图和主机结果定位首个故障。自主复现、排查、在任务范围内修复根因并补回归测试，然后回到第 2 步重跑**两款**设备。不要为变绿而放宽断言或重录基线。确实受阻时说明失败点、证据和缺少的权限或依赖。
+   失败时保留打印出的证据目录，从 `boards/suite.html` 或 `streams/suite.html`、构建日志、`events.jsonl`、截图和主机结果定位首个故障。自主复现、排查、在任务范围内修复根因并补回归测试，然后回到第 2 步重跑**两款**设备。不要为变绿而放宽断言或重录基线。确实受阻时说明失败点、证据和缺少的权限或依赖。
 
 4. When authorized to submit a PR, follow CI on the latest commit. Inspect any failed job and its `device-lab-*` artifact, fix and recheck locally, then update the same branch and check CI again. Record both board results, [S3 simulator assistance](docs/device-lab-ble.md), fixes and evidence. Separate program checks, visual observations and outstanding hardware work. The firmware check does not authorize flashing, merging or publishing.
 

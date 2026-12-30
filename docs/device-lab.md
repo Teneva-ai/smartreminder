@@ -14,13 +14,15 @@ After any firmware or lab change, run the same command as CI from the repository
 bash host/tools/verify.sh firmware
 ```
 
-The check runs the lab tests, builds both ordinary targets and boots each with an isolated host. It then runs `verify --require-boards` on that exact suite and uses its build outputs for the existing native, Wi-Fi, font and size checks. It requires AI Passport `emu` and Waveshare `sim-hci` with virtual BLE. The latter adjusts the simulated idle stacks and starts at the app. A partial suite, exclusions, missing required scenarios, unbuilt images and mismatched commits or image hashes fail the check. Local work in progress is allowed and marked in the manifests. Rebuild after editing, even on the same commit.
+The command checks the lab and browser handlers, then builds four images. `test boards` runs ordinary AI Passport `emu` and Waveshare `sim-hci` with virtual BLE. Waveshare starts at the app with adjusted virtual idle stacks. `test streams` runs both isolated USB test images over pseudo-terminals. Each USB screenshot must match its own independent panel capture. Only the stream images exclude the three BLE scenarios. The ordinary outputs also feed the native, Wi-Fi, font and size checks.
+
+The local checks `verify --require-boards` and `verify --require-streams` require a fresh build of each exact profile and compare the checkout, current application, ELF, bootloader, partitions and build log. A SHA-256 digest covers tracked and untracked, non-ignored inputs under `firmware`, `host` and `tools/device-lab`. Local edits are allowed. Rebuild after any change, even at the same commit. No partial suite counts.
 
 1. Explore UI or control changes on both virtual devices first. Add checks for the intended behavior and recovery. Keep the full before and after screens if a reviewed crop changes.
-2. Require exit 0. On failure keep the **Firmware evidence** directory under `.runtime/device-lab/checks/`. Start with the earliest failing step in `boards/suite.html` or the console if setup failed. Use each run's `build.log`, `manifest.json`, `events.jsonl`, `result.json` and PNGs to reproduce it. The suite attempts the other board even if one fails.
+2. Require exit 0. On failure keep the **Firmware evidence** directory under `.runtime/device-lab/checks/`. Start with the earliest failing step in `boards/suite.html` or `streams/suite.html` or the console if setup failed. Use each run's `build.log`, `manifest.json`, `events.jsonl`, `result.json` and PNGs to reproduce it. After setup and unit checks, a failed profile leaves the other boards and transports running. Any failure still fails the command.
 3. Fix the cause in scope and rerun the entire command. A targeted run can help diagnosis. Never skip BLE, refresh expected hashes blindly, or accept a retry without understanding the failure. Record the failing and passing runs. If blocked, include the remaining failure and evidence.
 
-[Branch pushes](../.github/workflows/firmware-push.yml) affecting firmware, lab code or the check itself and [PR, main and manual verification](../.github/workflows/verify.yml) use the [same action](../.github/actions/firmware/action.yml). Branch and PR runs check the branch commit and proposed integration respectively. The job keeps each run's available evidence for seven days in a separate `device-lab-*` artifact, including on failure. Extract it and open `boards/suite.html`. Use `python3 tools/device-lab/lab.py verify PATH/boards/suite.json` for offline integrity checks with the matching baselines. The stricter local check also requires the original build outputs.
+[Branch pushes](../.github/workflows/firmware-push.yml) affecting firmware, the host link and pairing files, lab code or the check itself and [PR, main and manual verification](../.github/workflows/verify.yml) use the [same action](../.github/actions/firmware/action.yml). Branch and PR runs check the branch commit and proposed integration respectively. The job keeps each run's available evidence for seven days in a separate `device-lab-*` artifact, including on failure. Extract it and open `boards/suite.html` and `streams/suite.html`. Use `python3 tools/device-lab/lab.py verify PATH/boards/suite.json` and repeat with `PATH/streams/suite.json` for offline integrity checks with the matching baselines. The stricter local check also requires the original build outputs.
 
 CI runs deterministic checks. The active agent inspects the latest run, implements repairs and repeats local and authorized PR checks. Record visual observations and physical checks separately. No physical devices are contacted by the firmware command.
 
@@ -44,7 +46,9 @@ Open the printed **Open** URL locally in Computer Use. Keep the fragment private
 4. On a BLE profile, choose **Use virtual BLE**, **Disconnect BLE**, **Send completion**, then **Use virtual BLE** again. The host detaches USB before BLE. Open Alerts and inspect the replay.
 5. **Reboot** retains device storage and the host and reconnects over USB. On a paired virtual radio, **Reboot to BLE** tests recovery without a USB link. **New simulator** creates new flash and a new host. Stop the session with Ctrl-C before running a suite on that model.
 
-`Run clock` advances in 250 ms steps while viewing. By default the virtual chip pauses between actions, including while the agent inspects a screen. The host uses wall time, including its five-minute request deadline. The serial bench runs continuously. The browser polls at 250 ms intervals. **Rotate view** only changes how the square panel is presented and maps pointer coordinates back. Saved images keep the native orientation.
+`Run clock` advances in 250 ms steps. By default the virtual chip pauses between actions. The host uses wall time, including its five-minute request deadline. The serial bench runs continuously. The browser polls every 250 ms. **Rotate view** maps pointer coordinates back to the native panel. PNGs keep the native orientation.
+
+If a pointer leaves a key label, even briefly, the page cancels the gesture. A changed frame or pending queue invalidates a pending click. For a drag on the Waveshare display, start in the body. Use the CLI to send a linear swipe across controls and test the firmware’s own cancellation. A browser cancellation alone does not exercise that driver.
 
 ## Agent commands
 
@@ -80,6 +84,7 @@ Waveshare touch targets in the default layout are around `(90,56)`, `(240,56)` a
 
 ```sh
 python3 tools/device-lab/lab.py test boards
+python3 tools/device-lab/lab.py test streams
 python3 tools/device-lab/lab.py test all
 python3 tools/device-lab/lab.py test passport
 python3 tools/device-lab/lab.py test wave --backend sim-hci
@@ -106,9 +111,9 @@ Return codes are `0` for all applicable checks passing, `1` for execution or ass
 
 ## Boundaries and recovery
 
-- [Device controller](../tools/device-lab/device.py) owns lifecycle, host, actions and evidence. One per-user OS lock reserves a model across worktrees. A physical port also has a normalized device lock and an exclusive serial open. A busy action is rejected. These locks coordinate cooperating tools. They do not displace other serial programs.
-- [Emulator](../tools/device-lab/emulator.py) translates actual bus transactions. [Screen](../tools/device-lab/screen.py) handles RGB565 and gestures. [Radio](../tools/device-lab/radio.py) connects firmware Bluedroid to a local Bumble controller over HCI. The [host adapter](../tools/device-lab/host.js) uses the real Hub, Link, question cards and encrypted Session with a temporary home. It substitutes a fixture caller and simulated transports. It does not run a desktop bridge, system radio or user daemon.
-- [USB receiver](../tools/device-lab/stream.py) shares the same gesture contract. A [staged build](../tools/device-lab/build.py) adds `SR_LAB_STREAM` only in `.runtime/device-lab/variants`. Each strip follows the actual display write. Run lengths and RGB565 words are little-endian, sent as base64 with sequence and CRC32 checks. The device uses 384 and 576 byte buffers. The computer assembles full frames. Missing data invalidates the screen and blocks input until `sync`. A contact is acknowledged at sampling and release. A restarted device must present a different boot nonce.
+- The [controller](../tools/device-lab/device.py) owns lifecycle, host, actions and evidence. Each model has a per-user OS lock shared across worktrees. A serial bench also has a normalized port lock and exclusive serial access. Concurrent actions are rejected. Browser inputs send the `view` value returned by `state`. CLI and API callers can include this value in the JSON operation to reject a stale view.
+- [Emulator](../tools/device-lab/emulator.py) translates actual bus transactions. [Screen](../tools/device-lab/screen.py) handles RGB565 and gestures. [Radio](../tools/device-lab/radio.py) connects firmware Bluedroid to a local Bumble controller over HCI. The [host adapter](../tools/device-lab/host.js) uses the real Hub, Link, question cards and encrypted Session with a temporary home. It substitutes a fixture caller and simulated transports. It does not run a desktop bridge, system radio or user daemon. The virtual central applies the [Mac service filter](../host/bluetooth/Bridge.swift) to advertisements and GATT discovery, checks acknowledged write and notification properties and caps writes at 180 bytes.
+- [USB receiver](../tools/device-lab/stream.py) shares the same gesture contract. A [staged build](../tools/device-lab/build.py) adds `SR_LAB_STREAM` only in `.runtime/device-lab/variants`. Each strip follows the actual display write. Run lengths and RGB565 words are little-endian, sent as base64 with sequence and CRC32 checks. The device uses 384 and 576 byte buffers. The computer assembles full frames. Missing data invalidates the screen and blocks input until `sync`. A contact is acknowledged at sampling and release. A restarted device must present a different boot nonce. On a physical serial session a six-second beacon gap invalidates the image until resync. A hold starts at the first firmware sample. A drag samples its endpoint before release.
 - For an **authorized, dedicated test board already running this test image**, use `python3 tools/device-lab/lab.py serve wave --backend serial --port /dev/cu.usbmodemTEST` with the matching board and actual port. The tool never scans, flashes, erases or pulses reset. It waits for the matching test beacon before sending bytes. The nonce prevents accidental commands across boots. It offers no protection against another party with local USB access. Keep test images off everyday devices. Radios are disabled and settings use a separate namespace. Test pairing writes that namespace, while the host key is ephemeral. Repeated sessions may consume test slots. A USB re-enumeration may require reopening the session. **No physical run was performed.**
 - HTTP binds to `127.0.0.1` and requires the local session token for state and actions. Keep the host, test board and evidence private. Do not forward the port. The CLI is the preferred integration for automation.
 
@@ -118,13 +123,29 @@ The CLI prints the evidence directory under `.runtime/device-lab/runs`. Keep the
 
 1. Look at the first failing step, device pixels, request ID, transport and host state. Keep the failure directory. Reproduce from the same starting state with `serve`. Rebuild after a fix and compare the new run.
 2. Use [reviewed screen regions](../tools/device-lab/screens.json) for stable text and controls. The digest covers RGB bytes after Pillow crops `[left, top, right, bottom)`. Inspect the entire device screenshot before changing any expected region. Keep time, host identifiers and scrolling text out of exact comparisons. A changed hash alone never justifies accepting a new baseline.
-3. Run `verify` from the same checkout against a trusted suite JSON. It re-reads the manifests, results, timelines, PNG hashes and reviewed crops. This detects file damage relative to the suite. It cannot authenticate authorship or repeat the original radio exchange. Always separate automated results from visual observations and physical tests.
+3. Use [offline verification](../tools/device-lab/evidence.py) on a trusted suite JSON from the same revision. It compares ordered actions and checks, panel initialization, the GATT and application exchange, decisions, caller IDs, inbox receipts, resets, PNGs and reviewed crops. This detects inconsistencies inside the evidence. It cannot authenticate authorship or repeat the original radio exchange. Keep automated, visual and physical findings separate.
 
 <a id="acceptance"></a>
 
 ## Acceptance record
 
-### Firmware CI · 2026-12-30 UTC
+<a id="review"></a>
+
+### Independent PR review · 2026-12-30 UTC
+
+**Reproduced false passes.** In a disposable checkout at `ed3e94a`, the original command passed 26/26 scenarios with four injected faults together. The approval key said **Deny** but still allowed the request. The enrolled service UUID was absent from advertising. The Passport display stayed off and the Waveshare address mode was wrong. A separate Waveshare run also passed with a wrong QSPI pixel opcode. The old strict verifier accepted an earlier run after a local source edit.
+
+**Computer Use and visual review.** In Safari a seven-pixel drag from inside the Waveshare approval control to just outside could become an approval. The browser now cancels a press that leaves a control or changes frame or pending caller. Checked taps, holds, edge drags and rotated controls with isolated callers. On both models, selected Chinese, rebooted, inspected the three captions and chose 拒绝. The host recorded `deny` and the pending count fell to zero. Passport uses ADC keys. Its labels are shortcuts to the physical controls.
+
+**USB recovery.** Comparing the two displays exposed a late strip from the previous boot. After a reset the receiver retires the previous session and waits for a new identity and an explicit full sync. Tests discard one real packet per profile, check that the corrupted image cannot accept a tap and require a clean recovery. Any additional stream error fails the run.
+
+**Fault checks.** Restored each change in the disposable checkout. With the new checks, both bad displays failed at startup and both wrong captions failed on the first approval frame. Removing the UUID failed both BLE runs. Both USB profiles still completed, and the command exited 1. A QSPI pixel write changed from `0x32` to `0x02` also failed at startup. After restoration the full command exited 0. Changing a source after the build invalidated the strict verification even at the same commit.
+
+**Program checks on Apple Silicon.** Passport 0.3.64 and Waveshare 0.3.48 each passed all 16 scenarios on their ordinary applications with virtual BLE. Each isolated streaming build passed 14 and excluded three BLE cases. The four runs recorded 509 assertions, 262 PNG files, 129 reviewed region comparisons and 218 USB-to-panel comparisons. The command also passed 52 Python and three browser handler tests and the native checks. In separate offline tests the verifier rejected 44 altered copies per model, even after the file hashes in each copied index were updated. Examples include misdirected answers, a missing read acknowledgement, a changed denial, a stale screen comparison and a missing contact sample.
+
+**Limits.** The screen decoder models the commands, pin mapping and power settings these applications use. It cannot validate electrical behavior, glass orientation or brightness on a physical panel. The GATT peer uses the Mac discovery and write rules. It does not run CoreBluetooth. RF, actual USB bandwidth and resets, physical inputs, audio, battery, device upgrades and live agent sessions still require separate checks.
+
+### Earlier firmware CI · 2026-12-30 UTC
 
 The [branch build](https://github.com/Teneva-ai/smartreminder/actions/runs/52647493912) at `fd527cd` and [PR integration build](https://github.com/Teneva-ai/smartreminder/actions/runs/52647577647/job/162924602484) at `3096832` independently passed on Ubuntu x86-64. Each ran 40 lab tests, both ordinary builds, 13 simulator scenarios per board, 177 checks and the native checks. Both downloaded archives matched their GitHub digests and checkout revisions. Offline verification reproduced 107 screenshots by hash and 30 crop matches per archive. Neither run used physical hardware.
 

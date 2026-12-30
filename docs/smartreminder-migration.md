@@ -10,7 +10,7 @@
 
 Pull requests and pushes to main run **Verify and prepare release**. Its read-only jobs check the macOS service, both languages of the AppKit menu, isolated migration, both PlatformIO targets, native tests, fonts, board manifests and the release package. A candidate artifact containing notes, the installer archive and its compatibility alias, two firmware ZIPs and SHA256SUMS is available for seven days. Keep untrusted PR artifacts out of the publishing directory.
 
-Firmware and lab pushes to other branches also run the [dual-board check](device-lab.md#firmware-check). The firmware job builds both ordinary targets, exercises Passport and Waveshare in ESP-EMU, verifies the evidence and runs native checks. Its separate `device-lab-*` artifact lasts seven days. This simulation does not satisfy the physical upgrade checklist.
+Firmware and lab pushes to other branches also run the [dual-board check](device-lab.md#firmware-check). The firmware job builds the ordinary and isolated USB test images for Passport and Waveshare, runs them in ESP-EMU, verifies both suites and runs native checks. Its separate `device-lab-*` artifact lasts seven days. This simulation does not satisfy the physical upgrade checklist.
 
 Reproduce the checks from a full clone. Use a Mac with Xcode tools, Node.js 22 and Python 3.12. The firmware check installs PlatformIO 6.2.0 and its simulator dependencies locally. Choose an empty candidate directory.
 
