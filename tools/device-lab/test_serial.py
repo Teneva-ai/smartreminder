@@ -180,6 +180,11 @@ class SerialTests(unittest.TestCase):
             table = ((folder / 'partitions.bin').read_bytes() if model == 'wave' else
                      next(folder.glob('*-full.bin')).read_bytes()[0x8000:0x8c00])
             trial.validate_table(model, table)
+            padded = table.ljust(4096, b'\xff')
+            self.assertEqual(trial.partition_hash(model, table, padded), sha256(padded).hexdigest())
+            for bad in (table, padded[:-1] + b'\0', padded + b'\xff'):
+                with self.assertRaises(RuntimeError):
+                    trial.partition_hash(model, table, bad)
             with self.assertRaises(RuntimeError):
                 trial.validate_image(other, app)
             with self.assertRaises(RuntimeError):
@@ -192,6 +197,27 @@ class SerialTests(unittest.TestCase):
             changed[checksum + 16:checksum + 32] = md5(changed[:checksum]).digest()
             with self.assertRaisesRegex(RuntimeError, 'overlap'):
                 trial.validate_table(model, changed)
+
+    def test_original_passport_table_does_not_expand_writable_space(self):
+        table = next(release('passport').glob('*-full.bin')).read_bytes()[0x8000:0x8c00]
+        factory = bytearray(table.ljust(4096, b'\xff'))
+        factory[72:76] = (0x7f0000).to_bytes(4, 'little')
+        factory[112:128] = md5(factory[:96]).digest()
+        self.assertEqual(trial.partition_hash('passport', table, factory), sha256(factory).hexdigest())
+        # Even a valid checksum cannot authorize different data partitions, an
+        # OTA slot, a shifted app, other sizes, flags or an extra record.
+        for offset in (4, 8, 12, 36, 40, 65, 66, 67, 68, 74, 92, 96, 112, 128, 4095):
+            changed = factory.copy()
+            changed[offset] ^= 1
+            if offset < 96:
+                changed[112:128] = md5(changed[:96]).digest()
+            with self.subTest(offset=offset), self.assertRaises(RuntimeError):
+                trial.partition_hash('passport', table, changed)
+        with self.assertRaises(RuntimeError):
+            trial.validate_table('passport', factory[:0xc00])
+        self.assertEqual(trial.APP + trial.MODELS['passport'][3], 0x310000)
+        with self.assertRaisesRegex(RuntimeError, 'exceed'):
+            trial.write_app(SimpleNamespace(CHIP_NAME='ESP32-C3'), bytes(0x300001))
 
     def test_backup_must_match_flash_and_the_recognized_release(self):
         esp = Mock()
@@ -207,19 +233,20 @@ class SerialTests(unittest.TestCase):
     def test_restore_exact_sectors_on_partial_write_and_interruption(self):
         # In-memory programmer doubles exercise control flow only.
         saved = b'old' + bytes(range(256)) + b'padding'
-        for failure in ('write', 'session', 'log', 'none'):
+        for failure in ('write', 'session', 'log', 'layout', 'none'):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
                 first, second = Mock(), Mock()
                 first.read_flash.return_value = saved
                 first.flash_md5sum.return_value = md5(saved).hexdigest()
-                check = Mock(side_effect=[nullcontext(first), nullcontext(second)])
+                layout = 'different' if failure == 'layout' else 'verified'
+                check = Mock(side_effect=[nullcontext((first, 'verified')), nullcontext((second, layout))])
                 write = Mock(side_effect=[RuntimeError('partial write'), None] if failure == 'write' else None)
                 def log(stage, **record):
                     if failure == 'log' and stage.startswith('Restoring'):
                         raise OSError('lost log')
                 backup = Path(tmp) / 'original.bin'
                 target = ('wave', '/dev/cu.usbmodemTEST', 'abc', b'layout')
-                error = {'write': RuntimeError, 'session': KeyboardInterrupt}.get(failure)
+                error = {'write': RuntimeError, 'session': KeyboardInterrupt, 'layout': RuntimeError}.get(failure)
                 with patch.object(trial, 'reserve', side_effect=lambda *a, **k: nullcontext()), \
                         patch.object(trial, 'loader', check), patch.object(trial, 'write_app', write), \
                         patch.object(trial.time, 'sleep'), self.assertRaises(error) if error else nullcontext():
@@ -228,7 +255,10 @@ class SerialTests(unittest.TestCase):
                         if failure == 'session':
                             raise KeyboardInterrupt
                 self.assertEqual(check.call_args_list, [call(*target), call(*target)])
-                self.assertEqual(write.call_args_list, [call(first, b'test'), call(second, saved)])
+                expected = [call(first, b'test')]
+                if failure != 'layout':
+                    expected.append(call(second, saved))
+                self.assertEqual(write.call_args_list, expected)
 
     def test_serial_reattach_refuses_a_changed_board(self):
         from stream import SerialBench

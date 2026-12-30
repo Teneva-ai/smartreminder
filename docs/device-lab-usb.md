@@ -167,6 +167,14 @@ add `--keep-peer-online` to the trial command. This is a separate, explicit
 lab handoff. It needs the macOS command line tools. It does not change the
 bell's single-device upgrade rule or stop the service.
 
+On Passport, the original 8 MiB table may describe a factory slot of
+`0x7f0000` bytes instead of the staged `0x300000`. Accept only those two
+layouts. The complete 4 KiB table sector must match apart from the slot
+length and its checksum. Identity and assets can sit inside the larger
+slot. Cap writes at `[0x10000, 0x310000)` in either case. Check the same
+physical table digest again before restoration. Never install the build's
+partition table to resolve a mismatch.
+
 1. Match both USB identities, versions, ports and serial owners to the local
    service. Check the pending queue and hold its firmware update lock.
 2. While new USB scans are paused, ask macOS to re-enumerate just the target

@@ -22,7 +22,7 @@ from stream import usb_identity
 HOME = Path.home() / '.agentreminder'
 HOST = HOME / 'app/host/agentreminder.js'
 APP = 0x10000
-# chip, application chip ID, JEDEC capacity exponent, app partition size, subtype
+# chip, application chip ID, JEDEC capacity exponent, safe app write limit, subtype
 MODELS = {'passport': ('ESP32-C3', 5, 23, 0x300000, 0), 'wave': ('ESP32-S3', 9, 24, 0x600000, 16)}
 
 
@@ -44,22 +44,43 @@ def validate_image(board, data):
 def validate_table(board, table):
     import struct
     _, _, capacity, length, subtype = MODELS[board]
+    require(len(table) == 0xc00, 'Unexpected build partition table size')
     spans, apps = [], []
     for i in range(0, len(table), 32):
         magic, kind, sub, start, size, label, flags = struct.unpack_from('<HBBII16sI', table, i)
         if magic == 0xebeb:
-            require(i and table[i+16:i+32] == md5(table[:i]).digest(), 'Partition checksum mismatch')
+            require(i and table[i:i+16] == b'\xeb\xeb' + b'\xff' * 14
+                    and table[i+16:i+32] == md5(table[:i]).digest()
+                    and table[i+32:] == b'\xff' * (len(table) - i - 32), 'Partition checksum mismatch')
             break
-        require(magic == 0x50aa and start >= 0x9000 and size and start + size <= 1 << capacity,
+        require(magic == 0x50aa and start >= 0x9000 and size and start + size <= 1 << capacity
+                and not (start % 4096 or size % 4096),
                 'Unexpected partition entry')
         spans.append((start, start + size))
         if kind == 0:
             apps.append((start, size, sub, flags))
+            app_entry = i
     else:
         raise RuntimeError('No partition checksum')
     spans.sort()
     require(apps == [(APP, length, subtype, 0)] and all(a[1] <= b[0] for a, b in zip(spans, spans[1:])),
             'Unexpected application partition or overlap')
+    return app_entry, i
+
+
+def partition_hash(board, table, sector):
+    """Compare a read-only sector with the build or the original Passport factory layout."""
+    app_entry, checksum = validate_table(board, table)
+    expected = table.ljust(4096, b'\xff')
+    if board == 'passport' and sector != expected:
+        # The factory table describes the rest of flash as a single app. Identity
+        # and assets can live inside that span. Never extend the 3 MiB write limit.
+        require(app_entry == 64 and checksum == 96, 'Unexpected Passport partition order')
+        expected = bytearray(expected)
+        expected[app_entry+8:app_entry+12] = (0x7f0000).to_bytes(4, 'little')
+        expected[checksum+16:checksum+32] = md5(expected[:checksum]).digest()
+    require(sector == expected, 'Unrecognized physical partition table')
+    return digest(sector)
 
 
 def status():
@@ -221,8 +242,8 @@ def loader(board, port, ident, table):
             esp = esp.run_stub()
         require(esp.IS_STUB and (esp.flash_id() >> 16 & 255) == capacity, 'Unexpected flash capacity')
         esp.flash_set_parameters(1 << capacity)
-        require(esp.read_flash(0x8000, len(table)) == table, 'Physical partition table differs from this build')
-        yield esp
+        layout = partition_hash(board, table, esp.read_flash(0x8000, 4096))
+        yield esp, layout
     finally:
         try:
             esp.hard_reset()
@@ -231,10 +252,10 @@ def loader(board, port, ident, table):
 
 
 def write_app(esp, data):
-    from esptool.cmds import write_flash
     require(esp.CHIP_NAME in {c[0] for c in MODELS.values()}
             and 0 < len(data) <= next(c[3] for c in MODELS.values() if c[0] == esp.CHIP_NAME),
             'Application would exceed the selected partition')
+    from esptool.cmds import write_flash
     original = io.BytesIO(data)
     original.name = 'app.bin'
     args = argparse.Namespace(addr_filename=[(APP, original)], compress=True, no_compress=False,
@@ -264,8 +285,9 @@ def temporary_app(board, port, ident, table, old, test, length, backup, log):
     key = 'usb:' + port.replace('/dev/cu.', '/dev/')
     rollback = False
     try:
-        with reserve(f'emu:{board}'), reserve(key), loader(board, port, ident, table) as esp:
-            log('Chip and partitions verified. Reading the affected application sectors.')
+        with reserve(f'emu:{board}'), reserve(key), loader(board, port, ident, table) as (esp, layout):
+            log('Chip and partitions verified. Reading the affected application sectors.',
+                physicalPartitions=layout)
             saved = save_original(esp, length, old, backup)
             original_hash = digest(saved)
             log('Backup verified. Writing USB application only.', backup=original_hash)
@@ -282,7 +304,8 @@ def temporary_app(board, port, ident, table, old, test, length, backup, log):
             except OSError:
                 pass  # Losing the log or terminal must not prevent a verified restore.
             require(digest(saved) == original_hash and backup.read_bytes() == saved, 'Backup changed')
-            with reserve(key, wait=10), loader(board, port, ident, table) as esp:
+            with reserve(key, wait=10), loader(board, port, ident, table) as (esp, returning):
+                require(returning == layout, 'Physical partition table changed during trial')
                 write_app(esp, saved)
             log('Original application restored and read back.', restored=True)
 
@@ -342,8 +365,10 @@ def trial(args):
 
     print('Private backup', history, flush=True)
     log('Checking service and USB handoff.')
+    handed_off = False
     try:
         with acquire(board, port, ident, args.version):
+            handed_off = True
             with temporary_app(board, port, ident, table, old, test, length, backup, log):
                 if args.hold:
                     print('BENCH READY. Enter to restore. Auto-restore after 30 minutes.', flush=True)
@@ -356,6 +381,11 @@ def trial(args):
     finally:
         if record.get('restored'):
             confirm(board, port, ident, args.version, log)
+        elif handed_off and 'backup' not in record:
+            # Entering the ROM resets the board even if a guard rejects it before writing.
+            def returned(_, **fields):
+                log('Preflight stopped before writing. Production link verified.', written=False, **fields)
+            confirm(board, port, ident, args.version, returned)
 
 
 if __name__ == '__main__':
