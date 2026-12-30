@@ -34,6 +34,29 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def source_digest():
+    """Include local edits, removals and new files that git rev-parse cannot see."""
+    paths = subprocess.check_output(
+        ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
+         'firmware', 'tools/device-lab', 'host'], cwd=ROOT)
+    digest = hashlib.sha256()
+    for name in sorted(set(paths.split(b'\0')) - {b''}):
+        path = ROOT / os.fsdecode(name)
+        if path.is_file():
+            digest.update(name + b'\0' + hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def artifacts(build):
+    """Bind the ESP-IDF application descriptor to the ELF used by ESP-EMU."""
+    app = (build / 'firmware.bin').read_bytes()
+    elf = sha(build / 'firmware.elf')
+    if app[176:208].hex() != elf:
+        raise ValueError('The firmware application and emulator ELF do not match')
+    return dict(app=hashlib.sha256(app).hexdigest(), elf=elf, loader=sha(build / 'bootloader.bin'),
+                partitions=sha(build / 'partitions.bin'))
+
+
 def download(url, target, checksum):
     if target.is_file() and sha(target) == checksum:
         return

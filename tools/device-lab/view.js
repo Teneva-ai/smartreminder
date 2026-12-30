@@ -4,7 +4,8 @@ const screenImage = el('screen');
 const token = location.hash.slice(1) || sessionStorage.getItem('lab');
 if (token) sessionStorage.setItem('lab', token);
 history.replaceState(null, '', '/');
-let busy = false, live = false, frame = -1, press, ticking, updating = false, synced = false;
+let busy = false, live = false, frame, press, ticking, updating = false, synced = false;
+let controls;
 const modes = {
   emu: 'ESP-EMU  /  Simulated hardware', hci: 'ESP-EMU  /  S3 test stack',
   release: 'ESP-EMU  /  Bundled release · USB',
@@ -36,7 +37,7 @@ async function update() {
   updating = true;
   try {
     const s = await api('state'), host = s.host;
-    if (s.restarting) { frame = -1; return; }
+    if (s.restarting) { frame = press = undefined; synced = false; return; }
     const wave = s.board === 'wave', links = host.connected || [];
     el('board').textContent = (wave ? 'Waveshare AMOLED 2.16' : 'AI Passport') + ' · ' + (host.fw || 'offline');
     const physical = s.backend === 'serial', stream = physical || s.backend === 'stream';
@@ -48,7 +49,7 @@ async function update() {
     el('live').textContent = live ? 'Pause clock' : 'Run clock';
     document.querySelector('[data-op="fresh"]').hidden = physical;
     document.querySelector('[data-op="sync"]').hidden = !stream;
-    synced = s.synced;
+    synced = s.synced && !s.error;
     screenImage.style.visibility = synced ? 'visible' : 'hidden';
     el('ms').textContent = (s.ms / 1000).toFixed(2) + ' s';
     el('size').textContent = s.size.join(' × ');
@@ -74,18 +75,23 @@ async function update() {
       li.textContent = eventText(e);
       return li;
     }));
-    if (synced && frame !== s.frame) {
+    if (synced && frame !== s.view) {
+      frame = undefined;
       const img = URL.createObjectURL(await api('screen.png'));
       if (screenImage.src) URL.revokeObjectURL(screenImage.src);
       screenImage.style.setProperty('--width', (wave ? 480 : s.size[0] * 1.5) + 'px');
       screenImage.src = img;
-      frame = s.frame;
+      await screenImage.decode();
+      controls = s.controls;
+      frame = s.view;
     }
     if (!busy && (s.error || !synced)) {
       live = false;
       status(s.error || 'Waiting for a complete USB screen. Use Refresh USB to recover.', true);
     }
   } catch (error) {
+    synced = false;
+    frame = press = undefined;
     status(error.message, true);
     live = false;
   } finally { updating = false; }
@@ -98,7 +104,7 @@ async function act(op, fields = {}) {
     if (ticking) await ticking;
     const {result} = await api('action', {op, ...fields});
     if (op === 'fresh') {
-      frame = -1;
+      frame = undefined;
       if (screenImage.classList.contains('rotated')) el('rotate').onclick();
     }
     status(result.file ? 'Saved ' + result.file : 'Sent ' + op);
@@ -129,19 +135,39 @@ function point(e) {
   return screenImage.classList.contains('rotated') ? [y, screenImage.naturalHeight - 1 - x] : [x, y];
 }
 screenImage.onpointerdown = e => {
-  if (busy || !synced || e.button || !e.isPrimary) return;
+  if (busy || ticking || !synced || !frame || e.button || !e.isPrimary) return;
   screenImage.setPointerCapture(e.pointerId);
-  press = {xy: point(e), start: performance.now(), id: e.pointerId};
+  const [x, y] = point(e);
+  const control = controls.find(([l, t, r, b]) => x >= l && x < r && y >= t && y < b);
+  press = {x, y, control, view: frame, start: e.timeStamp, id: e.pointerId};
 };
-screenImage.onpointercancel = () => { press = undefined; };
+screenImage.onpointercancel = screenImage.onlostpointercapture = e => {
+  if (press?.id === e.pointerId) press = undefined;
+};
+screenImage.onpointermove = e => {
+  if (!press?.control || press.id !== e.pointerId) return;
+  // A straight swipe cannot represent leaving a key and moving back to it.
+  // Cancel on the first exit, including movements inside the tap tolerance.
+  const [l, t, r, b] = press.control;
+  for (const sample of [...(e.getCoalescedEvents?.() || []), e]) {
+    const [x, y] = point(sample);
+    if (x < l || x >= r || y < t || y >= b) {
+      press = undefined;
+      status('Left the control. No input sent.');
+      break;
+    }
+  }
+};
 screenImage.onpointerup = e => {
+  screenImage.onpointermove(e);
   if (!press || press.id !== e.pointerId) return;
-  const [x, y] = press.xy, [x2, y2] = point(e);
-  const elapsed = Math.min(3000, Math.round(performance.now() - press.start));
+  const {x, y, view, control} = press, [x2, y2] = point(e);
+  const elapsed = Math.min(3000, Math.round(e.timeStamp - press.start));
   press = undefined;
-  if (Math.hypot(x - x2, y - y2) > 8) act('swipe', {x, y, x2, y2, ms: Math.max(350, elapsed)});
-  else if (elapsed >= 500) act('hold', {x, y, ms: Math.max(650, elapsed)});
-  else act('tap', {x, y});
+  if (view !== frame || !synced) return status('Screen changed. No input sent.', true);
+  if (!control && Math.hypot(x - x2, y - y2) > 8) act('swipe', {x, y, x2, y2, view, ms: Math.max(350, elapsed)});
+  else if (elapsed >= 500) act('hold', {x, y, view, ms: Math.max(650, elapsed)});
+  else act('tap', {x, y, view});
 };
 screenImage.oncontextmenu = e => e.preventDefault();
 setInterval(update, 250);

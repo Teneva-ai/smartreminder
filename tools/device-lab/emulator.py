@@ -39,6 +39,7 @@ class Bus(Device):
         self.ms = self.target = self.reset_count = 0
         self.epoch = self.last_tick = 0
         self.reset_requested = False
+        self.expect_reset = False
         self.press = self.touch = None
         self.reg = self.offset = self.samples = 0
         self.pmic_reg, self.pmic = 0, {0x41: 0, 0x49: 0}
@@ -60,8 +61,10 @@ class Bus(Device):
             self.bus.send(wire.analog_drive(now, 0, 2400))
 
     def reset(self):
-        if self.lab.backend == 'sim-hci':
-            self.lab.fail('Unexpected chip reset invalidated the S3 virtual stack configuration')
+        if not self.expect_reset:
+            self.lab.fail('Unexpected chip reset during device acceptance')
+        self.expect_reset = False
+        self.panel.reset()
         self.reset_count += 1
         self.lab.log('chip-reset', count=self.reset_count)
         self.start(self.bus.now)
@@ -123,7 +126,9 @@ class Bus(Device):
         elif self.wave:
             if down and elapsed % 20 >= 10:
                 return
-            x, y = g.point(min(elapsed, g.ms))
+            # Leave enough time for CST9220 polling to observe the last
+            # point. Otherwise even a swipe off an edge can become a tap.
+            x, y = g.point(g.ms if elapsed >= g.ms - 50 else elapsed)
             self.touch = (y, 480 - x) if down else None
             self.bus.drive(11, False, at)
             self.bus.drive(11, True, at + 2 * NS)
@@ -221,6 +226,12 @@ class Emulator:
         self.advance(4600)
         if self.bus.panel.windows == previous:
             raise RuntimeError('The firmware produced no screen windows during boot')
+        self.screen.verify(boot=True)
+        self.lab.log('panel-ready', madctl=self.screen.madctl, format=self.screen.format,
+                     inverted=self.screen.inverted, lit=self.screen.lit)
+
+    def verify(self):
+        self.screen.verify()
 
     def run(self):
         try:
@@ -268,10 +279,11 @@ class Emulator:
                 self.lab.fail(exc)
                 raise
         prior = self.bus.reset_count
+        self.bus.expect_reset = True
         self.bus.reset_requested = True
         self.boot()
-        if self.bus.reset_count == prior:
-            raise RuntimeError('No chip reset observed')
+        if self.bus.reset_count != prior + 1:
+            raise RuntimeError('Expected exactly one chip reset')
 
     def power_cycle(self):
         # EN discards --load. Finish the current clock grant, let ESP-EMU save

@@ -16,7 +16,8 @@ uint32_t lastBeacon, sequence;
 struct {
   uint32_t started, ms;
   int key, x, y, dx, dy;
-  uint16_t samples, first;
+  uint16_t samples;
+  bool endpoint;
 } contact;
 
 // A single write keeps other tasks' JSON log lines out of the encoded payload.
@@ -115,18 +116,31 @@ bool accept(JsonDocument &m) {
 
 bool sample(int &key, uint16_t &x, uint16_t &y) {
   if (!contact.ms) return false;
-  const uint32_t elapsed = millis() - contact.started;
+  const uint32_t now = millis();
+  uint32_t elapsed = now - contact.started;
+  if (!contact.samples && elapsed < contact.ms) {
+    // A late first poll must not turn a hold into an approval tap.
+    contact.started = now;
+    elapsed = 0;
+  }
+  if (elapsed >= contact.ms && contact.samples && !contact.endpoint && (contact.dx || contact.dy)) {
+    // Sample the release position before reporting up, including a swipe
+    // that leaves a button by a single pixel.
+    key = contact.key;
+    x = contact.x + contact.dx;
+    y = contact.y + contact.dy;
+    contact.endpoint = true;
+    ++contact.samples;
+    return true;
+  }
   if (elapsed >= contact.ms) {
     contact.ms = 0;
     key = -1;
     if (!contact.samples) emit("missed\n");
-    else emit("up %u %lu\n", unsigned(contact.samples), (unsigned long)(elapsed - contact.first));
+    else emit("up %u %lu\n", unsigned(contact.samples), (unsigned long)elapsed);
   } else {
     // A queued command is not proof that the UI sampled a press.
-    if (!contact.samples++) {
-      contact.first = elapsed;
-      emit("down\n");
-    }
+    if (!contact.samples++) emit("down\n");
     key = contact.key;
     x = contact.x + contact.dx * int(elapsed) / int(contact.ms);
     y = contact.y + contact.dy * int(elapsed) / int(contact.ms);

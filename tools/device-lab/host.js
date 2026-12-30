@@ -102,6 +102,11 @@ function dispatch(msg) {
   switch (msg.op) {
     case 'usb': attachUsb(); break;
     case 'detach': usb?.close(); break;
+    case 'radio-target': {
+      const pairs = hub.pairings();
+      if (pairs.size !== 1) throw new Error('BLE needs one enrolled device');
+      return {id: pairs.values().next().value.id};
+    }
     case 'radio': attachBle(); break;
     case 'lost': ble?.close(); session = undefined; break;
     case 'heartbeat': hub.heartbeat(); break;

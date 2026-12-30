@@ -47,10 +47,15 @@ case "${1:-}" in
     lab=tools/device-lab/lab.py
     python3 "$lab" setup
     .runtime/device-lab/venv/bin/python -m unittest discover -s tools/device-lab -v 2>&1 | tee "$evidence/unit.log"
+    node --test tools/device-lab/view.test.js 2>&1 | tee "$evidence/browser.log"
     # The suite invokes PlatformIO for both ordinary targets and boots the
     # matching images. Verify this exact run before using its build outputs.
     python3 "$lab" test boards --output "$evidence/boards" 2>&1 | tee "$evidence/boards.log"
+    # Exercise both test-only USB images over private pseudo-terminals.
+    # Their radio exclusions must never substitute for either ordinary run.
+    python3 "$lab" test streams --output "$evidence/streams" 2>&1 | tee "$evidence/streams.log"
     python3 "$lab" verify --require-boards "$evidence/boards/suite.json" 2>&1 | tee "$evidence/verify.log"
+    python3 "$lab" verify --require-streams "$evidence/streams/suite.json" 2>&1 | tee -a "$evidence/verify.log"
     for file in firmware/test/*.cpp; do
       "${CXX:-c++}" -std=c++17 -O2 "$file" -o "$work/test"
       "$work/test"

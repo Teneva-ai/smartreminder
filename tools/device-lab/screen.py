@@ -22,6 +22,15 @@ class Gesture:
                 self.y + (self.end_y - self.y) * elapsed // self.ms)
 
 
+def controls(board, size):
+    """Physical coordinates, right and bottom exclusive. Shared with the browser."""
+    if board == 'wave':  # WaveInput::hit, before LVGL rotation
+        return [(x - 70, 16, x + 70, 102) for x in (90, 240, 390)]
+    if size[0] > size[1]:
+        return [(x - 40, 8, x + 40, 46) for x in (56, 160, 272)]
+    return [(194, y - 45, 232, min(y + 45, 312)) for y in (56, 160, 272)]
+
+
 def gesture(board, size, op, data):
     width, height = size
     if op == 'key':
@@ -43,10 +52,8 @@ def gesture(board, size, op, data):
         if drag:
             raise ValueError('Passport has three physical keys and no touch sensor')
         # The hit area is the visible cue. Never approve by clicking unrelated content.
-        landscape = width > height
-        pos, depth, span = (x, y, 80) if landscape else (y, width - 1 - x, 90)
-        for i, center in enumerate((56, 160, 272)):
-            if 8 <= depth < 46 and center - span // 2 <= pos < center + span // 2:
+        for i, (left, top, right, bottom) in enumerate(controls(board, size)):
+            if left <= x < right and top <= y < bottom:
                 key = i
         if key is None:
             raise ValueError('Click one of the three Passport key labels')
@@ -100,20 +107,54 @@ class Panel(Screen):
     def __init__(self, board):
         super().__init__(board)
         self.board = board
-        self.cmd = None
         self.pending = bytearray()
-        self.cols = self.rows = (0, 0)
         self.windows = 0
+        self.reset()
+
+    def reset(self):
+        self.cmd = self.madctl = self.format = None
+        self.pending.clear()
+        self.cols = self.rows = (0, 0)
+        self.awake = self.enabled = self.inverted = False
+        self.power(False)
+
+    def power(self, lit):
+        # Successful RAM writes alone do not make an image visible.
+        self.bright = lit
+        super().power(lit and self.awake and self.enabled)
+
+    def verify(self, boot=False):
+        expected = 0xa0 if self.board == 'wave' else (0x60 if self.size == (320, 240) else 0)
+        if not self.awake or not self.enabled or (boot and not self.lit):
+            raise RuntimeError(f'Panel off (awake={self.awake}, display_on={self.enabled}, '
+                               f'brightness={self.bright})')
+        if self.format != 0x55 or self.madctl != expected or (self.board == 'passport' and not self.inverted):
+            raise RuntimeError(f'Panel configuration mismatch (COLMOD={self.format}, MADCTL={self.madctl}, '
+                               f'expected MADCTL={expected}, inversion={self.inverted})')
 
     def command(self, cmd):
         # RAMWRC retains the partially received window.
         if cmd != 0x3c:
             self.pending.clear()
+        if cmd == 0x01:
+            self.reset()
+        elif cmd in (0x10, 0x11):
+            self.awake = cmd == 0x11
+            self.power(self.bright)
+        elif cmd in (0x28, 0x29):
+            self.enabled = cmd == 0x29
+            self.power(self.bright)
+        elif cmd in (0x20, 0x21):
+            self.inverted = cmd == 0x21
         self.cmd = cmd
 
     def data(self, data):
         if self.cmd == 0x51 and self.board == 'wave' and data:
             self.power(bool(data[0]))
+        if self.cmd == 0x3a and data:
+            self.format = data[0]
+        if self.cmd == 0x36 and data:
+            self.madctl = data[0]
         if self.cmd not in (0x2a, 0x2b, 0x2c, 0x3c, 0x36):
             return
         self.pending.extend(data)

@@ -107,7 +107,8 @@ def write_report(report, source):
 <h1>Simulator acceptance {badge(report['status'])}</h1>
 <p>{escape(report['started'])} · {len(menu)} profiles · {totals['pass']} scenarios passed ·
 {totals['blocked']} blocked · {totals['excluded']} excluded · {totals['failedProfiles']} failed profiles</p>
-<p>Program checks on virtual ESP32 chips with an isolated host. Physical devices and RF were not tested.
-Automated image checks use reviewed crops. Record any new visual judgment separately.</p></header>
+<p>Program checks on virtual ESP32 chips with an isolated host. Physical screens, controls, RF,
+sound, voice, battery and updates remain unverified. Automated image checks use reviewed crops.
+Record any new visual judgment separately.</p></header>
 <nav>{''.join(menu)}</nav>{''.join(articles)}</html>""")
     return path

@@ -9,6 +9,8 @@ from PIL import Image
 from build import HERE
 from device import save_json, stamp
 
+BLE_SCENARIOS = ('BLE replay', 'BLE-only restart and approval', 'pending approval after BLE reconnect')
+
 
 class Acceptance:
     def __init__(self, lab):
@@ -44,6 +46,7 @@ class Acceptance:
         if not condition:
             raise AssertionError(failure or f'Failed assertion: {name}')
         self.case_data['checks'].append(name)
+        self.lab.log('check', name=name)
 
     def screen(self, label):
         box, expected = self.regions[label]
@@ -74,6 +77,14 @@ class Acceptance:
             x, y = 213, (56, 160, 272)[which]
         self.do(op, x=x, y=y)
 
+    def button(self, which, ms=180):
+        # Use ADC and GPIO/PMIC on the board profiles. The Waveshare USB
+        # test image only provides touch input.
+        if self.wave and self.lab.backend == 'stream':
+            self.key(which, 'hold' if ms >= 500 else 'tap')
+        else:
+            self.do('key', index=which, ms=ms)
+
     def wire(self, direction, message_type, ident, transport='usb', **fields):
         with self.lab.event_lock:
             return [e for e in self.lab.events if e.get('transport') == transport and
@@ -83,16 +94,20 @@ class Acceptance:
 
     def pending(self, ident):
         self.check(self.lab.state['pending'] == [ident], 'Only the original request remains pending')
+        self.check(not any(self.wire('in', 'decision', ident, link) for link in ('usb', 'ble')),
+                   'No premature device decision on either link')
 
     def decision(self, ident, decision, transport='usb', **extra):
         self.lab.until(lambda: any(r['id'] == ident for r in self.lab.state.get('results', [])),
                        f'{decision} response')
         self.check(ident not in self.lab.state['pending'], 'This request left the pending queue')
-        self.check(len(self.wire('in', 'decision', ident, transport, decision=decision, **extra)) == 1,
-                   f'One matching device decision {decision}')
-        answer = self.lab.state['results'][-1]
-        self.check(answer['id'] == ident, 'Original host promise resolved')
-        return answer
+        replies = [event for link in ('usb', 'ble') for event in self.wire('in', 'decision', ident, link)]
+        self.check(len(replies) == 1 and replies == self.wire('in', 'decision', ident, transport,
+                                                             decision=decision, **extra),
+                   f'Exactly one device decision {decision} on {transport}')
+        answers = [r for r in self.lab.state['results'] if r['id'] == ident]
+        self.check(len(answers) == 1, 'Original host promise resolved once')
+        return answers[0]
 
     def run(self):
         try:
@@ -152,6 +167,7 @@ class Acceptance:
             self.check(lab.device.screen.size == ((480, 480) if self.wave else (240, 320)), 'Panel dimensions')
             self.check(not lab.state['paired'] and not lab.state['links'], 'No trusted link before enrollment')
             self.screen('home')
+            self.screen('home_controls')
             if lab.backend == 'stream':
                 self.check(lab.state.get('bluetooth') is False and lab.state.get('wifi') is False,
                            'Test image reports both radios disabled')
@@ -173,11 +189,13 @@ class Acceptance:
             self.check(note['delivered'] == 1 and len(self.wire('out', 'notify', ident, kind='done')) == 1,
                        'Exactly one notification dispatched')
             self.screen('completion')
+            self.screen('completion_controls')
             self.check(lab.state['inbox'][0]['unread'], 'Unread before opening Details')
 
         with self.case('read receipt'):
             self.key(1)
             self.screen('details')
+            self.screen('detail_controls')
             self.check(self.wire('in', 'read', ident) and self.wire('out', 'read', ident),
                        'Read receipt and host acknowledgement match the notification')
             self.check(not lab.state['inbox'][0]['unread'], 'Host marked this item read')
@@ -186,40 +204,54 @@ class Acceptance:
             approval = self.do('approval')['id']
             self.pending(approval)
             self.screen('approval')
+            self.screen('approval_controls')
             self.key(1, 'hold')
             self.pending(approval)
             if self.wave:
                 self.do('swipe', x=240, y=56, x2=90, y2=56, ms=400)
                 self.pending(approval)
+                self.do('swipe', x=306, y=56, x2=313, y2=56, ms=350)
+                self.pending(approval)
+            self.screen('approval_controls')
             self.key(0)
             self.check(self.decision(approval, 'deny')['decision'] == 'deny', 'Denial received')
             approval = self.do('approval')['id']
+            self.screen('approval_controls')
             self.key(1)
             self.check(self.decision(approval, 'allow')['decision'] == 'allow', 'Short tap allowed')
+
+        with self.case('return approval to Mac'):
+            approval = self.do('approval')['id']
+            self.pending(approval)
+            self.screen('approval_controls')
+            self.button(2)
+            answer = self.decision(approval, 'skip')
+            self.check(answer['decision'] is None and len(self.wire('out', 'resolved', approval, decision='skip')) == 1,
+                       'Handed back to host without granting or denying permission')
 
         with self.case('answer a question'):
             question = self.do('question')['id']
             self.screen('question')
+            self.screen('question_controls')
             self.check(self.wire('out', 'approval', question, choices=3), 'Three real picker options dispatched')
             self.key(1)
             self.screen('first')
+            self.screen('picker_controls')
             self.key(2)
             self.screen('second')
+            self.screen('picker_controls')
             self.pending(question)
             self.key(1)
             answer = self.decision(question, 'choice', index=1)
             self.check(answer.get('answer') == 'Full suite' and answer.get('session') == 'lab-turn-1',
                        'Second option returned to the same fixture caller')
 
-        if lab.backend == 'stream':
-            self.result['scenarios'].append(dict(name='BLE replay', status='excluded',
-                                                 reason='Radios disabled in USB test firmware'))
-        elif lab.backend == 'release':
-            self.result['scenarios'].append(dict(name='BLE replay', status='excluded',
-                                                 reason='No matching ELF in the release bundle'))
-        elif not lab.device.radio:
-            self.result['scenarios'].append(dict(name='BLE replay', status='blocked',
-                                                 reason='S3 IDLE0 canary in ESP-EMU 1.7.0'))
+        if not lab.device.radio:
+            reason = {'stream': 'Radios disabled in USB test firmware',
+                      'release': 'No matching ELF in the release bundle'}.get(lab.backend)
+            for name in BLE_SCENARIOS:
+                self.result['scenarios'].append(dict(name=name, status='excluded' if reason else 'blocked',
+                                                     reason=reason or 'S3 IDLE0 canary in ESP-EMU 1.7.0'))
         else:
             with self.case('BLE replay'):
                 self.do('ble')
@@ -255,7 +287,8 @@ class Acceptance:
                 start = max(i for i, e in enumerate(events) if e['category'] == 'action' and e['op'] == 'reboot')
                 reboot = events[start:]
                 self.check(any(e['category'] == 'gatt' and e['state'] == 'subscribed' and e['mtu'] == 185
-                               for e in reboot), 'Fresh GATT subscription with MTU 185')
+                               and e['matchedService'] and e['writeLimit'] == 180 for e in reboot),
+                           'Enrolled service advertised and subscribed with MTU 185 and 180-byte writes')
                 messages = [e for e in reboot if e['category'] == 'wire']
                 self.check(all(e['transport'] == 'ble' for e in messages)
                            and {e['direction'] for e in messages if e['t'] == 'hello'} == {'in', 'out'},
@@ -267,11 +300,33 @@ class Acceptance:
                 approval = self.do('approval')['id']
                 self.pending(approval)
                 self.screen('approval')
+                self.screen('approval_controls')
                 self.key(0)
                 answer = self.decision(approval, 'deny', 'ble')
                 self.check(answer['decision'] == 'deny' and len(self.wire('out', 'approval', approval, 'ble')) == 1
                            and len(self.wire('out', 'resolved', approval, 'ble', decision='deny')) == 1
                            and not self.wire('out', 'approval', approval), 'Denial resolved once over BLE only')
+
+            with self.case('pending approval after BLE reconnect'):
+                approval = self.do('approval')['id']
+                self.pending(approval)
+                self.screen('approval_controls')
+                self.do('disconnect')
+                self.check(not lab.state['connected'], 'No transport while approval is pending')
+                self.pending(approval)
+                self.do('ble')
+                self.pending(approval)
+                self.check(lab.state['links'] == ['ble'] and not self.wire('out', 'approval', approval)
+                           and len(self.wire('out', 'approval', approval, 'ble')) == 2,
+                           'One initial dispatch and one BLE resend of the same approval')
+                self.screen('approval')
+                self.screen('approval_controls')
+                self.button(1, 750)
+                self.pending(approval)
+                self.button(1)
+                self.check(self.decision(approval, 'allow', 'ble')['decision'] == 'allow'
+                           and len(self.wire('out', 'resolved', approval, 'ble', decision='allow')) == 1,
+                           'Short hardware key press resolved the replay once')
 
         with self.case('reboot and restore'):
             previous = lab.state['fw']
@@ -292,15 +347,10 @@ class Acceptance:
                 self.do('sync')
                 self.check(not lab.device.screen.lit, 'Full sync while asleep does not wake the display')
 
-            def button(n):
-                if self.wave and lab.backend == 'stream':
-                    self.key(n)
-                else:
-                    self.do('key', index=n)
-            button(1)
+            self.button(1)
             self.check(lab.device.screen.lit, 'First input only wakes the screen')
             for index in (1, 1, 2, 0):
-                button(index)
+                self.button(index)
             self.do('reboot')
             self.check(lab.state.get('volume') == 'soft' and lab.state['usbVerified'],
                        'High → Low retained with the same pairing after a second boot')
@@ -343,15 +393,19 @@ class Acceptance:
             pending = [first['id'], second['id']]
             self.check(first['session'] != second['session'] and lab.state['pending'] == pending,
                        'Two distinct fixture callers waiting in order')
+            self.screen('rotated_first')
             for index in (1, 2, 0, 1):  # Select the second option, Back, reopen
                 self.key(index)
                 self.check(lab.state['pending'] == pending, 'No early answer or reordered request')
+            self.screen('rotated_staging')
             self.key(1)
             choice = self.decision(first['id'], 'choice', path, index=1)
             self.pending(second['id'])
             self.check(choice.get('answer') == 'Staging build' and choice['session'] == first['session'],
                        'Back preserved the selection for the first caller only')
+            self.screen('rotated_second')
             self.key(1)
+            self.screen('rotated_amber')
             self.key(1)
             choice = self.decision(second['id'], 'choice', path, index=0)
             self.check(choice.get('answer') == 'Amber' and choice['session'] == second['session'],

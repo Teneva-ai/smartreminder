@@ -15,9 +15,9 @@ import tempfile
 import threading
 import time
 
-from build import (BOARDS, CACHE, HERE, ROOT, TARGETS, VERSION, app_binary, check_profile,
-                   compile_board, image, project_for, release, sha, virtual_ble)
-from screen import gesture
+from build import (BOARDS, CACHE, HERE, ROOT, TARGETS, VERSION, app_binary, artifacts, check_profile,
+                   compile_board, image, project_for, release, sha, source_digest, virtual_ble)
+from screen import controls, gesture
 
 
 @contextmanager
@@ -94,6 +94,7 @@ class Lab:
         self.actions = threading.Lock()
         self.seq = itertools.count(1)
         self.shot = itertools.count(1)
+        self.generation = 0
         self.device = self.host = self.failure = None
         self.host_lock = threading.Lock()
         self.inbox = queue.Queue()
@@ -106,7 +107,7 @@ class Lab:
             event = dict(utc=stamp(), ms=self.device.ms if self.device else 0, category=category, **data)
             if category == 'usb-frame':
                 self.last_frame = event
-            elif category != 'panel-match' and event.get('op') != 'tick':
+            elif category not in ('panel-match', 'check') and event.get('op') != 'tick':
                 self.events.append(event)
             with (self.dest / 'events.jsonl').open('a') as out:
                 print(json.dumps(event, ensure_ascii=False), file=out)
@@ -133,6 +134,7 @@ class Lab:
         return thread
 
     def start(self):
+        self.generation += 1
         self.closing = False
         self.last_frame = self.host = self.device = None
         self.state, self.failure, self.inbox = {}, None, queue.Queue()
@@ -145,6 +147,8 @@ class Lab:
         else:
             from emulator import Emulator
             flash, elf = image(self.board, self.build, self.tmp, self.backend)
+            if hashlib.sha256(flash.read_bytes()[0x10000:]).hexdigest() != self.firmware:
+                raise RuntimeError('The application changed before virtual boot')
             chip = Emulator(self, flash, elf)
             self.device = StreamDevice(self, VirtualBench(self, chip)) if self.backend == 'stream' else chip
             self.log('power-on', backend=self.backend, flash=sha(flash), elf=sha(elf) if elf else None)
@@ -295,6 +299,10 @@ class Lab:
                  sha256=hashlib.sha256(data).hexdigest())
         return file
 
+    def view_id(self, dev):
+        pending = self.state.get('pending') or []
+        return f'{self.generation}/{dev.screen.version}/' + ','.join(pending)
+
     def status(self):
         dev = self.device
         if dev is None:
@@ -305,17 +313,20 @@ class Lab:
                 events.append(self.last_frame)
                 events.sort(key=lambda e: e['utc'])
         return dict(board=self.board, backend=self.backend, size=dev.screen.size, frame=dev.screen.version,
+                    controls=controls(self.board, dev.screen.size), view=self.view_id(dev),
                     ms=dev.ms, lit=dev.screen.lit, host=self.state, error=self.failure or getattr(dev.screen, 'error', None),
                     synced=getattr(dev.screen, 'valid', True), ble=bool(dev.radio),
                     events=events, directory=self.dest.name)
 
-    def action(self, op, data=None):
+    def action(self, op, data=None, *, view=None):
         data = {} if data is None else data
         validate(op, data)
         if not self.actions.acquire(blocking=False):
             raise ValueError('Another action is in progress')
         try:
             self.log('action', op=op, data=data)
+            if view is not None and (self.device is None or view != self.view_id(self.device)):
+                raise ValueError('The displayed frame or pending requests changed. Check the screen and retry.')
             if op != 'fresh':
                 self.check()
                 if op != 'sync' and not getattr(self.device.screen, 'valid', True):
@@ -325,7 +336,7 @@ class Lab:
             self.check()
             self.verify()
             if op not in ('pair', 'tick') and 'file' not in result:
-                result['file'] = self.snapshot(op)
+                result['file'] = self.snapshot(data.get('name', op) if op == 'capture' else op)
             self.log('done', op=op, result=result)
             return result
         except Exception as exc:
@@ -357,7 +368,7 @@ class Lab:
                 self.connect_usb()
             dev.advance(1800)
         elif op == 'capture':
-            return {'file': self.snapshot(data.get('name', 'capture'))}
+            return  # Snapshot only after verifying this frame, including any final USB strips.
         elif op in ('step', 'tick'):
             if self.backend == 'serial':
                 raise ValueError('A physical clock cannot be stepped')
@@ -391,8 +402,9 @@ class Lab:
             if op == 'ble':
                 if not self.state.get('paired') or dev.radio.conn:
                     raise ValueError('Pair over USB first and close any existing BLE session')
+                target = self.request('radio-target')['id']
                 self.request('detach')
-                dev.radio_call(dev.radio.connect())
+                dev.radio_call(dev.radio.connect(target))
                 self.replayed.clear()
                 self.request('radio')
                 self.until(lambda: self.state.get('links') == ['ble'], 'authenticated BLE hello')
@@ -436,7 +448,7 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
 
         manifest = dict(started=stamp(), board=board, backend=backend, physical=physical,
                         emulator=None if physical else VERSION, commit=git('rev-parse', 'HEAD'),
-                        dirty=bool(git('status', '--porcelain')),
+                        dirty=bool(git('status', '--porcelain')), sources=source_digest(),
                         virtualBle=virtual_ble(board, backend),
                         btDisabledInVirtualNvs=backend == 'release' or (board == 'wave' and backend == 'emu'),
                         testStream=backend in ('stream', 'serial'),
@@ -466,6 +478,10 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
                 if not manifest['built']:
                     check_profile(app, backend == 'stream')
                 manifest['firmware'] = sha(app)
+                if backend != 'release':
+                    manifest['artifacts'] = artifacts(build)
+                if manifest['built']:
+                    manifest['buildLog'] = sha(dest / 'build.log')
             save_json(dest / 'manifest.json', manifest)
             phase = 'start'
             lab = Lab(board, build, dest, backend, port, manifest['firmware'])

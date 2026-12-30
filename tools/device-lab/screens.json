@@ -9,7 +9,17 @@
     "approval": [[7, 28, 190, 88], "5061e02ce41503268a5a21ba5b64bec98045b57d8508fa695b3b23fdbc430676"],
     "offline": [[10, 68, 180, 135], "2ea5df0304b307ed4ab7296cf0b5b1edefc4b98c5e0d9a5290811d04a85bef1b"],
     "layout_changed": [[8, 140, 312, 170], "0f34c488ebb356a92926aa7e5b48188d02c3da94fea26497158462c12f5982f8"],
-    "rotated_home": [[8, 7, 312, 212], "ee76b8e044905cd3085c8b8e032065879fb720a31a5dcc8b4ee606e8b55629f2"]
+    "rotated_home": [[8, 7, 312, 212], "ee76b8e044905cd3085c8b8e032065879fb720a31a5dcc8b4ee606e8b55629f2"],
+    "home_controls": [[192, 6, 240, 318], "01cd0c119b589bc51f48bd68679887d6671baaec18b57eb58f6af41824b47851"],
+    "completion_controls": [[192, 6, 240, 318], "6725e2555bfb92c4e4fb8de921521a864d2d45aa33c7673cc979cc9fb2d77862"],
+    "detail_controls": [[192, 6, 240, 318], "a992db71397d7168364ff095f9c65827cdcabc4d32bb42c78c0451015b0c97ff"],
+    "approval_controls": [[192, 6, 240, 318], "a1ab93913f295a0708883a286f5a8a7d451447577ad0d15dc33af0915b5b0af7"],
+    "question_controls": [[192, 6, 240, 318], "76ecdabc1c6d33780714610f63c04cf883db8920f3828506737644aef650920a"],
+    "picker_controls": [[192, 6, 240, 318], "45c50af5d26e1031336a37795c21e7a1daa34493929a79e0b3300a1ee8edb266"],
+    "rotated_first": [[2, 76, 314, 106], "9ba2632c476907172732b9bf29d4c96551098a3038bf009cdf7d569362123240"],
+    "rotated_staging": [[4, 4, 316, 236], "a9ab46fa9d28f75f4d07af56a7901d8add402e7057fa967927e306e6255e9f53"],
+    "rotated_second": [[2, 76, 314, 106], "83e8df48dd514f97ac6ebf3b17d0bdd6f0ee13a6f761e7257f832931a5d2639d"],
+    "rotated_amber": [[4, 4, 316, 236], "fa0edb4e10fc5c7541d6de6754f494d59bd433647cf9ea9a6bb9927c2193ee24"]
   },
   "wave": {
     "home": [[0, 160, 480, 420], "a0c9f8307d8d59c8c9065e7bb3b7749df5a27bbdb74eb6eaa02d0137e2ad75d6"],
@@ -22,6 +32,15 @@
     "detail_controls": [[15, 15, 461, 109], "e0fb163ab3cb4e89a6b7a4c9f467f0a4ad98c3dc2a52a041245dac9acdc87ca6"],
     "offline": [[20, 190, 462, 303], "0f2c9560984629be5886207075a6c042976f2f67256fa218983fb0859dbd72fa"],
     "layout_changed": [[230, 110, 287, 464], "79ec0e63ebc8792d1a301eb326c849181e97d89f1a88d114a9a270970a9a9fee"],
-    "rotated_home": [[170, 16, 310, 102], "866b073684bd55eea46698d3d628eee72fbb003a5e9e2bfec0fd6aa0c33d1693"]
+    "rotated_home": [[170, 16, 310, 102], "866b073684bd55eea46698d3d628eee72fbb003a5e9e2bfec0fd6aa0c33d1693"],
+    "home_controls": [[15, 15, 461, 109], "8e7d25bf49b28bffa9766e76a602f93e2d48c3c7a0896c5e6657dad07b96c3a6"],
+    "completion_controls": [[15, 15, 461, 109], "097cb5c5661a0a7458a9dc08c4d7cb9a9d881521b3db11bf756260f3f1e9c546"],
+    "approval_controls": [[15, 15, 461, 109], "d9f93de3a864a98ca10ae2d830ffb533743490ebe51a0391dc1a8f1af6755252"],
+    "question_controls": [[15, 15, 461, 109], "f94bfa0b8f3e194576cacc1e7ec8258556702e4fd78350a174a694066d089714"],
+    "picker_controls": [[15, 15, 461, 109], "7ed6a72095c81cb5bf0640ad5b60342994500cc986026203cf232a3e98444915"],
+    "rotated_first": [[50, 111, 154, 466], "b733e3661593733fa23da6833d90a3f8eb3cf8224711ac21a85892c10a77cda9"],
+    "rotated_staging": [[4, 4, 476, 476], "2a9bef3adb6da0e3332b7b8fe85c42634e9f444ca7b7a7769010cf98cca56328"],
+    "rotated_second": [[50, 111, 154, 466], "293ee76f8620e4cd6afce9732f27ea62e98eab5c1f0cbb9e9784df1d14cf7278"],
+    "rotated_amber": [[4, 4, 476, 476], "fff79b3681244477a743786ef926211d69e88fca45b901c91b3e00bf781dfbf0"]
   }
 }

@@ -1,6 +1,7 @@
 """USB test image driver. Same byte protocol on virtual USB and a dedicated serial bench."""
 from array import array
 import base64
+import hashlib
 import json
 import os
 import re
@@ -20,6 +21,7 @@ class Receiver(Screen):
         self.cookie = self.rect = self.coverage = self.error = None
         self.buffer = Screen(board)  # Host-side assembly. Publish only complete LVGL refreshes.
         self.wait_sync = True
+        self.sync_cookie = None
         self.last_beacon = None
         self.valid = self.pressed = False
         self.sequence = self.frames = self.strips = self.releases = 0
@@ -37,6 +39,20 @@ class Receiver(Screen):
                 self.rect = None
                 self.version += 1
 
+    def expire(self):
+        with self.lock:
+            if self.last_beacon is not None and time.monotonic() - self.last_beacon > 6:
+                self.valid, self.wait_sync = False, True
+                self.last_beacon = self.cookie = None
+                self.error = 'USB test beacon expired. Request sync.'
+                self.log('stream-error', error=self.error)
+                self.version += 1
+
+    def request_sync(self):
+        with self.lock:
+            self.valid, self.wait_sync = False, True
+            self.sync_cookie, self.error = self.cookie, None
+
     def decode(self, line):
         parts = line.split()
         if not parts or parts[0] != '@SR1':
@@ -52,14 +68,19 @@ class Receiver(Screen):
             if self.cookie != parts[3]:
                 self.cookie = parts[3]
                 self.valid, self.wait_sync, self.sequence = False, True, 0
+                self.sync_cookie = None
+                self.version += 1
                 self.log('lab-boot', model=self.board)
             elif not self.wait_sync and tail != self.sequence and not self.error:
                 raise ValueError('missing tail, request sync')
             return
-        if not self.cookie:
+        if not self.cookie or (self.wait_sync and self.sync_cookie != self.cookie):
             return
         seq, tag, values = int(parts[1]), parts[2], parts[3:]
-        if tag == 'sync' and seq == 1:
+        if tag == 'sync':
+            if seq != 1 or not self.wait_sync or self.sync_cookie != self.cookie:
+                raise ValueError('unexpected sync')
+            self.sync_cookie = None
             self.sequence, self.valid, self.error, self.wait_sync = 0, False, None, False
             self.rect = self.coverage = None
             self.pressed = False
@@ -169,6 +190,8 @@ class SerialBench:
         pending = bytearray()
         while not self.lab.closing:
             pending.extend(self.port.read(max(1, min(8192, self.port.in_waiting))))
+            if self.lab.backend == 'serial':
+                self.lab.device.screen.expire()
             while b'\n' in pending:
                 end = pending.index(b'\n')
                 line = pending[:end].decode(errors='replace').strip()
@@ -246,12 +269,10 @@ class StreamDevice:
         # The first byte we write follows a passive test-image identity check.
         self.lab.until(lambda: self.screen.cookie, 'test-only USB beacon', 8000)
         with self.screen.lock:
-            self.screen.wait_sync = True
-            self.screen.valid = False
-            self.screen.error = None
-        self.armed = True
-        self.panel_offset = None
-        self.write({'t': 'lab-sync'})
+            self.screen.request_sync()
+            self.armed = True
+            self.panel_offset = None
+            self.write({'t': 'lab-sync'})
         self.lab.until(lambda: self.screen.valid or self.screen.error, 'full serial refresh', 10000)
         self.verify()
 
@@ -259,14 +280,16 @@ class StreamDevice:
         self.transport.advance(ms)
 
     def write(self, msg):
-        if not self.armed or not self.screen.cookie:
-            raise RuntimeError('No test device handshake')
-        if self.lab.backend == 'serial' and time.monotonic() - self.screen.last_beacon > 6:
-            raise RuntimeError('USB test beacon expired')
-        if msg.get('t') != 'lab-sync' and self.screen.error:
-            raise RuntimeError(self.screen.error)
+        with self.screen.lock:
+            if self.lab.backend == 'serial':
+                self.screen.expire()
+            if not self.armed or not self.screen.cookie:
+                raise RuntimeError(self.screen.error or 'No test device handshake')
+            if msg.get('t') != 'lab-sync' and (self.screen.error or self.screen.wait_sync):
+                raise RuntimeError(self.screen.error or 'New USB boot. Request sync.')
+            cookie = self.screen.cookie
         with self.write_lock:
-            self.transport.write({**msg, '_sr': self.screen.cookie})
+            self.transport.write({**msg, '_sr': cookie})
 
     def verify(self):
         screen = self.screen
@@ -276,6 +299,7 @@ class StreamDevice:
             raise RuntimeError('No complete USB screen, request sync')
         if hasattr(self.transport, 'screen'):
             panel = self.transport.screen
+            panel.verify()
             self.compare_panel(panel)
 
     def compare_panel(self, panel):
@@ -299,6 +323,7 @@ class StreamDevice:
                             and screen.lit == panel.lit and panel.pixels == screen.pixels):
                         self.panel_offset = offset
                         self.lab.log('panel-match', frame=screen.frames, pixels=len(screen.pixels) // 2,
+                                     sha256=hashlib.sha256(panel.png()).hexdigest(),
                                      settledMs=self.ms - start)
                         return
                     # Aligned complete frames must agree. Never advance past a
@@ -331,14 +356,21 @@ class StreamDevice:
             raise RuntimeError(self.screen.error)
         if g.ms >= 600 and self.screen.duration < 500:
             raise RuntimeError('Requested hold was too short at the firmware input sampler')
+        if g.ms <= 400 and self.screen.duration >= 500:
+            raise RuntimeError('Requested short contact reached the hold threshold at the firmware input sampler')
 
     def reboot(self):
         # The USB driver can still contain a queued beacon from the old boot.
         # Never resync using it, even if it arrives after we sent the reset.
         with self.screen.lock:
             previous = self.screen.cookie
+            if isinstance(self.transport, VirtualBench):
+                self.transport.chip.bus.expect_reset = True
             self.write({'t': 'lab-reboot'})
             self.screen.valid = self.armed = False
+            # Retire this boot's decoder immediately. Queued final strips
+            # and sync packets cannot begin a refresh on the next boot.
+            self.screen.wait_sync, self.screen.sync_cookie = True, None
         self.lab.until(lambda: self.screen.cookie and self.screen.cookie != previous,
                        'a new test boot identity', 10000)
         self.sync()

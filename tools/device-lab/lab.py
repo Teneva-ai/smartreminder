@@ -52,12 +52,13 @@ def main():
     commands.add_parser('diagnose-ble', help='build a standalone Arduino BLE control and test for the S3 watchpoint')
     verify = commands.add_parser('verify', help='check a saved simulator suite against its evidence and reviewed pixels')
     verify.add_argument('report', help='path to suite JSON')
-    verify.add_argument('--require-boards', action='store_true',
-                        help='require a complete dual-board run built from this checkout and its current images')
+    gate = verify.add_mutually_exclusive_group()
+    gate.add_argument('--require-boards', action='store_true', help='require both current ordinary images with BLE')
+    gate.add_argument('--require-streams', action='store_true', help='require both current USB test images')
     for name in ('build', 'serve', 'action', 'test'):
         sub = commands.add_parser(name)
-        sub.add_argument('board', choices=list(TARGETS) + (['boards', 'all'] if name == 'test' else []),
-                         help='boards runs both applications with BLE, all adds controls and USB variants'
+        sub.add_argument('board', choices=list(TARGETS) + (['boards', 'streams', 'all'] if name == 'test' else []),
+                         help='boards runs both applications with BLE, streams tests USB, all includes controls'
                          if name == 'test' else 'board model')
         if name == 'test':
             sub.add_argument('--output', type=Path, help='new directory for only this suite and its evidence')
@@ -88,10 +89,10 @@ def main():
         return run()
     if args.cmd == 'verify':
         from suite import verify
-        return verify(args.report, require_boards=args.require_boards)
+        return verify(args.report, require_boards=args.require_boards, require_streams=args.require_streams)
     if args.cmd == 'action':
         return remote(args)
-    if args.board in ('boards', 'all') and args.backend:
+    if args.board in ('boards', 'streams', 'all') and args.backend:
         parser.error(f'test {args.board} selects its own profiles')
     args.backend = args.backend or 'emu'
     if args.cmd == 'test':

@@ -19,6 +19,7 @@ import zlib
 from PIL import Image
 
 import build
+import evidence
 import lab
 import server
 import suite
@@ -29,11 +30,25 @@ from suite import review, verify
 
 
 class InputTests(unittest.TestCase):
+    def test_ble_filter_requires_the_exact_connectable_advertised_service(self):
+        from bumble.core import AdvertisingData, UUID
+        from radio import advertises
+        service = UUID('B623A0C0-5E48-46D3-BA39-112233445566')
+        other = UUID('B623A0C0-5E48-46D3-BA39-112233445567')
+        ad = SimpleNamespace(is_connectable=True, data=AdvertisingData.from_bytes(b'\x02\x01\x06'))
+        self.assertFalse(advertises(ad, service))
+        for kind in (0x06, 0x07):
+            ad.data = AdvertisingData.from_bytes(bytes((17, kind)) + service.to_bytes())
+            self.assertTrue(advertises(ad, service))
+            self.assertFalse(advertises(ad, other))
+        ad.is_connectable = False
+        self.assertFalse(advertises(ad, service))
+
     def test_passport_labels_follow_madctl(self):
         for i, center in enumerate((56, 160, 272)):
             self.assertEqual(gesture('passport', (240, 320), 'tap', dict(x=213, y=center)).key, i)
             self.assertEqual(gesture('passport', (320, 240), 'hold', dict(x=center, y=26)).key, i)
-        for op, data in [('tap', dict(x=50, y=160)), ('hold', dict(x=213, y=105)),
+        for op, data in [('tap', dict(x=50, y=160)), ('hold', dict(x=213, y=105)), ('tap', dict(x=213, y=312)),
                          ('swipe', dict(x=213, y=56, x2=213, y2=160))]:
             with self.assertRaises(ValueError):
                 gesture('passport', (240, 320), op, data)
@@ -60,9 +75,37 @@ class InputTests(unittest.TestCase):
                 validate(op, data)
 
 
+def initialized_panel(board):
+    panel = Panel(board)
+    for cmd in (0x11, 0x21, 0x29):
+        panel.command(cmd)
+    for cmd, value in [(0x36, 0xa0 if board == 'wave' else 0), (0x3a, 0x55)]:
+        panel.command(cmd)
+        panel.data(bytes([value]))
+    panel.power(True)
+    panel.verify(boot=True)
+    return panel
+
+
 class PanelTests(unittest.TestCase):
+    def test_controller_state_is_required_even_with_valid_ram(self):
+        for board in ('passport', 'wave'):
+            for cmd in (0x10, 0x28, 0x01, 0x3a, 0x36, 0x20):
+                if board == 'wave' and cmd == 0x20:
+                    continue
+                with self.subTest(board=board, cmd=cmd):
+                    p = initialized_panel(board)
+                    p.region(0, 0, 1, 1, b'\xff\xff')
+                    p.command(cmd)
+                    if cmd in (0x3a, 0x36):
+                        p.data(b'\x08')
+                    with self.assertRaisesRegex(RuntimeError, 'Panel'):
+                        p.verify(boot=True)
+                    if cmd in (0x10, 0x28, 0x01):
+                        self.assertFalse(Image.open(BytesIO(p.png())).getbbox())
+
     def test_split_transfers_and_screen_off(self):
-        p = Panel('wave')
+        p = initialized_panel('wave')
         for cmd, value in [(0x2a, (3, 4)), (0x2b, (5, 5))]:
             p.command(cmd)
             p.data(struct.pack('>HH', *value))
@@ -97,6 +140,7 @@ class ReceiverTests(unittest.TestCase):
         self.log = Mock()
         self.r = Receiver('passport', self.log)
         self.r.consume('@SR1 id passport 0123456789abcdef 0')
+        self.r.request_sync()
         self.r.consume('@SR1 1 sync 1')
 
     def emit(self, text):
@@ -128,6 +172,7 @@ class ReceiverTests(unittest.TestCase):
     def test_crc_and_bounded_decode(self):
         self.strip(0, False, corrupt=True)
         self.assertIn('CRC', self.r.error)
+        self.r.request_sync()
         self.r.consume('@SR1 1 sync 1')
         self.emit('rect 0 0 1 1 240 320 0')
         self.emit('data ' + base64.b64encode(struct.pack('<HH', 65535, 0)).decode())
@@ -139,11 +184,13 @@ class ReceiverTests(unittest.TestCase):
         self.strip(0, True)
         self.assertFalse(self.r.valid)
         self.assertIn('incomplete', self.r.error)
+        self.r.request_sync()
         self.r.consume('@SR1 1 sync 0')
         self.assertFalse(self.r.lit)
         self.assertIsNone(self.r.error)
         self.r.consume('@SR1 3 lit 1')
         self.assertIn('sequence gap', self.r.error)
+        self.r.request_sync()
         self.r.consume('@SR1 1 sync 1')
         self.r.consume('@SR1 id passport 0123456789abcdef 2')
         self.assertIn('missing tail', self.r.error)
@@ -155,6 +202,7 @@ class ReceiverTests(unittest.TestCase):
         for bad in ('rect -1 0 1 1 240 320 5', 'rect 0 0 241 1 240 320 5', 'rect 0 0 240 320 240 320 2',
                     'rect 0 0 10 10 16 16 0', 'end 1 2 3', 'up', 'lit 2'):
             self.r.consume('@SR1 id passport 0123456789abcdef 0')
+            self.r.request_sync()
             self.r.consume('@SR1 1 sync 1')
             self.emit(bad)
             self.assertFalse(self.r.valid)
@@ -170,6 +218,26 @@ class ReceiverTests(unittest.TestCase):
         self.emit('missed')
         self.assertIn('did not sample', self.r.error)
         self.assertEqual(self.r.releases, 1)
+
+    def test_expired_or_unexpected_boot_cannot_drive_the_new_device(self):
+        owner = SimpleNamespace(board='passport', backend='serial', log=self.log)
+        port = Mock()
+        dev = StreamDevice(owner, port)
+        dev.armed = True
+        screen = dev.screen
+        port.on_stream('@SR1 id passport 0123456789abcdef 0')
+        dev.screen.request_sync()
+        port.on_stream('@SR1 1 sync 1')
+        screen.valid = True
+        screen.last_beacon -= 7
+        with self.assertRaisesRegex(RuntimeError, 'expired'):
+            dev.write({'t': 'lab-contact'})
+        self.assertFalse(screen.valid)
+        self.assertIsNone(screen.cookie)
+        port.on_stream('@SR1 id passport 2222222222222222 0')
+        with self.assertRaises(RuntimeError):
+            dev.write({'t': 'lab-contact'})
+        port.write.assert_not_called()
 
     def test_passive_discovery_no_first_write(self):
         owner = SimpleNamespace(board='passport', backend='serial', log=self.log)
@@ -188,7 +256,7 @@ class ReceiverTests(unittest.TestCase):
         port.write.assert_not_called()
 
     def test_virtual_panel_finishes_the_current_refresh_only(self):
-        panel = Panel('passport')
+        panel = initialized_panel('passport')
         port = SimpleNamespace(screen=panel, ms=10)
         owner = SimpleNamespace(board='passport', backend='stream', log=self.log)
         dev = StreamDevice(owner, port)
@@ -221,7 +289,7 @@ class ReceiverTests(unittest.TestCase):
 
     def test_aligned_pixel_error_or_stalled_strip_cannot_pass(self):
         with tempfile.TemporaryDirectory() as tmp:
-            panel = Panel('wave')
+            panel = initialized_panel('wave')
             port = SimpleNamespace(screen=panel, ms=0, advance=Mock())
             owner = SimpleNamespace(board='wave', backend='stream', log=self.log, dest=Path(tmp))
             dev = StreamDevice(owner, port)
@@ -246,12 +314,22 @@ class ReceiverTests(unittest.TestCase):
         dev.armed = True
         old = '@SR1 id passport 0123456789abcdef 0'
         port.on_stream(old)
+        dev.screen.request_sync()
+        port.on_stream('@SR1 1 sync 1')
         dev.sync = Mock()
         def until(condition, *args):
+            port.on_stream('@SR1 2 end 1 80 100000')
+            port.on_stream('@SR1 1 sync 1')
+            self.assertTrue(dev.screen.wait_sync)
+            self.assertFalse(dev.screen.valid)
+            self.assertIsNone(dev.screen.error)
             port.on_stream(old)
             self.assertFalse(condition())
             port.on_stream('@SR1 id passport 1111111111111111 0')
             self.assertTrue(condition())
+            port.on_stream('@SR1 1 sync 1')
+            self.assertTrue(dev.screen.wait_sync)
+            self.assertFalse(dev.screen.valid)
         owner.until = until
         dev.reboot()
         self.assertEqual(port.write.call_args.args[0]['t'], 'lab-reboot')
@@ -259,6 +337,43 @@ class ReceiverTests(unittest.TestCase):
 
 
 class FirmwareCheckTests(unittest.TestCase):
+    def test_source_digest_tracks_uncommitted_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(build, 'ROOT', Path(tmp)):
+            root = Path(tmp)
+            subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
+            source = root / 'firmware/src/demo.cpp'
+            source.parent.mkdir(parents=True)
+            empty = build.source_digest()
+            source.write_text('original')
+            before = build.source_digest()
+            self.assertNotEqual(before, empty)
+            subprocess.run(['git', 'add', '--', str(source)], cwd=root, check=True)
+            self.assertEqual(before, build.source_digest())
+            source.write_text('modified')
+            self.assertNotEqual(before, build.source_digest())
+            source.unlink()
+            self.assertEqual(empty, build.source_digest())
+
+    def test_panel_comparison_cannot_be_reused_for_a_later_screen(self):
+        match = dict(category='panel-match', sha256='frame-1')
+        shot = dict(category='screen', file='test.png', sha256='frame-1')
+        for changes in ([match, dict(category='usb-frame'), shot], [match, shot, shot],
+                        [match, dict(shot, sha256='frame-2')]):
+            with self.assertRaisesRegex(AssertionError, 'matching panel'):
+                evidence.review_stream(changes)
+
+    def test_duplicate_reply_and_wrong_caller_are_rejected(self):
+        cases = [dict(actions=[dict(id='a', op='question', session='first')])]
+        reply = dict(category='wire', t='decision', id='a', direction='in', transport='ble',
+                     decision='choice', index=1)
+        ack = dict(reply, direction='out', t='resolved', decision='answered')
+        outcome = dict(category='outcome', id='a', kind='question', session='first', index=1, answer='Second')
+        evidence.review_decisions([reply, ack, outcome], cases)
+        for events in ([reply, reply, ack, outcome], [reply, ack, dict(outcome, session='other')],
+                       [reply, dict(ack, transport='usb'), outcome], [ack, outcome]):
+            with self.assertRaises(AssertionError):
+                evidence.review_decisions(events, cases)
+
     def test_pixel_failure_names_the_image_and_both_hashes(self):
         with tempfile.TemporaryDirectory() as tmp:
             owner = SimpleNamespace(board='passport', backend='emu', dest=Path(tmp), log=Mock())
@@ -286,25 +401,32 @@ class FirmwareCheckTests(unittest.TestCase):
             dest = Path(tmp)
             image = dest / 'firmware/.pio/build/esp32s3/firmware.bin'
             image.parent.mkdir(parents=True)
-            image.write_bytes(b'current')
+            for filename in ('firmware.elf', 'partitions.bin', 'bootloader.bin'):
+                (image.parent / filename).write_bytes(filename.encode())
+            image.write_bytes(bytes(176) + bytes.fromhex(build.sha(image.with_suffix('.elf'))))
             (dest / 'build.log').write_text('test build')
             meta = dict(board='wave', commit='current', built=True, firmware=build.sha(image),
+                        artifacts=build.artifacts(image.parent), sources='sources', buildLog=build.sha(dest / 'build.log'),
                         virtualBle=True, btDisabledInVirtualNvs=False, testStream=False)
             cases = [dict(name=n, status='pass', checks=['checked']) for n in sorted(suite.REQUIRED)]
             result = dict(status='pass', assertion='deterministic', scenarios=cases)
             path = dest / 'result.json'
             path.write_text(json.dumps(result))
-            suite.require_current_board(dest, meta, 'current')
-            for change in ({'commit': 'stale'}, {'built': False}, {'firmware': 'stale'},
+            suite.require_current_board(dest, meta, 'current', 'sources')
+            for change in ({'commit': 'stale'}, {'built': False}, {'firmware': 'stale'}, {'sources': 'changed'},
+                           {'artifacts': {}}, {'buildLog': 'modified'},
                            {'virtualBle': False}, {'btDisabledInVirtualNvs': True}, {'testStream': True}):
                 with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'current build'):
-                    suite.require_current_board(dest, {**meta, **change}, 'current')
+                    suite.require_current_board(dest, {**meta, **change}, 'current', 'sources')
             for other in ([c for c in cases if c['name'] != 'BLE replay'], cases + cases[:1],
                           [dict(cases[0], status='excluded'), *cases[1:]],
                           [dict(cases[0], checks=[]), *cases[1:]]):
                 path.write_text(json.dumps(dict(result, scenarios=other)))
                 with self.assertRaisesRegex(ValueError, 'required scenarios|every scenario'):
-                    suite.require_current_board(dest, meta, 'current')
+                    suite.require_current_board(dest, meta, 'current', 'sources')
+            image.with_suffix('.elf').write_bytes(b'stale symbols')
+            with self.assertRaisesRegex(ValueError, 'ELF do not match'):
+                build.artifacts(image.parent)
 
     def test_output_refuses_a_preexisting_directory(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(suite, 'session') as start:
@@ -461,6 +583,16 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(self.call(path, Origin=self.origin)[0], 200)
         self.assertEqual(self.call('/../manifest.json')[0], 404)
         self.assertEqual(self.call('/action', '{}', Origin='null')[0], 403)
+
+    def test_changed_frame_or_caller_cancels_browser_action(self):
+        state = json.loads(self.call('/state')[1])
+        action = json.dumps(dict(op='tap', x=240, y=56, view=state['view']))
+        self.owner.state['pending'] = ['replacement']
+        self.assertEqual(self.call('/action', action)[0], 400)
+        self.owner.state['pending'] = []
+        self.owner.device.screen.version += 1
+        self.assertEqual(self.call('/action', action)[0], 400)
+        self.owner.request.assert_not_called()
 
     def test_actions_are_bounded_and_serial(self):
         for bad in ('[]', '{}', '{"op":"capture","name":"../file"}', '{"op":"tap","x":false}', 'x' * 8193):

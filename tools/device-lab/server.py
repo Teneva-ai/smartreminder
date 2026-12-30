@@ -77,7 +77,8 @@ def controller(lab):
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data, dict) or not isinstance(data.get('op'), str):
                     raise ValueError('Expected an operation')
-                result = lab.action(data.pop('op'), data)
+                view = data.pop('view', None)
+                result = lab.action(data.pop('op'), data, view=view)
                 return self.send({'result': result, 'state': lab.status()})
             except (KeyError, ValueError, TypeError) as exc:
                 return self.send({'error': str(exc)}, 400)
