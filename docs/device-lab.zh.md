@@ -26,7 +26,7 @@ CI 只负责确定性检查。当前 Agent 跟进最新任务，修复后重跑�
 
 ## 首次运行
 
-使用 Git 工作副本、Python 3.11 或 3.12、Node.js 20 以上版本、Git、curl 和常规 PlatformIO 构建环境。本次实测 Apple Silicon macOS、Python 3.12.5、Node 20.19.6。已锁定的模拟器包还包括 Linux arm64 和 x86-64，这两个平台未实测。首次安装和编译需要联网。在仓库根目录执行以下命令。
+使用 Git 工作副本、Python 3.11 或 3.12、Node.js 20 以上版本、Git、curl 和常规 PlatformIO 构建环境。双机检查已在 Apple Silicon macOS（Python 3.12.5、Node 20.19.6）和 Ubuntu 24.04 x86-64（Python 3.12.16、Node 22.23.5）上通过。已锁定的 Linux arm64 模拟器包尚未实测。首次安装和编译需要联网。在仓库根目录执行以下命令。
 
 ```sh
 python3 tools/device-lab/lab.py setup
@@ -122,9 +122,15 @@ CLI 会打印 `.runtime/device-lab/runs` 下的证据目录。套件 JSON/HTML �
 
 <a id="acceptance"></a>
 
-## 验收记录 · 2026-12-29 UTC
+## 验收记录
 
-### 两款常规应用的 BLE 验收
+### 固件 CI · 2026-12-30 UTC
+
+Ubuntu x86-64 上的[分支构建](https://github.com/Teneva-ai/smartreminder/actions/runs/52647493912) `fd527cd` 和 [PR 集成构建](https://github.com/Teneva-ai/smartreminder/actions/runs/52647577647/job/162924602484) `3096832` 各自通过 40 项实验室测试、两款常规固件构建、每款 13 个模拟场景、合计 177 条断言和原生检查。下载的两份附件均与 GitHub 的摘要和实际检出提交一致。离线复核逐份核对了 107 张截图的摘要和 30 个画面区域。两次均未操作真机。
+
+在一次性副本中改错 Passport 首页的一个字母，启动检查失败，微雪仍完成验收。恢复文字后两款均通过，未修改基线。演练还发现失败页把已完成的检查和截图数量误报为零。现已在报告和 CI 摘要中列出首个失败步骤、已通过的断言数和已保存的截图数。
+
+### 两款常规应用的 BLE 验收 · 2026-12-29 UTC
 
 - **确定性程序断言**　`3f35d22` 的 `test boards` 和离线复核均返回 0。Passport 0.3.64 常规启动、微雪 0.3.48 用同一常规应用和[模拟器栈调整](device-lab-ble.zh.md)启动，各通过 13 个场景。两款共 177 条断言、107 张截图、30 次画面区域匹配。包含断线后只补发一次、回传已读，以及重启后保留配对，只通过 BLE 重新订阅 GATT、协商 MTU 185、完成双向应用握手、恢复同一条已读历史并拒绝审批。另一次连续重启试验在每款上各做 10 次，交替拒绝审批和选择第二个答案，200 条断言通过。每轮都未重新配对、未回退 USB，结果回到原测试调用方。
 - **Computer Use 视觉检查**　在浏览器中完成微雪 USB 配对，使用 **Reboot to BLE** 两次。蓝牙连接状态和审批卡可辨认，按 **Deny** 后回到主页，待审批从 1 变为 0。传输记录另证实拒绝经 BLE 返回对应请求。

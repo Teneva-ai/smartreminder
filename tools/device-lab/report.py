@@ -53,11 +53,13 @@ def entry(root, row, title):
                         ('build.log', 'Build log')] if (folder / name).is_file())
     html = [f'<h2>{title} {badge(row["status"])}</h2>', f'<small>{run}</small>',
             f'<p>Firmware {escape(meta.get("reportedVersion", "unknown"))} · '
-            f'{row.get("checks", 0)} checks · {row.get("screenshots", 0)} screenshots · {links}</p>']
+            f'Checks passed {row.get("checks", 0)} · Screenshots {row.get("screenshots", 0)} · {links}</p>']
     if meta.get('s3Assist'):
         html.append('<p>ESP-EMU loads two bytes into virtual IRAM for 1536-byte idle stacks. '
                     'The application and ELF files are unchanged. Direct app start skips ROM and bootloader. '
                     'Restart uses the saved virtual flash. Unassisted S3 BLE remains blocked.</p>')
+    if 'failedStep' in row:
+        html.append(f'<p>First failure · <strong>{escape(row["failedStep"])}</strong></p>')
     if 'error' in row:
         html.append(f'<p>{escape(row["error"])}</p>')
     if row.get('frames'):
@@ -91,8 +93,7 @@ def write_report(report, source):
     for i, row in enumerate(report['runs']):
         if row['status'] == 'fail':
             totals['failedProfiles'] += 1
-        else:
-            totals.update(row['counts'])
+        totals.update(row.get('counts', {}))
         board = row['board']
         profile = MODES.get(row['backend'], 'Stock · USB and BLE' if board == 'passport' else 'Stock · USB')
         title = TITLES[board] + ' / ' + profile

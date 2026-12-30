@@ -312,6 +312,37 @@ class FirmwareCheckTests(unittest.TestCase):
                 suite.run('boards', 'emu', False, False, Path(tmp))
             start.assert_not_called()
 
+    def test_failed_run_keeps_the_first_failure_and_actual_progress(self):
+        def fail(board, no_build, backend, *, name, runs):
+            dest = runs / name
+            dest.mkdir()
+            (dest / 'manifest.json').write_text('{}')
+            data = dict(status='fail', phase='build')
+            if board == 'passport':
+                data = dict(status='fail', scenarios=[
+                    dict(status='pass', name='boot', checks=['hello', 'dimensions']),
+                    dict(status='fail', name='USB enrollment', checks=['pending'], screenshot='failure.png'),
+                ])
+                Image.new('RGB', (240, 320)).save(dest / 'failure.png')
+            (dest / 'result.json').write_text(json.dumps(data))
+            raise RuntimeError('test failure')
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(suite, 'session', side_effect=fail):
+            folder = Path(tmp) / 'boards'
+            with patch('builtins.print'):
+                self.assertEqual(suite.run('boards', None, False, False, folder), 1)
+            source = folder / 'suite.json'
+            first, second = json.loads(source.read_text())['runs']
+            self.assertEqual(first['failedStep'], 'USB enrollment')
+            self.assertEqual(first['counts'], {'pass': 1, 'fail': 1})
+            self.assertEqual((first['checks'], first['screenshots']), (3, 1))
+            self.assertEqual((second['failedStep'], second['screenshots']), ('build', 0))
+            page = (folder / 'suite.html').read_text()
+            self.assertIn('Checks passed 3 · Screenshots 1', page)
+            self.assertIn('First failure · <strong>USB enrollment</strong>', page)
+            with self.assertRaisesRegex(ValueError, 'without failures'):
+                verify(source, require_boards=True)
+
 
 class IsolationTests(unittest.TestCase):
     def test_no_unknown_serial_or_automatic_device(self):

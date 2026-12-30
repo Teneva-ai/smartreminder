@@ -26,7 +26,7 @@ CI runs deterministic checks. The active agent inspects the latest run, implemen
 
 ## First run
 
-Use a Git checkout with Python 3.11 or 3.12, Node.js 20+, Git, curl and the normal PlatformIO build prerequisites. Tested on Apple Silicon macOS with Python 3.12.5 and Node 20.19.6. The pinned emulator kits also include Linux arm64 and x86-64. Those platforms have not been exercised here. Initial setup and the first compile need network access. Run from the repository root.
+Use a Git checkout with Python 3.11 or 3.12, Node.js 20+, Git, curl and the normal PlatformIO build prerequisites. The dual-board check passed on Apple Silicon macOS with Python 3.12.5 and Node 20.19.6 and on Ubuntu 24.04 x86-64 with Python 3.12.16 and Node 22.23.5. The pinned Linux arm64 emulator kit remains untested. Initial setup and the first compile need network access. Run from the repository root.
 
 ```sh
 python3 tools/device-lab/lab.py setup
@@ -122,9 +122,15 @@ The CLI prints the evidence directory under `.runtime/device-lab/runs`. Keep the
 
 <a id="acceptance"></a>
 
-## Acceptance record · 2026-12-29 UTC
+## Acceptance record
 
-### BLE acceptance on both ordinary applications
+### Firmware CI · 2026-12-30 UTC
+
+The [branch build](https://github.com/Teneva-ai/smartreminder/actions/runs/52647493912) at `fd527cd` and [PR integration build](https://github.com/Teneva-ai/smartreminder/actions/runs/52647577647/job/162924602484) at `3096832` independently passed on Ubuntu x86-64. Each ran 40 lab tests, both ordinary builds, 13 simulator scenarios per board, 177 checks and the native checks. Both downloaded archives matched their GitHub digests and checkout revisions. Offline verification reproduced 107 screenshots by hash and 30 crop matches per archive. Neither run used physical hardware.
+
+In a disposable checkout, changing one letter on the Passport home screen failed the boot check and left the Waveshare run intact. Restoring the label passed both boards without changing baselines. The drill also exposed an inaccurate zero count on the failed report. The report and CI summary now show the first failing step, successful checks and saved screenshot count even when a board fails.
+
+### BLE acceptance on both ordinary applications · 2026-12-29 UTC
 
 - **Program assertions.** At `3f35d22`, `test boards` and offline verification returned 0. Passport 0.3.64 booted normally. Waveshare 0.3.48 used its ordinary app with the [simulator stack adjustment](device-lab-ble.md). Each passed 13 scenarios, totaling 177 checks, 107 screenshots and 30 reviewed crop matches. Tests covered single replay after disconnection, a read receipt, then restart with the same pairing, BLE-only GATT subscription at MTU 185, two-way application handshake, restoration of the same read item and denial of an approval. A separate ten-restart trial per model alternated denials with second-option answers. All 200 checks passed with no USB fallback or re-enrollment, and responses reached the original test callers.
 - **Computer Use visual review.** In a browser, paired Waveshare via USB and used **Reboot to BLE** twice. The Bluetooth status and approval card were legible. Choosing **Deny** returned to the home screen and pending approvals fell from one to zero. The trace separately confirmed a denial over BLE for that request.

@@ -90,6 +90,17 @@ def records(dest):
     return {name: sha(dest / name) for name in ('manifest.json', 'result.json', 'events.jsonl')}
 
 
+def failure_progress(dest):
+    """Count saved work without accepting an incomplete or mismatched run."""
+    result = json.loads((dest / 'result.json').read_text())
+    cases = result.get('scenarios', [])
+    step = next((c['name'] for c in cases if c['status'] in ('fail', 'running')),
+                result.get('phase', 'post-run checks'))
+    return dict(failedStep=step, counts=dict(Counter(c['status'] for c in cases)),
+                checks=sum(len(c.get('checks', [])) for c in cases),
+                screenshots=sum(1 for p in dest.glob('*.png') if p.is_file()))
+
+
 def require_current_board(dest, manifest, commit):
     board = manifest['board']
     image = ROOT / 'firmware/.pio/build' / TARGETS[board] / 'firmware.bin'
@@ -166,6 +177,10 @@ def run(board, backend, no_build, allow_blocked, output=None):
             row.update(review(dest), sha256=records(dest))
         except Exception as exc:
             row.update(status='fail', error=str(exc) or type(exc).__name__)
+            if (dest / 'result.json').exists():
+                row.update(failure_progress(dest))
+            else:
+                row['failedStep'] = 'prepare'
             print(row['error'], file=sys.stderr, flush=True)
         if (dest / 'result.json').exists():
             row['run'] = name

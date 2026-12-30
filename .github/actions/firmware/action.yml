@@ -35,9 +35,9 @@ runs:
           echo "Simulated devices only. Waveshare uses a virtual idle-stack adjustment. Physical upgrades remain separate."
           echo
           if [[ -f "$EVIDENCE/boards/suite.json" ]]; then
-            echo '| Board | Backend | Result | Passed scenarios | Checks | Screenshots |'
-            echo '| --- | --- | --- | ---: | ---: | ---: |'
-            jq -r '.runs[] | "| \(.board) | \(.backend) | \(.status) | \(.counts.pass // "—") | \(.checks // "—") | \(.screenshots // "—") |"' "$EVIDENCE/boards/suite.json"
+            echo '| Board | Backend | Result | Passed scenarios | Passed checks | Screenshots | First failure |'
+            echo '| --- | --- | --- | ---: | ---: | ---: | --- |'
+            jq -r '.runs[] | "| \(.board) | \(.backend) | \(.status) | \(.counts.pass // 0) | \(.checks // "—") | \(.screenshots // "—") | \(.failedStep // "—") |"' "$EVIDENCE/boards/suite.json"
           fi
           if [[ -n "$ARTIFACT" ]]; then
             echo
