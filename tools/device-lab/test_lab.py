@@ -21,6 +21,7 @@ from PIL import Image
 import build
 import lab
 import server
+import suite
 from device import Lab, reserve, session, validate
 from screen import Panel, Screen, gesture
 from stream import Receiver, StreamDevice
@@ -255,6 +256,51 @@ class ReceiverTests(unittest.TestCase):
         dev.reboot()
         self.assertEqual(port.write.call_args.args[0]['t'], 'lab-reboot')
         dev.sync.assert_called_once()
+
+
+class FirmwareCheckTests(unittest.TestCase):
+    def test_only_passing_dual_board_suites_are_eligible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'suite.json'
+            report = dict(selection='boards', status='pass', hardware='not run', evidence='simulator',
+                          runs=[dict(board='passport', backend='emu')])
+            for change in ({'status': 'partial'}, {'selection': 'all'}, {'selection': 'passport'},
+                           {'hardware': 'tested'}, {'evidence': 'other'}, {},
+                           {'runs': report['runs'] + [dict(board='wave', backend='hci')]}):
+                source.write_text(json.dumps({**report, **change}))
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'boards suite|profiles'):
+                    verify(source, require_boards=True)
+
+    def test_current_build_and_every_required_scenario_must_pass(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(suite, 'ROOT', Path(tmp)):
+            dest = Path(tmp)
+            image = dest / 'firmware/.pio/build/esp32s3/firmware.bin'
+            image.parent.mkdir(parents=True)
+            image.write_bytes(b'current')
+            (dest / 'build.log').write_text('test build')
+            meta = dict(board='wave', commit='current', built=True, firmware=build.sha(image),
+                        virtualBle=True, btDisabledInVirtualNvs=False, testStream=False)
+            cases = [dict(name=n, status='pass', checks=['checked']) for n in sorted(suite.REQUIRED)]
+            result = dict(status='pass', assertion='deterministic', scenarios=cases)
+            path = dest / 'result.json'
+            path.write_text(json.dumps(result))
+            suite.require_current_board(dest, meta, 'current')
+            for change in ({'commit': 'stale'}, {'built': False}, {'firmware': 'stale'},
+                           {'virtualBle': False}, {'btDisabledInVirtualNvs': True}, {'testStream': True}):
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'current build'):
+                    suite.require_current_board(dest, {**meta, **change}, 'current')
+            for other in ([c for c in cases if c['name'] != 'BLE replay'], cases + cases[:1],
+                          [dict(cases[0], status='excluded'), *cases[1:]],
+                          [dict(cases[0], checks=[]), *cases[1:]]):
+                path.write_text(json.dumps(dict(result, scenarios=other)))
+                with self.assertRaisesRegex(ValueError, 'required scenarios|every scenario'):
+                    suite.require_current_board(dest, meta, 'current')
+
+    def test_output_refuses_a_preexisting_directory(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(suite, 'session') as start:
+            with self.assertRaises(FileExistsError):
+                suite.run('boards', 'emu', False, False, Path(tmp))
+            start.assert_not_called()
 
 
 class IsolationTests(unittest.TestCase):

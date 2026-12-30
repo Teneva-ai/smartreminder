@@ -421,14 +421,14 @@ def run_name(board, backend):
 
 
 @contextmanager
-def session(board, no_build=False, backend='emu', port=None, *, name=None):
+def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=None):
     physical = backend == 'serial'
     if physical:
         if not port or not re.fullmatch(r'/dev/(?:(?:cu|tty)\.usbmodem[\w.-]+|ttyACM\d+)', port):
             raise ValueError('Supply a dedicated test USB device with --port')
         identity = re.sub(r'^/dev/(cu|tty)\.', '/dev/', os.path.realpath(port))
     with reserve(f'emu:{board}'), reserve(f'usb:{identity}') if physical else nullcontext():
-        dest = CACHE / 'runs' / (name or run_name(board, backend))
+        dest = (runs or CACHE / 'runs') / (name or run_name(board, backend))
         dest.mkdir(parents=True, mode=0o700)
         print(f'Evidence  {dest}', flush=True)
         def git(*args):
