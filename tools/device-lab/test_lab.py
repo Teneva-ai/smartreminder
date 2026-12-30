@@ -234,6 +234,38 @@ class ReceiverTests(unittest.TestCase):
         self.assertTrue(self.r.valid)
         self.assertEqual(self.r.frames, 2)
 
+    def test_consecutive_refreshes_require_new_complete_scans_without_retry(self):
+        import probe_usb
+        for y in range(0, 320, 16):
+            self.strip(y, y == 304)
+        def refresh():
+            self.r.request_sync()
+            self.r.consume('@SR1 1 sync 1')
+            for y in range(0, 320, 16):
+                self.strip(y, y == 304)
+        dev = SimpleNamespace(screen=self.r, ms=0, sync=refresh)
+        owner = SimpleNamespace(device=dev, actions=threading.Lock(), heartbeat=Mock(), check=Mock(), log=Mock())
+        self.assertEqual(probe_usb.measure(owner, 2), [0, 0])
+        self.assertEqual(owner.log.call_count, 2)
+        # A partial update advances the strip counter but cannot satisfy a new sync.
+        dev.sync = Mock(side_effect=lambda: self.strip(0, True))
+        with self.assertRaisesRegex(RuntimeError, 'fresh full USB scan'):
+            probe_usb.measure(owner, 2)
+        dev.sync.assert_called_once()
+        self.assertEqual(owner.log.call_count, 2)
+
+    def test_truncated_packet_and_beacon_cannot_complete_a_partial_scan(self):
+        # Real C3 trace: a 192-character packet was cut to 128, which still
+        # decodes to whole RGB565 pairs. The next beacon exposed the missing tail.
+        self.emit('rect 0 0 240 16 240 320 0')
+        payload = base64.b64encode(struct.pack('<HH', 1, 0xf800) * 36).decode()
+        self.emit('data ' + payload[:128])
+        self.assertIsNone(self.r.error)
+        self.r.consume(f'@SR1 id passport 0123456789abcdef {self.r.sequence + 1}')
+        self.assertIn('missing tail', self.r.error)
+        self.assertFalse(self.r.valid)
+        self.assertEqual(self.r.frames, 0)
+
     def test_crc_and_bounded_decode(self):
         self.strip(0, False, corrupt=True)
         self.assertIn('CRC', self.r.error)
@@ -821,6 +853,8 @@ class ApiTests(unittest.TestCase):
             conn.close()
 
     def test_session_credentials_are_local_and_private(self):
+        self.assertEqual(self.call('/favicon.ico', Authorization=''), (204, b''))
+        self.assertEqual(self.call('/favicon.ico', Host='not-this-session')[0], 403)
         self.assertEqual(server.active('wave').stat().st_mode & 0o777, 0o600)
         self.assertNotIn(self.token.encode(), self.call('/')[1])
         with self.assertRaisesRegex(ValueError, 'RUN_ID'):

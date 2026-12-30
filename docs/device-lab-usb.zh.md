@@ -71,6 +71,17 @@ python3 tools/device-lab/lab.py verify --require-serial "$out/suite.json"
 
 运行和离线复核均需通过。保留原始 `suite.html`、`suite.json` 及相邻的运行目录。套件覆盖故意丢弃一条 USB 数据包、拒绝在无效画面上操作、恢复、两位原始提问方和真实待机超时。三项 BLE 场景排除。临时目录中的真实 Hub 接收独立的测试请求。离线复核只能检查证据内部一致性，无法证明报告作者身份。
 
+### 排查间歇性丢包
+
+CI 在双板检查的电量测试中对每款虚拟 USB 设备连续请求三次整屏。在指定真机上做较长测试前先停止查看器，使用与套件相同且已获授权的 USB 测试应用。
+
+```sh
+py=.runtime/device-lab/venv/bin/python
+"$py" tools/device-lab/probe_usb.py "$board" --port "$port" --count 120
+```
+
+命令不会刷机、配对或清除设置。每次请求必须在同一次启动内完成新的整屏扫描，遇到首次失败即停止，不自动重试。保留命令打印的 `.runtime/device-lab/drills/` 子目录，内含构建清单和事件日志。成功时另存 `refreshes.json` 计时数据。标题滚动时画面摘要可能变化。单独通过本项不能替代 USB 套件。
+
 ## 在 macOS 上临时刷测应用
 
 仅在明确获准对目标设备执行临时中断、应用刷写和恢复后使用 [trial.py](../tools/device-lab/trial.py)。已安装的 SmartReminder 服务与可识别的正式应用需和目标一致。先处理完待办，默认使用服务交接，只保留目标 USB 设备。可选的烧录工具仅装入实验室环境。

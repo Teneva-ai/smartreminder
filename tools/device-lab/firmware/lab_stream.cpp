@@ -37,10 +37,12 @@ void writeLine(int size) {
   if (size <= 0 || size >= int(sizeof(line))) { active = false; return; }
 #ifdef AGENTREMINDER_PASSPORT
   const uint32_t started = millis();
-  while (Serial.availableForWrite() < size) {
-    // Stop streaming on a stalled host. A partial frame must never be accepted.
+  while (!Serial || Serial.availableForWrite() < size) {
+    // Polling free space alone cannot restart a stalled HWCDC transfer.
+    // flush() re-arms the TX interrupt and waits with the configured timeout.
     if (millis() - started >= 40) { active = false; return; }
-    delay(1);
+    if (Serial) Serial.flush();
+    else delay(1);
   }
 #endif
   if (Serial.write(reinterpret_cast<uint8_t *>(line), size) != size) active = false;

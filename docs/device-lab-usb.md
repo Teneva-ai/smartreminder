@@ -145,6 +145,25 @@ are excluded. The test uses the real Hub with synthetic callers in a
 temporary home. The offline verifier checks evidence consistency. It cannot
 establish who produced a report.
 
+### Check for intermittent loss
+
+After the dual-board check, CI exercises three consecutive full refreshes
+on each virtual USB device during the gauge probe. For longer tests on a
+named physical board, stop the viewer first. Use the same authorized USB
+test image as the suite.
+
+```sh
+py=.runtime/device-lab/venv/bin/python
+"$py" tools/device-lab/probe_usb.py "$board" --port "$port" --count 120
+```
+
+The probe does not flash, pair or clear settings. Each request must finish
+a new full scan on the original boot. It stops on the first failure without
+retrying. Keep the printed directory under `.runtime/device-lab/drills/`.
+It contains a manifest and an event log. A successful run adds timings in
+`refreshes.json`. Pixel hashes may vary when the title scrolls. A successful
+probe alone does not satisfy the USB suite.
+
 ## Temporary application trial on macOS
 
 Use [trial.py](../tools/device-lab/trial.py) only after explicit authorization

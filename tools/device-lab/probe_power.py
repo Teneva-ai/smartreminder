@@ -10,6 +10,7 @@ from accept import pixel_digest, regions, screen_reference
 from build import CACHE, current_stream, source_digest
 from device import run_name, save_json, session
 from emulator import Bus, wire
+from probe_usb import measure
 from screen import controls
 
 
@@ -61,6 +62,7 @@ def check(lab, percent, mode, label):
 def run(board, dest, full):
     with patch('emulator.Bus', GaugeBus), session(board, True, 'stream', runs=dest, reset_lab=True) as lab:
         current_stream(lab.build, source_digest())
+        measure(lab, 3)  # Same complete-scan requirement as the optional physical stress test.
         chip = lab.device.transport.chip
         if any(os.getpgid(p.pid) == os.getpgrp() for p in (chip.child, lab.host)):
             raise AssertionError('Terminal interrupt could kill a child before USB cleanup')
