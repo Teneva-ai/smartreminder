@@ -16,6 +16,7 @@ import time
 
 from build import BOARDS, CACHE, TARGETS, app_binary, check_profile, current_stream, project_for, release, source_digest
 from device import reserve, run_name, save_json, stamp
+import mac_usb
 from stream import usb_identity
 
 HOME = Path.home() / '.agentreminder'
@@ -126,6 +127,82 @@ def handoff(board, port, ident, version):
         yield
 
 
+class OnlinePair:
+    """Standalone bench handoff, separate from a menu upgrade. The peer stays on USB and BLE."""
+
+    def check(self, state, *, released=False, returning=False):
+        from serial.tools.list_ports import comports
+        ports = [p.device for p in comports() if (p.vid, p.pid) == (0x303a, 0x1001)]
+        require(len(ports) == 2 and set(ports) == {self.target[1], self.peer[1]},
+                'Expected both named USB ports')
+        require(state['pid'] == self.pid == int((HOME / 'daemon.pid').read_text())
+                and set(state['pairedDeviceIds']) == self.pairings, 'Local service or pairings changed')
+        require(returning or (not state['pending'] and not (HOME / 'inbox-upgrade.json').exists()),
+                'Pending requests or service upgrade')
+        expected = [self.peer] if released else [self.target, self.peer]
+        require(len(state['usbDevices']) == len(expected), 'Unexpected USB link count')
+        online = {link['info']['id'].lower() for link in state['devices'] if link['kind'] == 'ble'}
+        for key, port, ident, version in expected:
+            links = [link for link in state['usbDevices'] if link['name'] == Path(port).name]
+            check_link(dict(usbDevices=links), key, port, ident, version)
+            require(ident in online and ident in {p.lower() for p in self.pairings}
+                    and usb_identity(port) == ident and mac_usb.owners(port) == {self.pid},
+                    'Unconfirmed USB owner, pairing or BLE link')
+        if released:
+            require(usb_identity(self.target[1]) == self.target[2] and not mac_usb.owners(self.target[1]),
+                    'Selected port not released or identity changed')
+
+    @contextmanager
+    def acquire(self, board, port, ident, version):
+        with mac_usb.helper() as reconnect, update_lock():
+            with reserve('usb:' + port.replace('/dev/cu.', '/dev/')):
+                state = status()
+                self.target = board, port, ident, version
+                self.pid, self.pairings = state['pid'], set(state['pairedDeviceIds'])
+                other = next(key for key in BOARDS if key != board)
+                peers = [link for link in state['usbDevices'] if link['info']['board'] == BOARDS[other]]
+                require(len(peers) == 1 and re.fullmatch(r'cu\.usbmodem[\w.-]+', peers[0]['name']),
+                        'Expected a verified board of the other model')
+                info = peers[0]['info']
+                self.peer = other, '/dev/' + peers[0]['name'], info['id'].lower(), info['fw']
+                require(self.peer[2] != ident, 'Duplicate USB identity')
+                self.check(state)
+                prior, peer = mac_usb.registry_id(ident), mac_usb.registry_id(self.peer[2])
+                require(prior != peer, 'Ambiguous USB selection')
+                # The service keeps existing links and suspends new scans while the
+                # firmware lock is live. Only the selected USB device reconnects.
+                reconnect(port, ident, prior)
+                end = time.monotonic() + 15
+                while time.monotonic() < end:
+                    time.sleep(.5)
+                    state = status()
+                    if len(state['usbDevices']) == 1 and os.path.exists(port):
+                        break
+                else:
+                    raise RuntimeError('Timed out waiting for the selected USB port to return')
+                self.check(state, released=True)
+                require(mac_usb.registry_id(ident) != prior and mac_usb.registry_id(self.peer[2]) == peer,
+                        'Wrong USB device re-enumerated')
+                final = status()
+                require(final['pid'] == self.pid and not final['pending'], 'Service or requests changed during USB handoff')
+                check_link(final, *self.peer)
+                print('Selected USB port released. Service and peer remain online.', flush=True)
+            yield
+
+    def confirm(self, board, port, ident, version, log):
+        end = time.monotonic() + 85
+        while time.monotonic() < end:
+            time.sleep(2)
+            try:
+                self.check(status(), returning=True)
+            except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+                continue
+            log('Verified both original USB versions, pairings and BLE on the same running service.',
+                paired=True, peerVerified=True, bleReturned=True, serviceUnchanged=True)
+            return
+        raise RuntimeError('Check the return of both production links')
+
+
 @contextmanager
 def loader(board, port, ident, table):
     import esptool
@@ -223,7 +300,7 @@ def confirm_return(board, port, ident, version, log):
     raise RuntimeError('Original application restored. Could not confirm production USB pairing.')
 
 
-def trial(args, *, acquire=handoff, confirm=confirm_return):
+def trial(args):
     import esptool
     require(sys.platform == 'darwin' and esptool.__version__ == '4.9.0', 'Requires macOS and esptool 4.9.0')
     require(os.environ.get('AGENTREMINDER_HOME', str(HOME)) == str(HOME), 'Expected the installed service home')
@@ -252,7 +329,11 @@ def trial(args, *, acquire=handoff, confirm=confirm_return):
     history = CACHE / 'backups' / run_name(board, 'trial')
     history.mkdir(parents=True, mode=0o700)
     backup = history / 'original.bin'
+    pair = OnlinePair() if args.keep_peer_online else None
+    acquire = pair.acquire if pair else handoff
+    confirm = pair.confirm if pair else confirm_return
     record = dict(started=stamp(), board=board, version=args.version, application=hashes['app'],
+                  handoff='online-pair' if pair else 'service',
                   original=digest(old), partitions=digest(table), offset=APP, bytes=length)
     def log(phase, **data):
         record.update(phase=phase, updated=stamp(), **data)
@@ -260,6 +341,7 @@ def trial(args, *, acquire=handoff, confirm=confirm_return):
         print(phase, flush=True)
 
     print('Private backup', history, flush=True)
+    log('Checking service and USB handoff.')
     try:
         with acquire(board, port, ident, args.version):
             with temporary_app(board, port, ident, table, old, test, length, backup, log):
@@ -288,6 +370,8 @@ if __name__ == '__main__':
     parser.add_argument('--suffix', required=True)
     parser.add_argument('--version', required=True)
     parser.add_argument('--confirm-write', required=True, help='authorized test firmware SHA-256')
+    parser.add_argument('--keep-peer-online', action='store_true',
+                        help='two paired boards on USB and BLE, reconnect only the selected USB device')
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--hold', action='store_true', help='run a separate lab session, exit it before restoring')
     action.add_argument('--output', type=Path, help='run a serial suite then restore automatically')

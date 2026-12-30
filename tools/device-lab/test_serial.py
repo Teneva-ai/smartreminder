@@ -273,3 +273,62 @@ class SerialTests(unittest.TestCase):
             with trial.handoff(*target):
                 self.assertEqual(lock.read_text().strip(), str(os.getpid()))
             self.assertEqual(lock.read_text(), '')
+
+
+class PairedHandoffTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = Path(tmp.name)
+        (home / 'daemon.pid').write_text('42')
+        self.devices = {}
+        self.links, self.ports = [], []
+        for i, board in enumerate(('passport', 'wave')):
+            port, ident = f'/dev/cu.usbmodem{i}', f'01020304050{i}'
+            self.ports.append(SimpleNamespace(device=port, vid=0x303a, pid=0x1001))
+            self.devices[port] = ident
+            info = dict(board=trial.BOARDS[board], id=ident, fw='0.1.0', usbPairVerified=True)
+            self.links.append(dict(name=Path(port).name, kind='usb', info=info))
+        self.state = dict(pid=42, usbDevices=self.links, pending=[], pairedDeviceIds=list(self.devices.values()),
+                          devices=[dict(link, kind='ble') for link in self.links])
+        self.released = dict(self.state, usbDevices=self.links[1:])
+        self.target = ('passport', self.ports[0].device, self.devices[self.ports[0].device], '0.1.0')
+        self.reconnect = Mock()
+        self.pair = trial.OnlinePair()
+        for p in (patch.object(trial, 'HOME', home), patch('trial.time.sleep'), patch('trial.reserve'),
+                  patch('trial.os.path.exists', side_effect=self.devices.__contains__),
+                  patch('serial.tools.list_ports.comports', return_value=self.ports),
+                  patch('trial.usb_identity', side_effect=self.devices.__getitem__),
+                  patch('mac_usb.helper', return_value=nullcontext(self.reconnect))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_refuse_ambiguous_or_busy_service_before_reconnect(self):
+        for state in [dict(self.state, pid=43), dict(self.state, pending=[{}]),
+                      dict(self.state, pairedDeviceIds=[]), dict(self.state, devices=[]),
+                      dict(self.state, usbDevices=self.links * 2), self.released]:
+            with patch('trial.status', return_value=state), patch('mac_usb.owners', return_value={42}), \
+                    self.assertRaises(RuntimeError), self.pair.acquire(*self.target):
+                self.fail('accepted wrong initial service state')
+        self.reconnect.assert_not_called()
+
+    def test_refuse_a_busy_replacement_or_a_reconnected_peer(self):
+        for owners, ids, state in [({42}, [10, 11], self.released), (set(), [10, 11, 10, 11], self.released),
+                                   (set(), [10, 11, 12, 13], self.released),
+                                   (set(), [10, 11, 12, 11], dict(self.released, pending=[{}]))]:
+            with patch('trial.status', side_effect=[self.state, self.released, state]), \
+                    patch('mac_usb.owners', side_effect=[{42}, {42}, {42}, owners]), \
+                    patch('mac_usb.registry_id', side_effect=ids), \
+                    self.assertRaisesRegex(RuntimeError, 'not released|re-enumerated|requests changed'), \
+                    self.pair.acquire(*self.target):
+                self.fail('unsafe USB transition')
+
+    def test_one_port_reconnect_and_both_pairings_return(self):
+        with patch('trial.status', side_effect=[self.state, self.released, self.released, self.state]), \
+                patch('mac_usb.owners', side_effect=[{42}, {42}, {42}, set(), {42}, {42}]), \
+                patch('mac_usb.registry_id', side_effect=[10, 11, 12, 11]):
+            with self.pair.acquire(*self.target):
+                self.reconnect.assert_called_once_with(*self.target[1:3], 10)
+            done = Mock()
+            self.pair.confirm(*self.target, done)
+            self.assertTrue(done.call_args.kwargs['paired'] and done.call_args.kwargs['peerVerified'])

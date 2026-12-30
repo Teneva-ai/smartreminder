@@ -9,6 +9,8 @@ mkdir "$AGENTREMINDER_HOME"
 
 case "${1:-}" in
   mac)
+    xcrun clang -Wall -Werror -Wno-deprecated-declarations tools/device-lab/reconnect.c \
+      -framework IOKit -framework CoreFoundation -o "$work/reconnect-check"
     node --test --test-concurrency=2 host/test/*.test.js
     xcrun swiftc -parse-as-library host/menu-bar/PortableKey.swift host/test/portable-key.swift -o "$work/portable-key"
     "$work/portable-key"
