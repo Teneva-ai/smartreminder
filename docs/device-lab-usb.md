@@ -82,9 +82,9 @@ before comparing the first frame. The corrected sweep passed 103 restarts
 and 206 comparisons. Of those, 33 finished an in-flight transfer in at most
 6 ms of additional simulated time. An aligned pixel mismatch still fails.
 
-PlatformIO reported a static RAM increase of 1,080 bytes on Passport and 1,088 bytes on Waveshare. Reported flash use increased by 2,318 and 2,320 bytes respectively. The USB builds disable radios. These differences describe the complete test configurations. They cannot isolate the cost of the encoder or predict CPU utilization.
+At `5703c8c`, PlatformIO reported a static RAM increase of 840 bytes on Passport and 1,088 bytes on Waveshare. Reported flash use increased by 2,420 and 2,320 bytes respectively. The USB builds disable radios. These differences describe the complete test configurations. They cannot isolate the cost of the encoder or predict CPU utilization.
 
-The simulator run at `06401c5` passed 16 ordinary and 14 USB scenarios on each board. The USB profiles excluded three BLE scenarios each. The four runs recorded 545 assertions, 270 PNGs, 143 crop checks and 220 independent panel comparisons. The offline verifier rejected eight modified traces per board, including reuse of boot identities, a shorter ELF digest, a retained test pairing, an abbreviated hold and a missing final refresh.
+At `5703c8c`, both simulated boards passed 16 ordinary and 14 USB scenarios each. The USB profiles excluded three BLE cases each. The four runs recorded 546 assertions, 271 PNGs, 143 crop checks and 221 independent panel comparisons. The offline verifier rejected 20 altered traces, including reused boot identities, a shortened ELF digest, a retained test pairing, an abbreviated hold and a missing final refresh.
 
 ### Optional virtual rollback drill
 
@@ -106,6 +106,86 @@ uses esptool's second stub on the virtual C3 only. The S3 uses the default.
 The tests checked the adjacent sector and the end of flash, then compared
 the restored 8 MiB and 16 MiB images byte for byte. Physical USB, host
 handoff and power loss are outside the drill.
+
+## Physical results on 30 December 2026 UTC
+
+The Mac service stayed online with the other board connected. On an Apple
+Silicon Mac, we replaced one application at a time and ran the simulator's
+USB cases. After each trial we verified every restored sector, the original
+version, both USB pairings and both Bluetooth links. The tests used synthetic
+requests and a separate Hub. No production request was answered.
+
+| Physical USB | AI Passport | Waveshare AMOLED 2.16 |
+| --- | ---: | ---: |
+| Original and restored version | 0.3.64 | 0.3.48 |
+| Test checkout | `5703c8c` | `096d85d` |
+| Restored bytes from 0x10000 | 3,129,344 | 5,271,552 |
+| Passed / excluded BLE | 14 / 3 | 14 / 3 |
+| Assertions / screenshots / regions | 111 / 56 / 30 | 115 / 58 / 30 |
+| Sampled gestures / boots | 38 / 8 | 40 / 8 |
+| Accepted refreshes | 88 | 172 |
+| RGB565 / encoded bytes | 9,276,950 / 1,849,752 | 29,178,384 / 2,953,005 |
+| Minimum reported free heap in bytes | 167,996 | 219,128 |
+| Isolated full refresh request in ms | 332–344 | 230–331 |
+
+The table counts one successful suite per board. The last row uses eight
+separate home screen requests per board with four USB line settings.
+It includes host synchronization time. It does not estimate continuous
+frame rate or CPU load. A frame can cover part of the display. The encoded
+sizes count stream lines, excluding beacons and normal host messages.
+
+- **Program checks.** Checked startup, pairing, notification details and read
+  receipt, hold protection, approve, deny, handoff, question answers to the
+  original callers, rotation, sleep, restart and cleared test settings.
+  An intentionally dropped packet blocked input until a complete refresh.
+  Rechecking the recordings rejected 23 altered traces per board. The serial
+  verifier ties the receipt to a sampled input before the two-second automatic
+  read. A read alone cannot establish that Details opened.
+- **Passport.** The first layout check stopped before writing. Two reads
+  confirmed the original partition layout described below. An early test
+  image then produced a truncated USB record. One of 58 full refreshes was
+  rejected in a separate probe. The test sender now limits each packet to
+  144 bytes before Base64 and waits for space to send the whole line.
+  With smaller packets alone, three of 360 requests still failed.
+  Polling for space could leave the queue stalled. Use the SDK’s bounded
+  flush to re-enable transmit interrupts when there is too little space.
+  All 120 requests in the final probe passed with one pixel digest.
+  The separate command below completed 720 more requests without retries.
+  Median latency was 339 ms and the 95th percentile was 348 ms.
+  A separate input probe missed all three Details taps 54–65 ms
+  after the card refresh. Passport needs a stable key release. Waiting at
+  least 220 ms after refresh opened Details on all three follow-up attempts.
+  Passport reported no core dump partition. Neither board logged a panic.
+- **Waveshare.** Offline verification caught a restart recorded before the
+  final frame. The receiver now records the complete frame first. The rerun
+  passed, including two swipes that left the approval pending. The later C3 fix
+  left all 12 allocated S3 ELF sections unchanged. Only the embedded ELF
+  digest and trailing checksums differ. The table retains the original run.
+- **Browser input.** On Passport, a background heartbeat blocked a click
+  to confirm a question even after the full suite had passed. The request
+  remained open. A second click answered it once. The controller now lets
+  one action wait for the heartbeat, checks the displayed request again
+  and refuses concurrent actions. The two regression cases failed six
+  times in six attempts on the old controller and passed 24 of 24 after
+  the change. On the physical board, three requests during heartbeats
+  succeeded and three simultaneous second requests were refused.
+  The installed test image was built at `f2318c8`. Rebuilding at `5703c8c`
+  produced identical application, ELF, bootloader and partition files.
+  We reran the browser and full suite without another write.
+- **Visual review.** Computer Use exercised both virtual USB boards in Safari.
+  The Mac was locked during the physical trials. The agent used the CLI
+  and local API and reviewed English and Chinese decision labels, rotated
+  question options and a black screen during sleep. In a separate headless
+  Chrome session the agent used the mouse to operate the physical Passport.
+  In ten browser screenshots, all 768,000 sampled source pixels matched
+  their corresponding USB captures after accounting for display scaling.
+  On Waveshare the browser drag test used the simulator and the physical
+  board received its gestures through the CLI and the API. Only part of
+  the last metadata line was visible in the first Waveshare Details view.
+  Checking that line after paging remains open. These tests
+  do not verify optical output, physical switches or touch,
+  audio, battery accuracy, live conversations, wireless replay or upgrades
+  through the bell. Those require separate checks.
 
 ## Use a dedicated test board
 

@@ -10,7 +10,7 @@ The Mac inbox, unified launcher, Codex settings, Antigravity and Linux host ship
 
 Use the [dual-board check](device-lab.md#firmware-check) after each firmware or lab change. Both ordinary applications passed 16 simulator scenarios each with virtual BLE. A BLE-only restart must replay a pending approval and question in order and resolve each with the original caller. Both USB test images passed 14 each over pseudo-terminals with three BLE exclusions per image. The [PR review](device-lab.md#review) reproduced false passes involving display configuration, approval labels, BLE discovery and stale records. CI now retains the evidence from both transports on failure. The coding agent diagnoses, fixes and reruns the full check.
 
-Passport boots normally. Waveshare starts at the app with a [virtual idle-stack adjustment](device-lab-ble.md). Unassisted S3 BLE still triggers IDLE0 in ESP-EMU 1.7.0. Physical USB, radio, controls and service-driven upgrades remain open.
+Passport boots normally. Waveshare starts at the app with a [virtual idle-stack adjustment](device-lab-ble.md). Unassisted S3 BLE still triggers IDLE0 in ESP-EMU 1.7.0. On physical USB both models passed 14 scenarios each. Both original applications were restored and read back. RF replay, physical controls and upgrades through the bell remain separate.
 
 The [USB bench](device-lab-usb.md) shares the viewer, gestures, isolated host and USB scenarios with ESP-EMU. The physical adapter requires an exact board and image match and measures elapsed time. Both virtual boards passed application rollback and test namespace reset. CI checks the displayed battery percentage and detects incorrect readings on both virtual boards. Keep physical results, optical review and service-driven upgrades separate.
 
@@ -18,7 +18,7 @@ The [USB bench](device-lab-usb.md) shares the viewer, gestures, isolated host an
 
 [真机 USB 验收](device-lab-usb.zh.md)与 ESP-EMU 共用查看器、手势、隔离主机和 USB 场景。真机适配器严格匹配设备和镜像，使用实际经过的时间。两款虚拟设备通过应用恢复演练和测试命名空间重置。CI 核对两款虚拟设备显示的电量百分比并拒绝错误读数。真机结果、实物观察和服务内升级分别记录。
 
-Passport 正常启动。微雪从应用启动并[调整虚拟空闲任务栈](device-lab-ble.zh.md)。无辅助的 S3 蓝牙在 ESP-EMU 1.7.0 中仍触发 IDLE0 栈保护。真机 USB、无线、实体操作和通过服务升级仍待验证。
+Passport 正常启动。微雪从应用启动并[调整虚拟空闲任务栈](device-lab-ble.zh.md)。无辅助的 S3 蓝牙在 ESP-EMU 1.7.0 中仍触发 IDLE0 栈保护。两款真机各通过 14 项 USB 场景，并已恢复原应用和回读核对。无线重放、实体操作和通过铃铛升级仍需另验。
 
 ## SmartReminder launch commands
 
