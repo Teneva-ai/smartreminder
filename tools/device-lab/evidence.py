@@ -274,21 +274,29 @@ def review_stream(events, physical=False):
                 'Missing or unexpected USB boot identity')
 
 
-def review_serial_frames(dest, events):
+def review_serial_frames(dest, events, board):
     """Recreate RGB565 from each lit PNG. Never claim an independent panel comparison."""
     frame = lit = None
+    previous = 0
+    sizes = ((480, 480),) if board == 'wave' else ((240, 320), (320, 240))
     for event in events:
         category = event['category']
         if category in ('lab-boot', 'stream-error'):
             frame = lit = None
         elif category == 'usb-frame':
+            require(type(event['frame']) is int and event['frame'] > previous
+                    and re.fullmatch('[0-9a-f]{64}', event['rgb565']), 'Invalid USB frame identity')
+            previous = event['frame']
             frame = event
         elif category == 'usb-power':
             lit = event['lit']
+            require(type(lit) is bool, 'Missing USB panel power')
         elif category == 'screen':
             require(frame and event['frame'] == frame['frame'] and event['lit'] is lit,
                     'Screenshot has no matching complete serial frame')
             with Image.open(dest / event['file']) as image:
+                require(image.size in sizes and image.mode == 'RGB' and image.format == 'PNG',
+                        'Wrong USB panel geometry or image format')
                 if not lit:
                     require(not image.getbbox(), 'Stale lit pixels during sleep')
                     continue

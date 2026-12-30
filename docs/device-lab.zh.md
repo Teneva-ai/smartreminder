@@ -26,6 +26,8 @@ bash host/tools/verify.sh firmware
 
 CI 只负责确定性检查。当前 Agent 跟进最新任务，修复后重跑本地检查和已获授权的 PR 检查。视觉判断和真机实测另记。固件检查命令不接触真机。
 
+同一命令还会模拟两款设备的电量计，检查 Passport 的横竖屏和微雪的充电、非充电状态，覆盖 0%、67% 和 100%。每张画面还必须能拒绝错误的百分比。检查结果在证据目录的 `power.log` 和 `power/simulation.json`。完整的逐值检查见 [USB 指南](device-lab-usb.zh.md)。
+
 ## 首次运行
 
 使用 Git 工作副本、Python 3.11 或 3.12、Node.js 20 以上版本、Git、curl 和常规 PlatformIO 构建环境。双机检查已在 Apple Silicon macOS（Python 3.12.5、Node 20.19.6）和 Ubuntu 24.04 x86-64（Python 3.12.16、Node 22.23.5）上通过。已锁定的 Linux arm64 模拟器包尚未实测。首次安装和编译需要联网。在仓库根目录执行以下命令。

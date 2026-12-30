@@ -35,6 +35,7 @@ class Receiver(Screen):
         self.last_beacon = None
         self.valid = self.pressed = False
         self.sequence = self.frames = self.strips = self.releases = 0
+        self.full_strip = None
         self.total_bytes = self.strip_us = self.raw_bytes = 0
         self.min_heap = None
         self.expected_usb = None
@@ -96,6 +97,7 @@ class Receiver(Screen):
                 raise ValueError('unexpected sync')
             self.sync_cookie = None
             self.sequence, self.valid, self.error, self.wait_sync = 0, False, None, False
+            self.full_strip = None
             self.rect = self.coverage = None
             self.pressed = False
             self.raw_bytes = self.total_bytes = self.strip_us = 0
@@ -156,6 +158,8 @@ class Receiver(Screen):
             if last:
                 if self.coverage is not None and not all(self.coverage):
                     raise ValueError('incomplete sync, request sync')
+                if self.coverage is not None and self.full_strip is None:
+                    self.full_strip = self.strips
                 self.pixels = self.buffer.pixels.copy()
                 self.size = self.buffer.size
                 self.version += 1
@@ -329,12 +333,20 @@ class StreamDevice:
     def sync(self):
         # The first byte we write follows a passive test-image identity check.
         self.lab.until(lambda: self.screen.cookie, 'test-only USB beacon', 8000)
+        panel = getattr(self.transport, 'screen', None)
+        before = panel.windows if panel is not None else 0
         with self.screen.lock:
             self.screen.request_sync()
             self.armed = True
             self.panel_offset = None
             self.write({'t': 'lab-sync'})
         self.lab.until(lambda: self.screen.valid or self.screen.error, 'full serial refresh', 10000)
+        if panel is not None and not self.screen.error:
+            # Establish alignment from independently completed full refreshes,
+            # not from whichever pixels happen to match during a moving title.
+            if panel.full_window <= before or self.screen.full_strip is None:
+                raise AssertionError('No new full panel scan for USB sync')
+            self.panel_offset = panel.full_window - self.screen.full_strip
         self.verify()
 
     def advance(self, ms):

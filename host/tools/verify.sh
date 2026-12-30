@@ -69,6 +69,8 @@ case "${1:-}" in
       echo "Firmware acceptance failed. See $evidence" >&2
       exit 1
     fi
+    # Exercise the serial screen checks with emulated I2C sensors only.
+    .runtime/device-lab/venv/bin/python tools/device-lab/probe_power.py --output "$evidence/power" 2>&1 | tee "$evidence/power.log"
     for file in firmware/test/*.cpp; do
       "${CXX:-c++}" -std=c++17 -O2 "$file" -o "$work/test"
       "$work/test"

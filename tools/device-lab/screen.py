@@ -113,6 +113,7 @@ class Panel(Screen):
 
     def reset(self):
         self.cmd = self.madctl = self.format = self.spi_mode = None
+        self.full_window = self.next_row = 0
         self.pending.clear()
         self.cols = self.rows = (0, 0)
         self.awake = self.enabled = self.inverted = False
@@ -179,3 +180,12 @@ class Panel(Screen):
                 self.region(x, y, w, h, self.pending)
                 self.pending.clear()
                 self.windows += 1
+                # A sync redraw sends consecutive full-width strips. Remember
+                # its boundary even when the next scrolling label is in flight.
+                if x == 0 and w == self.size[0] and y in (0, self.next_row):
+                    self.next_row = y + h
+                    if self.next_row == self.size[1]:
+                        self.full_window = self.windows
+                        self.next_row = 0
+                else:
+                    self.next_row = 0

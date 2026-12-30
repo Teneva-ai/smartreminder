@@ -53,13 +53,34 @@ enrollment. Both saved virtual NVS partitions retained the active control
 record. The first probe shutdown closed the pseudo-terminal while its
 reader was still active. The completed probe stopped the reader first.
 
-An ESP-EMU probe supplied AXP2101 register values for 67% and 100% while
-charging. Only the home crop differed in the 67% scenario sequence. Full
-screen review located the changing indicator at `[372,196,456,214)`.
-The serial Waveshare check keeps every other pixel in the original home
-region and checks indicator visibility and charging color against the USB
-status. It does not read the exact number from the display. All other crops
-and both simulator profiles keep their previous reference pixels.
+The [sensor probe](../tools/device-lab/probe_power.py) supplies AXP2101 and
+CW2017 register values to the firmware inside ESP-EMU. Run the following
+command after the dual-board check to cover every percentage.
+
+```sh
+.runtime/device-lab/venv/bin/python tools/device-lab/probe_power.py --all-levels
+```
+
+The serial verifier checks the exact battery icon and digits, power symbol
+and text color against the latest USB report from this boot. The reference
+shapes come from Waveshare's 0–100% simulated charging sweep and match the
+Passport sweep independently. Each shape hashes a row-major mask of pixels
+different from the background in an 18-pixel-high strip. The power symbol
+is checked separately. Never regenerate the references as part of a test.
+
+On Waveshare the dynamic slot is `[372,196,456,214)`. On Passport a numeric
+reading can make the title scroll. Check the title's presence in portrait
+and its exact pixels in landscape. With no reading keep the original
+Passport crop, including the USB symbol and `--%`. Keep all control crops
+and both standard simulator profiles unchanged. These checks measure what
+the firmware drew. They cannot verify the physical battery or fuel gauge.
+
+Repeated virtual Passport resets exposed a startup race at 71% and 81%.
+The panel could begin the next title update before the USB strip header
+arrived. Align both streams at their respective complete full-screen scans
+before comparing the first frame. The corrected sweep passed 103 restarts
+and 206 comparisons. Of those, 33 finished an in-flight transfer in at most
+6 ms of additional simulated time. An aligned pixel mismatch still fails.
 
 PlatformIO reported a static RAM increase of 1,080 bytes on Passport and 1,088 bytes on Waveshare. Reported flash use increased by 2,318 and 2,320 bytes respectively. The USB builds disable radios. These differences describe the complete test configurations. They cannot isolate the cost of the encoder or predict CPU utilization.
 

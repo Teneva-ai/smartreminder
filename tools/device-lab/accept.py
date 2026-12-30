@@ -15,7 +15,10 @@ BLE_SCENARIOS = ('BLE replay', BLE_RESTART, 'pending approval after BLE reconnec
 
 def regions(board, backend):
     table = json.loads((HERE / 'screens.json').read_text())
-    return {**table[board], **table.get(f'{board}-{backend}', {})}
+    profile = {**table[board], **table.get(f'{board}-{backend}', {})}
+    if backend == 'serial':
+        profile['battery'] = table['battery']
+    return profile
 
 
 def pixel_digest(image, region):
@@ -23,18 +26,56 @@ def pixel_digest(image, region):
     return hashlib.sha256(b''.join(image.crop(box).convert('RGB').tobytes() for box in boxes)).hexdigest()
 
 
-def check_wave_battery(image, info):
-    """The 84x18 dynamic slot is checked separately from all other home pixels."""
-    percent = info.get('batteryPercent')
-    pixels = list(image.crop((372, 196, 456, 214)).convert('RGB').getdata())
-    drawn = sum(pixel != (16, 16, 16) for pixel in pixels)
+def screen_reference(table, label, image, info, physical_board=None):
+    """Check power in both live and offline reviews, using the last USB report of this boot."""
+    passport = physical_board == 'passport'
+    if not physical_board or not (label == 'home' or passport and label == 'rotated_home'):
+        return table[label]
+    if info is None:
+        raise AssertionError('Missing power status from this boot')
+    percent, mode = info.get('batteryPercent'), info.get('batteryPower')
+    background = (16, 16, 16)
+
+    def pixels(box):
+        return list(image.crop(box).convert('RGB').getdata())
+
+    def shape(left, right, y):
+        # Both boards use the same LVGL font, with different power hints
+        # and colors. Compare the silhouette of every icon, digit and %.
+        mask = bytes(p != background for p in pixels((left, y, right, y + 18)))
+        return hashlib.sha256(mask).hexdigest()
+
     if percent is None:
-        if drawn:
+        if not passport and (mode is not None or set(pixels((372, 196, 456, 214))) != {background}):
             raise AssertionError('Unexpected battery indicator without a device reading')
-    elif type(percent) is not int or not 0 <= percent <= 100 or drawn < 64:
-        raise AssertionError('Missing or invalid battery indicator')
-    elif info.get('batteryPower') == 'charging' and (98, 222, 172) not in pixels:
-        raise AssertionError('Missing charging indicator')
+        return table[label]  # Passport retains its full original crop, including --%.
+    if type(percent) is not int or not 0 <= percent <= 100:
+        raise AssertionError('Invalid battery percentage')
+    if (passport and mode != 'usb-host') or (not passport and mode not in (None, 'charging')):
+        raise AssertionError('Invalid USB power sample')
+    right, y = (455, 196)
+    if passport:
+        right, y = (185, 98) if label == 'home' else (303, 71)
+    meter = table['battery']
+    width, expected = meter['percent'][str(percent)]
+    icon = right - width
+    start = icon - {'usb-host': 24, 'charging': 14, None: 0}[mode]
+    color = (255, 145, 106) if percent <= 15 else (213, 214, 213)
+    if mode == 'charging':
+        color = (98, 222, 172)
+    if color not in pixels((icon, y, right, y + 18)) or shape(icon, right, y) != expected:
+        raise AssertionError('Missing or incorrect battery level, digits or color')
+    if start < icon and shape(start, icon, y) != meter['usb' if passport else 'charging']:
+        raise AssertionError('Missing USB or charging indicator')
+    if passport:
+        # A valid reading can make the portrait title scroll. The landscape
+        # title still fits and is included in the exact pixel comparison.
+        if label == 'home' and pixels((8, 97, start - 6, 118)).count((255, 255, 255)) < 40:
+            raise AssertionError('Missing scrolling Passport title')
+        return table[label + '_with_gauge']
+    if set(pixels((372, 196, start, 214)) + pixels((455, 196, 456, 214))) != {background}:
+        raise AssertionError('Unexpected pixels around the Waveshare power indicator')
+    return table[label]
 
 
 class Acceptance:
@@ -80,11 +121,10 @@ class Acceptance:
         self.lab.log('check', name=name)
 
     def screen(self, label):
-        box, expected = self.regions[label]
         with Image.open(self.lab.dest / self.file) as image:
+            box, expected = screen_reference(self.regions, label, image, self.lab.state,
+                                             self.lab.board if self.physical else None)
             actual = pixel_digest(image, box)
-            if self.wave and self.physical and label == 'home':
-                check_wave_battery(image, self.lab.state)
         self.lab.log('pixels', label=label, file=self.file, region=box, expected=expected, actual=actual)
         self.check(actual == expected, f'{label} pixels in {self.file} {box} match the reviewed crop',
                    f'{label} pixel mismatch in {self.file} {box}. Expected {expected}, got {actual}')

@@ -26,6 +26,12 @@ The local checks `verify --require-boards` and `verify --require-streams` requir
 
 CI runs deterministic checks. The active agent inspects the latest run, implements repairs and repeats local and authorized PR checks. Record visual observations and physical checks separately. No physical devices are contacted by the firmware command.
 
+The same command also checks both USB images with simulated battery gauges.
+See `power.log` and `power/simulation.json` in the evidence directory.
+It checks 0%, 67% and 100% in both Passport layouts and both Waveshare
+charging states. Each screen must reject an incorrect percentage.
+See the [USB guide](device-lab-usb.md) for a full sweep.
+
 ## First run
 
 Use a Git checkout with Python 3.11 or 3.12, Node.js 20+, Git, curl and the normal PlatformIO build prerequisites. The dual-board check passed on Apple Silicon macOS with Python 3.12.5 and Node 20.19.6 and on Ubuntu 24.04 x86-64 with Python 3.12.16 and Node 22.23.5. The pinned Linux arm64 emulator kit remains untested. Initial setup and the first compile need network access. Run from the repository root.

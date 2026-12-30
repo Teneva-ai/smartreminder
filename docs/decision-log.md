@@ -6,6 +6,8 @@ Run the same [USB scenarios](device-lab-usb.md) on ESP-EMU and an explicitly sel
 
 On the physical bench keep the clock running. Match each PNG to the received RGB565 frame and panel power. Preserve independent SPI/QSPI checks on the simulator. Only an explicitly invoked trial utility may replace an authorized application. Require the original application's backup, readback and renewed pairing. Keep all lab images and reports out of the product and never attach a programmer to CI.
 
+Bind a serial run to the checkout and four build artifacts before opening a device. Confirm the empty test enrollment after cleanup. Compare dynamic power readings with the firmware's reported values using the same shape references for both boards. Exercise those references through virtual I2C in CI and record them separately from physical evidence. Align the first virtual USB frame using complete display scans so a moving title cannot establish a false offset.
+
 ## 2026-12-30 · Require fresh dual-board acceptance for firmware changes
 
 Use [one firmware command](device-lab.md#firmware-check) locally, on firmware branch pushes and in the existing PR and main checks. Run PlatformIO for each ordinary target and each isolated USB test image. The ordinary outputs feed the native and font checks. Both BLE profiles and both serial profiles are required. Keep the unassisted S3 failure probe as a diagnostic.

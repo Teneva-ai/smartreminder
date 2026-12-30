@@ -10,7 +10,7 @@ from unittest.mock import Mock, call, patch
 
 from PIL import Image
 
-from accept import check_wave_battery, regions
+from accept import regions, screen_reference
 import build
 from device import Lab
 from build import app_binary, release
@@ -74,14 +74,32 @@ class SerialTests(unittest.TestCase):
         checked = set().union(*(pixels(box) for box in physical['home'][0]))
         self.assertEqual(checked, pixels(ordinary['home'][0]) - excluded)
         blank = Image.new('RGB', (480, 480), (16, 16, 16))
-        check_wave_battery(blank, {})
+        def reference(info):
+            return screen_reference(physical, 'home', blank, info, 'wave')
+        reference({})
         with self.assertRaisesRegex(AssertionError, 'Missing'):
-            check_wave_battery(blank, dict(batteryPercent=68))
+            reference(dict(batteryPercent=68))
         blank.paste((200, 200, 200), (388, 197, 424, 207))
-        with self.assertRaisesRegex(AssertionError, 'charging'):
-            check_wave_battery(blank, dict(batteryPercent=68, batteryPower='charging'))
+        with self.assertRaisesRegex(AssertionError, 'color'):
+            reference(dict(batteryPercent=68, batteryPower='charging'))
         with self.assertRaisesRegex(AssertionError, 'without a device reading'):
-            check_wave_battery(blank, {})
+            reference({})
+
+    def test_passport_requires_a_real_gauge_reading_before_replacing_the_home_crop(self):
+        regular, serial = regions('passport', 'stream'), regions('passport', 'serial')
+        self.assertTrue(all(serial[label] == crop for label, crop in regular.items()))
+        for label, size in (('home', (240, 320)), ('rotated_home', (320, 240))):
+            blank = Image.new('RGB', size, (16, 16, 16))
+            def reference(info):
+                return screen_reference(serial, label, blank, info, 'passport')
+            self.assertEqual(reference(dict(batteryPower='usb-host')), regular[label])
+            with self.assertRaisesRegex(AssertionError, 'Missing power'):
+                reference(None)
+            with self.assertRaisesRegex(AssertionError, 'Invalid USB'):
+                reference(dict(batteryPercent=0, batteryPower='charging'))
+            for n in (0, 15, 16, 40, 65, 90, 100):
+                with self.assertRaisesRegex(AssertionError, 'battery level'):
+                    reference(dict(batteryPercent=n, batteryPower='usb-host'))
 
     def test_usb_serial_is_bound_to_the_named_port(self):
         port = SimpleNamespace(device='/dev/cu.usbmodem124', vid=0x303a, pid=0x1001,
@@ -131,11 +149,14 @@ class SerialTests(unittest.TestCase):
             frame = dict(category='usb-frame', frame=7, rgb565=sha256(screen.pixels).hexdigest())
             shot = dict(category='screen', frame=7, file='lit.png', lit=True)
             power = dict(category='usb-power', lit=True)
-            evidence.review_serial_frames(dest, [power, frame, shot])
+            evidence.review_serial_frames(dest, [power, frame, shot], 'passport')
+            with self.assertRaisesRegex(AssertionError, 'geometry'):
+                evidence.review_serial_frames(dest, [power, frame, shot], 'wave')
             for preceding in ([power], [power, frame, dict(category='stream-error')],
+                              [dict(power, lit=None), frame], [power, frame, frame],
                               [power, frame, dict(frame, frame=8)], [power, dict(frame, rgb565='bad')]):
                 with self.assertRaises(AssertionError):
-                    evidence.review_serial_frames(dest, [*preceding, shot])
+                    evidence.review_serial_frames(dest, [*preceding, shot], 'passport')
 
     def test_end_user_pairing_cannot_be_assumed(self):
         info = dict(board='folotoy-passport', id='FA0000000000', fw='0.1.0', usbPairVerified=True)

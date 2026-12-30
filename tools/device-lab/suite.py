@@ -8,7 +8,7 @@ import sys
 
 from PIL import Image
 
-from accept import Acceptance, check_wave_battery, pixel_digest, regions
+from accept import Acceptance, pixel_digest, regions, screen_reference
 from build import CACHE, HERE, ROOT, TARGETS, artifacts, current_stream, sha, source_digest
 from device import run_name, save_json, session, stamp
 from evidence import CROPS, diagnostics, review_trace, review_serial_frames
@@ -73,13 +73,10 @@ def review(dest):
             power = p
         if p['category'] != 'pixels':
             continue
-        region, expected = baseline[p['label']]
         with Image.open(dest / p['file']) as image:
+            region, expected = screen_reference(baseline, p['label'], image, power,
+                                                result['board'] if result['backend'] == 'serial' else None)
             actual = pixel_digest(image, region)
-            if (result['board'], result['backend'], p['label']) == ('wave', 'serial', 'home'):
-                if power is None:
-                    raise AssertionError('Missing power status from this boot')
-                check_wave_battery(image, power)
         if region != p['region'] or expected != p['expected'] or actual != expected:
             raise AssertionError(f'Cannot reproduce {p["label"]} from {p["file"]}')
     frames = [e for e in events if e['category'] == 'usb-frame']
@@ -88,7 +85,7 @@ def review(dest):
         if not frames or matches < len(captures):
             raise AssertionError('Missing USB/panel comparisons')
     if result['backend'] == 'serial':
-        review_serial_frames(dest, events)
+        review_serial_frames(dest, events, result['board'])
     manifest = json.loads((dest / 'manifest.json').read_text())
     if manifest['built'] and (not (dest / 'build.log').is_file() or sha(dest / 'build.log') != manifest['buildLog']):
         raise AssertionError('Incomplete build record')

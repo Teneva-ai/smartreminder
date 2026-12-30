@@ -273,6 +273,42 @@ class ReceiverTests(unittest.TestCase):
                 dev.write({'t': 'hello'})
         port.write.assert_not_called()
 
+    def test_sync_establishes_alignment_before_the_first_scrolling_title(self):
+        panel = initialized_panel('passport')
+        panel.windows = 30  # boot writes, before USB starts
+        port = SimpleNamespace(screen=panel, ms=0)
+        owner = SimpleNamespace(board='passport', backend='stream', log=self.log,
+                                until=lambda ready, *_: self.assertTrue(ready()))
+        dev = StreamDevice(owner, port)
+        self.r = dev.screen
+        port.on_stream('@SR1 id passport 0123456789abcdef 0')
+
+        def window(row, rgb):
+            panel.cols, panel.rows = (0, 239), (row, row + 15)
+            panel.command(0x2c)
+            panel.data(rgb * (240 * 16))
+
+        def redraw(msg):
+            port.on_stream('@SR1 1 sync 1')
+            for row in range(0, 320, 16):
+                window(row, b'\xf8\x00')
+                self.strip(row, row == 304)
+            window(96, b'\x00\x1f')  # the panel is ahead of the USB header
+
+        port.write = redraw
+        port.advance = Mock(side_effect=lambda ms: self.strip(96, True, color=0x1f))
+        dev.sync()
+        self.assertEqual((panel.full_window, panel.windows, dev.panel_offset), (50, 51, 30))
+        port.advance.assert_called_once_with(1)
+        # A repeated USB refresh cannot use the previous panel scan.
+        def stale(msg):
+            port.on_stream('@SR1 1 sync 1')
+            for row in range(0, 320, 16):
+                self.strip(row, row == 304)
+        port.write = stale
+        with self.assertRaisesRegex(AssertionError, 'No new full panel scan'):
+            dev.sync()
+
     def test_virtual_panel_finishes_the_current_refresh_only(self):
         panel = initialized_panel('passport')
         port = SimpleNamespace(screen=panel, ms=10)
