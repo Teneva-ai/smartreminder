@@ -30,8 +30,11 @@ struct UpdateCheckTest {
         let current = local["CFBundleShortVersionString"] as! String
         for english in [true, false] {
             guard let summary = notes.text(version: current, english: english) else { fatalError("Missing release summary") }
-            for feature in ["Codex", english ? "approval" : "审批", english ? "Details" : "详情", english ? "original chat" : "原会话", english ? "Voice" : "语音"] {
-                precondition(summary.contains(feature))
+            let features = english
+                ? ["Mac inbox", "30 days", "project", "host", "dictate", "Codex", "Antigravity"]
+                : ["Mac", "收件箱", "30 天", "工程", "主机", "听写", "Codex 原会话", "Antigravity"]
+            for feature in features {
+                precondition(summary.contains(feature), "Missing release highlight: \(feature)")
             }
             for deviceDetail in ["USB", "Passport", "Waveshare", "微雪", "PWR"] + Array(bundled.values) {
                 precondition(!summary.contains(deviceDetail))

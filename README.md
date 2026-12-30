@@ -81,7 +81,7 @@ repo=Teneva-ai/smartreminder
 
 ### 2. Connect your agent
 
-In the Mac bell menu, open **Local agent integrations** and choose your agent.
+In the Mac bell menu, open **Agents** (**Local agent integrations** in 0.6.18) and choose your agent.
 
 - **Codex** also opens from **Settings → Codex**. [Choose the features you need](docs/menu-and-updates.md#codex). Review hooks in Codex for task notifications and CLI approvals. To sync desktop approvals and questions, turn on desktop sync and reopen the app. With **Launch at login** on, SmartReminder prepares sync early at sign-in. If the app opens first, the bell reminds you to reopen it when ready. Device voice replies are off by default.
 - **Claude Code CLI** needs a new session after setup.
@@ -90,7 +90,7 @@ If you installed the Claude Code or Codex plugin separately, its new ID is `smar
 
 ### 3. Pair your device
 
-Connect a supported board via USB, choose **Add Device** from the menu bar, and follow the firmware and pairing instructions. Back up the device's original firmware before flashing it for the first time.
+Connect a supported board via USB, choose **Devices → Add device…** (**Add device…** in 0.6.18), and follow the firmware and pairing instructions. Back up the device's original firmware before flashing it for the first time.
 
 [Hardware setup and controls](docs/hardware-and-buttons.md)
 
@@ -104,13 +104,37 @@ Send a test notification from Settings to verify the connection. Test notificati
 - [Review Codex approvals from the Mac menu bar or pager](https://www.teneva.ai/smartreminder/codex-approvals/)
 - [Build and pair an ESP32 pager for Claude Code and Codex](https://www.teneva.ai/smartreminder/esp32-pager/)
 
-If you installed from `main`, see [the current menu guide](docs/menu-and-updates.md) for the latest settings.
+For 0.6.19, see [the current menu guide](docs/menu-and-updates.md) for the latest settings.
 
 ## No hardware? Use the Mac menu bar
 
 SmartReminder also works without an ESP32. The Mac app provides a unified inbox for agent notifications and supported approvals.
 
+Click the menu bar icon or right-click the Dock icon to open or hide the inbox, find or refresh notifications, review requests and mark unread groups as read. **SmartReminder** includes Mac updates and quick settings. **Devices** includes firmware and Teneva Hub. **Agents** lists the integrations.
+
+Open SmartReminder in Finder, the Dock or **File → Open Inbox** (⌘O). The inbox, settings, setup, help and reports share one window. Use **View** to group and filter messages, **Devices** for Wi-Fi and firmware, and **Agents** for integrations. Choose **Back to Inbox** to resume a draft. Above the search field, choose **All**, **Read** or **Unread** and a host. **Pending** beside Inbox shows open requests.
+
+The inbox starts with the newest messages first, without groups. Choose **View → Group by Project** or **Group by Date**, or return to **Ungrouped**. The app remembers your choice. Each project shows its agent and host beside its name, or on each row if sources differ. Both panes show local time in 24-hour format. Command-click to add or remove individual notifications. Shift-click to select a range. Right-click a selected notification to mark the selection read or unread, or delete it after one confirmation.
+
+Use **↑/↓** to move through the list, **⇧↑/⇧↓** to select a range and **⌘A** to select all visible notifications. **⌘T** marks the selection read, **⇧⌘T** marks it unread and **Delete** asks for confirmation. **Return** focuses the reply field. **⌘Return** sends only while you edit that reply. [Inbox keyboard shortcuts](docs/menu-and-updates.md#inbox-keyboard-shortcuts)
+
+Select a message to view details and local image previews, review a request or type or dictate a reply. Replies to verified local Codex notifications stay in the original conversation. **Window → Hide Inbox** preserves drafts. The Mac keeps each notification for **30 days** by default. Press **⌘,** to open **SmartReminder → Settings…** and choose 1–7, 14, 30, 60 or 90 days. Updates keep your saved choice. [Desktop inbox and privacy](docs/menu-and-updates.md#desktop-inbox)
+
 Choose **Set up later** during installation. You can pair a board whenever you want.
+
+## App and command line
+
+Open `~/Applications/SmartReminder.app` or run `smartreminder open` on macOS. Installation adds `~/.local/bin/smartreminder` without changing your shell profile. Use that full path if the command is missing from `PATH`. Private installations use `$AGENTREMINDER_HOME/bin/smartreminder` and keep the default command unchanged. If a name is already taken, use the fallback shown by the installer.
+
+| Command | Action |
+|---|---|
+| `smartreminder start` | Start the background service or reuse the running instance. |
+| `smartreminder status` · `smartreminder inbox` | Check connections or read notifications and pending requests. |
+| `smartreminder restart` | Restart the local service and keep inbox notifications. Finish pending requests and firmware updates first. |
+| `smartreminder stop` | Stop the local service. Quit the Mac app first to keep it stopped. New hooks can start it again. |
+| `smartreminder help` · `smartreminder uninstall` | Read the offline guide or remove the installation while retaining settings, pairings and logs. |
+
+The background process is `smartreminderd`. Upgrades retain `~/.agentreminder` and compatible hook commands. Older packages that lack this CLI still use `node ~/.agentreminder/app/host/agentreminder.js status` and `~/Applications/AgentReminder.app`.
 
 ## Linux
 
@@ -119,17 +143,16 @@ From the repository root, install as the user who runs your agents. Targets incl
 ```bash
 bash install.sh --check-env --systemd
 bash install.sh --systemd --no-pair
-host="$HOME/.agentreminder/app/host/agentreminder.js"
-node "$host" status
-node "$host" inbox
+~/.local/bin/smartreminder status
+~/.local/bin/smartreminder inbox
 ```
 
 - Setup configures hooks for detected agents. Select one with `--agent codex`, `--agent claude` or `--agent antigravity`, or defer with `--skip-hooks`. Reopen the session and review and trust the hooks in Codex using `/hooks`. Finish a task and check `inbox`. When no device is available, approve in the original terminal.
-- `--systemd` uses the default directory and your systemd user session. It starts the service now and at login. Check `systemctl --user status smartreminder`. For boot startup and continued operation after logout, ask the administrator to enable lingering for your user. To upgrade, rerun setup and use `systemctl --user restart smartreminder` after pending work finishes. Restarting clears in-memory notifications.
-- **Without a systemd user session**, omit `--systemd` from both commands and run `node "$host" daemon` in the foreground or under another supervisor. Use `start` and `stop` for a detached process. Finish pending work and stop that process before switching to systemd.
-- For either board, check for `stty` and read/write access to `/dev/ttyACM*` (often the `dialout` group). Connect one board with firmware installed. Run `node "$host" pair`, compare the name and pairing code, confirm on the board, then run `node "$host" test`. A saved Wi-Fi network can work if the host resolves the board’s .local name or can reach its remembered address. The menu bar, Bluetooth, automatic Wi-Fi password lookup and embedded Hub sign-in require a Mac.
+- `--systemd` uses the default directory and your systemd user session. It starts the service now and at login. Check `systemctl --user status smartreminder`. For boot startup and continued operation after logout, ask the administrator to enable lingering for your user. To upgrade, rerun setup and use `smartreminder restart` after pending work finishes. A direct systemd restart can clear in-memory notifications.
+- **Without a systemd user session**, omit `--systemd` from both commands and run `smartreminder daemon` in the foreground or under another supervisor. Use `start` and `stop` for a detached process. Finish pending work and stop that process before switching to systemd.
+- For either board, check for `stty` and read/write access to `/dev/ttyACM*` (often the `dialout` group). Connect one board with firmware installed. Run `smartreminder pair`, compare the name and pairing code, confirm on the board, then run `smartreminder test`. A saved Wi-Fi network can work if the host resolves the board’s .local name or can reach its remembered address. The menu bar, Bluetooth, automatic Wi-Fi password lookup and embedded Hub sign-in require a Mac.
 - The default service listens on `127.0.0.1:47321`. Other local users may have access to notifications. Use a trusted host and keep this port private. If the board stays with your Mac, [SSH forwarding](docs/protocol.md) is still available. Leave the forwarded port free of local services.
-- Check `node "$host" log` for diagnostics. Run `bash ~/.agentreminder/app/uninstall.sh` to uninstall while keeping settings, pairings and logs.
+- Check `smartreminder log` for diagnostics. Run `smartreminder uninstall` to uninstall while keeping settings, pairings and logs.
 
 ## Supported agent integrations
 
@@ -155,7 +178,7 @@ Local notifications and approvals do not require a Teneva account. The device-to
 ## Documentation
 
 - [Latest release](https://github.com/Teneva-ai/smartreminder/releases)
-- [Release notes v0.6.18](docs/release-0.6.18.md)
+- [Release notes v0.6.19](docs/release-0.6.19.md)
 - [Hardware and controls](docs/hardware-and-buttons.md)
 - [Menu bar and updates](docs/menu-and-updates.md)
 - [SSH and protocol](docs/protocol.md)

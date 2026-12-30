@@ -7,6 +7,8 @@ on:
       - 'tools/device-lab/**'
       - 'host/tools/verify.sh'
       - 'host/agentreminder.js'
+      - 'host/smartreminder.js'
+      - 'host/mac-helper.js'
       - 'host/bluetooth.js'
       - 'host/bluetooth/**'
       - 'host/device-pairing.js'

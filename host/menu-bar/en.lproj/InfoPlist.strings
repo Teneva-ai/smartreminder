@@ -1,3 +1,5 @@
 "NSLocationUsageDescription" = "macOS requires Location permission to read Wi-Fi names and scan access points. SmartReminder uses it for device Wi-Fi setup and does not request location coordinates.";
 "NSLocationWhenInUseUsageDescription" = "macOS requires Location permission to read Wi-Fi names and scan access points. SmartReminder uses it for device Wi-Fi setup and does not request location coordinates.";
 "NSBluetoothAlwaysUsageDescription" = "SmartReminder uses Bluetooth to send notifications and approvals to paired devices that support Bluetooth.";
+"NSMicrophoneUsageDescription" = "SmartReminder uses your microphone when you dictate an inbox reply. Review your draft before sending.";
+"NSSpeechRecognitionUsageDescription" = "SmartReminder transcribes your speech on this Mac into an editable reply.";

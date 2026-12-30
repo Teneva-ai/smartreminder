@@ -1,13 +1,16 @@
 'use strict';
 
 // A separate app-server cannot resume a thread while Desktop holds its writer.
-// Ask the owning stdio bridge for a live check before sending it any audio.
+// Ask the owning stdio bridge for a live check before sending any reply.
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const os = require('node:os');
 const { randomUUID, createHash } = require('node:crypto');
 const { createInterface } = require('node:readline');
+
+const validText = text => typeof text === 'string' && text.length <= 4000 && !!text.trim() && !text.includes('\0');
+const textInput = text => ({ type: 'text', text, text_elements: [] });
 
 function directory(home, create) {
   let dir = path.join(home, 'voice-bridges');
@@ -62,8 +65,9 @@ function desktopBridge(home, write, enabled, trace) {
 
   async function handle(socket) {
     const read = messages(socket);
-    const { threadId, lastTurn, model } = await read();
-    if (!enabled() || typeof threadId !== 'string' || typeof lastTurn !== 'string' || !lastTurn ||
+    const { threadId, lastTurn, model, kind } = await read();
+    const typed = kind === 'text';
+    if ((!typed && !enabled()) || typeof threadId !== 'string' || typeof lastTurn !== 'string' || !lastTurn ||
         typeof model !== 'string' || !model) return 'unavailable';
     if (sessions.has(threadId)) return 'busy';
     const session = { changed: false };
@@ -75,15 +79,16 @@ function desktopBridge(home, write, enabled, trace) {
       if (thread.status?.type !== 'idle' || thread.canAcceptDirectInput !== true ||
           last?.status !== 'completed') return 'busy';
       if (thread.model !== model || last.id !== lastTurn || session.changed) return 'changed';
-      send(socket, { status: 'ready' });
-      const { audio } = await read();
-      if (session.changed || !enabled() || socket.destroyed) return 'changed';
-      if (typeof audio !== 'string' || !/^UklGR[A-Za-z0-9+/]+=*$/.test(audio) || audio.length > 640060)
+      send(socket, { status: 'ready', ...(typed ? { kind } : {}) });
+      const { audio, text } = await read();
+      if (session.changed || (!typed && !enabled()) || socket.destroyed) return 'changed';
+      if (typed ? !validText(text) || audio !== undefined :
+        typeof audio !== 'string' || !/^UklGR[A-Za-z0-9+/]+=*$/.test(audio) || audio.length > 640060)
         return 'invalid';
       // No arbitrary RPCs or client-supplied options cross the socket.
       const result = await rpc(socket, 'turn/start', {
         threadId, model, sandboxPolicy: { type: 'readOnly', networkAccess: false }, approvalPolicy: 'never',
-        input: [{ type: 'audio', url: 'data:audio/wav;base64,' + audio }],
+        input: [typed ? textInput(text) : { type: 'audio', url: 'data:audio/wav;base64,' + audio }],
       });
       if (!result?.turn?.id) return 'unknown';
       return { status: 'sent', turnId: result.turn.id };
@@ -117,35 +122,38 @@ function desktopBridge(home, write, enabled, trace) {
   };
 }
 
-async function submitDesktop({ threadId, model, lastTurn, audio, valid, accepted,
+async function submitDesktop({ threadId, model, lastTurn, audio, text, valid, accepted,
   home = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder') }) {
+  const typed = text !== undefined;
+  if (typed && (!validText(text) || audio !== undefined)) throw Error('invalid');
   let dir, sockets;
   try {
     dir = directory(home, false);
     sockets = fs.readdirSync(dir, { withFileTypes: true }).filter(f => f.isSocket() && /^\d+\.sock$/.test(f.name));
   } catch { throw Error('busy'); }
-  // Probe only with metadata. Never try another bridge after sending a recording.
+  // Probe only with metadata. Never try another bridge after sending the input.
   for (const entry of sockets) {
     const socket = net.createConnection(path.join(dir, entry.name));
     const read = messages(socket);
     let committed = false;
     try {
-      send(socket, { threadId, lastTurn, model });
-      const { status } = await read();
+      send(socket, { threadId, lastTurn, model, ...(typed ? { kind: 'text' } : {}) });
+      const { status, kind } = await read();
       if (status === 'busy' || status === 'changed') throw Error(status);
       if (status !== 'ready') continue;
+      if (typed && kind !== 'text') throw Error('unavailable');
       if (!valid()) throw Error('changed');
       committed = true;
-      send(socket, { audio: audio.toString('base64') });
+      send(socket, typed ? { text } : { audio: audio.toString('base64') });
       const reply = await read();
       if (reply.status !== 'sent' || !reply.turnId) throw Error(reply.status === 'changed' ? 'changed' : 'unknown');
       accepted(reply.turnId);
       return;
     } catch (error) {
-      if (committed || ['busy', 'changed'].includes(error.message)) throw error;
+      if (committed || ['busy', 'changed', 'unavailable'].includes(error.message)) throw error;
     } finally { socket.destroy(); }
   }
   throw Error('busy');
 }
 
-module.exports = { desktopBridge, submitDesktop };
+module.exports = { desktopBridge, submitDesktop, validText, textInput };

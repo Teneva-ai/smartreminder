@@ -2,4 +2,4 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec node "$root/host/uninstall.js" "$@"
+exec node "$root/host/smartreminder.js" uninstall "$@"

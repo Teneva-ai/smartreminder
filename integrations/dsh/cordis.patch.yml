@@ -1,5 +1,5 @@
 # 合并进你的 dsh profile 的 cordis.yml（或作为 patch 文件）。
-# 先运行:  node <repo>/host/agentreminder.js install dsh
+# 先运行:  smartreminder install dsh
 # 它会生成 ~/.agentreminder/dsh-hooks.json（Claude Code 方言的 hooks.json）。
 plugins:
   - id: hooks-claude-code

@@ -13,7 +13,7 @@ body:
     id: host_version
     attributes:
       label: SmartReminder & macOS version
-      placeholder: "e.g. v0.6.18 on macOS 15.3 (Apple Silicon)"
+      placeholder: "e.g. v0.6.19 on macOS 15.3 (Apple Silicon)"
     validations:
       required: true
   - type: dropdown

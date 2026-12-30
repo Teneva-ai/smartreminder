@@ -1,6 +1,6 @@
 import AppKit
 
-/// Both bell entries present the same window. A setting can be unknown, so
+/// Settings and the Agents menu share one desktop page. A setting can be unknown, so
 /// leave both choices unselected until its owner reports a value.
 @MainActor
 final class CodexSettingsWindow: NSObject, NSWindowDelegate {
@@ -71,6 +71,7 @@ final class CodexSettingsWindow: NSObject, NSWindowDelegate {
 
     let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable],
                           backing: .buffered, defer: false)
+    let content = NSView()
     let hooks = Section()
     let desktop = Section()
     let voice = Section()
@@ -107,7 +108,7 @@ final class CodexSettingsWindow: NSObject, NSWindowDelegate {
         stack.alignment = .leading
         stack.spacing = 18
         stack.translatesAutoresizingMaskIntoConstraints = false
-        let content = window.contentView!
+        window.contentView = content
         content.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
@@ -115,6 +116,18 @@ final class CodexSettingsWindow: NSObject, NSWindowDelegate {
             stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -24)
         ])
+    }
+
+    // Once embedded, the desktop owns the content view. Resize its scrolling
+    // page as status text, language and recovery actions change.
+    func fitContent(in workspace: DesktopWorkspace?) {
+        let size = content.fittingSize
+        guard content.frame.size != size else { return }
+        if let workspace, workspace.contains(window) {
+            workspace.resize(window, to: size)
+        } else {
+            window.setContentSize(size)
+        }
     }
 
     func localize(_ label: (String, String) -> String) {
@@ -135,6 +148,5 @@ final class CodexSettingsWindow: NSObject, NSWindowDelegate {
         chooseApp.title = label("选择桌面应用…", "Choose Desktop App…")
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { onFocus?() }
     func windowWillClose(_ notification: Notification) { onClose?() }
 }

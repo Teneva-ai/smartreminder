@@ -34,6 +34,6 @@
 
 - [ ] 按 [迁移与发布指南](smartreminder-migration.zh.md) 生成候选包并验证摘要。打包的自动检查只核对版本、主题编号、正文是否存在及固件校验信息。按钮、描述、默认值和异常行为需逐项对照实际功能。
 - [ ] 运行 `node --test host/test/*.test.js`、`bash host/test/menu-bar.sh`、`bash host/test/migration.sh` 和涉及板型的固件测试。记录哪些使用了模拟服务、模拟启动或真实设备。
-- [ ] 断网打开铃铛「帮助」和设备向导「？」。切换主题、搜索故障提示、清空无结果的搜索、选中复制说明。用中英文各检查一次。安装后验证 `node ~/.agentreminder/app/host/agentreminder.js help 06 --lang en`。
+- [ ] 断网打开铃铛「帮助」和设备向导「？」。切换主题、搜索故障提示、清空无结果的搜索、选中复制说明。用中英文各检查一次。安装后验证 `~/.local/bin/smartreminder help 06 --lang en`。
 - [ ] 将两份帮助和有关功能、测试、版本说明一并纳入发布提交。用 `git ls-files --error-unmatch host/help.zh.md host/help.en.md` 确认文件受 Git 管理。用 `git diff --exit-code HEAD -- host/help.zh.md host/help.en.md` 确认没有漏交修改。
 - [ ] 从最终提交重新生成安装包和签名更新目录，核对帮助文件确实进入应用资源和命令行目录。保留旧客户端需要的归档。上线后按发布指南核对真实下载、提示和版本。

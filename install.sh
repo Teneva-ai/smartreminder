@@ -105,7 +105,7 @@ command -v node >/dev/null && node -e 'process.exit(+process.versions.node.split
 source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 install_dir="${AGENTREMINDER_HOME:-"$HOME/.agentreminder"}/app"
 download=false
-if ! "$use_checkout" || [[ ! -f "$source_dir/host/agentreminder.js" || "$source_dir" == "$install_dir" ]]; then
+if ! "$use_checkout" || [[ ! -f "$source_dir/host/smartreminder.js" || "$source_dir" == "$install_dir" ]]; then
   download=true
   require_tool curl
   require_tool tar
@@ -141,8 +141,8 @@ if [[ "$platform" == Darwin ]]; then
   require_tool codesign
 fi
 mesh_error() {
-  say "内置联机组件 smart-mesh ($mesh_arch) 缺失、损坏或无法签名，请重新获取完整安装包。" \
-      "The embedded smart-mesh component ($mesh_arch) is missing, damaged or could not be signed. Download the complete installer again." >&2
+  say "内置联机组件 smartreminder-mesh ($mesh_arch) 缺失、损坏或无法签名，请重新获取完整安装包。" \
+      "The embedded smartreminder-mesh component ($mesh_arch) is missing, damaged or could not be signed. Download the complete installer again." >&2
   exit 1
 }
 # The same preflight runs for a local checkout and a downloaded package.
@@ -208,6 +208,10 @@ cleanup() {
   local status=$? file
   trap - EXIT
   if (( status != 0 )); then
+    if [[ -s "$stage/changed-settings" ]]; then
+      node -e 'require(process.argv[1]).restoreInstall(process.argv[2])' \
+        "$install_dir/host/launchers.js" "$stage/changed-settings" || echo 'Check agent settings after rollback.' >&2
+    fi
     if "$systemd" && [[ -f "$stage/service.json" ]]; then
       node "$install_dir/host/linux-service.js" restore "$stage/service.json" || echo 'Check smartreminder.service after rollback.' >&2
     fi
@@ -227,7 +231,7 @@ cleanup() {
 }
 trap cleanup EXIT
 sha=
-files=(uninstall.sh host/uninstall.js host/agentreminder.js host/bluetooth.js host/codex-approval-proxy.js host/codex-approval-cli host/open-codex.sh host/configure-codex-dock.js
+files=(uninstall.sh host/uninstall.js host/smartreminder.js host/agentreminder.js host/launchers.js host/mac-helper.js host/bluetooth.js host/codex-approval-proxy.js host/codex-approval-cli host/open-codex.sh host/configure-codex-dock.js
   host/tools/hardware-check.js integrations/dsh/cordis.patch.yml)
 add_firmware() {
   local firmware_id=$1
@@ -253,7 +257,7 @@ else
   board_args=()
 fi
 if [[ "$platform" == Darwin ]]; then
-  files+=(host/bluetooth/agentreminder-bluetooth)
+  files+=(host/bluetooth/smartreminder-helper)
   mkdir -p "$install_dir/host/bluetooth"
 fi
 # The old and new menu both pass a full SHA. Only interactive branch/tag
@@ -544,7 +548,7 @@ NODE
   tar -tf "$stage/package.tar" | awk '!/^[A-Za-z0-9_-][A-Za-z0-9._\/-]*$/ || /(^|\/)\.\.(\/|$)/ || seen[$0]++ {exit 1}'
   tar -xf "$stage/package.tar" -C "$source_dir"
   cmp -s "${BASH_SOURCE[0]}" "$source_dir/install.sh" || { echo 'Installer mismatch.' >&2; exit 1; }
-  grep -Fxq "const VERSION = '$version';" "$source_dir/host/agentreminder.js" || exit 1
+  grep -Fxq "const VERSION = '$version';" "$source_dir/host/smartreminder.js" || exit 1
 fi
 if [[ "$platform" == Linux && -f "$source_dir/host/linux-service.js" ]]; then
   files+=(host/linux-service.js)
@@ -553,7 +557,7 @@ elif "$systemd"; then
   say '所选版本不支持 --systemd。' 'This revision does not support --systemd.' >&2
   exit 2
 fi
-if grep -Fq 'function showHelp(' "$source_dir/host/agentreminder.js"; then
+if grep -Fq 'function showHelp(' "$source_dir/host/smartreminder.js"; then
   files+=(host/help.zh.md host/help.en.md)
 fi
 for file in "${files[@]}"; do
@@ -561,8 +565,8 @@ for file in "${files[@]}"; do
   cp "$source_dir/$file" "$stage/$file"
 done
 # Fetch runtime modules only when the selected revision uses them.
-for module in tailnet workbuddy antigravity codex-hooks codex-voice voice-history voice-desktop wifi device-pairing; do
-  if grep -Fq "require('./$module')" "$stage/host/agentreminder.js" ||
+for module in tailnet workbuddy antigravity codex-hooks codex-voice voice-history voice-desktop desktop-inbox wifi device-pairing; do
+  if grep -Fq "require('./$module')" "$stage/host/smartreminder.js" ||
      { [[ ( "$module" == voice-history || "$module" == voice-desktop ) && -f "$stage/host/codex-voice.js" ]] &&
        grep -Fq "require('./$module')" "$stage/host/codex-voice.js"; }; then
     file="host/$module.js"
@@ -571,11 +575,17 @@ for module in tailnet workbuddy antigravity codex-hooks codex-voice voice-histor
     files+=("$file")
   fi
 done
-if [[ "$platform" == Darwin ]] && grep -Fq 'tailnet.watchAccount(' "$stage/host/agentreminder.js"; then
-  mesh="$stage/host/smart-mesh"
+if [[ "$platform" == Darwin ]] && grep -Fq 'tailnet.watchAccount(' "$stage/host/smartreminder.js"; then
+  codesign --verify --strict "$stage/host/bluetooth/smartreminder-helper"
+  mesh="$stage/host/smartreminder-mesh"
   unpack_mesh "$mesh"
   codesign --force --sign - "$mesh" && codesign --verify --strict "$mesh" || mesh_error
-  files+=(host/smart-mesh)
+  files+=(host/smartreminder-mesh)
+  # A daemon from the previous installation can still be active until the
+  # signed app completes the handoff. Keep its helper paths valid.
+  ln -s smartreminder-mesh "$stage/host/smart-mesh"
+  ln -s smartreminder-helper "$stage/host/bluetooth/agentreminder-bluetooth"
+  files+=(host/smart-mesh host/bluetooth/agentreminder-bluetooth)
 fi
 if "$auto_antigravity" && [[ -f "$stage/host/antigravity.js" ]]; then agents+=(antigravity); fi
 if "$auto_workbuddy" && [[ -f "$stage/host/workbuddy.js" ]]; then agents+=(workbuddy); fi
@@ -605,12 +615,29 @@ if "$menu_bar"; then
     say '所选版本不支持 --init-tailnet。' 'The selected revision does not support --init-tailnet.' >&2
     exit 2
   fi
-  menu_app=AgentReminder.app
-  legacy_menu="$(cd "$install_dir" && pwd -P)/$menu_app"
-  menu_path="$legacy_menu"
+  menu_app=SmartReminder.app
+  menu_dir="$(cd "$install_dir" && pwd -P)"
+  legacy_menu="$menu_dir/AgentReminder.app"
   if [[ -z ${AGENTREMINDER_HOME:-} ]]; then
     mkdir -p "$HOME/Applications"
-    menu_path="$(cd "$HOME/Applications" && pwd -P)/$menu_app"
+    menu_dir="$(cd "$HOME/Applications" && pwd -P)"
+  fi
+  menu_target="$menu_dir/$menu_app"
+  previous_name="$menu_dir/AgentReminder.app"
+  menu_path="$menu_target"
+  # Validate the existing bundle before migrating its name. Never follow a
+  # link at the new destination, or displace a second installed app.
+  if [[ -L "$menu_target" ]]; then
+    say "已有其他应用程序链接：$menu_target" "Another app link already exists at $menu_target." >&2
+    exit 1
+  elif [[ ! -e "$menu_target" && ( -e "$previous_name" || -L "$previous_name" ) ]]; then
+    menu_path="$previous_name"
+  elif [[ -d "$previous_name" && ! -L "$previous_name" && -f "$previous_name/Contents/Resources/Installation.json" ]] &&
+       node -e 'if (!require(process.argv[1]).inspect(process.argv[2], process.argv[3])) process.exit(1)' \
+         "$stage/host/launchers.js" "$previous_name" "$install_dir/.."; then
+    say "同时发现两个应用，请先核对 $menu_target 和 $previous_name。" \
+        "Two installations found. Check $menu_target and $previous_name before updating." >&2
+    exit 1
   fi
   if [[ -L "$menu_path" ]]; then
     node -e '
@@ -631,6 +658,12 @@ if "$menu_bar"; then
       exit 1
     fi
   fi
+  # Check the same directory entry again after compilation, including dangling links.
+  menu_identity() {
+    node -e 'const s = require("node:fs").lstatSync(process.argv[1], { throwIfNoEntry: false });
+      if (s) console.log(s.dev + ":" + s.ino)' "$menu_path"
+  }
+  previous_entry=$(menu_identity)
   # Verify the checked catalog and host before compiling or changing live files.
   # Migrate the language from pre-0.6.4 signed bundles without modifying them.
   if ! "$language_explicit" && [[ -f "$menu_path/Contents/Resources/Installation.json" ]]; then
@@ -655,7 +688,7 @@ const fs = require('node:fs');
 const [stage, expected, pinned] = process.argv.slice(2);
 const next = require(stage + '/catalog.json');
 const version = next.CFBundleShortVersionString;
-const host = fs.readFileSync(stage + '/host/agentreminder.js', 'utf8');
+const host = fs.readFileSync(stage + '/host/smartreminder.js', 'utf8');
 if (next.CFBundleIdentifier !== 'io.github.popomars.agentreminder.menu' ||
     !/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(version) || (expected && version !== expected) ||
     host.match(/^const VERSION = '([^']+)';$/m)?.[1] !== version) throw Error('Inconsistent release');
@@ -721,6 +754,9 @@ APPLESCRIPT
   menu_contents="$stage/$menu_app/Contents"
   mkdir -p "$menu_contents/MacOS" "$menu_contents/Resources"
   cp "$stage/menu-bar/Info.plist" "$menu_contents/Info.plist"
+  if grep -Fq 'SmartReminder.icns' "$stage/menu-bar/Info.plist"; then
+    cp "$source_dir/host/menu-bar/SmartReminder.icns" "$menu_contents/Resources/"
+  fi
   if grep -Fq 'AgentReminderLocalizedPrivacy' "$stage/menu-bar/Info.plist"; then
     for privacy_language in en zh-Hans; do
       privacy_file="host/menu-bar/$privacy_language.lproj/InfoPlist.strings"
@@ -729,6 +765,16 @@ APPLESCRIPT
     done
   fi
   menu_sources=("$stage/menu-bar/Main.swift")
+  if grep -Fq 'DesktopInboxController' "$stage/menu-bar/Main.swift"; then
+    cp "$source_dir/host/menu-bar/DesktopInbox.swift" "$stage/menu-bar/DesktopInbox.swift"
+    menu_sources+=("$stage/menu-bar/DesktopInbox.swift")
+    for part in InboxKeyboard InboxImages InboxDictation DesktopWorkspace DesktopSettings; do
+      if [[ -f "$source_dir/host/menu-bar/$part.swift" ]]; then
+        cp "$source_dir/host/menu-bar/$part.swift" "$stage/menu-bar/$part.swift"
+        menu_sources+=("$stage/menu-bar/$part.swift")
+      fi
+    done
+  fi
   if grep -Fq 'CodexLogin.' "$stage/menu-bar/Main.swift"; then
     login_plist=io.github.popomars.agentreminder.codex-login.plist
     mkdir -p "$menu_contents/Library/LaunchAgents"
@@ -765,7 +811,10 @@ APPLESCRIPT
     menu_sources+=("$stage/menu-bar/WiFiSettings.swift")
   fi
   xcrun swiftc -O -parse-as-library -target "$(uname -m)-apple-macos13" -module-cache-path "$stage/swift-cache" \
-    "${menu_sources[@]}" -o "$menu_contents/MacOS/AgentReminder"
+    "${menu_sources[@]}" -o "$menu_contents/MacOS/SmartReminder"
+  # Registered services and old launch commands can address the previous
+  # executable directly. Include its relative link in the signed bundle.
+  ln -s SmartReminder "$menu_contents/MacOS/AgentReminder"
   installed_revision="$sha"
   if [[ -z "$installed_revision" && -e "$source_dir/.git" ]] &&
      checkout_changes="$(git -C "$source_dir" status --porcelain 2>/dev/null)" &&
@@ -792,7 +841,10 @@ JS
   fi
   codesign --verify --strict "$stage/$menu_app"
 fi
+node --check "$stage/host/smartreminder.js"
 node --check "$stage/host/agentreminder.js"
+node --check "$stage/host/launchers.js"
+node --check "$stage/host/mac-helper.js"
 node --check "$stage/host/uninstall.js"
 node --check "$stage/host/bluetooth.js"
 node --check "$stage/host/codex-approval-proxy.js"
@@ -821,10 +873,10 @@ for file in "${files[@]}"; do
   replaced+=("$file")
   mv "$stage/$file" "$install_dir/$file"
 done
-chmod 700 "$install_dir/uninstall.sh" "$install_dir/host/codex-approval-cli" "$install_dir/host/open-codex.sh"
-if [[ "$platform" == Darwin ]]; then chmod 700 "$install_dir/host/bluetooth/agentreminder-bluetooth"; fi
+chmod 700 "$install_dir/host/smartreminder.js" "$install_dir/uninstall.sh" "$install_dir/host/codex-approval-cli" "$install_dir/host/open-codex.sh"
+if [[ "$platform" == Darwin ]]; then chmod 700 "$install_dir/host/bluetooth/smartreminder-helper"; fi
 
-host="$install_dir/host/agentreminder.js"
+host="$install_dir/host/smartreminder.js"
 if "$flash"; then
   set -- ${board_args[@]+"${board_args[@]}"}
   if [[ -n "$flash_port" ]]; then set -- "$@" --port "$flash_port"; fi
@@ -849,6 +901,7 @@ if "$systemd"; then
   say '已启用用户服务 smartreminder.service。' 'Enabled smartreminder.service for this user.'
 fi
 
+export SMARTREMINDER_INSTALL_RECEIPT="$stage/changed-settings"
 supports_codex_hook_status=false
 if grep -Fq "case 'codex-hook-status':" "$host"; then supports_codex_hook_status=true; fi
 if "$install_hooks"; then
@@ -863,50 +916,79 @@ fi
 if "$refresh_codex_hooks" && "$supports_codex_hook_status"; then
   AGENTREMINDER_LANG="$lang" node "$host" refresh-codex-hooks
 fi
+unset SMARTREMINDER_INSTALL_RECEIPT
 if "$pair" && ! "$menu_bar"; then
-  run_host setup-usb
+  run_host start --setup-usb
   if [[ "$lang" == en ]]; then echo 'Connect the board by USB. Follow the prompt on its screen to confirm.'; fi
 fi
 
 if "$menu_bar"; then
-  menu_stage="$(mktemp -d "$(dirname "$menu_path")/.agentreminder-install.XXXXXXXX")"
+  menu_stage="$(mktemp -d "$menu_dir/.smartreminder-install.XXXXXXXX")"
   /usr/bin/ditto "$stage/$menu_app" "$menu_stage/$menu_app"
   codesign --verify --strict "$menu_stage/$menu_app"
-  if [[ -e "$menu_path" || -L "$menu_path" ]]; then mv "$menu_path" "$menu_stage/previous.app"; fi
-  if ! mv "$menu_stage/$menu_app" "$menu_path"; then
+  if [[ $(menu_identity) != "$previous_entry" ||
+        ( "$menu_path" != "$menu_target" && ( -e "$menu_target" || -L "$menu_target" ) ) ]]; then
+    echo 'Installed app changed. Check for updates again.' >&2
+    exit 1
+  fi
+  if [[ -n "$previous_entry" ]]; then mv "$menu_path" "$menu_stage/previous.app"; fi
+  rollback_menu() {
     if [[ -e "$menu_stage/previous.app" || -L "$menu_stage/previous.app" ]]; then
       mv "$menu_stage/previous.app" "$menu_path"
+      say '未能启动新应用，已恢复原应用。' 'SmartReminder could not start. The previous app was restored.' >&2
+    else
+      say '未能启动 SmartReminder。请登录 macOS 桌面后重试。' 'SmartReminder could not start. Sign in to macOS and try again.' >&2
     fi
     exit 1
+  }
+  if ! mv "$menu_stage/$menu_app" "$menu_target"; then rollback_menu; fi
+  if [[ "$menu_path" != "$menu_target" ]]; then
+    # Old Dock items and scripts can still use the old path. A clean install
+    # gets just one app, and Finder shows one app after migration too.
+    if ! ln -s "$menu_app" "$menu_path"; then
+      mv "$menu_target" "$menu_stage/failed.app"
+      rollback_menu
+    fi
+    chflags -h hidden "$menu_path" 2>/dev/null || true
   fi
   launch_args=(--replace-existing)
   if "$autostart" && [[ -z ${AGENTREMINDER_HOME:-} ]]; then launch_args+=(--register-login); fi
   if "$pair"; then launch_args+=(--setup-usb); fi
   if "$init_tailnet"; then launch_args+=(--init-tailnet); fi
-  if open -n "$menu_path" --args "${launch_args[@]}"; then
-    rm -rf "$menu_stage/previous.app"
-    say '请从菜单栏的 SmartReminder 铃铛开始配对或发送测试通知。点「帮助」查看离线操作指南。' 'Open the SmartReminder bell in the menu bar to pair a device or send a test notification. Choose Help for offline instructions.'
-    say "应用程序：$menu_path" "Application: $menu_path"
-  else
-    if [[ -e "$menu_stage/previous.app" || -L "$menu_stage/previous.app" ]]; then
-      mv "$menu_path" "$menu_stage/failed.app"
-      mv "$menu_stage/previous.app" "$menu_path"
-      say '未能启动新版菜单栏应用，已恢复原应用。' \
-          'The updated menu bar app could not start. The previous app was restored.' >&2
-      exit 1
+  if ! open -n "$menu_target" --args "${launch_args[@]}"; then
+    if [[ "$menu_path" != "$menu_target" && -L "$menu_path" && $(readlink "$menu_path") == "$menu_app" ]]; then
+      unlink "$menu_path"
     fi
-    say "未能自动启动菜单栏应用。登录 macOS 桌面后打开 ${menu_path}。" \
-        "The menu bar app could not open automatically. After signing in to macOS, open $menu_path." >&2
-    exit 1
+    mv "$menu_target" "$menu_stage/failed.app"
+    rollback_menu
   fi
+  rm -rf "$menu_stage/previous.app"
+  say '请从菜单栏的 SmartReminder 图标开始配对或发送测试通知。点「帮助」查看离线操作指南。' 'Open SmartReminder in the menu bar to pair a device or send a test notification. Choose Help for offline instructions.'
+  say "应用程序：$menu_target" "Application: $menu_target"
 fi
 
+# Do not edit shell profiles or replace another tool with the same name.
+cli=$(node - "$host" "$lang" <<'JS'
+const path = require('node:path');
+const file = path.resolve(process.argv[2]);
+const lang = process.argv[3];
+const { HOME_DIR, shellQuote } = require(file);
+const launchers = require(path.join(path.dirname(file), 'launchers.js'));
+try {
+  const shortcut = launchers.installShortcut(HOME_DIR);
+  console.log(shortcut === process.env.HOME + '/.local/bin/smartreminder' ? '~/.local/bin/smartreminder' : shellQuote(shortcut));
+} catch {
+  console.error(lang === 'en' ? 'Could not create the smartreminder shortcut. Existing files were left untouched.'
+    : '未创建 smartreminder 命令，已有文件会保留。');
+  console.log('AGENTREMINDER_HOME=' + shellQuote(HOME_DIR) + ' ' + shellQuote(file));
+}
+JS
+)
 say "SmartReminder 已安装到 $install_dir" "SmartReminder is installed in $install_dir"
-if ! "$menu_bar"; then
-  say "查看连接状态：node \"$host\" status" "Check connection: node \"$host\" status"
-  if ! "$pair"; then say "连接设备后配对：node \"$host\" pair" "Pair after connecting by USB: node \"$host\" pair"; fi
-fi
-say "卸载主机服务：bash \"$install_dir/uninstall.sh\"" "Uninstall: bash \"$install_dir/uninstall.sh\" --lang en"
+if "$menu_bar"; then say "打开应用：$cli open" "Open app: $cli open"; fi
+say "查看连接状态：$cli status" "Check connection: $cli status"
+if ! "$menu_bar" && ! "$pair"; then say "连接设备后配对：$cli pair" "Pair after connecting by USB: $cli pair"; fi
+say "卸载主机服务：$cli uninstall" "Uninstall: $cli uninstall"
 if "$install_hooks"; then
   for agent in ${agents[@]+"${agents[@]}"}; do
     if [[ "$agent" == dsh ]]; then

@@ -27,7 +27,7 @@ case "${1:-}" in
   linux)
     [[ "$(uname -s)" == Linux ]] || { echo 'Run the Linux suite on Linux.' >&2; exit 1; }
     bash install.sh --check-env --no-pair
-    node --test --test-concurrency=2 host/test/{linux-service,smartreminder,flow,bluetooth,device-pairing,passport-pairing,codex-hooks,wifi,wifi-setup,workbuddy,antigravity}.test.js
+    node --test --test-concurrency=2 host/test/{linux-service,launchers,mac-helper,smartreminder,flow,bluetooth,device-pairing,passport-pairing,codex-hooks,wifi,wifi-setup,workbuddy,antigravity}.test.js
     ;;
   firmware)
     umask 077

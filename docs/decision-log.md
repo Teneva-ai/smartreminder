@@ -8,6 +8,12 @@ The [independent review](device-lab.md#review) found that screen RAM could look 
 
 Assign diagnosis, code changes and rechecks to the active coding agent. CI has read access to the checkout, runs deterministic checks and retains evidence. It receives no model key, device access or permission to push repairs. Physical upgrades and their explicit acceptance remain separate.
 
+## 2026-12-30 · Share the inbox window with Codex settings
+
+Settings and Agents open one Codex page in the existing Mac window so a draft survives switching pages. The voice shortcut uses the same confirmation and preference as the page. Reopening restores the current page first. With no window, a hidden bell and Dock persistence off, show the shortcut menu at the pointer to keep recovery commands accessible without starting Wi-Fi setup.
+
+The bundled Codex login agent uses the SmartReminder executable. Only the default installation manages that agent. Keep existing hook commands working through the legacy entry point, including Antigravity. Keep live command approvals out of desktop history.
+
 ## 2026-12-29 · Keep the ESP-EMU S3 BLE workaround in the simulator
 
 A [standalone Arduino control and callback traces](device-lab-ble.md) reproduce the IDLE0 write watchpoint independently of SmartReminder. Keep the SDK defaults, stack protection, ordinary firmware and bundles unchanged. Run Passport normally and Waveshare with an explicit `sim-hci` profile in `test boards`. For the pinned layout only, the virtual loader sets both idle stacks to 1536 bytes in instruction RAM. It starts at the app and reloads the adjustment on each virtual power cycle. Preserve and check the private flash so BLE-only recovery must authenticate with the existing pairing.
@@ -19,6 +25,56 @@ Record the assist on each boot. Keep a separate ordinary-boot control, a failing
 Drive the [device lab](device-lab.md) at display, input and transport boundaries. The [bench probes](device-lab-research.md) showed that ESP-EMU can run both applications. Share a small set of actions between the browser, CLI and deterministic tests. Keep the real host's message handling behind a private test adapter with synthetic callers. This leaves the product protocol and future Hub integration independent of the tooling.
 
 Build USB instrumentation and the separate S3 idle-stack experiment in disposable PlatformIO projects. Keep ordinary binaries and the release catalog free of injection code. Record the application hash, profile and any virtual NVS overrides so a test build cannot stand in for an ordinary build. Keep the stock S3 BLE blocker visible until the stock probe passes. Physical acceptance remains a separate requirement.
+
+## 2026-12-29 · Longer Mac notification history
+
+Extend the earlier one-week limit to 90 days. Keep 30 days by default so users can find older work across projects. Honor saved periods, including each of the original seven choices. The daemon supplies the choices to every Mac control. Older services continue to offer 1–7 days. Retention applies only to the private Mac history, with no extension of device replay, live approvals or voice reply eligibility.
+
+## 2026-12-29 · Scope inbox shortcuts to the focused view
+
+Route keyboard commands through the shared window and its current page. Use the same visible order and action checks for keyboard and pointer selections. A window-wide Send shortcut could submit a draft while searching. Require the current message's active reply editor and matching text for ⌘Return. Keep options and permission decisions separate. Preserve drafts when leaving the editor.
+
+## 2026-12-28 · Multiple inbox selections
+
+Use the visible notification order for range selection. Exclude approvals, live questions, filtered rows and collapsed projects. Modified clicks preserve read state. Show a selection summary in place of the reply editor and keep each draft with its original notification. A context action on an unselected row stays local to that row. Confirm deletion once for the captured IDs and mention any affected drafts.
+
+## 2026-12-28 · Individual desktop notifications
+
+Use a single newest-first list by default. Keep explicit grouping preferences, including the earlier date view. A row action targets a notification UUID, even if a newer turn arrives in the same conversation while the menu is open. The existing group clear command retains its broader scope. Only offer the new commands when the local service advertises support. Keep a manual unread mark local to the Mac so reconnecting devices cannot announce an old notification again.
+
+## 2026-12-27 · One app and one service entry point
+
+Install `SmartReminder.app` with the `SmartReminder` executable. Point the Mac login helper at that same executable. Keep the bundle and login item identifiers, pairing directory, device protocols and update catalog stable. On an upgrade, retain a relative link at the old app path. A failed launch restores the previous bundle and runtime.
+
+The terminal command `smartreminder` and the menu both call `host/smartreminder.js`. Hooks that already refer to the old path enter the same code in-process. Keep a valid previously approved Codex command unchanged. The service uses the process name `smartreminderd`. Concurrent starters coordinate in the state directory before launching a daemon or asking systemd to start the existing unit. Only a matching local service may restart, after checking active requests and firmware operations. New services save the inbox on shutdown for restart. Preserve the earlier handoff for old versions.
+
+Use one signed Mac helper for idle sleep prevention and all paired Bluetooth links. Give each connection a distinct channel, including after reconnect. The helper accepts the earlier single-device invocation while a previous daemon is running. No firmware, pairing or Bluetooth message format changes are needed. If activation fails after an installer hook change, restore the prior settings only where no one has edited the new contents.
+
+## 2026-12-27 · Use desktop categories in the menu bar icon and Dock
+
+Keep common inbox actions, grouped notifications, approvals, settings and help directly accessible. Show time-sensitive reviews, pairing, retry and updates when relevant. Group other commands under the same names as the desktop app, reusing targets and availability. Preserve the scope of each bulk action at menu opening. Let the Dock supply its standard Quit item and keep the application's termination checks for both paths.
+
+## 2026-12-27 · Use the macOS menu bar and title bar for commands
+
+This supersedes the earlier choice of a complete command list inside the desktop window. Keep the full shortcut menu available from the status item and Dock. Place settings and Mac updates in the app menu, view controls in View, notifications in Inbox, firmware in Devices and integrations directly in Agents. The toolbar contains common actions and navigation. Settings reuses the same commands as the status item so confirmation, eligibility and service checks remain consistent.
+
+## 2026-12-27 · Use one Mac desktop window
+
+Keep the inbox and unsent drafts alive while switching between modeless tools. Reuse each controller’s view and normal close callback so leaving a page and closing it have distinct meanings. Attach explicit decisions and file pickers as sheets. A minimized desktop reopens from the application icon without creating a separate window tile. Background probes remain accessory processes. A side-by-side preview yields the Dock icon to a visible primary installation.
+
+Build window shortcuts and native menus from the same live commands used by the menu bar icon. Name menus by task and use Main Menu for the complete command list.
+
+## 2026-12-27 · Keep desktop media and drafts local
+
+The inbox can read local images only for authenticated local notices. During an upgrade an older Codex completion can regain local previews and reply eligibility when its notification, thread, host, time, sequence and conversation metadata match a separate owner-only local reply record. Never use the handoff alone as authority.
+
+Mac dictation fills an editable draft using on-device recognition and requires explicit submission. The device audio path remains independent. Hiding the inbox preserves drafts and stops microphone capture. Closing discards drafts. Keep Dock visibility and grouping preferences per installation.
+
+## 2026-12-27 · Separate the Mac inbox from board replay
+
+Keep each Mac notification for a rolling 1–7 days, initially 3, so consecutive updates in a conversation remain searchable across restarts. The bell keeps its grouped view and boards retain their ten-card replay budget. Store notifications as private per-user files. Keep drafts in the window and live requests in memory to avoid replaying decisions. Expiration and reducing retention do not dismiss cards on other devices.
+
+Address a text reply by notification UUID. Only the local daemon can resolve the original Codex thread from a verified completion. Never trust a destination supplied by the window, a peer or a legacy handoff. Reuse the original-thread checks and read-only delivery path, independent of voice opt-in. If a submission might have reached the original chat, report uncertainty and leave retry to the user.
 
 ## 2026-12-27 · Prepare Codex desktop sync at GUI login
 

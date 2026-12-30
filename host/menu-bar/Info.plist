@@ -8,10 +8,11 @@
   <key>AgentReminderLocalizedPrivacy</key><true/>
   <key>CFBundleName</key><string>SmartReminder</string>
   <key>CFBundleDisplayName</key><string>SmartReminder</string>
-  <key>CFBundleExecutable</key><string>AgentReminder</string>
+  <key>CFBundleIconFile</key><string>SmartReminder.icns</string>
+  <key>CFBundleExecutable</key><string>SmartReminder</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>65</string>
-  <key>CFBundleShortVersionString</key><string>0.6.18</string>
+  <key>CFBundleVersion</key><string>66</string>
+  <key>CFBundleShortVersionString</key><string>0.6.19</string>
   <key>AgentReminderUpdateProtocol</key><string>1</string>
   <key>AgentReminderFirmwareVersions</key>
   <dict>
@@ -22,9 +23,9 @@
   <dict>
     <key>service</key>
     <dict>
-      <key>version</key><string>0.6.18</string>
-      <key>zh</key><string>等待审批时，新的 Codex 问题也会提醒。进入详情后再选择和确认答案。语音回复留在原会话，发送后按键更快恢复响应。</string>
-      <key>en</key><string>Codex questions now alert you even while an approval is pending. Open Details to choose an answer before confirming. Voice replies stay in the original chat and controls respond sooner after sending.</string>
+      <key>version</key><string>0.6.19</string>
+      <key>zh</key><string>Mac 新增收件箱，默认保留 30 天通知。可按工程分组、按主机筛选，用文字或听写回复支持的 Codex 原会话。现已支持 Antigravity 提醒。</string>
+      <key>en</key><string>The new Mac inbox keeps notifications for 30 days by default. Group by project, filter by host and type or dictate replies to eligible Codex chats. Antigravity alerts are now available.</string>
     </dict>
     <key>folotoy-passport</key>
     <dict>
@@ -51,5 +52,9 @@
   <string>macOS requires Location permission to read Wi-Fi names and scan access points. SmartReminder uses it for device Wi-Fi setup and does not request location coordinates.</string>
   <key>NSBluetoothAlwaysUsageDescription</key>
   <string>SmartReminder uses Bluetooth to send notifications and approvals to your paired devices.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>SmartReminder uses your microphone when you dictate an inbox reply. Review your draft before sending.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>SmartReminder transcribes your speech on this Mac into an editable reply.</string>
 </dict>
 </plist>
