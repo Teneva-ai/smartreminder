@@ -7,10 +7,11 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 async function page(rotated = false) {
+  let draws = 0;
   const calls = [], nodes = {};
   const get = id => nodes[id] ||= {style: {setProperty() {}}, replaceChildren() {}};
   const screen = Object.assign(get('screen'), {
-    naturalWidth: 480, naturalHeight: 480, decode: async () => {}, setPointerCapture() {},
+    naturalWidth: 480, naturalHeight: 480, decode: async () => { draws++; }, setPointerCapture() {},
     classList: {contains: () => rotated}, getBoundingClientRect: () => ({left: 0, top: 0, width: 480, height: 480})
   });
   const state = {board: 'wave', backend: 'sim-hci', synced: true, view: '1/1/id', frame: 1,
@@ -29,7 +30,7 @@ async function page(rotated = false) {
   function pointer(type, x, y, timeStamp = 0, extra = {}) {
     screen['onpointer' + type]({isPrimary: true, pointerId: 1, button: 0, clientX: x, clientY: y, timeStamp, ...extra});
   }
-  return {calls, pointer, state, update: () => vm.runInContext('update()', context)};
+  return {calls, pointer, state, draws: () => draws, update: () => vm.runInContext('update()', context)};
 }
 
 test('leaving Allow by seven pixels cancels, including a return to the same key', async () => {
@@ -55,6 +56,21 @@ test('a cancelled pointer or a changed request cannot approve a new card', async
   await update();
   pointer('up', 240, 56, 180);
   assert.deepEqual(calls, []);
+});
+
+test('a moving idle title redraws without dropping a held control', async () => {
+  const {pointer, calls, state, draws, update} = await page();
+  state.backend = 'serial';
+  assert.equal(draws(), 1);
+  state.frame++;
+  await update();
+  assert.equal(draws(), 2);
+  pointer('down', 240, 56);
+  state.frame++;
+  await update();
+  assert.equal(draws(), 2);
+  pointer('up', 240, 56, 900);
+  assert.deepEqual(calls, [{op: 'hold', x: 240, y: 56, view: '1/1/id', ms: 900}]);
 });
 
 test('rotated tap, 500 ms hold and body swipe use native coordinates', async () => {

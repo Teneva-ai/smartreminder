@@ -50,11 +50,12 @@ def main():
     commands = parser.add_subparsers(dest='cmd', required=True)
     commands.add_parser('setup', help='install pinned dependencies into .runtime/device-lab')
     commands.add_parser('diagnose-ble', help='build a standalone Arduino BLE control and test for the S3 watchpoint')
-    verify = commands.add_parser('verify', help='check a saved simulator suite against its evidence and reviewed pixels')
+    verify = commands.add_parser('verify', help='check a saved suite against its evidence and reviewed pixels')
     verify.add_argument('report', help='path to suite JSON')
     gate = verify.add_mutually_exclusive_group()
     gate.add_argument('--require-boards', action='store_true', help='require both current ordinary images with BLE')
     gate.add_argument('--require-streams', action='store_true', help='require both current USB test images')
+    gate.add_argument('--require-serial', action='store_true', help='require a physical run of the current USB build')
     for name in ('build', 'serve', 'action', 'test'):
         sub = commands.add_parser(name)
         sub.add_argument('board', choices=list(TARGETS) + (['boards', 'streams', 'all'] if name == 'test' else []),
@@ -65,12 +66,14 @@ def main():
             sub.add_argument('--allow-blocked-s3', action='store_true',
                              help='keep the stock S3 BLE block visible but allow exit 0 if all other checks pass')
         if name != 'action':
-            choices = ('emu', 'sim-hci', 'hci', 'stock-hci', 'stream') + (('serial',) if name == 'serve' else ())
+            choices = ('emu', 'sim-hci', 'hci', 'stock-hci', 'stream') + (('serial',) if name != 'build' else ())
             if name != 'build':
                 choices += ('release',)
             sub.add_argument('--backend', choices=choices)
-        if name == 'serve':
+        if name in ('serve', 'test'):
             sub.add_argument('--port', help='dedicated board already running the USB lab image')
+            sub.add_argument('--reset-lab', action='store_true',
+                             help='clear ONLY lab settings on a serial test board at startup and exit (required for test)')
         if name in ('serve', 'test'):
             sub.add_argument('--no-build', action='store_true', help='use a previously built image and ELF')
         if name == 'action':
@@ -89,25 +92,29 @@ def main():
         return run()
     if args.cmd == 'verify':
         from suite import verify
-        return verify(args.report, require_boards=args.require_boards, require_streams=args.require_streams)
+        return verify(args.report, require_boards=args.require_boards, require_streams=args.require_streams,
+                      require_serial=args.require_serial)
     if args.cmd == 'action':
         return remote(args)
     if args.board in ('boards', 'streams', 'all') and args.backend:
         parser.error(f'test {args.board} selects its own profiles')
     args.backend = args.backend or 'emu'
+    if args.cmd in ('test', 'serve'):
+        if (args.backend == 'serial') != bool(args.port) or (args.reset_lab and not args.port):
+            parser.error('--port is required for serial and invalid for virtual boards')
+        if args.backend == 'serial' and (args.no_build or (args.cmd == 'test' and (
+                not args.reset_lab or args.allow_blocked_s3))):
+            parser.error('Serial test needs --reset-lab. Build flags and simulator overrides are invalid.')
     if args.cmd == 'test':
         from suite import run
-        return run(args.board, args.backend, args.no_build, args.allow_blocked_s3, args.output)
+        return run(args.board, args.backend, args.no_build, args.allow_blocked_s3, args.output, port=args.port)
     from device import reserve, session
     if args.cmd == 'build':
         with reserve(f'emu:{args.board}'):
             print(compile_board(args.board, project_for(args.board, args.backend), CACHE / f'build-{args.board}.log'))
     else:
         from server import serve
-        port = getattr(args, 'port', None)
-        if (args.backend == 'serial') != bool(port):
-            parser.error('--port is required for serial and invalid for virtual boards')
-        with session(args.board, args.no_build, args.backend, port) as lab:
+        with session(args.board, args.no_build, args.backend, args.port, reset_lab=args.reset_lab) as lab:
             serve(lab)
 
 

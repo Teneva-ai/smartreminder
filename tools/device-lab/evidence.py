@@ -1,7 +1,12 @@
 """Offline cross-checks for completed runs, independent of their summary counters."""
 
 from collections import Counter
+from array import array
+import hashlib
 import re
+import sys
+
+from PIL import Image
 
 from accept import BLE_RESTART, BLE_SCENARIOS
 from build import BOARDS, virtual_ble
@@ -51,12 +56,12 @@ def matches(events, category, **fields):
     return [e for e in events if e['category'] == category and all(e.get(k) == v for k, v in fields.items())]
 
 
-def diagnostics(events, board):
+def diagnostics(events, board, *, physical=False):
     """Keep observed simulator limitations visible without ignoring new device errors."""
     warnings = Counter()
     for event in events:
         category, message = event['category'], event.get('message', '')
-        if category == 'firmware' and message == 'Notification sound failed':
+        if not physical and category == 'firmware' and message == 'Notification sound failed':
             warnings['Notification sound failed (audio not simulated)'] += 1
         elif category == 'console' and board == 'passport' and re.fullmatch(
                 r'E \(\d+\) esp_core_dump_flash: No core dump partition found!', message):
@@ -247,7 +252,7 @@ def review_inputs(events, board, stream):
     require(action is None, 'Unfinished input')
 
 
-def review_stream(events):
+def review_stream(events, physical=False):
     """A comparison for an earlier USB refresh cannot vouch for a later PNG."""
     expected = None
     for event in events:
@@ -255,7 +260,7 @@ def review_stream(events):
             expected = None
         elif event['category'] == 'panel-match':
             expected = event['sha256']
-        elif event['category'] == 'screen':
+        elif event['category'] == 'screen' and not physical:
             require(expected and expected == event['sha256'], 'No matching panel image for ' + event['file'])
             expected = None
     errors = [e['error'] for e in matches(events, 'stream-error')]
@@ -264,24 +269,130 @@ def review_stream(events):
             f'Expected one deliberate USB packet loss and refusal before resync. Observed {errors}')
     require(not matches(events, 'gatt') and not matches(events, 'wire', transport='ble'),
             'Unexpected Bluetooth traffic in the USB-only image')
-    require(len(matches(events, 'lab-boot')) == len(matches(events, 'power-on')) + len(matches(events, 'chip-reset')),
-            'Missing or unexpected USB boot identity')
+    if not physical:
+        require(len(matches(events, 'lab-boot')) == len(matches(events, 'power-on')) + len(matches(events, 'chip-reset')),
+                'Missing or unexpected USB boot identity')
+
+
+def review_serial_frames(dest, events, board):
+    """Recreate RGB565 from each lit PNG. Never claim an independent panel comparison."""
+    frame = lit = None
+    previous = 0
+    sizes = ((480, 480),) if board == 'wave' else ((240, 320), (320, 240))
+    for event in events:
+        category = event['category']
+        if category in ('lab-boot', 'stream-error'):
+            frame = lit = None
+        elif category == 'usb-frame':
+            require(type(event['frame']) is int and event['frame'] > previous
+                    and re.fullmatch('[0-9a-f]{64}', event['rgb565']), 'Invalid USB frame identity')
+            previous = event['frame']
+            frame = event
+        elif category == 'usb-power':
+            lit = event['lit']
+            require(type(lit) is bool, 'Missing USB panel power')
+        elif category == 'screen':
+            require(frame and event['frame'] == frame['frame'] and event['lit'] is lit,
+                    'Screenshot has no matching complete serial frame')
+            with Image.open(dest / event['file']) as image:
+                require(image.size in sizes and image.mode == 'RGB' and image.format == 'PNG',
+                        'Wrong USB panel geometry or image format')
+                if not lit:
+                    require(not image.getbbox(), 'Stale lit pixels during sleep')
+                    continue
+                words = array('H', ((r >> 3) << 11 | (g >> 2) << 5 | (b >> 3)
+                                    for r, g, b in image.convert('RGB').getdata()))
+                if sys.byteorder == 'little':
+                    words.byteswap()
+                require(hashlib.sha256(words).hexdigest() == frame['rgb565'], 'PNG differs from USB RGB565 frame')
+
+
+def review_usb_resets(manifest, events, groups):
+    # A new virtual disk or a serial reattachment cannot prove that the
+    # firmware cleared its own test records. Keep one chip for the whole run.
+    boots = matches(events, 'lab-boot')
+    resets = matches(events, 'usb-restart')
+    require(len(boots) == 8 and len({e['boot'] for e in boots}) == len(boots) and all(
+            e['model'] == manifest['board'] and e['elf'] == manifest['artifacts']['elf']
+            and re.fullmatch('[0-9a-f]{64}', e['boot']) for e in boots), 'Unexpected USB images or boot identities')
+    require([r['clearedLab'] for r in resets] == [True, False, False, False, True, False, True]
+            and events.index(resets[0]) < events.index(matches(events, 'scenario')[0])
+            and events.index(resets[-1]) > events.index(matches(events, 'done')[-1]),
+            'Unexpected restart or test reset sequence')
+    for i, reset in enumerate(resets):
+        begin = events.index(boots[i + 1])
+        finish = events.index(reset)
+        require(begin < finish and (not i or events.index(resets[i - 1]) < begin)
+                and matches(events[begin:finish], 'usb-frame'), 'Expected a fresh USB boot and a complete refresh')
+        if reset['clearedLab']:
+            limit = events.index(boots[i + 2]) if i + 2 < len(boots) else len(events)
+            greetings = matches(events[finish:limit], 'wire', t='hello', direction='in', transport='usb')
+            require(greetings and greetings[0].get('macCount') == 0,
+                    'No empty test enrollment confirmed after reset')
+    for case in ('reboot and restore', 'sleep, wake and settings', 'Chinese approval after restart',
+                 'clean start', 'layout change and restart'):
+        segment = groups[case]
+        clear = case == 'clean start'
+        op = 'fresh' if clear else 'reboot'
+        started, = matches(segment, 'action', op=op)
+        restart, = matches(segment, 'usb-restart', clearedLab=clear)
+        finished, = matches(segment, 'done', op=op)
+        booted = segment[segment.index(restart):segment.index(finished)]
+        require(segment.index(started) < segment.index(restart)
+                and matches(booted, 'wire', t='hello', direction='in', transport='usb'),
+                'Missing USB hello after restart')
+
+
+def review_serial_read(board, groups):
+    # The firmware also marks a card read after 2 s of exposure. Require the
+    # user's sampled Details gesture to precede the matching receipt within
+    # that window, in addition to checking the actual details pixels.
+    summary, details = groups['completion'], groups['read receipt']
+    screen, = matches(summary, 'screen')
+    frame, = matches(summary, 'usb-frame', frame=screen['frame'])
+    tap, = matches(details, 'action', op='tap')
+    contact, = matches(details, 'contact')
+    receipt, = matches(details, 'wire', t='read', direction='in', transport='usb')
+    quiet = 120 if board == 'passport' else 0
+    require(frame['ms'] + quiet <= tap['ms'] <= contact['ms'] <= receipt['ms'] < frame['ms'] + 2000
+            and details.index(tap) < details.index(contact) < details.index(receipt),
+            'Expected a sampled Details tap before the automatic read deadline')
+
+
+def review_physical(manifest, events, groups):
+    forbidden = {'power-on', 'pseudo-terminal', 'panel-ready', 'panel-match', 's3-overlay', 'chip-reset'}
+    require(manifest['physical'] and manifest['emulator'] is None and not manifest['built']
+            and manifest['firmware'] == manifest['artifacts']['app']
+            and not any(e['category'] in forbidden for e in events), 'Invalid serial provenance')
+    ports = matches(events, 'usb-port')
+    starts = matches(events, 'attach', backend='serial')
+    require(len(ports) >= len(starts) == 1 and all(e['vid'] == 0x303a and e['pid'] == 0x1001 and e['matched']
+            for e in ports), 'Missing physical USB session or wrong adapter')
+    review_serial_read(manifest['board'], groups)
+    sleep = groups['sleep, wake and settings']
+    wait, = matches(sleep, 'action', op='wait', data={'ms': 32000})
+    end, = matches(sleep, 'done', op='wait')
+    require(end['ms'] - wait['ms'] >= 32000 and not matches(events, 'action', op='step')
+            and matches(sleep, 'screen', lit=False, file=end['result']['file']), 'Missing real display timeout')
 
 
 def review_trace(manifest, result, events):
     board, backend = manifest['board'], manifest['backend']
+    physical = backend == 'serial'
+    stream = backend in ('stream', 'serial')
     radio = virtual_ble(board, backend)
     blocked = board == 'wave' and backend == 'emu'
-    require(result['hardware'] == 'not run' and result['evidence'] == 'simulator'
+    require(result['hardware'] == ('USB test image' if physical else 'not run')
+            and result['evidence'] == ('physical serial' if physical else 'simulator')
             and result['visual'] == 'not evaluated by this program'
             and result['assertion'] == 'deterministic' and manifest['virtualBle'] is radio
-            and manifest['testStream'] is (backend == 'stream')
+            and manifest['testStream'] is stream
             and manifest['btDisabledInVirtualNvs'] is (blocked or backend == 'release')
             and result['status'] == ('partial' if blocked else 'pass'), 'Incorrect simulator verdict or scope')
     require(events[-1]['category'] == 'end' and not events[-1].get('error')
             and not any(e['category'] in ('panic', 'failure', 'serial-error') for e in events),
             'Unfinished trace or firmware failure')
-    expected = set(CROPS) | ({STREAM_LOSS} if backend == 'stream' else set())
+    expected = set(CROPS) | ({STREAM_LOSS} if stream else set())
     cases = result['scenarios']
     require(len(cases) == len(expected) and {s['name'] for s in cases} == expected, 'Incomplete scenario list')
     active = []
@@ -315,17 +426,24 @@ def review_trace(manifest, result, events):
             and all(s['host']['board'] == BOARDS[board] and s['host']['fw'] == manifest['reportedVersion']
                     for s in active), 'Wrong or missing USB hello, model, firmware or font')
     review_inbox(by_name, groups, radio)
-    review_inputs(events, board, backend == 'stream')
+    review_inputs(events, board, stream)
     review_decisions(events, active)
     if radio:
         review_ble(groups)
-    if backend == 'stream':
+    if stream:
         boot = by_name['boot']['host']
-        require(boot['bluetooth'] is False and boot['wifi'] is False, 'USB test image must disable both radios')
-        review_stream(events)
+        require(boot['bluetooth'] is False and boot['wifi'] is False and all(
+                e.get('bluetooth') is False and e.get('wifi') is False
+                for e in hello if e['direction'] == 'in'), 'USB test image must disable both radios')
+        require(boot['macCount'] == by_name['clean start']['host']['macCount'] == 0
+                and by_name['USB enrollment']['host']['macCount'] == 1, 'Unexpected test enrollment count')
+        review_stream(events, physical)
+        review_usb_resets(manifest, events, groups)
+        if physical:
+            return review_physical(manifest, events, groups)
     else:
         require(not matches(events, 'rejected'), 'Unexpected rejected operation')
-    resets = len(matches(events, 'done', op='reboot'))
+    resets = len(matches(events, 'usb-restart') if stream else matches(events, 'done', op='reboot'))
     require(resets and len(matches(events, 'chip-reset')) == (0 if backend == 'sim-hci' else resets),
             'Missing or unexpected chip reset')
     boots = matches(events, 'power-on')

@@ -44,6 +44,10 @@ def controller(lab):
                     and hmac.compare_digest(self.headers.get('Authorization', '').encode(), ('Bearer ' + token).encode()))
 
         def do_GET(self):
+            if self.path == '/favicon.ico' and self.headers.get('Host') == host:
+                self.send_response(204)
+                self.end_headers()
+                return
             files = {'/': ('index.html', 'text/html; charset=utf-8'), '/view.js': ('view.js', 'text/javascript'),
                      '/view.css': ('view.css', 'text/css')}
             if self.path in files and self.headers.get('Host') == host:

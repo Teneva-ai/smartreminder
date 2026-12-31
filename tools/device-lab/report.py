@@ -26,6 +26,7 @@ figcaption{font-size:12px;white-space:nowrap;color:#51657c}
 """
 TITLES = {'passport': 'AI Passport', 'wave': 'Waveshare AMOLED 2.16'}
 MODES = {'sim-hci': 'Ordinary S3 application · virtual stack assist',
+         'serial': 'Physical device · isolated USB firmware',
          'hci': 'S3 test build with larger idle stacks', 'stock-hci': 'Stock S3 HCI probe',
          'stream': 'USB test image over a pseudo-terminal', 'release': 'Bundled release · USB'}
 
@@ -102,15 +103,21 @@ def write_report(report, source):
         menu.append(f'<a href="#run-{i}">{title} {badge(row["status"])}</a>')
         articles.append(f'<article id="run-{i}">{entry(source.parent, row, title)}</article>')
     path = source.with_suffix('.html')
+    physical = report.get('evidence') == 'physical serial'
+    scope = ('Physical USB acceptance' if physical else 'Simulator acceptance')
+    detail = ('Physical ESP32 with an isolated host. The captured display writes and sampled inputs do not '
+              'verify the glass, touch sensor or physical buttons. BLE and Wi-Fi are off. Sound, voice, '
+              'battery and service-driven updates need separate checks.' if physical else
+              'Program checks on virtual ESP32 chips with an isolated host. Physical screens, controls, RF, '
+              'sound, voice, battery and updates remain unverified.')
     path.write_text(f"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SmartReminder · Device acceptance</title><style>{STYLE}</style>
 <header><div><small>SMARTREMINDER / DEVICE LAB</small><a href="{source.name}">Suite JSON</a></div>
-<h1>Simulator acceptance {badge(report['status'])}</h1>
+<h1>{scope} {badge(report['status'])}</h1>
 <p>{escape(report['started'])} · {len(menu)} profiles · {totals['pass']} scenarios passed ·
 {totals['blocked']} blocked · {totals['excluded']} excluded · {totals['failedProfiles']} failed profiles</p>
-<p>Program checks on virtual ESP32 chips with an isolated host. Physical screens, controls, RF,
-sound, voice, battery and updates remain unverified. Automated image checks use reviewed crops.
+<p>{detail} Automated image checks use reviewed crops.
 Record any new visual judgment separately.</p></header>
 <nav>{''.join(menu)}</nav>{''.join(articles)}</html>""")
     return path

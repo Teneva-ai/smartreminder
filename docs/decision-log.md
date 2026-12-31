@@ -1,5 +1,17 @@
 # Decision Log
 
+## 2026-12-30 · Separate hardware access from USB test actions
+
+Run the same [USB scenarios](device-lab-usb.md) on ESP-EMU and an explicitly selected ESP32. Require the USB hardware identity, board model, complete ELF digest and a fresh boot identifier before control. Drive both through the firmware input sampler and verify replies in the isolated Hub. Use the same test-namespace reset in both runs so an empty virtual disk cannot hide a broken reset.
+
+On the physical bench keep the clock running. Match each PNG to the received RGB565 frame and panel power. Preserve independent SPI/QSPI checks on the simulator. Only an explicitly invoked trial utility may replace an authorized application. Require the original application's backup, readback and renewed pairing. Keep all lab images and reports out of the product and never attach a programmer to CI.
+
+Bind a serial run to the checkout and four build artifacts before opening a device. Confirm the empty test enrollment after cleanup. Compare dynamic power readings with the firmware's reported values using the same shape references for both boards. Exercise those references through virtual I2C in CI and record them separately from physical evidence. Align the first virtual USB frame using complete display scans so a moving title cannot establish a false offset.
+
+Keep the one-device service handoff as the default. For two paired boards on USB and Bluetooth, offer a separate opt-in macOS handoff. With new scans suspended under the firmware lock, re-enumerate only the named device. Check that the same service still owns the other board and no process holds the target. Verify both pairings after restoration. This leaves the production updater and its single-device safety checks unchanged.
+
+Accept the exact original Passport factory layout without widening the 3 MiB application limit. Its longer factory slot can also contain device data. Recheck the full partition sector before restoring. Bound Passport USB lines by the transmit buffer and wait for enough space. Publish a frame only after recording it. On both boards require a sampled Details gesture, the corresponding screen and a matching receipt before automatic read. Keep the control identity stable only while an unenrolled, empty home screen scrolls its title. Allow one viewer action to wait for a heartbeat and recheck its target after waiting. Reject other actions until it completes.
+
 ## 2026-12-30 · Require fresh dual-board acceptance for firmware changes
 
 Use [one firmware command](device-lab.md#firmware-check) locally, on firmware branch pushes and in the existing PR and main checks. Run PlatformIO for each ordinary target and each isolated USB test image. The ordinary outputs feed the native and font checks. Both BLE profiles and both serial profiles are required. Keep the unassisted S3 failure probe as a diagnostic.

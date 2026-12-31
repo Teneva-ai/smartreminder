@@ -16,21 +16,26 @@ import threading
 import time
 
 from build import (BOARDS, CACHE, HERE, ROOT, TARGETS, VERSION, app_binary, artifacts, check_profile,
-                   compile_board, image, project_for, release, sha, source_digest, virtual_ble)
+                   compile_board, current_stream, image, project_for, release, sha, source_digest, virtual_ble)
 from screen import controls, gesture
 
 
 @contextmanager
-def reserve(resource):
+def reserve(resource, *, wait=0):
     """Per-user OS lock, shared across worktrees. Closing the fd releases it after a crash."""
     name = hashlib.sha256(resource.encode()).hexdigest()
     file = f'/tmp/smartreminder-lab-{os.getuid()}-{name}.lock'
     fd = os.open(file, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as e:
-            raise RuntimeError(f'Device in use: {resource}') from e
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as e:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f'Device in use: {resource}') from e
+                time.sleep(.25)
         yield
     finally:
         os.close(fd)
@@ -50,7 +55,7 @@ def save_json(path, value):
 
 FIELDS = {
     'tap': {'x', 'y', 'ms'}, 'hold': {'x', 'y', 'ms'}, 'swipe': {'x', 'y', 'x2', 'y2', 'ms'},
-    'key': {'index', 'ms'}, 'step': {'ms'}, 'capture': {'name'}, 'notify': {'title', 'detail'},
+    'key': {'index', 'ms'}, 'step': {'ms'}, 'wait': {'ms'}, 'capture': {'name'}, 'notify': {'title', 'detail'},
     'question': {'prompt', 'options'}, 'approval': {'title', 'reason'},
     'reboot': {'link'},
     **dict.fromkeys(('pair', 'usb', 'detach', 'ble', 'disconnect', 'fresh', 'sync', 'tick'), ()),
@@ -85,6 +90,7 @@ def validate(op, data):
 class Lab:
     def __init__(self, board, build, dest, backend='emu', port=None, firmware=None):
         self.firmware = firmware
+        self.reset_lab = False
         self.port = port
         self.board, self.build, self.dest, self.backend = board, build, dest, backend
         self.events = deque(maxlen=300)
@@ -92,6 +98,7 @@ class Lab:
         self.replayed = set()
         self.event_lock = threading.Lock()
         self.actions = threading.Lock()
+        self.exchange = threading.Lock()
         self.seq = itertools.count(1)
         self.shot = itertools.count(1)
         self.generation = 0
@@ -142,6 +149,7 @@ class Lab:
         self.tmp = Path(self.scratch.name).resolve()
         from stream import SerialBench, StreamDevice, VirtualBench
         if self.backend == 'serial':
+            self.expected_elf = artifacts(self.build)['elf']
             self.device = StreamDevice(self, SerialBench(self, self.port))
             self.log('attach', backend='serial')
         else:
@@ -152,14 +160,20 @@ class Lab:
             chip = Emulator(self, flash, elf)
             self.device = StreamDevice(self, VirtualBench(self, chip)) if self.backend == 'stream' else chip
             self.log('power-on', backend=self.backend, flash=sha(flash), elf=sha(elf) if elf else None)
-        self.host = subprocess.Popen(['node', HERE / 'host.js'], cwd=self.tmp,
+        # Terminal Ctrl-C belongs to the controller. It still needs the Hub
+        # to verify the empty enrollment after resetting the test namespace.
+        self.host = subprocess.Popen(['node', HERE / 'host.js'], cwd=self.tmp, start_new_session=True,
                                      env={'PATH': os.environ['PATH'], 'HOME': str(self.tmp),
                                           'AGENTREMINDER_HOME': str(self.tmp / 'private-host'),
                                           'AGENTREMINDER_LANG': 'en'},
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.worker(self.read_host)
         self.device.start()
+        if self.reset_lab:
+            self.device.reboot(clear=True)
         self.connect_usb()
+        if self.reset_lab and self.state.get('macCount') != 0:
+            raise RuntimeError('USB test namespace was not cleared')
         self.verify()
         if self.backend == 'serial':
             self.worker(self.keepalive)
@@ -167,11 +181,11 @@ class Lab:
     def keepalive(self):
         while not self.closing:
             time.sleep(.5)
-            if not self.closing and self.device.screen.valid and self.actions.acquire(blocking=False):
+            if not self.closing and self.device.screen.valid and self.exchange.acquire(blocking=False):
                 try:
                     self.heartbeat()
                 finally:
-                    self.actions.release()
+                    self.exchange.release()
 
     def verify(self):
         if hasattr(self.device, 'verify'):
@@ -204,6 +218,21 @@ class Lab:
         self.last_ping = self.device.ms
         self.drain_replay()
         self.device.advance(400)
+
+    def clear_usb(self, *, closing=False):
+        # A reboot alone cannot prove the lab enrollment was removed.
+        if self.state.get('pending') and not closing:
+            raise ValueError('Resolve the isolated requests before clearing test state')
+        self.request('detach')
+        self.device.reboot(clear=True)
+        if self.state.get('pending'):
+            self.log('cleanup-unconfirmed', reason='Viewer closed with pending requests')
+            return
+        self.request('new-usb-host')
+        self.generation += 1
+        self.connect_usb()
+        if self.state.get('macCount') != 0 or self.state.get('usbVerified'):
+            raise RuntimeError('The previous USB enrollment survived a test reset')
 
     def drain_replay(self):
         # Hub schedules replay one item per 100 ms of wall time. Give it a
@@ -311,15 +340,26 @@ class Lab:
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', name):
             raise ValueError('Invalid screenshot label')
         file = f'{next(self.shot):03}-{name}.png'
-        data = self.device.screen.png()
+        screen = self.device.screen
+        with screen.lock:
+            data = screen.png()
+            physical = dict(frame=screen.frames, lit=screen.lit) if self.backend == 'serial' else {}
+            self.log('screen', file=file, valid=getattr(screen, 'valid', True),
+                     sha256=hashlib.sha256(data).hexdigest(), **physical)
         (self.dest / file).write_bytes(data)
-        self.log('screen', file=file, valid=getattr(self.device.screen, 'valid', True),
-                 sha256=hashlib.sha256(data).hexdigest())
         return file
 
     def view_id(self, dev):
         pending = self.state.get('pending') or []
-        return f'{self.generation}/{dev.screen.version}/' + ','.join(pending)
+        screen = dev.screen
+        revision = screen.version
+        # Only an unenrolled, empty lab may keep the gesture across a title
+        # animation. Approvals, questions and enrolled hosts use the exact frame.
+        if (self.state.get('paired') is False and self.state.get('inbox') == []
+                and self.state.get('pending') == [] and self.state.get('macCount') == 0
+                and getattr(screen, 'published', None) == revision and screen.valid and screen.lit):
+            revision = screen.idle_frame
+        return f'{self.generation}/{revision}/' + ','.join(pending)
 
     def status(self):
         dev = self.device
@@ -342,14 +382,26 @@ class Lab:
         if not self.actions.acquire(blocking=False):
             raise ValueError('Another action is in progress')
         try:
+            # Wait out a background ping without queuing another user's input.
+            # Check the displayed view only after the host exchange is free.
+            with self.exchange:
+                return self._action(op, data, view)
+        finally:
+            self.actions.release()
+
+    def check_view(self, view):
+        if view is not None and (self.device is None or view != self.view_id(self.device)):
+            raise ValueError('The displayed frame or pending requests changed. Check the screen and retry.')
+
+    def _action(self, op, data, view):
+        try:
             self.log('action', op=op, data=data)
-            if view is not None and (self.device is None or view != self.view_id(self.device)):
-                raise ValueError('The displayed frame or pending requests changed. Check the screen and retry.')
+            self.check_view(view)
             if op != 'fresh':
                 self.check()
                 if op != 'sync' and not getattr(self.device.screen, 'valid', True):
                     raise RuntimeError(self.device.screen.error or 'No complete USB screen, request sync')
-            result = self.perform(op, data) or {}
+            result = self.perform(op, data, view=view) or {}
             self.request('barrier')
             self.check()
             self.verify()
@@ -360,16 +412,19 @@ class Lab:
         except Exception as exc:
             self.log('rejected', op=op, error=str(exc))
             raise
-        finally:
-            self.actions.release()
 
-    def perform(self, op, data):
+    def perform(self, op, data, *, view=None):
         dev = self.device
         if op == 'sync' and hasattr(dev, 'sync'):
             dev.sync()
         elif op == 'fresh':
+            if self.reset_lab:
+                # Keep the same serial descriptor and chip. Replacing virtual
+                # flash here would conceal a broken reset on a physical board.
+                self.clear_usb()
+                return
             if self.backend == 'serial':
-                raise ValueError('Fresh start is only available for virtual devices')
+                raise ValueError('Fresh start requires explicit --reset-lab')
             self.stop()
             self.start()
         elif op == 'reboot':
@@ -387,8 +442,8 @@ class Lab:
             dev.advance(1800)
         elif op == 'capture':
             return  # Snapshot only after verifying this frame, including any final USB strips.
-        elif op in ('step', 'tick'):
-            if self.backend == 'serial':
+        elif op in ('step', 'tick', 'wait'):
+            if (self.backend == 'serial') != (op == 'wait'):
                 raise ValueError('A physical clock cannot be stepped')
             ms = 250 if op == 'tick' else data.get('ms', 1000)
             if type(ms) is not int or not 10 <= ms <= 120000:
@@ -401,16 +456,27 @@ class Lab:
         elif op in ('tap', 'hold', 'swipe', 'key'):
             g = gesture(self.board, dev.screen.size, op, data)
             self.heartbeat()
+            self.check_view(view)
             dev.interact(g)
             dev.advance(1600)
         elif op in ('pair', 'notify', 'approval', 'question'):
             self.heartbeat()
+            previous = self.last_frame
             value = self.request(op, **data)
             if 'ble' in self.state.get('links', []):
                 self.finish_ble_write()
             # Keep the summary open for inspection before the firmware's
             # 2 s intentional auto-read threshold.
             dev.advance(1300 if op == 'notify' else 2100)
+            if (self.backend == 'serial' and self.board == 'passport' and op == 'notify'
+                    and value.get('delivered') and not self.state.get('pending')):
+                # The physical C3 can spend most of the first 1.3 s drawing the
+                # card. PassportKeys needs 120 ms of neutral samples *after*
+                # that redraw. Include time for the first poll and scheduling.
+                self.until(lambda: self.last_frame is not previous, 'notification refresh', 3000)
+                remaining = self.last_frame['ms'] + 220 - dev.ms
+                if remaining > 0:
+                    dev.advance(remaining)
             return value
         elif op == 'usb':
             self.connect_usb()
@@ -454,13 +520,16 @@ def run_name(board, backend):
 
 
 @contextmanager
-def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=None):
+def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=None, reset_lab=False):
     physical = backend == 'serial'
     if physical:
         if not port or not re.fullmatch(r'/dev/(?:(?:cu|tty)\.usbmodem[\w.-]+|ttyACM\d+)', port):
             raise ValueError('Supply a dedicated test USB device with --port')
         identity = re.sub(r'^/dev/(cu|tty)\.', '/dev/', os.path.realpath(port))
-    with reserve(f'emu:{board}'), reserve(f'usb:{identity}') if physical else nullcontext():
+    # Independent worktrees can run a simulator suite at the same time.
+    # Never queue an interactive session or a physical command for a later device.
+    wait = 180 if runs and not physical else 0
+    with reserve(f'emu:{board}', wait=wait), reserve(f'usb:{identity}') if physical else nullcontext():
         dest = (runs or CACHE / 'runs') / (name or run_name(board, backend))
         dest.mkdir(parents=True, mode=0o700)
         print(f'Evidence  {dest}', flush=True)
@@ -487,30 +556,39 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
             build = None
             if backend == 'release':
                 build = release(board)
-            elif not physical:
-                project = project_for(board, backend, prepare=not no_build)
+            else:
+                project = project_for(board, 'stream' if physical else backend, prepare=not (physical or no_build))
                 build = project / '.pio/build' / TARGETS[board]
-                if not no_build:
+                if not physical and not no_build:
                     phase = 'build'
                     build = compile_board(board, project, dest / 'build.log')
                     manifest['built'] = True
             if build:
                 app = app_binary(board, build, backend)
                 if not manifest['built']:
-                    check_profile(app, backend == 'stream')
+                    check_profile(app, backend in ('stream', 'serial'))
                 manifest['firmware'] = sha(app)
                 if backend != 'release':
-                    manifest['artifacts'] = artifacts(build)
+                    manifest['artifacts'] = current_stream(build, manifest['sources']) if physical else artifacts(build)
                 if manifest['built']:
                     manifest['buildLog'] = sha(dest / 'build.log')
             save_json(dest / 'manifest.json', manifest)
             phase = 'start'
             lab = Lab(board, build, dest, backend, port, manifest['firmware'])
+            lab.reset_lab = reset_lab and backend in ('serial', 'stream')
             lab.start()
             manifest['reportedVersion'] = lab.state.get('fw')
             lab.snapshot('boot')
             phase = 'run'
-            yield lab
+            try:
+                yield lab
+            finally:
+                if lab.reset_lab:
+                    with lab.actions, lab.exchange:
+                        if lab.device.armed and lab.device.screen.valid and not lab.failure:
+                            lab.clear_usb(closing=True)
+                        else:
+                            lab.log('cleanup-skipped', reason='No healthy test stream')
         except BaseException as exc:
             manifest.update(failedAt=phase, error=str(exc) or type(exc).__name__)
             raise

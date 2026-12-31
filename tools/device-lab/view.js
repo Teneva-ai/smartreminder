@@ -5,7 +5,7 @@ const token = location.hash.slice(1) || sessionStorage.getItem('lab');
 if (token) sessionStorage.setItem('lab', token);
 history.replaceState(null, '', '/');
 let busy = false, live = false, frame, press, ticking, updating = false, synced = false;
-let controls;
+let controls, rendered;
 const modes = {
   emu: 'ESP-EMU  /  Simulated hardware', hci: 'ESP-EMU  /  S3 test stack',
   release: 'ESP-EMU  /  Bundled release · USB',
@@ -75,14 +75,15 @@ async function update() {
       li.textContent = eventText(e);
       return li;
     }));
-    if (synced && frame !== s.view) {
-      frame = undefined;
+    if (synced && (frame !== s.view || (rendered !== s.frame && !press))) {
+      if (frame !== s.view) frame = undefined;
       const img = URL.createObjectURL(await api('screen.png'));
       if (screenImage.src) URL.revokeObjectURL(screenImage.src);
       screenImage.style.setProperty('--width', (wave ? 480 : s.size[0] * 1.5) + 'px');
       screenImage.src = img;
       await screenImage.decode();
       controls = s.controls;
+      rendered = s.frame;
       frame = s.view;
     }
     if (!busy && (s.error || !synced)) {

@@ -1,6 +1,6 @@
 # SmartReminder 设备实验室
 
-[English](device-lab.md) · [选型与硬件](device-lab-research.zh.md) · [微雪蓝牙诊断](device-lab-ble.zh.md) · [验收记录](#acceptance) · [发版真机检查](release-checklist.zh.md)
+[English](device-lab.md) · [选型与硬件](device-lab-research.zh.md) · [真机 USB 验收](device-lab-usb.zh.md) · [微雪蓝牙诊断](device-lab-ble.zh.md) · [验收记录](#acceptance) · [发版真机检查](release-checklist.zh.md)
 
 直接运行 ESP32 应用，连接隔离的 SmartReminder 主机。开发时先启动虚拟设备，观察画面、尝试交互，再将稳定步骤和可观察的结果写入 [accept.py](../tools/device-lab/accept.py)。工具不依赖特定模型。应用和常规固件都不加载实验室代码。
 
@@ -25,6 +25,8 @@ bash host/tools/verify.sh firmware
 [开发分支推送](../.github/workflows/firmware-push.yml)涉及固件、主机链路及配对相关文件、实验室或检查本身时，以及 [PR、main 推送和手动验证](../.github/workflows/verify.yml)时，使用[同一个操作](../.github/actions/firmware/action.yml)。分支推送和 PR 分别检查分支提交与预期集成结果。成功或失败均将本轮已有证据作为独立 `device-lab-*` 附件保留 7 天。解压后打开 `boards/suite.html` 和 `streams/suite.html`。使用匹配基线的工作树执行 `python3 tools/device-lab/lab.py verify PATH/boards/suite.json`，并将路径换成 `PATH/streams/suite.json` 分别离线检查完整性。严格本地复核还需要原构建产物。
 
 CI 只负责确定性检查。当前 Agent 跟进最新任务，修复后重跑本地检查和已获授权的 PR 检查。视觉判断和真机实测另记。固件检查命令不接触真机。
+
+同一命令还会模拟两款设备的电量计，检查 Passport 的横竖屏和微雪的充电、非充电状态，覆盖 0%、67% 和 100%。每张画面还必须能拒绝错误的百分比。检查结果在证据目录的 `power.log` 和 `power/simulation.json`。完整的逐值检查见 [USB 指南](device-lab-usb.zh.md)。
 
 ## 首次运行
 
@@ -76,7 +78,8 @@ python3 tools/device-lab/lab.py action wave logs
 | `key` | `index` 为 0/1/2，`ms` 可选 100–3000。Passport 对应三个 ADC 电平，虚拟微雪对应 BOOT/−、PWR 和 +。微雪 USB 测试固件仅支持触摸注入。 |
 | `notify`、`approval`、`question` | 可选 `title,detail`、`title,reason` 或 `prompt,options`。选项 2–16 个，每个最多 80 字符。省略参数可直接使用样例。 |
 | `pair`、`usb`、`detach`、`ble`、`disconnect` | USB 配对、连接或断开主机 USB 链路、连接虚拟 BLE、断开虚拟 BLE。配对还需要点按确认。 |
-| `step`、`reboot`、`fresh`、`sync` | 推进 `ms` 10–120000 毫秒、重启、新建模拟器或请求完整 USB 画面。已配对的虚拟蓝牙设备可用 `reboot` 参数 `{"link":"ble"}` 跳过 USB 重连。真机不支持推进时间和新建模拟器。 |
+| `step`、`wait` | 分别用于推进模拟器时间、按真机时间等待，`ms` 范围为 10–120000。 |
+| `reboot`、`fresh`、`sync` | 重启、重新开始或请求完整 USB 画面。已配对的虚拟蓝牙设备可用 `reboot` 参数 `{"link":"ble"}` 跳过 USB 重连。真机只有显式启用 `--reset-lab` 才能用 `fresh`，仅清理 USB 测试设置并重建隔离主机。 |
 
 微雪默认方向三个触摸目标约为 `(90,56)`、`(240,56)` 和 `(390,56)`。Passport 只能点击或长按对应按键提示，竖屏为 `(213,56)`、`(213,160)`、`(213,272)`，横屏为 `(56,26)`、`(160,26)`、`(272,26)`。这款机型没有触摸屏，正文点击和滑动会被拒绝。
 
@@ -101,6 +104,7 @@ python3 tools/device-lab/lab.py verify .runtime/device-lab/runs/RUN-suite.json
 | `wave emu` | 常规 S3 构建，在临时 NVS 中关闭蓝牙 | 当前模拟器受阻 |
 | `wave hci` | 只在 S3 测试构建里将每核空闲任务栈改为 4096 字节 | 虚拟 GATT |
 | `passport stream`、`wave stream` | USB 测试固件走伪终端，另用 SPI/QSPI 独立比对 | 两种无线均关闭 |
+| `passport serial`、`wave serial` | [ESP32 真机](device-lab-usb.zh.md)在指定端口运行匹配的测试应用，必须单独启用 | 两种无线均关闭 |
 | `passport release`、`wave release` | 已打包的应用，在临时 NVS 中关闭蓝牙 | 无匹配 ELF |
 
 `sim-hci` 只在模拟器内存中覆盖两处栈大小常量，保留栈保护。重启前检查模拟器保存的 Flash 除 NVS 和空白填充外没有变化。它绕过 ROM 和引导程序，不能验证未经调整的 S3 栈空间。`diagnose-ble` 可单独构建最小 Arduino 程序复现原始问题，详见[对照及证据](device-lab-ble.zh.md)。
@@ -113,8 +117,8 @@ python3 tools/device-lab/lab.py verify .runtime/device-lab/runs/RUN-suite.json
 
 - [控制器](../tools/device-lab/device.py) 负责生命周期、主机、操作和取证。按用户和型号跨工作树加系统锁。真机另有归一化端口锁和串口独占。拒绝并发操作。浏览器输入会带上 `state` 返回的 `view` 值，CLI 或 API 也可把它放进操作 JSON，拒绝基于旧画面的输入。
 - [模拟器](../tools/device-lab/emulator.py) 解析实际总线事务。[画面层](../tools/device-lab/screen.py) 处理 RGB565 和手势。[无线层](../tools/device-lab/radio.py) 经 HCI 将固件 Bluedroid 接到本地 Bumble 控制器。[主机适配](../tools/device-lab/host.js) 在临时目录中复用真实 Hub、Link、问题卡和加密 Session。使用测试调用方和模拟传输，不运行桌面桥接、系统蓝牙或用户守护进程。虚拟中心设备沿用 [Mac 服务筛选条件](../host/bluetooth/Bridge.swift)，要求广播和 GATT 都包含配对设备的完整服务 UUID，检查可确认写和通知属性，写入分片上限为 180 字节。
-- [USB 接收器](../tools/device-lab/stream.py) 复用同一套手势。[隔离构建](../tools/device-lab/build.py) 只在 `.runtime/device-lab/variants` 中加入 `SR_LAB_STREAM`。真实显示写入后再发送像素条，游程长度与 RGB565 均按小端编码，经 base64 分行，带序号和 CRC32。设备使用 384 和 576 字节的缓冲区，整帧由电脑组装。丢块立即标记无效，直到 `sync` 完成前禁止交互。输入采样和释放均有回执。重启后必须收到不同的启动随机数。真机串口超过 6 秒未收到信标即停用旧画面，需重新同步。长按从固件首次采样开始计时，滑动结束前单独采样终点。
-- 对于**已获授权、已运行对应测试镜像的专用板**，使用 `python3 tools/device-lab/lab.py serve wave --backend serial --port /dev/cu.usbmodemTEST`，替换为实际型号和端口。工具不扫描、不烧录、不擦除、不切换复位线。先被动等到对应测试信标才发数据。启动随机数防止跨次误操作，无法防护另一名能直接访问 USB 的操作者。不要给日常设备装测试镜像。无线关闭，设置改用独立命名空间。测试配对会写入该空间，主机密钥是临时的。重复配对可能占用测试槽位。USB 重新枚举后可能要重新打开会话。**本次未连接真机。**
+- [USB 接收器](../tools/device-lab/stream.py) 复用同一套手势。[隔离构建](../tools/device-lab/build.py) 只在 `.runtime/device-lab/variants` 中加入 `SR_LAB_STREAM`。真实显示写入后再发送像素条，游程长度与 RGB565 均按小端编码，经 base64 分行，带序号和 CRC32。Passport 和微雪的游程缓冲区分别为 144 和 384 字节，行缓冲区均为 576 字节。Passport 等待 USB 发送队列能容纳整包后再发送，整帧由电脑组装。丢块立即标记无效，直到 `sync` 完成前禁止交互。输入采样和释放均有回执。重启后必须收到不同的启动随机数。真机串口超过 6 秒未收到信标即停用旧画面，需重新同步。长按从固件首次采样开始计时，滑动结束前单独采样终点。
+- [真机 USB 会话](device-lab-usb.zh.md)只打开指定串口。写入前比对枚举的 USB 身份、测试信标中的机型和完整 ELF 摘要。主动重启时只允许原设备在原端口重新连接。启动随机数防止跨次误操作，无法防护另一名能直接访问 USB 的操作者。只有单独的临时刷测工具可以烧录已授权设备，查看器和 CI 都不调用它。
 - HTTP 只绑定 `127.0.0.1`，读取状态和发操作均需本地会话令牌。主机、测试板及证据应妥善保管。不要转发端口。自动化优先通过 CLI 接入。
 
 ## 复现失败
@@ -149,7 +153,7 @@ CLI 会打印 `.runtime/device-lab/runs` 下的证据目录。套件 JSON/HTML �
 
 **运行日志。** 报告和 CI 摘要列出两款设备的 `Notification sound failed`（模拟器未模拟音频）和 Passport 缺少崩溃转储分区的日志及次数。未列入例外的 ESP 错误行和包含 `failed` 或 `unavailable` 的固件诊断会使复核失败。
 
-**边界。** 屏幕解码器覆盖当前应用使用的指令、引脚映射和显示开关，无法核实真机电气表现、玻璃朝向或实际亮度。模拟 GATT 沿用 Mac 的发现和写入规则，未运行 CoreBluetooth。真实无线、USB 带宽与复位、实体输入、声音、电池、升级和真实 Agent 会话仍需另验。
+**边界。** 屏幕解码器覆盖当前应用使用的指令、引脚映射和显示开关，无法核实真机电气表现、玻璃朝向或实际亮度。模拟 GATT 沿用 Mac 的发现和写入规则，未运行 CoreBluetooth。实测耗时与复位见[真机 USB 结果](device-lab-usb.zh.md)。真实无线、实体输入、声音、电量精度、升级和真实 Agent 会话仍需另验。
 
 ### 此前的固件 CI · 2026-12-30 UTC
 
@@ -164,7 +168,7 @@ Ubuntu x86-64 上的[分支构建](https://github.com/Teneva-ai/smartreminder/ac
 - **完整对照**　`164e962` 的 `test all` 及复核均返回 2。八种配置合计 96 个场景通过、1 个受阻、4 个排除，627 条断言、377 张截图、108 次画面区域匹配、168 次串流与独立屏幕比对。无辅助的 S3 蓝牙仍受阻。两份发布包缺少匹配 ELF，两份串流构建禁用了无线。各轮结果有重叠，不能相加。
 - **新副本复验**　全新检出 `164e962`，单独安装实验室环境并重新构建两款应用。`test boards` 再次通过 26 个场景和全部 177 条断言，离线复核通过。两款应用与先前构建各有 65 字节差异，均局限于内嵌 ELF 摘要、末尾校验字节和摘要。每份应用使用各自的 ELF。
 - **串流回归和修复**　第一轮八组测试在微雪旋转布局下发现 957 个像素不一致。虚拟时钟恰好暂停在滚动文字写入面板之后、相应 USB 数据发完之前。只在有未完成的传输时继续推进虚拟时间，每次 1 毫秒，最多 200 毫秒。连续 280 次 10 毫秒步进后，含启动和操作的 292 次对照全部一致，最长额外推进 11 毫秒。完整帧错一个像素和半帧卡死仍会失败。当时 33 项工具测试通过，补充[回调和堆诊断](device-lab-ble.zh.md)后共 36 项通过。
-- **真机状态**　仅从在用服务只读观察到微雪 0.3.48 已连接 BLE，未对真机执行实验室操作。物理屏幕、无线、串流和服务内升级仍待验证。
+- **当轮真机状态**　只读观察到微雪 0.3.48 已连接 BLE。该轮未操作真机。后续两款设备的[真机 USB 验收](device-lab-usb.zh.md)单独记录。
 
 ### 最初七组配置的验收记录
 
@@ -186,7 +190,7 @@ Ubuntu x86-64 上的[分支构建](https://github.com/Teneva-ai/smartreminder/ac
 
 ### 确定性断言
 
-- 检查固件握手、字体、屏幕尺寸和首页像素。设备确认 USB 配对后重新鉴权。完成通知只投递一次，打开详情，核对已读回执和主机中的原条目。最初测试推进过了设计上的两秒自动已读时限，改在 1.3 秒观察摘要，单独验证显式打开的效果。
+- 检查固件握手、字体、屏幕尺寸和首页像素。设备确认 USB 配对后重新鉴权。完成通知只投递一次，打开详情，核对已读回执和主机中的原条目。最初测试推进过了设计上的两秒自动已读时限，模拟器改在 1.3 秒后观察摘要。Passport 真机还要等卡片刷新后至少 220 毫秒，让松键状态稳定。两款真机都须先采样到详情按键再收到已读回执，回执时间达到或超过卡片显示两秒即拒绝。
 - 检查审批长按和拖动保护、拒绝和允许。核对问题选项、回答下标及原测试调用方。在变更后的布局中，两位调用方同时等待，返回操作不提前提交，两个原请求 ID 依次各完成一次。没有向真实 Agent 对话发送消息。
 - 在两种 HCI 配置中，协商 MTU 185、订阅、建立应用会话，并断开 USB 后备链路。断线后投递离线通知，重连仅补发一次且保留原未读 ID，再经 BLE 回传已读。重启保留配对，从同一主机补回已读历史。检查息屏、唤醒、音量、方向和全新存储。
 - 两款串流配置各丢弃一个真实数据包，不完整画面上禁止点击，随后重新同步。息屏时重新同步仍保持黑屏。Passport 81 个、微雪 83 个观测点的 USB 串流与独立屏幕总线采集均一致，涵盖电源状态、尺寸和每个 RGB565 像素。没有逐次比对所有刷新。
@@ -210,4 +214,4 @@ Ubuntu x86-64 上的[分支构建](https://github.com/Teneva-ai/smartreminder/ac
 
 **其他检查。** 21 项实验室自测和 60 项相关主机测试通过。固件基线通过 17 个原生检查、两种 Wi-Fi 配置、两款编译、字体和大小检查。仓库发布包与已有摘要一致，不含测试工具。未修改应用、服务、产品协议和发布镜像。另一个全新副本从零安装依赖后，Passport 全部 12 项通过。两次 Passport 构建的应用文件只在内嵌 ELF 摘要、末尾校验字节和摘要处不同。上面的 CLI 示例将 “Staging” 返回给了原测试调用方。
 
-**真机远程交互和人工检查仍未完成。** 未打开真实设备端口。缺少编解码外设时，虚拟设备报告 `Notification sound failed`，C3 还报告缺少 core dump 分区。屏幕色彩和亮度、触摸按键手感、真实 USB 时序及重新枚举、射频和 Wi-Fi、音频和语音、电池充电、桌面 Agent 实际送达、故障恢复及服务内固件升级都未验证。串流实测需专用测试板。发版验收仍需在每款真机上走铃铛菜单的正常流程。
+**本轮范围。** 上述模拟器实验未打开实际设备端口。虚拟设备缺少编解码外设，报告 `Notification sound failed`，C3 还报告缺少 core dump 分区。后续[两款真机 USB 实测](device-lab-usb.zh.md)已覆盖串流、输入注入、重启和原应用恢复。屏幕色彩和亮度、触摸按键手感、真实无线、音频与语音、充电、桌面 Agent 实际送达和通过铃铛升级仍需分别验证。

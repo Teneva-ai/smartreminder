@@ -9,6 +9,8 @@ mkdir "$AGENTREMINDER_HOME"
 
 case "${1:-}" in
   mac)
+    xcrun clang -Wall -Werror -Wno-deprecated-declarations tools/device-lab/reconnect.c \
+      -framework IOKit -framework CoreFoundation -o "$work/reconnect-check"
     node --test --test-concurrency=2 host/test/*.test.js
     xcrun swiftc -parse-as-library host/menu-bar/PortableKey.swift host/test/portable-key.swift -o "$work/portable-key"
     "$work/portable-key"
@@ -69,6 +71,8 @@ case "${1:-}" in
       echo "Firmware acceptance failed. See $evidence" >&2
       exit 1
     fi
+    # Exercise the serial screen checks with emulated I2C sensors only.
+    .runtime/device-lab/venv/bin/python tools/device-lab/probe_power.py --output "$evidence/power" 2>&1 | tee "$evidence/power.log"
     for file in firmware/test/*.cpp; do
       "${CXX:-c++}" -std=c++17 -O2 "$file" -o "$work/test"
       "$work/test"

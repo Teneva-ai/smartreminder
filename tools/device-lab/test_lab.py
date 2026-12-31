@@ -1,6 +1,6 @@
 """Fast contract checks, no hardware, simulator process, downloads or real service."""
 import base64
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 import http.client
 from io import BytesIO
 import json
@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -92,6 +93,24 @@ def initialized_panel(board):
 
 
 class PanelTests(unittest.TestCase):
+    def test_contiguous_scan_after_waveshare_rotation(self):
+        panel = initialized_panel('wave')
+        def draw(x, y, w, h):
+            panel.cols, panel.rows = (x, x + w - 1), (y, y + h - 1)
+            panel.command(0x2c)
+            panel.data(bytes(w * h * 2))
+        draw(0, 0, 16, 480)
+        draw(32, 0, 448, 480)  # missing column band
+        self.assertEqual(panel.full_window, 0)
+        draw(0, 0, 480, 16)
+        draw(16, 0, 464, 480)  # changing axes cannot complete a scan
+        self.assertEqual(panel.full_window, 0)
+        for x in range(0, 480, 16):
+            draw(x, 0, 16, 480)
+        self.assertEqual(panel.full_window, 34)
+        draw(8, 96, 96, 22)
+        self.assertEqual((panel.full_window, panel.windows), (34, 35))
+
     def test_qspi_command_width_and_wiring_are_not_inferred_from_pixels(self):
         from emulator import Bus, wire
         bus = Bus('wave', Mock())
@@ -187,6 +206,68 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(self.r.frames, 2)
         self.assertNotIn('0123456789abcdef', repr(self.log.mock_calls))
 
+    def test_usb_sync_waits_for_the_physical_frame_record(self):
+        observed = []
+        self.r.expected_usb = ('0' * 12, 'a' * 64)
+        def record(category, **data):
+            if category == 'usb-frame':
+                observed.append((self.r.valid, data['frame'], len(data['rgb565'])))
+        self.log.side_effect = record
+        for y in range(0, 320, 16):
+            self.strip(y, y == 304)
+        self.assertEqual(observed, [(False, 1, 64)])
+        self.assertTrue(self.r.valid)
+
+    def test_incomplete_rgb565_pair_blocks_input_until_fresh_scan(self):
+        for y in range(0, 320, 16):
+            self.strip(y, y == 304)
+        self.assertTrue(self.r.valid)
+        self.emit('rect 0 0 240 16 240 320 0')
+        self.emit('data ' + base64.b64encode(bytes(255)).decode())
+        self.assertIn('incomplete RGB565 run packet (255 bytes)', self.r.error)
+        self.assertFalse(self.r.valid)
+        self.assertEqual(self.r.frames, 1)
+        self.assertEqual(self.r.data, bytearray())
+        self.r.request_sync()
+        self.r.consume('@SR1 1 sync 1')
+        for y in range(0, 320, 16):
+            self.strip(y, y == 304)
+        self.assertTrue(self.r.valid)
+        self.assertEqual(self.r.frames, 2)
+
+    def test_consecutive_refreshes_require_new_complete_scans_without_retry(self):
+        import probe_usb
+        for y in range(0, 320, 16):
+            self.strip(y, y == 304)
+        def refresh():
+            self.r.request_sync()
+            self.r.consume('@SR1 1 sync 1')
+            for y in range(0, 320, 16):
+                self.strip(y, y == 304)
+        dev = SimpleNamespace(screen=self.r, ms=0, sync=refresh)
+        owner = SimpleNamespace(device=dev, actions=threading.Lock(), exchange=threading.Lock(),
+                                heartbeat=Mock(), check=Mock(), log=Mock())
+        self.assertEqual(probe_usb.measure(owner, 2), [0, 0])
+        self.assertEqual(owner.log.call_count, 2)
+        # A partial update advances the strip counter but cannot satisfy a new sync.
+        dev.sync = Mock(side_effect=lambda: self.strip(0, True))
+        with self.assertRaisesRegex(RuntimeError, 'fresh full USB scan'):
+            probe_usb.measure(owner, 2)
+        dev.sync.assert_called_once()
+        self.assertEqual(owner.log.call_count, 2)
+
+    def test_truncated_packet_and_beacon_cannot_complete_a_partial_scan(self):
+        # Real C3 trace: a 192-character packet was cut to 128, which still
+        # decodes to whole RGB565 pairs. The next beacon exposed the missing tail.
+        self.emit('rect 0 0 240 16 240 320 0')
+        payload = base64.b64encode(struct.pack('<HH', 1, 0xf800) * 36).decode()
+        self.emit('data ' + payload[:128])
+        self.assertIsNone(self.r.error)
+        self.r.consume(f'@SR1 id passport 0123456789abcdef {self.r.sequence + 1}')
+        self.assertIn('missing tail', self.r.error)
+        self.assertFalse(self.r.valid)
+        self.assertEqual(self.r.frames, 0)
+
     def test_crc_and_bounded_decode(self):
         self.strip(0, False, corrupt=True)
         self.assertIn('CRC', self.r.error)
@@ -197,6 +278,37 @@ class ReceiverTests(unittest.TestCase):
         self.assertIn('run length', self.r.error)
         self.assertFalse(self.r.valid)
         self.assertEqual(len(self.r.data), 0)
+
+    def test_only_idle_title_strips_can_keep_a_view_across_usb_updates(self):
+        lab = Lab('passport', None, None, 'serial')
+        dev = SimpleNamespace(screen=self.r)
+        lab.state = dict(paired=False, pending=[], inbox=[], macCount=0)
+        for y in range(0, 320, 16):
+            self.strip(y, y == 304)
+
+        def title():
+            word = struct.pack('<H', self.r.frames)
+            self.emit(f'rect 8 96 98 22 240 320 {zlib.crc32(word * 2156)}')
+            self.emit('data ' + base64.b64encode(struct.pack('<H', 2156) + word).decode())
+            self.emit('end 1 120 87000')
+
+        before, version = lab.view_id(dev), self.r.version
+        title()
+        self.assertGreater(self.r.version, version)
+        self.assertEqual(lab.view_id(dev), before)
+        for state in (dict(pending=['item']), dict(paired=True), dict(inbox=['note']), dict(macCount=1)):
+            with patch.dict(lab.state, state):
+                current = lab.view_id(dev)
+                title()
+                self.assertNotEqual(lab.view_id(dev), current)
+        self.strip(0, False)
+        title()
+        self.assertNotEqual(lab.view_id(dev), before)
+        after = lab.view_id(dev)
+        self.emit('lit 0')
+        self.emit('lit 1')
+        title()
+        self.assertNotEqual(lab.view_id(dev), after)
 
     def test_incomplete_refresh_and_resync(self):
         self.strip(0, True)
@@ -272,6 +384,42 @@ class ReceiverTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 dev.write({'t': 'hello'})
         port.write.assert_not_called()
+
+    def test_sync_establishes_alignment_before_the_first_scrolling_title(self):
+        panel = initialized_panel('passport')
+        panel.windows = 30  # boot writes, before USB starts
+        port = SimpleNamespace(screen=panel, ms=0)
+        owner = SimpleNamespace(board='passport', backend='stream', log=self.log,
+                                until=lambda ready, *_: self.assertTrue(ready()))
+        dev = StreamDevice(owner, port)
+        self.r = dev.screen
+        port.on_stream('@SR1 id passport 0123456789abcdef 0')
+
+        def window(row, rgb):
+            panel.cols, panel.rows = (0, 239), (row, row + 15)
+            panel.command(0x2c)
+            panel.data(rgb * (240 * 16))
+
+        def redraw(msg):
+            port.on_stream('@SR1 1 sync 1')
+            for row in range(0, 320, 16):
+                window(row, b'\xf8\x00')
+                self.strip(row, row == 304)
+            window(96, b'\x00\x1f')  # the panel is ahead of the USB header
+
+        port.write = redraw
+        port.advance = Mock(side_effect=lambda ms: self.strip(96, True, color=0x1f))
+        dev.sync()
+        self.assertEqual((panel.full_window, panel.windows, dev.panel_offset), (50, 51, 30))
+        port.advance.assert_called_once_with(1)
+        # A repeated USB refresh cannot use the previous panel scan.
+        def stale(msg):
+            port.on_stream('@SR1 1 sync 1')
+            for row in range(0, 320, 16):
+                self.strip(row, row == 304)
+        port.write = stale
+        with self.assertRaisesRegex(AssertionError, 'No new full panel scan'):
+            dev.sync()
 
     def test_virtual_panel_finishes_the_current_refresh_only(self):
         panel = initialized_panel('passport')
@@ -707,6 +855,8 @@ class ApiTests(unittest.TestCase):
             conn.close()
 
     def test_session_credentials_are_local_and_private(self):
+        self.assertEqual(self.call('/favicon.ico', Authorization=''), (204, b''))
+        self.assertEqual(self.call('/favicon.ico', Host='not-this-session')[0], 403)
         self.assertEqual(server.active('wave').stat().st_mode & 0o777, 0o600)
         self.assertNotIn(self.token.encode(), self.call('/')[1])
         with self.assertRaisesRegex(ValueError, 'RUN_ID'):
@@ -742,6 +892,45 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn(self.token, (self.folder / 'events.jsonl').read_text())
         self.owner.device.screen.valid = False
         self.assertEqual(self.call('/screen.png')[0], 409)
+
+    def test_one_caller_can_wait_for_a_ping_but_two_cannot_queue(self):
+        request = '{"op":"capture","name":"test"}'
+        started, resume = threading.Event(), threading.Event()
+
+        def ping():
+            started.set()
+            self.assertTrue(resume.wait(3))
+            self.owner.closing = True
+
+        self.owner.device.screen.valid = True
+        self.owner.heartbeat = ping
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            background = pool.submit(self.owner.keepalive)
+            try:
+                self.assertTrue(started.wait(2))
+                first = pool.submit(self.call, '/action', request)
+                deadline = time.monotonic() + 1
+                while not self.owner.actions.locked() and time.monotonic() < deadline:
+                    time.sleep(.002)
+                self.assertTrue(self.owner.actions.locked())
+                self.assertFalse(first.done())
+                self.assertEqual(self.call('/action', request)[0], 400)
+                self.owner.request.assert_not_called()
+            finally:
+                self.owner.closing = True
+                resume.set()
+            background.result(timeout=2)
+            self.assertEqual(first.result(timeout=2)[0], 200)
+        self.owner.request.assert_called_once_with('barrier')
+
+    def test_inline_ping_cannot_redirect_a_gesture_to_another_request(self):
+        view = self.owner.view_id(self.owner.device)
+        self.owner.heartbeat = Mock(side_effect=lambda: self.owner.state.update(pending=['new']))
+        self.owner.device.interact = Mock()
+        code, body = self.call('/action', json.dumps(dict(op='tap', x=240, y=58, view=view)))
+        self.assertEqual(code, 400)
+        self.assertIn('displayed frame', json.loads(body)['error'])
+        self.owner.device.interact.assert_not_called()
 
 
 if __name__ == '__main__':

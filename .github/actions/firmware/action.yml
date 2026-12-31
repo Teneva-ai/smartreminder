@@ -49,6 +49,11 @@ runs:
               jq -r '.runs[] | . as $run | (.diagnostics // {}) | to_entries[] | "- \($run.board) / \($run.backend) · \(.key) (\(.value)×)"' "$EVIDENCE/$suite/suite.json"
             fi
           done
+          if [[ -f "$EVIDENCE/power/simulation.json" ]]; then
+            jq -r '.runs[] | "- \(.board) · \(.checked) emulated battery readings checked, \(.rejected) incorrect readings rejected"' "$EVIDENCE/power/simulation.json"
+          elif [[ -f "$EVIDENCE/power.log" ]]; then
+            echo 'Simulated battery checks did not complete. See `power.log`.'
+          fi
           if [[ -n "$ARTIFACT" ]]; then
             echo
             printf '[Download the evidence](%s). Open `boards/suite.html` and `streams/suite.html` after extraction.\n' "$ARTIFACT"

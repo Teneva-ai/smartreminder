@@ -230,7 +230,8 @@ class Emulator:
             self.radio = Radio(self.lab)
             args.extend(['--ble-hci', f'tcp:127.0.0.1:{self.radio.port}'])
         pipe = subprocess.PIPE if console is None else console
-        self.child = subprocess.Popen(args, stdin=pipe, stdout=pipe, stderr=subprocess.STDOUT, cwd=self.lab.tmp)
+        self.child = subprocess.Popen(args, stdin=pipe, stdout=pipe, stderr=subprocess.STDOUT,
+                                      cwd=self.lab.tmp, start_new_session=True)
         if console is None:
             self.workers.append(self.lab.worker(self.read))
         self.session = PanelSession(port, [self.bus])
