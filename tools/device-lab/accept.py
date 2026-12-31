@@ -11,6 +11,7 @@ from device import save_json, stamp
 
 BLE_RESTART = 'BLE-only restart with two pending requests'
 BLE_SCENARIOS = ('BLE replay', BLE_RESTART, 'pending approval after BLE reconnect')
+NOTIFICATION_CARDS = ('completion', 'offline')
 
 
 def regions(board, backend):
@@ -26,6 +27,14 @@ def regions(board, backend):
 def pixel_digest(image, region):
     boxes = region if isinstance(region[0], list) else [region]
     return hashlib.sha256(b''.join(image.crop(box).convert('RGB').tobytes() for box in boxes)).hexdigest()
+
+
+def notification_state(board, scenario, image):
+    # The same card body appears on delivery and after reboot. Verify the
+    # independently reviewed status line even when replaying older PNGs.
+    table = json.loads((HERE / 'notification-states.json').read_text())[board]
+    state = {'completion': 'New', 'BLE replay': 'New', 'reboot and restore': 'Read'}[scenario]
+    return state, pixel_digest(image, table['region']) == table[state]
 
 
 def screen_reference(table, label, image, info, physical_board=None):
@@ -132,6 +141,9 @@ class Acceptance:
                                              self.lab.state if self.physical else None,
                                              self.lab.board if self.physical else None)
             actual = pixel_digest(image, box)
+            if label in NOTIFICATION_CARDS:
+                state, match = notification_state(self.lab.board, self.case_data['name'], image)
+                self.check(match, f'{self.file} shows the {state} notification label')
         self.lab.log('pixels', label=label, file=self.file, region=box, expected=expected, actual=actual)
         self.check(actual == expected, f'{label} pixels in {self.file} {box} match the reviewed crop',
                    f'{label} pixel mismatch in {self.file} {box}. Expected {expected}, got {actual}')

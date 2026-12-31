@@ -9,7 +9,7 @@ import tempfile
 
 from PIL import Image
 
-from accept import Acceptance, pixel_digest, regions, screen_reference
+from accept import Acceptance, NOTIFICATION_CARDS, notification_state, pixel_digest, regions, screen_reference
 from build import (BLE_STREAM, CACHE, HERE, PHYSICAL, ROOT, STREAM, TARGETS, artifacts, assisted,
                    check_profile, current_stream, project_for, sha, source_digest, staged_profile)
 from device import run_name, save_json, session, stamp
@@ -71,8 +71,13 @@ def review(dest):
         raise AssertionError('Missing or mismatched pixel evidence')
     baseline = regions(result['board'], result['backend'])
     power = None
+    scenario = last_file = None
     for p in events:
-        if p['category'] == 'lab-boot':
+        if p['category'] == 'scenario':
+            scenario, last_file = p['name'], None
+        elif p['category'] == 'done':
+            last_file = p['result'].get('file')
+        elif p['category'] == 'lab-boot':
             power = None
         elif p['category'] == 'wire' and p.get('direction') == 'in' and p.get('t') in ('hello', 'pong'):
             power = p
@@ -82,6 +87,10 @@ def review(dest):
             region, expected = screen_reference(baseline, p['label'], image, power,
                                                 result['board'] if result['backend'] in PHYSICAL else None)
             actual = pixel_digest(image, region)
+            if p['label'] in NOTIFICATION_CARDS:
+                state, match = notification_state(result['board'], scenario, image)
+                if not match or p['file'] != last_file:
+                    raise AssertionError(f'Expected {state} on the current notification in {scenario}')
         if region != p['region'] or expected != p['expected'] or actual != expected:
             raise AssertionError(f'Cannot reproduce {p["label"]} from {p["file"]}')
     frames = [e for e in events if e['category'] == 'usb-frame']
@@ -223,6 +232,8 @@ def verify(path, *, require_boards=False, require_streams=False, require_radios=
                 raise ValueError(f'Incorrect board or backend for {name}')
             if (manifest['physical'] is not physical or (row['backend'] in PHYSICAL) != physical
                     or (row['backend'] == 'serial-ble') != native
+                    or ('notificationBaselines' in manifest
+                        and manifest['notificationBaselines'] != sha(HERE / 'notification-states.json'))
                     or manifest['screenBaselines'] != sha(HERE / 'screens.json')):
                 raise ValueError('Board type or screen baselines do not match the tested revision')
             revisions.add((manifest['commit'], manifest['sources']))

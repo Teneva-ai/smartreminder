@@ -1,0 +1,12 @@
+{
+  "passport": {
+    "region": [16, 42, 180, 67],
+    "New": "7ba143e87d589b7bed5beb930b90f76d55bfab3a47a55b3d27bdf60867b857c8",
+    "Read": "47821c85a0a28420e481e92ecebdf94b34a65adc437d68dc0daed81d8d6db9ff"
+  },
+  "wave": {
+    "region": [21, 151, 411, 185],
+    "New": "dd7a28aa2386ad4f3904ea3fe7bef082be72c6a21a4efd3a00b32e79a7080022",
+    "Read": "7bcef3c57d10d7d4449c2d55eec69ebe8c2feac5752543853c2864cc3cffa1ee"
+  }
+}

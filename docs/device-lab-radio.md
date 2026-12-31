@@ -229,3 +229,13 @@ write, rejected a changed backup and skipped a redundant restore. Partial
 writes, readback loss and interrupted tests restored the saved bytes.
 Pending work and competing readers stopped programming. These are offline
 fault tests. The original single-board trials remain the physical evidence.
+
+**Notification labels.** Visual review at `55333a2` found that the same
+notification body could pass with the wrong read state. In separate copies
+we substituted the earlier or later screenshot of that card together with
+its matching display metadata. All eight swaps passed the previous review.
+The firmware check and offline verifier now compare the [status line](../tools/device-lab/notification-states.json)
+with reviewed pixels. Initial and replayed cards show **New**. After opening
+Details and rebooting, the card shows **Read**. Both real and virtual runs
+matched these expectations and all eight swaps failed. The original
+physical assertion totals above remain unchanged.

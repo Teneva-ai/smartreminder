@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import build
+from accept import notification_state
 import evidence
 import suite
 import trial
@@ -230,6 +231,18 @@ class IsolationTests(unittest.TestCase):
 
 
 class BenchChecks(unittest.TestCase):
+    def test_read_label_cannot_substitute_for_unread_replay_or_vice_versa(self):
+        table = json.loads((build.HERE / 'notification-states.json').read_text())
+        for board in build.BOARDS:
+            reference = table[board]
+            for scenario, expected in [('completion', 'New'), ('BLE replay', 'New'), ('reboot and restore', 'Read')]:
+                for visible in ('New', 'Read'):
+                    with self.subTest(board=board, scenario=scenario, visible=visible), \
+                            patch('accept.pixel_digest', return_value=reference[visible]) as pixels:
+                        image = object()
+                        self.assertEqual(notification_state(board, scenario, image), (expected, visible == expected))
+                        pixels.assert_called_once_with(image, reference['region'])
+
     def test_decisions_require_correct_sampled_short_key_and_native_callback(self):
         tap = dict(category='action', op='tap', data=dict(x=90, y=56), ms=10)
         sample = dict(category='contact', ms=22)

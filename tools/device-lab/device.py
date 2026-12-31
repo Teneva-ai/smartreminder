@@ -578,6 +578,7 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
                         nativeBle=backend == 'serial-ble',
                         idleStackBytes=4096 if backend == 'hci' else None,
                         screenBaselines=sha(HERE / 'screens.json'),
+                        notificationBaselines=sha(HERE / 'notification-states.json'),
                         node=subprocess.check_output(['node', '--version'], text=True).strip(),
                         built=False, firmware=None)
         if trial:
