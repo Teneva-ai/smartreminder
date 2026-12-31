@@ -40,7 +40,7 @@ class IsolationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / 'application'
             plain = b'@SR1 id lab-contact lab-fresh lab-reboot sr-device-lab'
-            extra = b' lab-radio lab-drop SmartReminder Lab ble-rx %s'
+            extra = b' lab-radio lab-drop lab-commit SmartReminder Lab ble-rx %s'
             for payload, radio in [(plain, False), (plain + extra, True)]:
                 f.write_bytes(payload)
                 build.check_profile(f, True, ble=radio)
@@ -116,10 +116,44 @@ class IsolationTests(unittest.TestCase):
         owner = Mock(backend='serial-ble', board='wave')
         dev = StreamDevice(owner, Mock())
         owner.until.side_effect = TimeoutError('no restart ack')
-        with patch.object(dev, 'write'), self.assertRaises(TimeoutError):
+        with patch.object(dev, 'write') as write, self.assertRaises(TimeoutError):
             dev.reboot()
+        write.assert_called_once_with({'t': 'lab-reboot'})
         self.assertEqual(dev.transport.reset_deadline, 0)
         owner.log.assert_not_called()
+
+    def test_restart_needs_same_boot_and_exact_clear_flag_before_commit(self):
+        for clear in (True, False):
+            for fault in ('early-boot', 'wrong-flag', None):
+                owner = Mock(backend='serial-ble', board='passport')
+                port = Mock()
+                dev = StreamDevice(owner, port)
+                dev.armed = True
+                port.on_stream('@SR1 id passport 0123456789abcdef 0')
+                dev.screen.request_sync()
+                port.on_stream('@SR1 1 sync 1')
+                def until(condition, name, limit):
+                    if name == 'restart acknowledgement':
+                        self.assertEqual(port.write.call_count, 1)
+                        port.on_stream('@SR1 2 restarting ' + str(int(clear ^ (fault == 'wrong-flag'))))
+                        if fault == 'early-boot':
+                            port.on_stream('@SR1 id passport 1111111111111111 0')
+                    else:
+                        self.assertEqual(port.write.call_count, 2)
+                        port.write.assert_called_with({'t': 'lab-commit', 'fresh': clear, '_sr': '0123456789abcdef'})
+                        port.on_stream('@SR1 id passport 2222222222222222 0')
+                    self.assertTrue(condition())
+                owner.until = until
+                with self.subTest(clear=clear, fault=fault), patch.object(dev, 'sync') as sync:
+                    if fault:
+                        with self.assertRaisesRegex(RuntimeError, 'Wrong boot'):
+                            dev.reboot(clear)
+                        self.assertEqual(port.write.call_count, 1)
+                        sync.assert_not_called()
+                    else:
+                        dev.reboot(clear)
+                        sync.assert_called_once()
+                        owner.log.assert_any_call('restart-commit', clearedLab=clear, method='usb')
 
     def test_an_arriving_peer_cannot_replace_the_original_during_restore(self):
         info = dict(board='folotoy-passport', id='FA0000000000', fw='0.1.0', usbPairVerified=True)

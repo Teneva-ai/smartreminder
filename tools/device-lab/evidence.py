@@ -328,6 +328,10 @@ def review_usb_resets(manifest, events, groups):
         expected.insert(1, False)
         require([e['clearedLab'] for e in matches(events, 'restarting')] == expected,
                 'Missing test reset commit or unexpected restart')
+        method = 'power-cycle' if assisted(manifest['board'], manifest['backend']) else 'usb'
+        commits = matches(events, 'restart-commit')
+        require([(e['clearedLab'], e['method']) for e in commits] == [(v, method) for v in expected],
+                'Missing host acknowledgement or wrong restart mechanism')
     require(len(boots) == len(expected) + 1 and len({e['boot'] for e in boots}) == len(boots) and all(
             e['model'] == manifest['board'] and e['elf'] == manifest['artifacts']['elf']
             and re.fullmatch('[0-9a-f]{64}', e['boot']) for e in boots), 'Unexpected USB images or boot identities')
@@ -342,7 +346,8 @@ def review_usb_resets(manifest, events, groups):
                 and matches(events[begin:finish], 'usb-frame'), 'Expected a fresh USB boot and a complete refresh')
         if combined:
             request = matches(events, 'restarting')[i]
-            require(events.index(boots[i]) < events.index(request) < begin, 'Wrong boot for restart acknowledgement')
+            require(events.index(boots[i]) < events.index(request) < events.index(commits[i]) < begin,
+                    'Wrong boot for restart acknowledgement')
         if reset['clearedLab']:
             limit = events.index(boots[i + 2]) if i + 2 < len(boots) else len(events)
             greetings = matches(events[finish:limit], 'wire', t='hello', direction='in', transport='usb')

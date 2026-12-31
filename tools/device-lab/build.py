@@ -161,7 +161,7 @@ def check_profile(path, stream, *, ble=False):
     for marker in (b'@SR1 id', b'lab-contact', b'lab-reboot', b'lab-fresh', b'sr-device-lab'):
         if (marker in data) != stream:
             raise ValueError(f'Unexpected USB test profile in {path.name}')
-    for marker in (b'lab-radio', b'lab-drop', b'SmartReminder Lab', b'ble-rx %s'):
+    for marker in (b'lab-radio', b'lab-drop', b'lab-commit', b'SmartReminder Lab', b'ble-rx %s'):
         if (marker in data) != ble or (ble and not stream):
             raise ValueError(f'Unexpected Bluetooth test profile in {path.name}')
 

@@ -640,7 +640,8 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
             if not (dest / 'result.json').exists():
                 save_json(dest / 'result.json', dict(board=board, backend=backend,
                           status='fail' if 'error' in manifest else 'observed',
-                          evidence='physical serial' if physical else 'simulator',
+                          evidence=('physical BLE and USB' if backend == 'serial-ble' else
+                                    'physical serial' if physical else 'simulator'),
                           phase=phase, error=manifest.get('error'), assertion='not evaluated',
                           visual='not evaluated by this program'))
             if 'error' in manifest and 'failedAt' not in manifest:

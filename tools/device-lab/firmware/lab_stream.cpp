@@ -19,6 +19,8 @@ constexpr char board[] = "wave";
 bool active, lit;
 #ifdef SR_LAB_BLE
 bool locked, visible;
+bool awaitingRestart, clearedLab;
+uint32_t preparedAt;
 #endif
 char cookie[17];
 char elf[65];
@@ -150,6 +152,11 @@ void begin() {
 }
 
 void poll() {
+#ifdef SR_LAB_BLE
+  // If the host disappears after an NVS reset, do not run indefinitely
+  // with the old pairing in RAM. A timeout is never an accepted handshake.
+  if (awaitingRestart && millis() - preparedAt >= 5000) ESP.restart();
+#endif
   if (millis() - lastBeacon >= 1000) beacon();
 }
 
@@ -158,6 +165,13 @@ bool accept(JsonDocument &m) {
   // Discovery from an installed SmartReminder service must get no response.
   if (strcmp(m["_sr"] | "", cookie)) return false;
   const char *type = m["t"] | "";
+#ifdef SR_LAB_BLE
+  if (awaitingRestart) {
+    if (!strcmp(type, "lab-commit") && m["fresh"].is<bool>() && m["fresh"].as<bool>() == clearedLab)
+      ESP.restart();
+    return false;
+  }
+#endif
   if (!strcmp(type, "lab-sync")) {
     active = true;
     sequence = 0;
@@ -186,12 +200,17 @@ bool accept(JsonDocument &m) {
       if (!ok) { emit("reset-failed\n"); return false; }
     }
 #ifdef SR_LAB_BLE
-    // The assisted S3 simulator must power-cycle after commit, before
-    // reset discards its virtual IRAM overlay. Hardware restarts normally.
+    // A queued HWCDC write can be lost across ESP.restart(), even after
+    // a delay. Keep pumping until the host sees our acknowledgement.
+    // The assisted virtual S3 instead power-cycles after the same receipt.
+    awaitingRestart = true;
+    preparedAt = millis();
+    clearedLab = fresh;
     emit("restarting %u\n", unsigned(fresh));
-    delay(250);
-#endif
+    Serial.flush();
+#else
     ESP.restart();
+#endif
     return false;
   }
 #ifdef SR_LAB_BLE

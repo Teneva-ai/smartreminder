@@ -564,8 +564,15 @@ class StreamDevice:
             self.screen.restarting = None
             self.write({'t': 'lab-fresh' if clear else 'lab-reboot'})
         if self.lab.backend in BLE_STREAM:
-            self.lab.until(lambda: self.screen.restarting is clear, 'committed restart', 2000)
+            self.lab.until(lambda: self.screen.restarting is not None or self.screen.cookie != previous,
+                           'restart acknowledgement', 2500)
         with self.screen.lock:
+            if self.lab.backend in BLE_STREAM:
+                if self.screen.restarting is not clear or self.screen.cookie != previous:
+                    raise RuntimeError('Wrong boot or clear flag in restart acknowledgement')
+                if not overlay:
+                    self.write({'t': 'lab-commit', 'fresh': clear})
+                self.lab.log('restart-commit', clearedLab=clear, method='power-cycle' if overlay else 'usb')
             self.screen.valid = self.armed = False
             # Retire this boot's decoder immediately. Queued final strips
             # and sync packets cannot begin a refresh on the next boot.
