@@ -29,7 +29,11 @@ virtual profiles. Preserve the existing USB-only profiles for diagnosis.
 2. Obtain explicit authorization for the named board, radio use, temporary
    application write, any repeat writes and restoration. Check that the installed
    service owns the verified USB and BLE links, has no pending requests and the
-   board is idle. Expect temporary loss of service and possible alert sounds.
+   board is idle. The device stops handling normal requests and may sound
+   alerts during tests. The screen and controls are unavailable while the
+   programmer backs up, writes and checks the application. Keep USB connected.
+   The last Passport and Waveshare trials took about 20 and 25 minutes each
+   from handoff to verified return, including exploration and recovery.
    Stop on any discrepancy. Never run a trial in CI.
 3. Set `board` to `passport` or `wave` and use the actual named port, confirmed
    USB identity suffix and currently running version. Use a fresh output directory.
@@ -50,6 +54,9 @@ python3 "$lab" verify --require-serial-ble "$new_output/suite.json"
 
 If both approved boards are attached and verified on USB and BLE, use
 `--keep-peer-online` to release only the selected port. Test one at a time.
+Each USB identity needs one BLE link reporting the same model and version,
+both before handoff and after restoration. The programmer reports byte counts
+for long backups and readbacks, with no application bytes in the log.
 The original must match the bundled release byte for byte. For an explicitly
 authorized, already installed development build, also pass
 `--original-build "$reviewed_target_directory" --confirm-original "$original_sha256"`.
@@ -188,3 +195,9 @@ different or busy device stops the operation. We tested the wait with a
 programmer double, without causing another physical interruption. Changes to
 the tooling invalidate the current-checkout gate for older reports. Use
 `verify` for offline review and rebuild before any new trial.
+
+**Two-port safeguards.** The recorded BLE trials each used a single USB
+target. Separate offline tests showed that the two-port check could accept
+a BLE link with the correct ID and a stale version or model. The updated
+check rejects those cases and ambiguous duplicates for either device. Both
+handoff modes also refuse to start during a service upgrade.

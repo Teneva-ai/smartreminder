@@ -250,6 +250,21 @@ class SerialTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'exceed'):
             trial.write_app(SimpleNamespace(CHIP_NAME='ESP32-C3'), bytes(0x300001))
 
+    def test_read_progress_does_not_expose_contents_or_interrupt_rollback(self):
+        size = 1024 * 1024
+        data = b'original' + bytes(size)
+        def read(offset, length, progress):
+            self.assertEqual((offset, length), (trial.APP, len(data)))
+            for position in (4096, size, length, length):
+                progress(position, length)
+            return data
+        for failure in (None, BrokenPipeError(), ValueError('closed')):
+            with self.subTest(failure=failure), patch('builtins.print', side_effect=failure) as output:
+                self.assertEqual(trial.read_app(SimpleNamespace(read_flash=read), len(data), 'Readback'), data)
+                self.assertEqual(output.call_args_list, [
+                    call('Readback 1,048,576 / 1,048,584 bytes', flush=True),
+                    call('Readback 1,048,584 / 1,048,584 bytes', flush=True)])
+
     def test_backup_must_match_flash_and_the_recognized_release(self):
         esp = Mock()
         with tempfile.TemporaryDirectory() as tmp:
@@ -264,7 +279,7 @@ class SerialTests(unittest.TestCase):
     def test_restore_exact_sectors_on_partial_write_and_interruption(self):
         # In-memory programmer doubles exercise control flow only.
         saved = b'old' + bytes(range(256)) + b'padding'
-        for failure in ('write', 'session', 'log', 'layout', 'replacement', 'busy', 'none'):
+        for failure in ('write', 'session', 'log', 'closed', 'layout', 'replacement', 'busy', 'none'):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
                 first, second = Mock(), Mock()
                 first.read_flash.return_value = saved
@@ -275,6 +290,8 @@ class SerialTests(unittest.TestCase):
                 def log(stage, **record):
                     if failure == 'log' and stage.startswith('Restoring'):
                         raise OSError('lost log')
+                    if failure == 'closed' and stage.startswith('Restoring'):
+                        raise ValueError('I/O operation on closed file')
                 backup = Path(tmp) / 'original.bin'
                 target = ('wave', '/dev/cu.usbmodemTEST', 'abc', b'layout')
                 error = {'write': RuntimeError, 'session': KeyboardInterrupt, 'layout': RuntimeError,
@@ -391,6 +408,34 @@ class PairedHandoffTests(unittest.TestCase):
                     self.assertRaises(RuntimeError), self.pair.acquire(*self.target):
                 self.fail('accepted wrong initial service state')
         self.reconnect.assert_not_called()
+
+    def test_require_one_matching_ble_version_for_each_usb_board_before_and_after_trial(self):
+        self.pair.pid, self.pair.pairings = self.state['pid'], set(self.state['pairedDeviceIds'])
+        self.pair.target = self.target
+        peer = self.ports[1].device
+        self.pair.peer = 'wave', peer, self.devices[peer], '0.1.0'
+        with patch('mac_usb.owners', return_value={42}):
+            self.pair.check(self.state)
+            for i, link in enumerate(self.state['devices']):
+                for fault in ({'fw': '0.2.0'}, {'board': 'other'}, None):
+                    links = self.state['devices'].copy()
+                    if fault:
+                        links[i] = dict(link, info={**link['info'], **fault})
+                    else:
+                        links.append(link)
+                    for returning in (False, True):
+                        with self.subTest(port=i, fault=fault, returning=returning), \
+                                self.assertRaisesRegex(RuntimeError, 'BLE link'):
+                            self.pair.check(dict(self.state, devices=links), returning=returning)
+
+    def test_single_target_handoff_refuses_an_in_progress_service_upgrade(self):
+        (trial.HOME / 'inbox-upgrade.json').write_text('{}')
+        with patch('serial.tools.list_ports.comports', return_value=self.ports[:1]), \
+                patch('trial.status', return_value=dict(self.state, usbDevices=self.links[:1])), \
+                patch('trial.subprocess.run') as prepare, self.assertRaisesRegex(RuntimeError, 'service upgrade'), \
+                trial.handoff(*self.target):
+            self.fail('released a device during service upgrade')
+        prepare.assert_not_called()
 
     def test_refuse_a_busy_replacement_or_a_reconnected_peer(self):
         for owners, ids, state in [({42}, [10, 11], self.released), (set(), [10, 11, 10, 11], self.released),

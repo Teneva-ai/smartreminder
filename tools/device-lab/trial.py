@@ -141,8 +141,9 @@ def handoff(board, port, ident, version):
     with update_lock():
         state = status()
         info = check_link(state, board, port, ident, version)
-        require(not state['pending'] and state['pid'] == int((HOME / 'daemon.pid').read_text()),
-                'Pending approval or wrong local service')
+        require(not state['pending'] and not (HOME / 'inbox-upgrade.json').exists()
+                and state['pid'] == int((HOME / 'daemon.pid').read_text()),
+                'Pending approval, service upgrade or wrong local service')
         result = subprocess.run(['node', HOST, 'firmware-prepare', 'en', info['id'], info['board'],
                                  port, version], timeout=8, capture_output=True)
         require(result.returncode == 0, 'The installed service refused to release this USB target')
@@ -163,11 +164,10 @@ class OnlinePair:
                 'Pending requests or service upgrade')
         expected = [self.peer] if released else [self.target, self.peer]
         require(len(state['usbDevices']) == len(expected), 'Unexpected USB link count')
-        online = {link['info']['id'].lower() for link in state['devices'] if link['kind'] == 'ble'}
         for key, port, ident, version in expected:
             links = [link for link in state['usbDevices'] if link['name'] == Path(port).name]
             check_link(dict(usbDevices=links), key, port, ident, version)
-            require(ident in online and ident in {p.lower() for p in self.pairings}
+            require(ble_returned(state, key, ident, version) and ident in {p.lower() for p in self.pairings}
                     and usb_identity(port) == ident and mac_usb.owners(port) == {self.pid},
                     'Unconfirmed USB owner, pairing or BLE link')
         if released:
@@ -252,6 +252,21 @@ def loader(board, port, ident, table):
             esp._port.close()
 
 
+def read_app(esp, length, phase):
+    """Keep long reads observable even while the board is in the ROM loader."""
+    reported = 0
+
+    def progress(done, total):
+        nonlocal reported
+        if done > reported and (done == total or done - reported >= 1024 * 1024):
+            reported = done
+            try:
+                print(f'{phase} {done:,} / {total:,} bytes', flush=True)
+            except (OSError, ValueError):
+                pass  # A closed terminal must not interrupt the restore.
+    return esp.read_flash(APP, length, progress)
+
+
 def write_app(esp, data):
     require(esp.CHIP_NAME in {c[0] for c in MODELS.values()}
             and 0 < len(data) <= next(c[3] for c in MODELS.values() if c[0] == esp.CHIP_NAME),
@@ -266,11 +281,11 @@ def write_app(esp, data):
     esp.WRITE_FLASH_ATTEMPTS = 1
     with redirect_stdout(io.StringIO()):
         write_flash(esp, args)
-    require(esp.read_flash(APP, len(data)) == data, 'Application readback mismatch')
+    require(read_app(esp, len(data), 'Readback') == data, 'Application readback mismatch')
 
 
 def save_original(esp, length, old, backup):
-    saved = esp.read_flash(APP, length)
+    saved = read_app(esp, length, 'Backup')
     require(len(saved) == length and saved.startswith(old) and esp.flash_md5sum(APP, length) == md5(saved).hexdigest(),
             'Backup differs from the released application or device checksum. Nothing written.')
     with backup.open('xb') as f:
@@ -299,7 +314,7 @@ def temporary_app(board, port, ident, table, old, test, length, backup, log):
     rollback = False
     try:
         with reserve(f'emu:{board}'), reserve(key), loader(board, port, ident, table) as (esp, layout):
-            log('Chip and partitions verified. Reading the affected application sectors.',
+            log('Chip and partitions verified. The screen and input are offline during backup and programming.',
                 physicalPartitions=layout)
             saved = save_original(esp, length, old, backup)
             original_hash = digest(saved)
@@ -314,7 +329,7 @@ def temporary_app(board, port, ident, table, old, test, length, backup, log):
             # An interruption during the trial must not skip restoration.
             try:
                 log('Restoring the original application.')
-            except OSError:
+            except (OSError, ValueError):
                 pass  # Losing the log or terminal must not prevent a verified restore.
             require(digest(saved) == original_hash and backup.read_bytes() == saved, 'Backup changed')
             with reserve(key, wait=10):
@@ -326,9 +341,9 @@ def temporary_app(board, port, ident, table, old, test, length, backup, log):
 
 
 def ble_returned(state, board, ident, version):
-    return any(link['kind'] == 'ble' and link['info'].get('id', '').lower() == ident
-               and link['info'].get('board') == BOARDS[board] and link['info'].get('fw') == version
-               for link in state['devices'])
+    links = [link['info'] for link in state['devices']
+             if link['kind'] == 'ble' and link['info'].get('id', '').lower() == ident]
+    return len(links) == 1 and links[0].get('board') == BOARDS[board] and links[0].get('fw') == version
 
 
 def confirm_return(board, port, ident, version, log, *, original=None):
