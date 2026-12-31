@@ -9,31 +9,35 @@ import sys
 from PIL import Image
 
 from accept import Acceptance, pixel_digest, regions, screen_reference
-from build import CACHE, HERE, ROOT, TARGETS, artifacts, current_stream, sha, source_digest
+from build import (BLE_STREAM, CACHE, HERE, PHYSICAL, ROOT, STREAM, TARGETS, artifacts, assisted,
+                   check_profile, current_stream, project_for, sha, source_digest, staged_profile)
 from device import run_name, save_json, session, stamp
 from evidence import CROPS, diagnostics, review_trace, review_serial_frames
 from report import write_report
 
 BOARDS = [('passport', 'emu'), ('wave', 'sim-hci')]
 STREAMS = [('passport', 'stream'), ('wave', 'stream')]
-PROFILES = BOARDS + [('wave', 'emu'), ('wave', 'hci')] + STREAMS + [('passport', 'release'), ('wave', 'release')]
-GROUPS = {'all': PROFILES, 'boards': BOARDS, 'streams': STREAMS}
+RADIOS = [('passport', 'stream-ble'), ('wave', 'stream-ble')]
+PROFILES = BOARDS + [('wave', 'emu'), ('wave', 'hci')] + STREAMS + RADIOS + [('passport', 'release'), ('wave', 'release')]
+GROUPS = {'all': PROFILES, 'boards': BOARDS, 'streams': STREAMS, 'radios': RADIOS}
 # A green subset, including one without BLE, must never satisfy the firmware check.
 REQUIRED = set(CROPS)
 
 
 def review_overlay(manifest, events):
     """Require one declared virtual overlay per assisted start, and none elsewhere."""
-    assisted = manifest['backend'] == 'sim-hci'
+    overlay = assisted(manifest['board'], manifest['backend'])
     overlays = [e for e in events if e['category'] == 's3-overlay']
     cycles = [e for e in events if e['category'] == 'power-cycle']
-    if not assisted:
+    if not overlay:
         if overlays or cycles or manifest.get('s3Assist'):
             raise AssertionError('Unexpected S3 virtual overlay')
         return
     from s3 import ASSIST
     boots = [e for e in events if e['category'] == 'power-on']
     restarts = sum(e['category'] == 'done' and e['op'] == 'reboot' for e in events)
+    if manifest['backend'] == 'stream-ble':
+        restarts = sum(e['category'] == 'usb-restart' for e in events)
     if (manifest['board'] != 'wave' or manifest.get('s3Assist') != ASSIST
             or not manifest['virtualBle'] or manifest['btDisabledInVirtualNvs']
             or not restarts or len(cycles) != restarts or not boots or len(overlays) != len(boots) + restarts
@@ -75,16 +79,16 @@ def review(dest):
             continue
         with Image.open(dest / p['file']) as image:
             region, expected = screen_reference(baseline, p['label'], image, power,
-                                                result['board'] if result['backend'] == 'serial' else None)
+                                                result['board'] if result['backend'] in PHYSICAL else None)
             actual = pixel_digest(image, region)
         if region != p['region'] or expected != p['expected'] or actual != expected:
             raise AssertionError(f'Cannot reproduce {p["label"]} from {p["file"]}')
     frames = [e for e in events if e['category'] == 'usb-frame']
     matches = sum(e['category'] == 'panel-match' for e in events)
-    if result['backend'] == 'stream':
+    if result['backend'] in ('stream', 'stream-ble'):
         if not frames or matches < len(captures):
             raise AssertionError('Missing USB/panel comparisons')
-    if result['backend'] == 'serial':
+    if result['backend'] in PHYSICAL:
         review_serial_frames(dest, events, result['board'])
     manifest = json.loads((dest / 'manifest.json').read_text())
     if manifest['built'] and (not (dest / 'build.log').is_file() or sha(dest / 'build.log') != manifest['buildLog']):
@@ -114,15 +118,20 @@ def failure_progress(dest):
                 screenshots=sum(1 for p in dest.glob('*.png') if p.is_file()))
 
 
-def require_current_board(dest, manifest, commit, sources, *, stream=False):
+def require_current_board(dest, manifest, commit, sources, *, stream=False, radio=False):
     board = manifest['board']
     project = CACHE / 'variants' / f'{board}-stream' if stream else ROOT / 'firmware'
-    current = artifacts(project / '.pio/build' / TARGETS[board])
+    if radio:
+        project = project_for(board, 'stream-ble', prepare=False)
+    build = project / '.pio/build' / TARGETS[board]
+    current = current_stream(build, sources) if radio else artifacts(build)
+    if radio:
+        check_profile(build / 'firmware.bin', True, ble=True)
     if (manifest['commit'] != commit or manifest['built'] is not True or not (dest / 'build.log').is_file()
             or manifest['sources'] != sources or manifest['artifacts'] != current
             or manifest['buildLog'] != sha(dest / 'build.log')
             or manifest['firmware'] != current['app'] or manifest['virtualBle'] is stream
-            or manifest['btDisabledInVirtualNvs'] or manifest['testStream'] is not stream):
+            or manifest['btDisabledInVirtualNvs'] or manifest['testStream'] is not (stream or radio)):
         raise ValueError(f'{board} requires a current build for the selected profile')
     if stream:  # review_trace checks exactly which cases must be excluded for a radio-free image.
         return
@@ -136,7 +145,8 @@ def require_current_board(dest, manifest, commit, sources, *, stream=False):
         raise ValueError(f'{board} requires every scenario to pass with assertions')
 
 
-def verify(path, *, require_boards=False, require_streams=False, require_serial=False):
+def verify(path, *, require_boards=False, require_streams=False, require_radios=False,
+           require_serial=False, require_serial_ble=False):
     """Re-read the original PNGs. Checks integrity relative to a trusted suite, not authorship."""
     source = Path(path)
     try:
@@ -144,17 +154,20 @@ def verify(path, *, require_boards=False, require_streams=False, require_serial=
         if report.get('status') not in ('pass', 'partial') or not report.get('runs'):
             raise ValueError('Expected a completed suite without failures')
         selection = report.get('selection')
-        physical = report.get('evidence') == 'physical serial'
-        if require_serial and not physical:
+        native = report.get('evidence') == 'physical BLE and USB'
+        physical = native or report.get('evidence') == 'physical serial'
+        if require_serial and (not physical or native):
             raise ValueError('Expected a physical USB run')
-        strict = 'boards' if require_boards else 'streams' if require_streams else None
+        if require_serial_ble and not native:
+            raise ValueError('Expected a physical CoreBluetooth run')
+        strict = 'boards' if require_boards else 'streams' if require_streams else 'radios' if require_radios else None
         if strict and (selection != strict or report['status'] != 'pass'
                        or report.get('evidence') != 'simulator' or report.get('hardware') != 'not run'):
             raise ValueError(f'Firmware verification requires a passing test {strict} suite')
         profiles = [(r['board'], r['backend']) for r in report['runs']]
         if selection in GROUPS and profiles != GROUPS[selection]:
             raise ValueError('Missing or unexpected profiles for this suite')
-        if strict or require_serial:
+        if strict or require_serial or require_serial_ble:
             commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
             sources = source_digest()
         partial = False
@@ -169,15 +182,18 @@ def verify(path, *, require_boards=False, require_streams=False, require_serial=
             manifest = json.loads((dest / 'manifest.json').read_text())
             if any(manifest[k] != row[k] for k in ('board', 'backend')):
                 raise ValueError(f'Incorrect board or backend for {name}')
-            if (manifest['physical'] is not physical or (row['backend'] == 'serial') != physical
+            if (manifest['physical'] is not physical or (row['backend'] in PHYSICAL) != physical
+                    or (row['backend'] == 'serial-ble') != native
                     or manifest['screenBaselines'] != sha(HERE / 'screens.json')):
                 raise ValueError('Board type or screen baselines do not match the tested revision')
             revisions.add((manifest['commit'], manifest['sources']))
             if strict:
-                require_current_board(dest, manifest, commit, sources, stream=require_streams)
-            if require_serial:
+                require_current_board(dest, manifest, commit, sources, stream=require_streams, radio=require_radios)
+            if require_serial or require_serial_ble:
                 board = manifest['board']
-                build = CACHE / 'variants' / f'{board}-stream' / '.pio/build' / TARGETS[board]
+                project = project_for(board, staged_profile(row['backend']), prepare=False)
+                build = project / '.pio/build' / TARGETS[board]
+                check_profile(build / 'firmware.bin', True, ble=native)
                 if (manifest['commit'] != commit or manifest['sources'] != sources
                         or manifest['artifacts'] != current_stream(build, sources)):
                     raise ValueError('Serial run does not match the current checkout and USB build')
@@ -186,8 +202,8 @@ def verify(path, *, require_boards=False, require_streams=False, require_serial=
                     raise ValueError(f'Inconsistent {key} for {name}')
             partial |= row['status'] == 'partial'
         if physical:
-            if (selection not in TARGETS or profiles != [(selection, 'serial')]
-                    or report['hardware'] != 'USB test image' or partial):
+            if (selection not in TARGETS or profiles != [(selection, 'serial-ble' if native else 'serial')]
+                    or report['hardware'] != ('CoreBluetooth and USB test image' if native else 'USB test image') or partial):
                 raise ValueError('Expected one completed physical USB run')
         elif selection not in GROUPS and (len(profiles) != 1 or selection != profiles[0][0]
                                         or profiles[0] not in PROFILES + [('wave', 'stock-hci')]):
@@ -205,10 +221,12 @@ def verify(path, *, require_boards=False, require_streams=False, require_serial=
 def run(board, backend, no_build, allow_blocked, output=None, *, port=None):
     profiles = GROUPS.get(board, [(board, backend)])
     report = dict(started=stamp(), selection=board, evidence='simulator', hardware='not run', runs=[])
-    if backend == 'serial':
+    if backend in PHYSICAL:
         if board not in TARGETS or not port or no_build or allow_blocked:
             raise ValueError('A physical run needs a single named device and port')
         report.update(evidence='physical serial', hardware='USB test image')
+        if backend == 'serial-ble':
+            report.update(evidence='physical BLE and USB', hardware='CoreBluetooth and USB test image')
     ident = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     location = output / 'suite.json' if output else CACHE / 'runs' / f'{ident}-suite.json'
     location.parent.mkdir(parents=True, mode=0o700, exist_ok=output is None)
@@ -218,7 +236,7 @@ def run(board, backend, no_build, allow_blocked, output=None, *, port=None):
         name = run_name(model, mode)
         dest = location.parent / name
         try:
-            bench = dict(port=port, reset_lab=True) if mode in ('stream', 'serial') else {}
+            bench = dict(port=port, reset_lab=True) if mode in STREAM else {}
             with session(model, no_build, mode, name=name, runs=location.parent, **bench) as lab:
                 Acceptance(lab).run()
             row.update(review(dest), sha256=records(dest))

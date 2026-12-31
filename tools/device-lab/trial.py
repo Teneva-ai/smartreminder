@@ -14,7 +14,8 @@ import subprocess
 import sys
 import time
 
-from build import BOARDS, CACHE, TARGETS, app_binary, check_profile, current_stream, project_for, release, source_digest
+from build import (BOARDS, CACHE, ROOT, TARGETS, app_binary, artifacts, check_profile, current_stream,
+                   project_for, release, source_digest)
 from device import reserve, run_name, save_json, stamp
 import mac_usb
 from stream import usb_identity
@@ -290,7 +291,7 @@ def temporary_app(board, port, ident, table, old, test, length, backup, log):
                 physicalPartitions=layout)
             saved = save_original(esp, length, old, backup)
             original_hash = digest(saved)
-            log('Backup verified. Writing USB application only.', backup=original_hash)
+            log('Backup verified. Writing test application only.', backup=original_hash)
             rollback = True
             write_app(esp, test)
         log('Test application verified. Waiting for USB.', testVerified=True)
@@ -310,21 +311,57 @@ def temporary_app(board, port, ident, table, old, test, length, backup, log):
             log('Original application restored and read back.', restored=True)
 
 
-def confirm_return(board, port, ident, version, log):
+def ble_returned(state, board, ident, version):
+    return any(link['kind'] == 'ble' and link['info'].get('id', '').lower() == ident
+               and link['info'].get('board') == BOARDS[board] and link['info'].get('fw') == version
+               for link in state['devices'])
+
+
+def confirm_return(board, port, ident, version, log, *, original=None):
     end = time.monotonic() + 65
     while time.monotonic() < end:
         time.sleep(2)
         try:
-            check_link(status(), board, port, ident, version)
+            state = status()
+            # A second paired board may have arrived after a single-board
+            # handoff. Verify only the original target on its original port.
+            links = [link for link in state['usbDevices'] if link['name'] == Path(port).name]
+            check_link(dict(usbDevices=links), board, port, ident, version)
+            if original is not None:
+                require(state['pid'] == original['pid']
+                        and set(state['pairedDeviceIds']) == set(original['pairedDeviceIds'])
+                        and ble_returned(state, board, ident, version), 'Waiting for original BLE pairing')
         except (RuntimeError, subprocess.TimeoutExpired):
             continue
-        log('Production pairing and firmware version verified.', paired=True)
+        if original is not None:
+            log('Original firmware, service, USB pairing and BLE verified.',
+                paired=True, bleReturned=True, serviceUnchanged=True)
+        else:
+            log('Production pairing and firmware version verified.', paired=True)
         return
-    raise RuntimeError('Original application restored. Could not confirm production USB pairing.')
+    raise RuntimeError('Original application restored. Could not confirm all original links.')
+
+
+def original_app(board, version, table, *, build=None, confirmed=None):
+    """Use the release by default. A development board needs its own reviewed ordinary build."""
+    if build is None:
+        require(confirmed is None, 'An original build path is required with the original digest')
+        path = app_binary(board, release(board), 'release')
+    else:
+        path = build / 'firmware.bin'
+        require(confirmed and build.name == TARGETS[board] and artifacts(build)['app'] == confirmed
+                and (build / 'partitions.bin').read_bytes() == table, 'Wrong original build, hash or layout')
+    check_profile(path, False)
+    data = path.read_bytes()
+    validate_image(board, data)
+    require((build is None or digest(data) == confirmed) and re.fullmatch(r'\d+\.\d+\.\d+', version)
+            and (version + '\0').encode() in data, 'Original version or digest mismatch')
+    return data
 
 
 def trial(args):
     import esptool
+    require(not os.getenv('CI'), 'Never run the programmer in CI')
     require(sys.platform == 'darwin' and esptool.__version__ == '4.9.0', 'Requires macOS and esptool 4.9.0')
     require(os.environ.get('AGENTREMINDER_HOME', str(HOME)) == str(HOME), 'Expected the installed service home')
     require(args.hold and sys.stdin.isatty() or args.output and not args.output.exists(),
@@ -334,18 +371,27 @@ def trial(args):
     ident = usb_identity(port)
     require(re.fullmatch('[a-f0-9]{4,12}', args.suffix.lower()) and ident.endswith(args.suffix.lower()),
             'Wrong USB target')
-    build = project_for(board, 'stream', prepare=False) / '.pio/build' / TARGETS[board]
+    if args.ble:
+        from suite import verify
+        require(args.radio_suite and verify(args.radio_suite, require_radios=True) == 0,
+                'Verify both virtual BLE streaming images before a physical trial')
+        helper = ROOT / 'host/bluetooth/smartreminder-helper'
+        require(os.access(helper, os.X_OK) and subprocess.run(
+            ['codesign', '--verify', '--strict', helper], timeout=8).returncode == 0, 'Invalid Bluetooth helper')
+    else:
+        require(not (args.radio_suite or args.original_build or args.confirm_original),
+                'USB-only trials require the bundled release')
+    profile = 'stream-ble' if args.ble else 'stream'
+    build = project_for(board, profile, prepare=False) / '.pio/build' / TARGETS[board]
     app = build / 'firmware.bin'
-    check_profile(app, True)
+    check_profile(app, True, ble=args.ble)
     hashes = current_stream(build, source_digest())
     test = app.read_bytes()
     require(digest(test) == hashes['app'] == args.confirm_write, 'Review the exact test build SHA-256 before writing')
     table = (build / 'partitions.bin').read_bytes()
     require(digest(table) == hashes['partitions'], 'Partitions changed')
     validate_table(board, table)
-    # Only an exact, recognized previous release may be temporarily replaced.
-    old = app_binary(board, release(board), 'release').read_bytes()
-    validate_image(board, old)
+    old = original_app(board, args.version, table, build=args.original_build, confirmed=args.confirm_original)
     validate_image(board, test)
     length = (max(len(old), len(test)) + 4095) & ~4095
     require(length <= MODELS[board][3], 'Write beyond application partition')
@@ -354,9 +400,22 @@ def trial(args):
     backup = history / 'original.bin'
     pair = OnlinePair() if args.keep_peer_online else None
     acquire = pair.acquire if pair else handoff
-    confirm = pair.confirm if pair else confirm_return
+    baseline = None
+    if args.ble and not pair:
+        baseline = status()
+        check_link(baseline, board, port, ident, args.version)
+        require(not baseline['pending'] and ble_returned(baseline, board, ident, args.version)
+                and ident in {v.lower() for v in baseline['pairedDeviceIds']}
+                and mac_usb.owners(port) == {baseline['pid']}, 'Unconfirmed USB and BLE ownership')
+
+    def confirm(*params):
+        if pair:
+            pair.confirm(*params)
+        else:
+            confirm_return(*params, original=baseline)
     record = dict(started=stamp(), board=board, version=args.version, application=hashes['app'],
-                  handoff='online-pair' if pair else 'service',
+                  handoff='online-pair' if pair else 'service', profile=profile,
+                  originalSource='reviewed build' if args.original_build else 'release',
                   original=digest(old), partitions=digest(table), offset=APP, bytes=length)
     def log(phase, **data):
         record.update(phase=phase, updated=stamp(), **data)
@@ -369,6 +428,8 @@ def trial(args):
     try:
         with acquire(board, port, ident, args.version):
             handed_off = True
+            if args.ble:
+                require(not mac_usb.owners(port), 'Another task owns the USB device')
             with temporary_app(board, port, ident, table, old, test, length, backup, log):
                 if args.hold:
                     print('BENCH READY. Enter to restore. Auto-restore after 30 minutes.', flush=True)
@@ -376,8 +437,9 @@ def trial(args):
                         sys.stdin.readline()
                     return 0
                 from suite import run, verify
-                result = run(board, 'serial', False, False, args.output, port=port)
-                return result or verify(args.output / 'suite.json', require_serial=True)
+                result = run(board, 'serial-ble' if args.ble else 'serial', False, False, args.output, port=port)
+                return result or verify(args.output / 'suite.json', require_serial=not args.ble,
+                                        require_serial_ble=args.ble)
     finally:
         if record.get('restored'):
             confirm(board, port, ident, args.version, log)
@@ -400,6 +462,10 @@ if __name__ == '__main__':
     parser.add_argument('--suffix', required=True)
     parser.add_argument('--version', required=True)
     parser.add_argument('--confirm-write', required=True, help='authorized test firmware SHA-256')
+    parser.add_argument('--ble', action='store_true', help='explicitly select the isolated CoreBluetooth trial')
+    parser.add_argument('--radio-suite', type=Path, help='current radios/suite.json for --ble')
+    parser.add_argument('--original-build', type=Path, help='authorized ordinary development build to match in flash')
+    parser.add_argument('--confirm-original', help='reviewed SHA-256 of that exact original application')
     parser.add_argument('--keep-peer-online', action='store_true',
                         help='two paired boards on USB and BLE, reconnect only the selected USB device')
     action = parser.add_mutually_exclusive_group(required=True)

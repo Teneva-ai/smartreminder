@@ -4,6 +4,10 @@
 #include <nvs.h>
 #include <lvgl.h>
 #include <mbedtls/base64.h>
+#ifdef SR_LAB_BLE
+#include "ble_transport.h"
+#include <esp_system.h>
+#endif
 
 namespace LabStream {
 namespace {
@@ -13,6 +17,9 @@ constexpr char board[] = "passport";
 constexpr char board[] = "wave";
 #endif
 bool active, lit;
+#ifdef SR_LAB_BLE
+bool locked, visible;
+#endif
 char cookie[17];
 char elf[65];
 uint32_t lastBeacon, sequence;
@@ -95,7 +102,45 @@ bool gesture(JsonDocument &m) {
 }
 }
 
+#ifdef SR_LAB_BLE
+// Keep the eFuse identity in the private USB beacon only. Use a locally
+// administered base address and a different service UUID from the product.
+uint64_t radioId() { return (ESP.getEfuseMac() | 2ULL) ^ 0x8000ULL; }
+bool advertising() { return visible; }
+
+void radioOnly() {
+  locked = true;
+  emit("ble-only\n");
+  visible = true;
+  ble_pairing_changed();
+}
+
+void negotiated(unsigned mtu) { emit("ble-mtu %u\n", mtu); }
+void disconnected() { emit("ble-down\n"); }
+
+bool receive(JsonDocument &message) {
+  if (!active || !locked) return false;
+  // No USB control, enrollment, credentials or test commands over the air.
+  const char *type = message["t"] | "";
+  for (const char *allowed : {"hello", "ping", "approval", "notify", "resolved", "cancel", "read", "dismiss"}) {
+    if (!strcmp(type, allowed)) {
+      // Correlate delivery with a synthetic request, never with a device
+      // identifier, host name, secret, nonce or arbitrary fixture content.
+      const char *id = !strcmp(type, "read") ? (message["ids"][0] | "") : (message["id"] | "");
+      const bool uuid = strlen(id) == 36 && strspn(id, "0123456789abcdef-") == 36;
+      emit("ble-rx %s %s\n", type, uuid ? id : "-");
+      return true;
+    }
+  }
+  return false;
+}
+#endif
+
 void begin() {
+#ifdef SR_LAB_BLE
+  const uint64_t base = radioId();
+  ESP_ERROR_CHECK(esp_base_mac_addr_set(reinterpret_cast<const uint8_t *>(&base)));
+#endif
   Serial.setTxTimeoutMs(40);
   // The SDK's printable helper truncates to the boot log prefix.
   const auto &hash = esp_ota_get_app_description()->app_elf_sha256;
@@ -128,21 +173,39 @@ bool accept(JsonDocument &m) {
     if (!gesture(m)) emit("rejected\n");
     return false;
   }
-  if (!strcmp(type, "lab-reboot")) {
+  const bool fresh = !strcmp(type, "lab-fresh");
+  if (fresh || !strcmp(type, "lab-reboot")) {
+    if (fresh) {
+      // Only this test namespace. Never erase a partition or the product's keys.
+      nvs_handle_t handle;
+      bool ok = false;
+      if (nvs_open("sr-device-lab", NVS_READWRITE, &handle) == ESP_OK) {
+        ok = nvs_erase_all(handle) == ESP_OK && nvs_commit(handle) == ESP_OK;
+        nvs_close(handle);
+      }
+      if (!ok) { emit("reset-failed\n"); return false; }
+    }
+#ifdef SR_LAB_BLE
+    // The assisted S3 simulator must power-cycle after commit, before
+    // reset discards its virtual IRAM overlay. Hardware restarts normally.
+    emit("restarting %u\n", unsigned(fresh));
+    delay(250);
+#endif
     ESP.restart();
     return false;
   }
-  if (!strcmp(type, "lab-fresh")) {
-    // Only this test namespace. Never erase a partition or the product's keys.
-    nvs_handle_t handle;
-    if (nvs_open("sr-device-lab", NVS_READWRITE, &handle) == ESP_OK) {
-      const bool ok = nvs_erase_all(handle) == ESP_OK && nvs_commit(handle) == ESP_OK;
-      nvs_close(handle);
-      if (ok) ESP.restart();
+#ifdef SR_LAB_BLE
+  if (!strcmp(type, "lab-radio")) return true;
+  if (!strcmp(type, "lab-drop")) {
+    // Exercise the real GATT server disconnect path without forgetting the key.
+    if (locked && ble_active()) {
+      visible = false;  // Keep the real central scanning until the offline request is queued.
+      ble_pairing_changed();
     }
-    emit("reset-failed\n");
     return false;
   }
+  if (locked) return false;  // No USB application messages until the next boot.
+#endif
   for (const char *allowed : {"hello", "ping", "ble-pair", "approval", "notify", "resolved",
                               "cancel", "read", "dismiss"}) {
     if (!strcmp(type, allowed)) return true;

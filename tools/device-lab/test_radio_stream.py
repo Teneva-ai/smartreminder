@@ -1,0 +1,190 @@
+"""Offline guard tests. Synthetic callbacks here never constitute bench evidence."""
+from pathlib import Path
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import build
+import evidence
+import suite
+import trial
+from device import session
+from stream import NativeRadio, Receiver, StreamDevice, radio_id
+
+
+class IsolationTests(unittest.TestCase):
+    def test_ble_image_is_distinct_and_has_no_production_enrollment_or_wifi(self):
+        with tempfile.TemporaryDirectory() as folder:
+            src = Path(folder) / 'src'
+            shutil.copytree(build.ROOT / 'firmware/src', src)
+            build.stage_stream(src, ble=True)
+            self.assertNotIn('"ar"', ''.join(path.read_text() for path in src.glob('*.cpp')))
+            self.assertIn('WifiPolicy mode = WifiPolicy::off;', (src / 'wifi_transport.cpp').read_text())
+            self.assertIn('LabStream::receive(m)', (src / 'main.cpp').read_text())
+            self.assertIn('if (!LabStream::advertising()) return;', (src / 'ble_transport.cpp').read_text())
+            self.assertIn('SmartReminder Lab', (src / 'ble_transport.cpp').read_text())
+            self.assertNotIn('SR_LAB_S3_IDLE', (src / 'main.cpp').read_text())
+            with self.assertRaisesRegex(RuntimeError, 'attachment point'):
+                build.stage_stream(src, ble=True)
+        for board in build.BOARDS:
+            self.assertFalse(build.virtual_ble(board, 'serial-ble'))
+            self.assertFalse(build.assisted(board, 'serial-ble'))
+            self.assertTrue(build.virtual_ble(board, 'stream-ble'))
+            self.assertNotEqual(build.project_for(board, 'stream-ble', False),
+                                build.project_for(board, 'stream', False))
+
+    def test_image_markers_and_original_version_are_not_interchangeable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / 'application'
+            plain = b'@SR1 id lab-contact lab-fresh lab-reboot sr-device-lab'
+            extra = b' lab-radio lab-drop SmartReminder Lab ble-rx %s'
+            for payload, radio in [(plain, False), (plain + extra, True)]:
+                f.write_bytes(payload)
+                build.check_profile(f, True, ble=radio)
+                with self.assertRaises(ValueError):
+                    build.check_profile(f, True, ble=not radio)
+                with self.assertRaises(ValueError):
+                    build.check_profile(f, False)
+            f.write_bytes(plain + b' lab-radio')
+            for mode in (True, False):
+                with self.assertRaises(ValueError):
+                    build.check_profile(f, True, ble=mode)
+        with self.assertRaisesRegex(RuntimeError, 'version'):
+            trial.original_app('passport', '9.9.999', b'')
+        with self.assertRaisesRegex(RuntimeError, 'original build'):
+            trial.original_app('passport', '1.2.3', b'', build=Path('/tmp/unknown'))
+        with self.assertRaisesRegex(RuntimeError, 'original build'):
+            trial.original_app('passport', '1.2.3', b'', confirmed='0' * 64)
+
+    def test_no_native_controller_in_ci_or_without_reset(self):
+        for ci, reset in [('true', True), ('', False)]:
+            with patch('device.sys.platform', 'darwin'), patch.dict(os.environ, CI=ci):
+                with self.assertRaisesRegex(ValueError, 'macOS bench'), session(
+                        'wave', backend='serial-ble', port='/dev/cu.usbmodemTEST', reset_lab=reset):
+                    self.fail('Accessed the physical bench')
+        with patch.dict(os.environ, CI='true'), patch.dict('sys.modules', esptool=Mock()):
+            with self.assertRaisesRegex(RuntimeError, 'CI'):
+                trial.trial(None)
+
+    def test_corebluetooth_needs_matching_usb_chip_and_no_fallback(self):
+        ident = '112233445588'
+        self.assertEqual(radio_id(ident), '11223344d58a')
+        owner = Mock(backend='serial-ble', board='passport')
+        dev = StreamDevice(owner, Mock())
+        dev.screen.identity = ident
+        with self.assertRaisesRegex(RuntimeError, 'test chip'):
+            dev.select_ble(ident)
+        owner.request.assert_not_called()
+        dev.screen.cookie = '1' * 16
+        dev.armed = dev.screen.ble_only = True
+        dev.screen.wait_sync = False
+        for message in ('hello', 'notify', 'approval', 'ble-pair'):
+            with self.assertRaisesRegex(RuntimeError, 'locked'):
+                dev.write({'t': message})
+        dev.transport.write.assert_not_called()
+
+    def test_receiver_requires_control_lock_before_receipts_and_rejects_unexpected_ids(self):
+        for lines, expected in [
+            (['ble-rx hello -'], 'before USB lock'),
+            (['ble-only', 'ble-rx notify -'], 'Invalid radio receipt'),
+            (['ble-only', 'ble-rx approval secret'], 'Invalid radio receipt'),
+            (['ble-only', 'ble-mtu 512'], 'unexpected test frame'),
+            (['ble-only', 'ble-rx lab-fresh -'], 'unexpected test frame'),
+        ]:
+            receiver = Receiver('passport', Mock())
+            receiver.consume('@SR1 id passport 0123456789abcdef 0')
+            receiver.request_sync()
+            receiver.consume('@SR1 1 sync 1')
+            for n, line in enumerate(lines, 2):
+                receiver.consume(f'@SR1 {n} {line}')
+            self.assertIn(expected, receiver.error)
+            self.assertEqual(receiver.received, 0)
+
+    def test_spontaneous_disconnect_and_access_failure_are_not_success(self):
+        for event in [dict(state='disconnected', closed=True), dict(state='bluetooth-permission', closed=True),
+                      dict(session='authentication-timeout'), dict(state='bluetooth-off')]:
+            owner = Mock()
+            radio = NativeRadio(owner)
+            radio.event(dict(state='ready', closed=False))
+            radio.event(event)
+            owner.fail.assert_called_once()
+
+    def test_a_missing_restart_ack_does_not_leave_the_serial_port_in_recovery(self):
+        owner = Mock(backend='serial-ble', board='wave')
+        dev = StreamDevice(owner, Mock())
+        owner.until.side_effect = TimeoutError('no restart ack')
+        with patch.object(dev, 'write'), self.assertRaises(TimeoutError):
+            dev.reboot()
+        self.assertEqual(dev.transport.reset_deadline, 0)
+        owner.log.assert_not_called()
+
+    def test_an_arriving_peer_cannot_replace_the_original_during_restore(self):
+        info = dict(board='folotoy-passport', id='FA0000000000', fw='0.1.0', usbPairVerified=True)
+        target = dict(kind='usb', name='cu.usbmodem101', info=info)
+        peer = dict(kind='usb', name='cu.usbmodem201', info=dict(info, id='FB0000000000'))
+        state = dict(pid=1, pairedDeviceIds=[info['id'], peer['info']['id']],
+                     usbDevices=[peer, target], devices=[dict(kind='ble', info=info)])
+        log = Mock()
+        params = ('passport', '/dev/cu.usbmodem101', info['id'].lower(), info['fw'], log)
+        with patch('trial.time.sleep'), patch('trial.status', return_value=state):
+            trial.confirm_return(*params, original=state)
+            log.assert_called_once()
+            state['usbDevices'] = [peer]
+            with patch('trial.time.monotonic', side_effect=[0, 1, 70]), self.assertRaises(RuntimeError):
+                trial.confirm_return(*params, original=state)
+            log.assert_called_once()
+
+    def test_simulation_and_usb_cannot_pass_the_ble_hardware_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / 'suite.json'
+            for mode in ('simulator', 'physical serial'):
+                f.write_text(json.dumps(dict(status='pass', runs=[{}], evidence=mode)))
+                with self.assertRaisesRegex(ValueError, 'physical CoreBluetooth'):
+                    suite.verify(f, require_serial_ble=True)
+
+
+class CallbackTests(unittest.TestCase):
+    @staticmethod
+    def trace():
+        events = []
+        def add(category='corebluetooth', **data):
+            events.append(dict(category=category, ms=len(events), **data))
+        for count in [4, 1]:
+            add(controller='start')
+            for channel in range(1, count + 1):
+                for state in ('scanning', 'connecting', 'ready'):
+                    add(channel=channel, state=state, closed=False)
+                add('gatt', state='subscribed', central='CoreBluetooth')
+                add(channel=channel, session='authenticating')
+                add(channel=channel, direction='out', bytes=18)
+                add(channel=channel, direction='in', bytes=18)
+                add('wire', direction='out', transport='ble', t='hello')
+                add(channel=channel, direction='out', bytes=160)
+                add(channel=channel, direction='in', bytes=164)
+                add(channel=channel, session='connected')
+                add(channel=channel, state='disconnected', closed=True)
+                add('gatt', state='disconnected', central='CoreBluetooth')
+            add(controller='stop')
+        return events
+
+    def test_local_close_or_recreated_controller_cannot_substitute_for_a_native_retry(self):
+        events = self.trace()
+        evidence.review_corebluetooth(events)
+        for key, value in [('state', 'ready'), ('state', 'connecting'), ('state', 'disconnected'),
+                           ('session', 'connected'), ('bytes', 18), ('bytes', 164)]:
+            broken = events.copy()
+            broken.remove(next(e for e in broken if e.get(key) == value))
+            with self.subTest(missing=value), self.assertRaises(AssertionError):
+                evidence.review_corebluetooth(broken)
+        with self.assertRaises(AssertionError):
+            evidence.review_corebluetooth(events[:14] + [events[-1], events[0]] + events[14:])
+        wrong = next(e for e in events if e.get('state') == 'disconnected')
+        with patch.dict(wrong, channel=99), self.assertRaises(AssertionError):
+            evidence.review_corebluetooth(events)
+
+
+if __name__ == '__main__':
+    unittest.main()

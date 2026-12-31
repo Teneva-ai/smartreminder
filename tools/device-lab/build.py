@@ -17,6 +17,19 @@ PY = CACHE / 'venv/bin/python'
 EMU = CACHE / 'esp-emu'
 TARGETS = {'passport': 'folotoy-passport', 'wave': 'esp32s3'}
 BOARDS = {'passport': 'folotoy-passport', 'wave': 'waveshare-amoled-2.16'}
+PHYSICAL = ('serial', 'serial-ble')
+BLE_STREAM = ('stream-ble', 'serial-ble')
+STREAM = ('stream', 'serial', *BLE_STREAM)
+
+
+def staged_profile(backend):
+    return {'serial': 'stream', 'serial-ble': 'stream-ble'}.get(backend, backend)
+
+
+def assisted(board, backend):
+    return board == 'wave' and backend in ('sim-hci', 'stream-ble')
+
+
 VERSION = '1.7.0'
 SOURCE = 'b6a3fa9c29d4c1f4ae53bf5849239dbc34f92b08'
 KITS = {
@@ -134,7 +147,7 @@ def compile_board(board, project, log):
         raise RuntimeError(f'Build failed, see {log}')
     build = project / '.pio/build' / TARGETS[board]
     stream = project.name.endswith('-stream')
-    check_profile(build / 'firmware.bin', stream)
+    check_profile(build / 'firmware.bin', stream, ble=project.name.endswith('-ble-stream'))
     if stream:
         sources = (project / 'lab-sources').read_text()
         if sources != source_digest():
@@ -143,14 +156,17 @@ def compile_board(board, project, log):
     return build
 
 
-def check_profile(path, stream):
+def check_profile(path, stream, *, ble=False):
     data = path.read_bytes()
     for marker in (b'@SR1 id', b'lab-contact', b'lab-reboot', b'lab-fresh', b'sr-device-lab'):
         if (marker in data) != stream:
             raise ValueError(f'Unexpected USB test profile in {path.name}')
+    for marker in (b'lab-radio', b'lab-drop', b'SmartReminder Lab', b'ble-rx %s'):
+        if (marker in data) != ble or (ble and not stream):
+            raise ValueError(f'Unexpected Bluetooth test profile in {path.name}')
 
 
-def stage_stream(src):
+def stage_stream(src, *, ble=False):
     """Fail closed if the firmware attachment points move. Edit staged copies only."""
     for file in src.glob('*.cpp'):
         source = file.read_text()
@@ -168,13 +184,37 @@ def stage_stream(src):
     insert('main.cpp', '#include "usb_presence.h"', '#include "usb_presence.h"\n#include "lab_stream.h"')
     insert('main.cpp', '  ui_init();', '  ui_init();\n  LabStream::begin();')
     insert('main.cpp', '  pump(Serial, usbBuf, CH_USB);', '  LabStream::poll();\n  pump(Serial, usbBuf, CH_USB);')
-    insert('main.cpp', '  if (deserializeJson(m, line)) return;',
-           '  if (deserializeJson(m, line) || ch != CH_USB || !LabStream::accept(m)) return;')
-    # Dedicated USB test image. No access to normal pairings or radio listeners.
-    insert('ble_transport.cpp', 'bool enabled = true;', 'bool enabled = false;')
-    insert('ble_transport.cpp', '  linkClosed = onDisconnect;', '  linkClosed = onDisconnect;\n  if (!enabled) return;')
-    insert('ble_transport.cpp', 'bool ble_set_enabled(bool value) {',
-           'bool ble_set_enabled(bool value) {\n  return false;')
+    if ble:
+        # The lab uses a separate local address and service ID. Keep the real
+        # GATT server, pairing, encrypted session and inbox paths intact.
+        insert('main.cpp', '  uint64_t mac = ESP.getEfuseMac();', '  uint64_t mac = LabStream::radioId();')
+        insert('main.cpp', '  if (deserializeJson(m, line)) return;', '''  if (deserializeJson(m, line)) return;
+  if (ch == CH_USB) {
+    if (!LabStream::accept(m)) return;
+    if (m["t"] == "lab-radio") {
+      usbActive = false;
+      clearPairing();
+      releaseUsb();
+      LabStream::radioOnly();
+      return;
+    }
+  } else if (ch != CH_BLE || !LabStream::receive(m)) return;''')
+        insert('main.cpp', '    disconnected(CH_BLE);\n  });',
+               '    disconnected(CH_BLE);\n    LabStream::disconnected();\n  });')
+        insert('ble_transport.cpp', '#include "ble_transport.h"', '#include "ble_transport.h"\n#include "lab_stream.h"')
+        insert('ble_transport.cpp', 'BLEDevice::init("SmartReminder");', 'BLEDevice::init("SmartReminder Lab");')
+        insert('ble_transport.cpp', 'void startAdvertising() {',
+               'void startAdvertising() {\n  if (!LabStream::advertising()) return;')
+        insert('ble_transport.cpp', '  if (!authenticated) timing.authenticated(millis());',
+               '  if (!authenticated) LabStream::negotiated(server->getPeerMTU(connection));\n'
+               '  if (!authenticated) timing.authenticated(millis());')
+    else:
+        insert('main.cpp', '  if (deserializeJson(m, line)) return;',
+               '  if (deserializeJson(m, line) || ch != CH_USB || !LabStream::accept(m)) return;')
+        insert('ble_transport.cpp', 'bool enabled = true;', 'bool enabled = false;')
+        insert('ble_transport.cpp', '  linkClosed = onDisconnect;', '  linkClosed = onDisconnect;\n  if (!enabled) return;')
+        insert('ble_transport.cpp', 'bool ble_set_enabled(bool value) {',
+               'bool ble_set_enabled(bool value) {\n  return false;')
     insert('wifi_transport.cpp', 'WifiPolicy mode = WifiPolicy::on;', 'WifiPolicy mode = WifiPolicy::off;')
     insert('wifi_transport.cpp', '  receiveMessage = receive; linkClosed = disconnected;',
            '  receiveMessage = receive; linkClosed = disconnected;\n  if (mode == WifiPolicy::off) return;')
@@ -185,24 +225,25 @@ def stage_stream(src):
 
 
 def virtual_ble(board, backend):
-    return ((board, backend) == ('passport', 'emu') or
+    return (backend == 'stream-ble' or (board, backend) == ('passport', 'emu') or
             (board == 'wave' and backend in ('hci', 'sim-hci', 'stock-hci')))
 
 
 def project_for(board, backend, prepare=True):
     """Keep lab-only builds and flags outside firmware/, including its .pio directory."""
     source = ROOT / 'firmware'
-    if backend not in ('emu', 'sim-hci', 'stock-hci', 'hci', 'stream'):
+    if backend not in ('emu', 'sim-hci', 'stock-hci', 'hci', 'stream', 'stream-ble'):
         raise ValueError('Unknown virtual board profile')
     if backend in ('hci', 'sim-hci', 'stock-hci') and board != 'wave':
         raise ValueError('The S3 HCI variants are specific to Waveshare')
     if backend in ('emu', 'sim-hci', 'stock-hci'):
         return source
-    project = CACHE / 'variants' / ('wave-idle' if backend == 'hci' else board + '-stream')
+    suffix = '-ble-stream' if backend == 'stream-ble' else '-stream'
+    project = CACHE / 'variants' / ('wave-idle' if backend == 'hci' else board + suffix)
     if not prepare:
         return project
     project.mkdir(parents=True, exist_ok=True)
-    if backend == 'stream':
+    if backend in STREAM:
         (project / 'lab-sources').write_text(source_digest())
     # Preserve the compiler cache, but never compile a source removed from Git.
     for folder in ('src', 'lib', 'include', 'scripts'):
@@ -216,8 +257,10 @@ def project_for(board, backend, prepare=True):
         shutil.copyfile(HERE / 'firmware/s3_idle.cpp', project / 'src/s3_idle.cpp')
         flags = '  -DSR_LAB_S3_IDLE\n  -Wl,--wrap=vApplicationGetIdleTaskMemory\n'
     else:
-        stage_stream(project / 'src')
+        stage_stream(project / 'src', ble=backend == 'stream-ble')
         flags = '  -DSR_LAB_STREAM\n'
+        if backend == 'stream-ble':
+            flags += '  -DSR_LAB_BLE\n'
     deps = Path('.pio/libdeps') / TARGETS[board]
     if (source / deps).is_dir() and not (project / deps).exists():
         shutil.copytree(source / deps, project / deps)

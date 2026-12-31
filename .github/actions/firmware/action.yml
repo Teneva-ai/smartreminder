@@ -34,17 +34,17 @@ runs:
           echo "## Firmware verification · $RESULT"
           echo "Simulated devices only. Waveshare uses a virtual idle-stack adjustment. Physical upgrades remain separate."
           echo
-          echo "USB stream profiles use test-only images. They exclude BLE and compare serial pixels against display writes."
+          echo "Both stream profiles compare USB pixels against display writes. The radios suite also tests virtual BLE with USB message delivery locked."
           echo
           echo '| Board | Backend | Result | Passed | Excluded | Checks | Screenshots | First failure |'
           echo '| --- | --- | --- | ---: | ---: | ---: | ---: | --- |'
-          for suite in boards streams; do
+          for suite in boards streams radios; do
             if [[ -f "$EVIDENCE/$suite/suite.json" ]]; then
               jq -r '.runs[] | "| \(.board) | \(.backend) | \(.status) | \(.counts.pass // 0) | \(.counts.excluded // 0) | \(.checks // "—") | \(.screenshots // "—") | \(.failedStep // "—") |"' "$EVIDENCE/$suite/suite.json"
             fi
           done
           echo
-          for suite in boards streams; do
+          for suite in boards streams radios; do
             if [[ -f "$EVIDENCE/$suite/suite.json" ]]; then
               jq -r '.runs[] | . as $run | (.diagnostics // {}) | to_entries[] | "- \($run.board) / \($run.backend) · \(.key) (\(.value)×)"' "$EVIDENCE/$suite/suite.json"
             fi
@@ -56,6 +56,6 @@ runs:
           fi
           if [[ -n "$ARTIFACT" ]]; then
             echo
-            printf '[Download the evidence](%s). Open `boards/suite.html` and `streams/suite.html` after extraction.\n' "$ARTIFACT"
+            printf '[Download the evidence](%s). Open `boards/suite.html`, `streams/suite.html` and `radios/suite.html` after extraction.\n' "$ARTIFACT"
           fi
         } >> "$GITHUB_STEP_SUMMARY"
