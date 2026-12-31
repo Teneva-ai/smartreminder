@@ -6,9 +6,9 @@ The optional [live Codex checks](device-lab-codex.md) exercise the candidate's p
 
 可选的[真实 Codex 对话验收](device-lab-codex.zh.md)覆盖候选版代理和两款固件。模拟与真机结果分开记录，发布前仍需按流程升级。
 
-The candidate combines optional macOS fast hooks for five agents with voice capture fixes in AI Passport 0.3.67 and Waveshare 0.3.50. The release checklist includes the signed Mac update, a separate bell update on each board and replies to the original Codex chat.
+This release combines optional macOS fast hooks for five agents with voice capture fixes in AI Passport 0.3.67 and Waveshare 0.3.50. The signed updater upgraded 0.6.19 and a 0.6.18 pilot on a Mac. Both boards upgraded separately through Check device firmware. The release PR distinguishes these checks from the earlier microphone trials.
 
-候选版整合五款 Agent 的 macOS 可选轻量路径和两款设备的录音修复。发布验收覆盖 Mac 签名更新、两款真机分别通过铃铛升级以及回复原 Codex 会话。
+本版整合五款 Agent 的 macOS 可选轻量路径和两款设备的录音修复。Mac 已通过签名更新从 0.6.19 正式版和 0.6.18 试用版升级。AI Passport 0.3.67 与微雪 0.3.50 已分别通过「检查设备固件」升级。发布 PR 分开记录本次升级验收和此前的麦克风实测。
 
 ## SmartReminder 0.6.19 · [Build 66](release-0.6.19.md)
 
