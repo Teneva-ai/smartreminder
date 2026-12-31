@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2027-01-01 · Verify live replies in the owning Codex conversation
+
+Run [real conversations](device-lab-codex.md) separately from deterministic CI. Bind each device result to the original Hub card and native request, verify the visible choice or command, then read back the same thread. A device read changes inbox state. Only an explicit lab reply exercises the Desktop continuation path. Allow only fixed read-only test commands and one-time decisions. Never enable global hooks, flash from the live runner or fall back to another conversation.
+
 ## 2027-01-01 · Preserve local detail and existing hook trust
 
 Keep the existing v1 launchers usable across the CLI rename. Switch modes only for an exact managed command from this installation and preserve its original suffix. Decline a possibly truncated 400-unit preview before dispatch. The original command can then submit long text and image references to the authenticated desktop inbox once. The device and peer paths keep the bounded preview. A text answer requires the current question writer and the original conversation.

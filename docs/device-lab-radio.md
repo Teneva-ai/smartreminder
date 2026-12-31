@@ -6,7 +6,9 @@
 
 Use the shipping inbox, pending callers, Bluetooth reconnect timer, encrypted session,
 macOS helper and ESP32 GATT implementation. The lab supplies local requests to a
-disposable Hub. No real conversations or production pairings participate. USB carries
+disposable Hub. The standard suite uses no real conversations or production pairings.
+The separate [live Codex check](device-lab-codex.md) uses a dedicated conversation.
+USB carries
 screen updates, gestures, boot control and diagnostics. It also enrolls a new test
 key. Before the first BLE message the Hub detaches USB and the device rejects USB
 application traffic until its next boot. Wi-Fi stays off.

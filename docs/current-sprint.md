@@ -2,6 +2,10 @@
 
 ## SmartReminder 0.6.20 · [Build 67](release-0.6.20.md)
 
+The optional [live Codex checks](device-lab-codex.md) exercise the candidate's proxy and both firmware models. Record virtual and physical runs separately. They do not replace release upgrades.
+
+可选的[真实 Codex 对话验收](device-lab-codex.zh.md)覆盖候选版代理和两款固件。模拟与真机结果分开记录，发布前仍需按流程升级。
+
 The candidate combines optional macOS fast hooks for five agents with voice capture fixes in AI Passport 0.3.67 and Waveshare 0.3.50. The release checklist includes the signed Mac update, a separate bell update on each board and replies to the original Codex chat.
 
 候选版整合五款 Agent 的 macOS 可选轻量路径和两款设备的录音修复。发布验收覆盖 Mac 签名更新、两款真机分别通过铃铛升级以及回复原 Codex 会话。

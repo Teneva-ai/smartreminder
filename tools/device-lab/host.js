@@ -104,6 +104,40 @@ function request(msg) {
 }
 function dispatch(msg) {
   switch (msg.op) {
+    case 'codex-read-owner': {
+      const note = hub.deviceMessages.get(msg.id);
+      if (note?.agent !== 'codex' || note.kind !== 'done' || note.unread !== false || !note.sessionId) {
+        throw new Error('No read completion with a Codex owner');
+      }
+      return {thread: note.sessionId};
+    }
+    // Private controller only. Unlike the viewer fixtures these cards come
+    // from the running Codex proxy or the repository's completion hook.
+    case 'codex-card': {
+      if (hub.pending.size || hub.readyLinks().length !== 1 || hub.readyLinks()[0].kind !== 'ble' ||
+          !usb?.closed || msg.info?.agent !== 'codex' || !msg.thread || msg.info.sessionId !== msg.thread) {
+        throw new Error('Expected one isolated BLE link and the original Codex session');
+      }
+      const info = {...msg.info};
+      if (msg.route === '/notify' && info.kind === 'done') {
+        const payload = hub.notificationCard(info);
+        return {id: payload.id, delivered: hub.notify(info, payload)};
+      }
+      if (!['/approval', '/interaction'].includes(msg.route)) throw new Error('Unexpected Codex route');
+      info.interaction = msg.route === '/interaction';
+      const {question: title, questionOptions: options, questionText: text} = info;
+      if (info.interaction !== Array.isArray(options) || info.questionVoice) throw new Error('Unexpected picker');
+      const question = options && {title, options, text: text === true, voice: false};
+      for (const key of ['question', 'questionOptions', 'questionText']) delete info[key];
+      const {id, promise} = hub.requestApproval(info, 90000, null, null, null, question);
+      promise.then(({decision, index}) => {
+        const outcome = {id, kind: 'codex', decision, index};
+        results.push(outcome);
+        emit({outcome});
+        state();
+      });
+      return {id};
+    }
     case 'usb': attachUsb(); break;
     case 'detach': usb?.close(); break;
     case 'new-usb-host':
