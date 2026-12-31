@@ -1,6 +1,6 @@
 # 微雪在 ESP-EMU 里启用蓝牙时为什么触发 IDLE0 栈保护
 
-[English](device-lab-ble.md) · [运行设备实验室](device-lab.zh.md) · [验收记录](device-lab.zh.md#acceptance)
+[English](device-lab-ble.md) · [运行设备实验室](device-lab.zh.md) · [验收记录](device-lab.zh.md#acceptance) · [USB 串流与真实 BLE](device-lab-radio.zh.md)
 
 **判断**　有充分证据表明，这是 ESP-EMU 1.7.0 的虚拟蓝牙回调与这版 ESP32-S3 SDK 空闲任务栈之间的兼容问题。模拟 CPU 确实写进了栈保护区。独立的 Arduino 程序就能触发，无须 SmartReminder 的业务逻辑。实验室保留了原有固件、编译配置和栈保护。在用的微雪可经 BLE 连接，本地新构建未刷入真机。
 

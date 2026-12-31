@@ -8,17 +8,21 @@ The Mac inbox, unified launcher, Codex settings, Antigravity and Linux host ship
 
 ## Agent device testing
 
-Use the [dual-board check](device-lab.md#firmware-check) after each firmware or lab change. Both ordinary applications passed 16 simulator scenarios each with virtual BLE. A BLE-only restart must replay a pending approval and question in order and resolve each with the original caller. Both USB test images passed 14 each over pseudo-terminals with three BLE exclusions per image. The [PR review](device-lab.md#review) reproduced false passes involving display configuration, approval labels, BLE discovery and stale records. CI now retains the evidence from both transports on failure. The coding agent diagnoses, fixes and reruns the full check.
+Use the [dual-board check](device-lab.md#firmware-check) after each firmware or lab change. Both ordinary applications passed 16 simulator scenarios each with virtual BLE. A BLE-only restart must replay a pending approval and question in order and resolve each with the original caller. Both USB test images passed 14 each over pseudo-terminals with three BLE exclusions per image. The [PR review](device-lab.md#review) reproduced false passes involving display configuration, approval labels, BLE discovery and stale records. CI retains all three suites on failure. The coding agent diagnoses, fixes and reruns the full check.
 
-Passport boots normally. Waveshare starts at the app with a [virtual idle-stack adjustment](device-lab-ble.md). Unassisted S3 BLE still triggers IDLE0 in ESP-EMU 1.7.0. On physical USB both models passed 14 scenarios each. Both original applications were restored and read back. RF replay, physical controls and upgrades through the bell remain separate.
+The [combined bench](device-lab-radio.md) streams the display and injects input over USB during encrypted BLE traffic. Both boards passed 17/17 each in simulation and on real BLE at `afaf240`. We fixed a missing Passport restart acknowledgement in the test image and recovered from a USB interruption during Waveshare readback. We restored Passport 0.3.65 and Waveshare 0.3.49 and verified the original pairings, USB and BLE. The subsequent offline checks cover missing Bluetooth replies and a temporarily absent USB port during recovery.
+
+Passport boots normally. Waveshare starts at the app with a [virtual idle-stack adjustment](device-lab-ble.md). Unassisted S3 BLE still triggers IDLE0 in ESP-EMU 1.7.0. On physical USB both models passed 14 scenarios each. Both original applications were restored and read back. Physical controls and upgrades through the bell remain separate.
 
 The [USB bench](device-lab-usb.md) shares the viewer, gestures, isolated host and USB scenarios with ESP-EMU. The physical adapter requires an exact board and image match and measures elapsed time. Both virtual boards passed application rollback and test namespace reset. CI checks the displayed battery percentage and detects incorrect readings on both virtual boards. Keep physical results, optical review and service-driven upgrades separate.
 
-每次改动固件或设备实验室后运行[双机检查](device-lab.zh.md#firmware-check)。两款常规应用在虚拟 BLE 环境中各通过 16 个场景。仅经 BLE 重连后必须按顺序补发待审批事项和待答问题，并将结果分别交还原调用方。两款 USB 测试镜像在伪终端上各通过 14 项，各排除 3 项蓝牙测试。[PR 复查](device-lab.zh.md#review)复现了显示配置、审批按键、蓝牙发现和旧记录造成的误通过。CI 在失败时保留两条链路的证据。编程 Agent 负责定位、修复并重跑整套检查。
+每次改动固件或设备实验室后运行[双机检查](device-lab.zh.md#firmware-check)。两款常规应用在虚拟 BLE 环境中各通过 16 个场景。仅经 BLE 重连后必须按顺序补发待审批事项和待答问题，并将结果分别交还原调用方。两款 USB 测试镜像在伪终端上各通过 14 项，各排除 3 项蓝牙测试。[PR 复查](device-lab.zh.md#review)复现了显示配置、审批按键、蓝牙发现和旧记录造成的误通过。CI 在失败时保留三组验收证据。编程 Agent 负责定位、修复并重跑整套检查。
 
 [真机 USB 验收](device-lab-usb.zh.md)与 ESP-EMU 共用查看器、手势、隔离主机和 USB 场景。真机适配器严格匹配设备和镜像，使用实际经过的时间。两款虚拟设备通过应用恢复演练和测试命名空间重置。CI 核对两款虚拟设备显示的电量百分比并拒绝错误读数。真机结果、实物观察和服务内升级分别记录。
 
-Passport 正常启动。微雪从应用启动并[调整虚拟空闲任务栈](device-lab-ble.zh.md)。无辅助的 S3 蓝牙在 ESP-EMU 1.7.0 中仍触发 IDLE0 栈保护。两款真机各通过 14 项 USB 场景，并已恢复原应用和回读核对。无线重放、实体操作和通过铃铛升级仍需另验。
+[蓝牙串流验收](device-lab-radio.zh.md)在 BLE 加密通信期间经 USB 采集画面并注入输入。两款设备在 `afaf240` 的模拟器和真实 BLE 上各通过 17/17。已修复 Passport 测试镜像丢失重启确认的问题，并在微雪回读期间 USB 中断后完成恢复。Passport 已恢复 0.3.65，微雪已恢复 0.3.49，均核对了原配对、USB 和 BLE。随后补充离线测试，覆盖蓝牙应答缺失和恢复时 USB 端口短暂消失。
+
+Passport 正常启动。微雪从应用启动并[调整虚拟空闲任务栈](device-lab-ble.zh.md)。无辅助的 S3 蓝牙在 ESP-EMU 1.7.0 中仍触发 IDLE0 栈保护。两款真机各通过 14 项 USB 场景，并已恢复原应用和回读核对。实体操作和通过铃铛升级仍需另验。
 
 ## SmartReminder launch commands
 

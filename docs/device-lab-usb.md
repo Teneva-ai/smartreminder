@@ -1,6 +1,6 @@
 # Physical USB acceptance
 
-[简体中文](device-lab-usb.zh.md) · [Device lab](device-lab.md) · [Release checklist](release-checklist.md)
+[简体中文](device-lab-usb.zh.md) · [Device lab](device-lab.md) · [Release checklist](release-checklist.md) · [USB stream with physical BLE](device-lab-radio.md)
 
 ## Plan and limits
 
@@ -299,3 +299,9 @@ trial. Verify the restored sectors, original version and authenticated pairing
 before moving on. If the host or cable fails during a write, keep the backup
 and verify the original target and layout again before recovery. Never use
 full-chip erase or a full image as a shortcut.
+
+If the selected port disappears before restoration, the tool keeps the update
+and port locks and waits up to 20 seconds for the original path. It checks the
+full USB identity and requires a free port before the ROM and layout checks.
+It never switches to another port or retries a failed write. If the wait
+expires or a check fails, keep the private backup and stop the bench.

@@ -1,6 +1,6 @@
 # Why BLE startup hits the Waveshare IDLE0 watchpoint in ESP-EMU
 
-[简体中文](device-lab-ble.zh.md) · [Run the device lab](device-lab.md) · [Acceptance record](device-lab.md#acceptance)
+[简体中文](device-lab-ble.zh.md) · [Run the device lab](device-lab.md) · [Acceptance record](device-lab.md#acceptance) · [USB stream with physical BLE](device-lab-radio.md)
 
 **Conclusion**
 
