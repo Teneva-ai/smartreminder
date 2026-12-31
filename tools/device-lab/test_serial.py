@@ -11,7 +11,7 @@ from unittest.mock import Mock, call, patch
 
 from PIL import Image
 
-from accept import regions, screen_reference
+from accept import RETAIN_LANGUAGE, regions, screen_reference, silent_bench
 import build
 from device import Lab
 from build import app_binary, release
@@ -23,6 +23,39 @@ import trial
 
 
 class SerialTests(unittest.TestCase):
+    def test_only_the_same_target_can_confirm_original_volume(self):
+        def status(level):
+            return dict(usbDevices=[dict(info=dict(id='A', soundLevel='muted')),
+                                    dict(info=dict(id='B', soundLevel=level))])
+        for level in ('muted', 'quiet', 'soft', 'loud'):
+            self.assertTrue(trial.verify_volume(status(level), status(level), 'b'))
+        self.assertFalse(trial.verify_volume(status(None), status('quiet'), 'b'))
+        for level in ('loud', None):
+            with self.assertRaisesRegex(RuntimeError, 'volume'):
+                trial.verify_volume(status('muted'), status(level), 'b')
+
+    def test_no_settings_adjustment_or_speaker_output_on_hardware(self):
+        quiet = dict(category='firmware', message='lab-cue-suppressed')
+        self.assertTrue(silent_bench([quiet]))
+        self.assertFalse(silent_bench([]))
+        for message in ('Notification sound loud: 2 PCM bursts written in 802 ms', 'Notification sound soft'):
+            self.assertFalse(silent_bench([quiet, dict(quiet, message=message)]))
+        def actions(names):
+            return [dict(category='action', op=o) for o in names.split()]
+        for board, wake in (('wave', 'tap'), ('passport', 'key')):
+            sleep = 'sleep, wake and settings'
+            groups = {sleep: actions('tap wait sync ' + wake + ' reboot'),
+                      RETAIN_LANGUAGE: actions('reboot approval tap')}
+            cases = [dict(host=dict(volume='loud'))]
+            evidence.review_preserved_settings(board, groups, cases)
+            for name in groups:
+                changed = dict(groups)
+                changed[name] = actions('tap tap') + groups[name]
+                with self.assertRaisesRegex(AssertionError, 'settings action'):
+                    evidence.review_preserved_settings(board, changed, cases)
+            with self.assertRaisesRegex(AssertionError, 'volume changed'):
+                evidence.review_preserved_settings(board, groups, cases + [dict(host=dict(volume='soft'))])
+
     def test_physical_passport_rearms_after_actual_refresh(self):
         for latency, expected in [(380, 1300), (1250, 1470), (1500, 1720)]:
             lab = Lab('passport', None, None, 'serial')

@@ -31,8 +31,9 @@ virtual profiles. Preserve the existing USB-only profiles for diagnosis.
 2. Obtain explicit authorization for the named board, radio use, temporary
    application write, any repeat writes and restoration. Check that the installed
    service owns the verified USB and BLE links, has no pending requests and the
-   board is idle. The device stops handling normal requests and may sound
-   alerts during tests. The screen and controls are unavailable while the
+   board is idle. The device stops handling normal requests. Use a newly
+   verified stream image with speaker output suppressed. Keep the controls idle.
+   Do not change volume or language. The screen and controls are unavailable while the
    programmer backs up, writes and checks the application. Keep USB connected.
    The last Passport and Waveshare trials took about 20 and 25 minutes each
    from handoff to verified return, including exploration and recovery.

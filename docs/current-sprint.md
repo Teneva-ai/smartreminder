@@ -4,7 +4,11 @@
 
 The optional [live Codex checks](device-lab-codex.md) exercise the candidate's proxy and both firmware models. Record virtual and physical runs separately. They do not replace release upgrades.
 
+The physical suites use a silent stream build and preserve volume and language. The simulators still exercise both settings. Discard runs with overlapping manual input.
+
 可选的[真实 Codex 对话验收](device-lab-codex.zh.md)覆盖候选版代理和两款固件。模拟与真机结果分开记录，发布前仍需按流程升级。
+
+真机套件使用禁止提示音播放的串流镜像，保持音量和语言不变。两项设置切换在模拟器验收。有人同时操作时该轮不计入验收。
 
 This release combines optional macOS fast hooks for five agents with voice capture fixes in AI Passport 0.3.67 and Waveshare 0.3.50. The signed updater upgraded 0.6.19 and a 0.6.18 pilot on a Mac. Both boards upgraded separately through Check device firmware. The release PR distinguishes these checks from the earlier microphone trials.
 

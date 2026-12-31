@@ -6,6 +6,8 @@ This opt-in macOS test uses the signed-in Codex CLI and consumes model usage. It
 
 ## Run
 
+For both physical boards use the current silent stream build. Leave volume and language alone. Keep fingers off the screen and buttons during the run. Each read or decision must follow a sampled short press within its own injected tap. A reply before the release or on another link fails the run, even if the answer is correct.
+
 Use a local Mac with Node, zsh, a signed-in Codex CLI and the [firmware checks](device-lab.md) on the same checkout. The test needs the CLI's stdio app-server, Plan mode, blocking user input, native command approvals and turn notifications. It uses the configured model. Keep the worktree and test images unchanged throughout the run. Use a new output directory every time.
 
 ```sh

@@ -575,6 +575,7 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
                         virtualBle=virtual_ble(board, backend),
                         btDisabledInVirtualNvs=backend == 'release' or (board == 'wave' and backend == 'emu'),
                         testStream=backend in STREAM,
+                        silentCues=backend in STREAM,
                         nativeBle=backend == 'serial-ble',
                         idleStackBytes=4096 if backend == 'hci' else None,
                         screenBaselines=sha(HERE / 'screens.json'),

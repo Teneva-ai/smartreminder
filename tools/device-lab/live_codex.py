@@ -9,7 +9,7 @@ import tempfile
 import time
 
 from PIL import Image
-from accept import Acceptance, notification_state
+from accept import Acceptance, notification_state, silent_bench
 from build import HERE, TARGETS, current_stream, sha, source_digest
 from codex_io import Client, require
 from device import reserve, save_json, session
@@ -30,9 +30,29 @@ def check_image(lab):
     manifest = json.loads((lab.dest / 'manifest.json').read_text())
     sources = source_digest()
     files = current_stream(lab.build, sources)
-    require(manifest['sources'] == sources and files == manifest['artifacts']
+    require(manifest.get('silentCues') is True and manifest['sources'] == sources and files == manifest['artifacts']
             and files['app'] == manifest['firmware'] == lab.firmware,
             'Running image or lab sources changed. Repeat the firmware checks.')
+
+
+def sampled_reply(events, kind, ident, transport):
+    """A person can press a real control while the lab is still rendering a card."""
+    trace = []
+    for event in events:
+        category = event['category']
+        if category in ('action', 'done'):
+            trace.append((category, event['op']))
+        elif category == 'contact':
+            if not event['samples'] or not 0 < event['durationMs'] < 500:
+                return False
+            trace.append('sample')
+        elif category == 'wire' and event['direction'] == 'in' and event['t'] in ('decision', 'read'):
+            if event['t'] != kind or event['transport'] != transport:
+                return False
+            if (event.get('ids') if kind == 'read' else [event.get('id')]) != [ident]:
+                return False
+            trace.append('reply')
+    return trace == [('action', 'tap'), 'sample', 'reply', ('done', 'tap')]
 
 
 def validate_request(msg, thread, turn, cwd, task):
@@ -89,6 +109,16 @@ class Live(Acceptance):
         self.check(self.lab.device.screen.ble_only and s['links'] == s['connected'] == ['ble']
                    and not s['usbVerified'] and not s['wifi'], 'Authenticated BLE is the only business link')
 
+    def answer(self, key, ident, kind='decision', transport='ble'):
+        with self.lab.event_lock:
+            anchor = self.lab.events[-1]
+        self.key(key)
+        with self.lab.event_lock:
+            recent = list(self.lab.events)
+        start = next((i + 1 for i, e in enumerate(recent) if e is anchor), None)
+        self.check(start is not None and sampled_reply(recent[start:], kind, ident, transport),
+                   'Exactly one reply followed the sampled short press during this tap')
+
     def display(self, route, info):
         self.ble()
         lab = self.lab
@@ -124,11 +154,13 @@ class Live(Acceptance):
             require(child.wait(6) == 0, 'Stop handler failed')
         self.screen('completion_controls')
         self.screen('ready')
+        if self.physical:
+            self.check(silent_bench(list(self.lab.events)), 'Real notification reached the silent cue path')
         with Image.open(self.lab.dest / self.file) as image:
             self.check(notification_state(self.lab.board, 'completion', image)[1], 'New notification badge')
         self.check(self.lab.state['inbox'][0]['id'] == ident and self.lab.state['inbox'][0]['unread']
                    and not self.wire('in', 'read', ident, 'ble'), 'Completion unread before opening')
-        self.key(1)
+        self.answer(1, ident, 'read')
         self.screen('detail_controls')
         self.check(len(self.wire('in', 'read', ident, 'ble')) == 1 and self.wire('out', 'read', ident, 'ble')
                    and not self.lab.state['inbox'][0]['unread'], 'Device read and Hub acknowledged the same card')
@@ -166,7 +198,7 @@ class Live(Acceptance):
                     self.screen('picker_controls')
                     self.screen(COLORS[i])
                 self.pending(ident)
-                self.key(1)
+                self.answer(1, ident)
                 outcome = self.decision(ident, 'choice', 'ble', index=self.index)
                 self.check(outcome.get('index') == self.index, 'Hub returned the device choice')
             else:
@@ -174,7 +206,7 @@ class Live(Acceptance):
                 self.screen(task)
                 self.check(self.command.read_bytes() == self.script and not self.command.is_symlink(),
                            'Unchanged read-only command still waiting for decision')
-                self.key(1 if task == 'allow' else 0)
+                self.answer(1 if task == 'allow' else 0, ident)
                 outcome = self.decision(ident, task, 'ble')
                 self.check(outcome.get('decision') == task, 'Hub returned the device decision')
             self.ble()
@@ -271,7 +303,7 @@ class Live(Acceptance):
     def scenarios(self):
         with self.case('Isolated enrollment'):
             ident = self.do('pair')['id']
-            self.key(1)
+            self.answer(1, ident, transport='usb')
             self.check(self.decision(ident, 'allow').get('saved') and self.lab.state['usbVerified'],
                        'Fresh two-way USB enrollment')
             self.do('ble')
@@ -339,6 +371,9 @@ def main():
             check_image(lab)
             result = Live(lab, client).run()
             check_image(lab)
+        if physical:
+            trace = (lab.dest / 'events.jsonl').read_text().splitlines()
+            require(silent_bench(map(json.loads, trace)), 'Unexpected sound or volume activity')
         result.update(archived=True, baseline=sha(HERE / 'codex-screens.json'),
                       files={p.name: sha(p) for p in sorted(lab.dest.iterdir()) if p.is_file()})
         save_json(args.output / 'live.json', result)

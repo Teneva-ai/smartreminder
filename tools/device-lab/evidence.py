@@ -9,7 +9,7 @@ import sys
 
 from PIL import Image
 
-from accept import BLE_RESTART, BLE_SCENARIOS
+from accept import BLE_RESTART, BLE_SCENARIOS, RETAIN_LANGUAGE, silent_bench
 from build import BLE_STREAM, BOARDS, PHYSICAL, STREAM, assisted, virtual_ble
 from screen import controls, gesture
 
@@ -46,6 +46,7 @@ OUTCOMES = {
     BLE_RESTART: ['deny', (1, 'Staging')],
     'pending approval after BLE reconnect': ['allow'],
     'Chinese approval after restart': ['deny'],
+    RETAIN_LANGUAGE: ['deny'],
     'two original callers in the rotated layout': ['allow', (1, 'Staging build'), (0, 'Amber')],
 }
 
@@ -106,7 +107,8 @@ def review_case(case, events):
             require(matches(events, 'pixels', label='rotated_first', file=action['file']),
                     'First question must be visible before and after queuing the second')
     labels = {e['label'] for e in matches(events, 'pixels') if any(a.get('file') == e['file'] for a in actions)}
-    required = {'home'} if name == STREAM_LOSS else set(CROPS[name].split())
+    extra = {STREAM_LOSS: 'home', RETAIN_LANGUAGE: 'approval_controls'}
+    required = set((extra[name] if name in extra else CROPS[name]).split())
     require(required <= labels, f'Missing crops in {name} {sorted(required - labels)}')
     outcomes = matches(events, 'outcome')
     answers = [(e['index'], e['answer']) if e['kind'] == 'question' else e['decision'] for e in outcomes]
@@ -369,7 +371,8 @@ def review_usb_resets(manifest, events, groups):
             greetings = matches(events[finish:limit], 'wire', t='hello', direction='in', transport='usb')
             require(greetings and greetings[0].get('macCount') == 0,
                     'No empty test enrollment confirmed after reset')
-    for case in ('reboot and restore', 'sleep, wake and settings', 'Chinese approval after restart',
+    language_case = RETAIN_LANGUAGE if RETAIN_LANGUAGE in groups else 'Chinese approval after restart'
+    for case in ('reboot and restore', 'sleep, wake and settings', language_case,
                  'clean start', 'layout change and restart'):
         segment = groups[case]
         clear = case == 'clean start'
@@ -401,6 +404,18 @@ def review_serial_read(board, groups, path='usb'):
     require(frame['ms'] + quiet <= tap['ms'] <= contact['ms'] <= receipt['ms'] < frame['ms'] + 2000
             and details.index(tap) < details.index(contact) < details.index(receipt),
             'Expected a sampled Details tap before the automatic read deadline')
+
+
+def review_preserved_settings(board, groups, cases):
+    # An extra adjustment followed by a change back must fail too.
+    sleep = groups['sleep, wake and settings']
+    wake = 'tap' if board == 'wave' else 'key'
+    require([a['op'] for a in matches(sleep, 'action')] == ['tap', 'wait', 'sync', wake, 'reboot']
+            and [a['op'] for a in matches(groups[RETAIN_LANGUAGE], 'action')] == ['reboot', 'approval', 'tap'],
+            'Unexpected physical settings action')
+    levels = {c['host']['volume'] for c in cases}
+    require(len(levels) == 1 and levels <= {'loud', 'quiet', 'soft', 'muted'},
+            'Isolated volume changed on a physical bench')
 
 
 def review_physical(manifest, events, groups):
@@ -594,13 +609,14 @@ def review_bench_states(board, cases, groups):
     """Reconstruct the isolated Hub from the observed requests, outcomes and resets."""
     results, inbox, titles = [], [], []
     default, rotated = ('portrait', 'landscape') if board == 'passport' else ('landscape', 'portrait')
-    volume, layout = 'loud', default
+    initial = cases[0]['host']['volume'] if RETAIN_LANGUAGE in groups else 'loud'
+    volume, layout = initial, default
     for case in cases:
         name, state = case['name'], case['host']
         group = groups[name]
         if name == 'clean start':
-            results, inbox, titles, volume = [], [], [], 'loud'
-        if name == 'sleep, wake and settings':
+            results, inbox, titles, volume = [], [], [], initial
+        if name == 'sleep, wake and settings' and RETAIN_LANGUAGE not in groups:
             volume = 'soft'
         if name == 'layout change and restart':
             layout = rotated
@@ -619,8 +635,9 @@ def review_bench_states(board, cases, groups):
             else:
                 titles.append('Offline build' if name == 'BLE replay' else 'Build complete')
         notes = matches(group, 'wire', t='notify')
-        if name in (*BLE_SCENARIOS, 'reboot and restore', 'sleep, wake and settings', 'Chinese approval after restart'):
-            count = 3 if name == 'Chinese approval after restart' else 2
+        post_restart = name in ('Chinese approval after restart', RETAIN_LANGUAGE)
+        if post_restart or name in (*BLE_SCENARIOS, 'reboot and restore', 'sleep, wake and settings'):
+            count = 3 if post_restart else 2
             require(len(inbox) == count and [e['id'] for e in notes] == inbox[::-1] and all(
                     e['direction'] == 'out' and e.get('kind') == 'done' and e.get('history') is True
                     and e.get('unread') is (name == 'BLE replay' and e['id'] == inbox[-1]) for e in notes),
@@ -717,6 +734,12 @@ def review_trace(manifest, result, events):
             and not any(e['category'] in ('panic', 'failure', 'serial-error') for e in events),
             'Unfinished trace or firmware failure')
     expected = set(CROPS) | ({STREAM_LOSS} if stream else set())
+    preserve = physical and manifest.get('silentCues') is True
+    if preserve:
+        expected.remove('Chinese approval after restart')
+        expected.add(RETAIN_LANGUAGE)
+        require(silent_bench(events) and {'volume changes', 'language changes'} <= set(result['unchecked']),
+                'Missing speaker suppression or wrong physical coverage')
     cases = result['scenarios']
     require(len(cases) == len(expected) and {s['name'] for s in cases} == expected, 'Incomplete scenario list')
     active = []
@@ -738,6 +761,8 @@ def review_trace(manifest, result, events):
     require(list(groups) == [s['name'] for s in active], 'Missing or reordered scenario events')
     for case in active:
         review_case(case, groups[case['name']])
+    if preserve:
+        review_preserved_settings(board, groups, active)
     by_name = {s['name']: s for s in active}
     controls = groups['approval safeguards']
     require(len(matches(controls, 'done', op='hold')) == 1

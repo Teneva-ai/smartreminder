@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2027-01-01 · Keep hardware acceptance quiet
+
+Clearing isolated test storage selects the factory volume even when the original device was muted. Suppress playback in the staged stream worker before it can initialize the speaker. Reject older audible stream images. Keep profile changes out of the physical volume and language menus and retain their full simulator coverage. Check the original volume on authenticated USB after recovery where available. The shipping hello does not report language. For real Codex requests require an observed contact before the corresponding read or decision within the injected tap. A manual press can otherwise race an automated check.
+
 ## 2027-01-01 · Verify live replies in the owning Codex conversation
 
 Run [real conversations](device-lab-codex.md) separately from deterministic CI. Bind each device result to the original Hub card and native request, verify the visible choice or command, then read back the same thread. A device read changes inbox state. Only an explicit lab reply exercises the Desktop continuation path. Allow only fixed read-only test commands and one-time decisions. Never enable global hooks, flash from the live runner or fall back to another conversation.

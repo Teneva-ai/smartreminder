@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from live_codex import APPROVE, QUESTION, check_image, validate_request, validate_turn
+from live_codex import APPROVE, QUESTION, check_image, sampled_reply, validate_request, validate_turn
 
 
 class LiveGuards(unittest.TestCase):
@@ -15,13 +15,28 @@ class LiveGuards(unittest.TestCase):
                 patch('live_codex.current_stream', return_value={'app': 'current'}):
             lab = SimpleNamespace(dest=Path(root), build='build', firmware='current')
             path = lab.dest / 'manifest.json'
-            m = dict(sources='now', firmware='current', artifacts=dict(app='current'))
+            m = dict(sources='now', firmware='current', artifacts=dict(app='current'), silentCues=True)
             path.write_text(json.dumps(m))
             check_image(lab)
-            for changes in (dict(sources='before'), dict(firmware='old'), dict(artifacts=dict(app='old'))):
+            for changes in (dict(sources='before'), dict(firmware='old'), dict(artifacts=dict(app='old')),
+                            dict(silentCues=False)):
                 path.write_text(json.dumps(dict(m, **changes)))
                 with self.assertRaises(RuntimeError):
                     check_image(lab)
+
+    def test_a_real_press_cannot_supply_a_reply_before_the_injected_release(self):
+        tap, end = [dict(category=c, op='tap') for c in ('action', 'done')]
+        sample = dict(category='contact', samples=9, durationMs=192)
+        reply = dict(category='wire', t='decision', direction='in', transport='ble', id='mine')
+        def valid(*middle):
+            return sampled_reply([tap, *middle, end], 'decision', 'mine', 'ble')
+        self.assertTrue(valid(sample, reply))
+        self.assertTrue(sampled_reply([tap, sample, dict(reply, t='read', ids=['mine']), end],
+                                      'read', 'mine', 'ble'))
+        for records in ([reply, sample], [reply], [sample, reply, reply], [sample, dict(reply, id='other')],
+                        [sample, dict(reply, transport='usb')], [dict(sample, durationMs=751), reply]):
+            with self.subTest(records=records):
+                self.assertFalse(valid(*records))
 
     def setUp(self):
         self.p = dict(threadId='t', turnId='r', itemId='i', cwd='/work', command='/bin/zsh -c ./receipt',

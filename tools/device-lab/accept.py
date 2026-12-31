@@ -12,6 +12,12 @@ from device import save_json, stamp
 BLE_RESTART = 'BLE-only restart with two pending requests'
 BLE_SCENARIOS = ('BLE replay', BLE_RESTART, 'pending approval after BLE reconnect')
 NOTIFICATION_CARDS = ('completion', 'offline')
+RETAIN_LANGUAGE = 'approval after restart without changing language'
+
+
+def silent_bench(events):
+    messages = [e.get('message', '') for e in events if e['category'] == 'firmware']
+    return 'lab-cue-suppressed' in messages and not any(m.startswith('Notification sound ') for m in messages)
 
 
 def regions(board, backend):
@@ -125,6 +131,7 @@ class Acceptance:
             self.result.update(evidence='physical serial', hardware='USB test image',
                                unchecked=['optical display', 'mechanical keys and touch sensor', 'sound and voice',
                                           'power', 'RF', 'service-driven upgrades', 'live agent conversations'])
+            self.result['unchecked'].extend(['volume changes', 'language changes'])
             if self.combined:
                 self.result.update(evidence='physical BLE and USB', hardware='CoreBluetooth and USB test image')
                 self.result['unchecked'][4] = 'Wi-Fi and RF range'
@@ -308,6 +315,8 @@ class Acceptance:
             self.screen('completion')
             self.screen('completion_controls')
             self.check(lab.state['inbox'][0]['unread'], 'Unread before opening Details')
+            if self.physical:
+                self.check(silent_bench(list(lab.events)), 'Firmware suppressed the notification before speaker output')
 
         with self.case('read receipt'):
             self.key(1)
@@ -497,10 +506,13 @@ class Acceptance:
 
             self.button(1)
             self.check(lab.device.screen.lit, 'First input only wakes the screen')
-            for index in (1, 1, 2, 0):
-                self.button(index)
+            volume = lab.state['volume']
+            if not self.physical:
+                for index in (1, 1, 2, 0):
+                    self.button(index)
             self.do('reboot')
-            self.check(lab.state.get('volume') == 'soft' and lab.state['usbVerified'],
+            self.check(lab.state.get('volume') == (volume if self.physical else 'soft') and lab.state['usbVerified'],
+                       'Unchanged volume and pairing after a second boot' if self.physical else
                        'High → Low retained with the same pairing after a second boot')
 
         with self.case('complete voice prompt'):
@@ -515,17 +527,18 @@ class Acceptance:
             self.key(0)
             self.key(0)
 
-        with self.case('Chinese approval after restart'):
-            for index in (1, 2, 2, 2, 2, 2, 2, 1):  # Settings → Language → Adjust
-                self.key(index)
-            self.screen('zh_language')
+        with self.case(RETAIN_LANGUAGE if self.physical else 'Chinese approval after restart'):
+            if not self.physical:
+                for index in (1, 2, 2, 2, 2, 2, 2, 1):  # Settings → Language → Adjust
+                    self.key(index)
+                self.screen('zh_language')
             self.do('reboot')
-            self.check(lab.state['usbVerified'], 'Reconnected after saving Chinese')
+            self.check(lab.state['usbVerified'], 'Reconnected before the post-restart approval')
             approval = self.do('approval')['id']
             self.pending(approval)
-            self.screen('zh_approval_controls')
+            self.screen('approval_controls' if self.physical else 'zh_approval_controls')
             self.key(0)
-            self.check(self.decision(approval, 'deny')['decision'] == 'deny', '拒绝 returned a denial')
+            self.check(self.decision(approval, 'deny')['decision'] == 'deny', 'Deny returned a denial')
 
         with self.case('clean start'):
             self.do('fresh')
