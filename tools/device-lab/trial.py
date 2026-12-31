@@ -154,6 +154,19 @@ def handoff(board, port, ident, version, *, ble=False):
         yield state
 
 
+def verify_volume(before, after, ident):
+    """Compare only the target's authenticated USB reports. Never send a preference."""
+    def reported(state):
+        return next((link['info'].get('soundLevel') for link in state['usbDevices']
+                     if link['info']['id'].lower() == ident), None)
+    level = reported(before)
+    if level is None:
+        return False  # Older firmware may not expose a level.
+    require(level in ('muted', 'quiet', 'soft', 'loud') and reported(after) == level,
+            'Original volume was not confirmed')
+    return True
+
+
 class OnlinePair:
     """Standalone bench handoff, separate from a menu upgrade. The peer stays on USB and BLE."""
 
@@ -185,6 +198,7 @@ class OnlinePair:
             with reserve('usb:' + port.replace('/dev/cu.', '/dev/')):
                 state = status()
                 self.target = board, port, ident, version
+                self.original = state
                 self.pid, self.pairings = state['pid'], set(state['pairedDeviceIds'])
                 other = next(key for key in BOARDS if key != board)
                 peers = [link for link in state['usbDevices'] if link['info']['board'] == BOARDS[other]]
@@ -221,11 +235,13 @@ class OnlinePair:
         while time.monotonic() < end:
             time.sleep(2)
             try:
-                self.check(status(), returning=True)
+                state = status()
+                self.check(state, returning=True)
+                volume = verify_volume(self.original, state, ident)
             except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
                 continue
             log('Verified both original USB versions, pairings and BLE on the same running service.',
-                paired=True, peerVerified=True, bleReturned=True, serviceUnchanged=True)
+                paired=True, peerVerified=True, bleReturned=True, serviceUnchanged=True, volumeVerified=volume)
             return
         raise RuntimeError('Check the return of both production links')
 
@@ -402,6 +418,7 @@ def confirm_return(board, port, ident, version, log, *, original=None, ble=True)
             # handoff. Verify only the original target on its original port.
             links = [link for link in state['usbDevices'] if link['name'] == Path(port).name]
             check_link(dict(usbDevices=links), board, port, ident, version)
+            volume = original is not None and verify_volume(original, state, ident)
             if original is not None:
                 require(state['pid'] == original['pid'] == int((HOME / 'daemon.pid').read_text())
                         and set(state['pairedDeviceIds']) == set(original['pairedDeviceIds'])
@@ -411,7 +428,7 @@ def confirm_return(board, port, ident, version, log, *, original=None, ble=True)
         except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
             continue
         log('Original service, version and required links verified.', paired=True,
-            bleReturned=original is not None and ble, serviceUnchanged=original is not None)
+            bleReturned=original is not None and ble, serviceUnchanged=original is not None, volumeVerified=volume)
         return
     raise RuntimeError('Original application restored. Could not confirm all original links.')
 

@@ -4,12 +4,11 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { createActivityMonitor, deliverNotice } = require('./event-model');
+const { createAdapter, namedHooks } = require('./agent-adapters');
 
 // Native Antigravity hooks are named definitions, not Claude's {hooks: ...} format.
-const events = {
-  PreInvocation: 'beforemodel', PostInvocation: 'aftermodel',
-  PreToolUse: 'pretool', PostToolUse: 'posttool', Stop: 'stop',
-};
+const events = namedHooks('antigravity');
 const key = 'smartreminder';
 
 function definition(command, timeout) {
@@ -17,6 +16,31 @@ function definition(command, timeout) {
     const handler = { type: 'command', command: command('antigravity', kind), timeout: kind === 'pretool' ? timeout : 10 };
     return [event, [event.endsWith('ToolUse') ? { matcher: '*', hooks: [handler] } : handler]];
   }));
+}
+
+// Call only after checking ownership. A plain reinstall repairs missing events
+// in the selected mode. An explicit mode switch edits just the command text.
+function configuredDefinition(existing, command, timeout, enable, prefix, mode, t, matches) {
+  const handler = (group, event) => event.endsWith('ToolUse') ?
+    group[event][0].hooks[0] : group[event][0];
+  const keys = Object.keys(events).filter(event => existing?.[event]);
+  const fast = mode ? mode === '--fast-progress' :
+    keys.some(event => handler(existing, event).command.startsWith(prefix));
+  const selected = (agent, kind) => (fast && kind !== 'stop' ? prefix : '') + command(agent, kind);
+  if (mode && existing) {
+    const copy = structuredClone(existing);
+    for (const event of keys) {
+      const hook = handler(copy, event);
+      const original = hook.command.startsWith(prefix) ? hook.command.slice(prefix.length) : hook.command;
+      if (!matches(original, 'antigravity', events[event]))
+        throw Error(t('Antigravity hook belongs to another installation', 'Antigravity hook 属于另一安装目录'));
+      hook.command = (fast && events[event] !== 'stop' ? prefix : '') + original;
+    }
+    return copy;
+  }
+  const group = definition(selected, timeout);
+  if (!enable && existing?.enabled === false) group.enabled = false;
+  return group;
 }
 
 // Do not claim a same-name user definition. Accept partial installs for repair.
@@ -140,6 +164,15 @@ function blocker(error, t) {
   if (/timeout|timed out|unavailable|disconnected|超时|断开/i.test(error)) return t('Timeout or disconnection', '超时或连接中断');
 }
 
+const progressTools = ['read_file', 'write_file', 'edit_file', 'search_web', 'manage_task',
+  'schedule', 'read_url_content', 'browser_subagent', 'invoke_subagent'];
+
+function isProgress(event, tool) {
+  return event === 'beforemodel' || event === 'aftermodel' ||
+    (event === 'pretool' || event === 'posttool') &&
+    (progressTools.includes(tool) || event === 'posttool' && tool === 'run_command');
+}
+
 // Reduce untrusted hook input before it crosses loopback. In particular, do
 // not forward lastUserInput, thinking, raw errors, tool output or MCP arguments.
 function eventFor(input, event, session, config, t) {
@@ -195,43 +228,60 @@ function eventFor(input, event, session, config, t) {
       preview(args?.Message ?? args?.message) || check, review ? 'input' : 'info'));
   }
   // A long call can also be normal work. Do not assert that a prompt exists.
-  const tool = ['run_command', 'read_file', 'write_file', 'edit_file', 'search_web', 'manage_task', 'schedule',
-    'read_url_content', 'browser_subagent', 'invoke_subagent'].includes(name) ? name :
+  const tool = name === 'run_command' || progressTools.includes(name) ? name :
     name.startsWith('mcp_') || name === 'call_mcp_tool' ? 'MCP' : t('Tool', '工具');
   const wait = name === 'run_command' && Number.isFinite(args?.WaitMsBeforeAsync) ? args.WaitMsBeforeAsync : 0;
   return alert(card(t('May need approval', '可能需要确认'), tool + ' · ' + check), Math.min(120000, Math.max(0, wait)) + 15000);
 }
 
-function createMonitor(send, schedule = setTimeout, cancel = clearTimeout) {
-  const pending = new Map();
-  function remove(key) {
-    cancel(pending.get(key)?.timer);
-    pending.delete(key);
-  }
-  function clear(session) {
-    for (const [key, value] of pending) if (!session || session === value.session) remove(key);
-  }
-  function receive({ event, sessionId, host, toolId, info, delay }) {
-    if (!Object.values(events).includes(event) || typeof sessionId !== 'string' || !/^[\w-]{1,128}$/.test(sessionId) ||
-        typeof host !== 'string' || host.length > 100 || (toolId != null && (typeof toolId !== 'string' || toolId.length > 256))) return;
-    const session = JSON.stringify([host, sessionId]);
-    const model = JSON.stringify([session]);
-    if (event === 'stop' || event === 'beforemodel') clear(session);
-    else remove(model);
-    const key = toolId ? JSON.stringify([session, toolId]) : model;
-    remove(key);
-    if (info?.agent !== 'antigravity' || info.sessionId !== sessionId || info.host !== host || JSON.stringify(info).length > 4096) return;
-    if (!delay) return send(info);
-    if (!Number.isFinite(delay) || delay < 15000 || delay > 135000) return;
-    if (pending.size >= 512) remove(pending.keys().next().value);
-    const timer = schedule(() => {
-      pending.delete(key);
-      send(info);
-    }, delay);
-    timer.unref();
-    pending.set(key, { session, timer });
-  }
-  return { receive, clear };
+// Rebuild only the subset understood by eventFor. Never accept caller-supplied
+// cards, raw parameters, hosts, scheduling instructions or approval intent.
+function progressFor(frame, sessionFor, config, t) {
+  const { event, sessionId, project, tool, toolId, lang } = frame;
+  if (!['PreInvocation', 'PostInvocation', 'PreToolUse', 'PostToolUse'].includes(event) ||
+      typeof sessionId !== 'string' || !/^[\w-]{1,128}$/.test(sessionId) ||
+      typeof project !== 'string' || /[\/\x00-\x1f]/.test(project) || project.length > 255 ||
+      (lang !== undefined && !['zh', 'en'].includes(lang)) ||
+      Object.keys(frame).some(k => !['v', 'token', 'event', 'sessionId', 'project', 'lang', 'tool', 'toolId'].includes(k))) return;
+  const input = { hookEventName: event, conversationId: sessionId };
+  if (event.endsWith('ToolUse')) {
+    if (typeof toolId !== 'string' || !/^[\w.:-]{1,256}$/.test(toolId) || !isProgress(events[event], tool)) return;
+    input.toolCall = { name: tool, id: toolId };
+  } else if (tool !== undefined || toolId !== undefined) return;
+  const translate = lang ? (en, zh) => lang === 'zh' ? zh : en : t;
+  return eventFor(input, events[event], sessionFor(sessionId, project, translate), config, translate);
 }
 
-module.exports = { key, definition, owned, removeHooks, approval, decisionTag, verifiedDecision, eventFor, createMonitor };
+const phases = { beforemodel: 'model.start', aftermodel: 'model.end',
+  pretool: 'tool.start', posttool: 'tool.end', stop: 'turn.end' };
+
+// The old HTTP envelope and local progress input share this conversion. An
+// end edge still cancels its timer when there is no visible card to display.
+function normalize(source, { event, sessionId, host, toolId, info, delay }, stableToolId = false) {
+  if (typeof event !== 'string' || !Object.hasOwn(phases, event) ||
+      typeof sessionId !== 'string' || !/^[\w-]{1,128}$/.test(sessionId) ||
+      typeof host !== 'string' || host.length > 100 ||
+      (toolId != null && (typeof toolId !== 'string' || toolId.length > 256))) return [];
+  const context = { host, sessionId, toolId, stableToolId };
+  const visible = info?.agent === 'antigravity' && info.sessionId === sessionId && info.host === host &&
+    JSON.stringify(info).length <= 4096;
+  const delayed = visible && Number.isFinite(delay) && delay >= 15000 && delay <= 135000;
+  const activity = source.activity(context, phases[event], delayed ? { card: info, delay } : undefined);
+  return visible && !delay ? [activity, source.notice(context, info)] : [activity];
+}
+
+function createMonitor(send, schedule, cancel) {
+  const source = createAdapter('antigravity', 'hook');
+  const monitor = createActivityMonitor(source, event => deliverNotice(event, send), schedule, cancel);
+  return {
+    receive(update, stableToolId) {
+      let result;
+      for (const event of normalize(source, update, stableToolId)) result = monitor.receive(event);
+      return result;
+    },
+    clear: monitor.clear,
+  };
+}
+
+module.exports = { key, definition, configuredDefinition, owned, removeHooks, approval, decisionTag, verifiedDecision,
+  eventFor, isProgress, progressFor, normalize, createMonitor };

@@ -41,8 +41,14 @@ class IsolationTests(unittest.TestCase):
     def test_image_markers_and_original_version_are_not_interchangeable(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / 'application'
-            plain = b'@SR1 id lab-contact lab-fresh lab-reboot sr-device-lab'
+            old = b'@SR1 id lab-contact lab-fresh lab-reboot sr-device-lab'
+            plain = old + b' lab-cue-suppressed'
             extra = b' lab-radio lab-drop lab-commit SmartReminder Lab ble-rx %s'
+            for stale in (old, plain + b' PCM bursts written'):
+                for mode in (False, True):
+                    f.write_bytes(stale + (extra if mode else b''))
+                    with self.assertRaisesRegex(ValueError, 'speaker profile'):
+                        build.check_profile(f, True, ble=mode)
             for payload, radio in [(plain, False), (plain + extra, True)]:
                 f.write_bytes(payload)
                 build.check_profile(f, True, ble=radio)

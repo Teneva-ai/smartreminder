@@ -4,6 +4,8 @@
 
 ## Plan and limits
 
+Stream images suppress notification and preview playback before speaker initialization, even during reset or USB loss. The lab namespace starts with its own factory defaults. A volume label there is not a reading of the user's settings. The physical suite wakes the display, verifies unchanged test volume after reboot and denies an approval without switching language. Volume adjustment and Chinese activation run only in simulation. Restoration compares the original authenticated USB volume where available. The current protocol does not report language.
+
 Use the same staged USB application on a virtual board first and on a named,
 authorized physical board second. Keep the product protocol and release
 images independent of the lab. A USB test session runs a disposable host.

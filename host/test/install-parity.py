@@ -199,6 +199,10 @@ def snapshot(home, env, info, revision, pinned):
                 routes = ("Agents → Codex", "Agents → Antigravity") if lang == "en" else ("Agent → Codex", "Agent → Antigravity")
                 check(all(term in output for term in (*routes, "smartreminder.js", "agentreminder.js")),
                       f"Missing agent menu paths or hook names in {name}")
+                check(all(term in output for term in ("Antigravity", "--fast-progress", "--standard-progress")),
+                      f"Missing Antigravity setup or rollback in {name}")
+                check(all(term in output for term in ("--fast-notices", "--standard-notices", "codex", "workbuddy", "dsh")),
+                      f"Missing notice setup or rollback in {name}")
             if topic == "05":
                 terms = ("Scroll speed", "2×", "4×") if lang == "en" else ("滚动速度", "2 倍速", "4 倍速")
                 check(all(term in output for term in terms), f"Missing scroll speeds in {name}")

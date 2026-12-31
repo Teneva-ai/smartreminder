@@ -59,6 +59,10 @@ For every firmware change, including board configuration, assets and build scrip
 
 ### Optional physical USB and BLE acceptance / 可选真机 USB 与 BLE 验收
 
+Leave volume and language unchanged on both devices. Use a fresh stream image with speaker output suppressed. Never adjust volume to silence a test. Run volume and language changes only in simulation. Check the original volume on restoration where reported. The optional [live Codex check](docs/device-lab-codex.md) requires the same safeguards. Discard interrupted runs and keep the failed evidence if someone operates the device during automation.
+
+两款真机都不得调整音量和语言。使用重新构建、已阻止扬声器输出的串流镜像，禁止通过切换音量来消音。音量及语言切换只在模拟器验收。恢复时核对设备可报告的原音量。可选的[真实 Codex 对话验收](docs/device-lab-codex.zh.md)执行相同保护。自动化期间如有人操作设备，保留受干扰记录，另起一轮验收。
+
 Use the [physical USB procedure](docs/device-lab-usb.md) only on an explicitly authorized target. Confirm any temporary write and restoration scope first. Keep the application backup private, work on one device at a time and verify readback, the original version and pairing after restoration. Never run a programmer from CI. Keep the serial report, simulator report, visual observations and release checks separate. `serial` has radios off. For [physical BLE](docs/device-lab-radio.md), obtain explicit authorization including radio use and restoration. Use `serial-ble` on macOS after `verify --require-radios`. Require `verify --require-serial-ble` on each board plus renewed production USB and BLE after restoration. Stop on any busy or mismatched target.
 
 仅在明确授权的目标上执行[真机 USB 验收](docs/device-lab-usb.zh.md)。临时刷写前确认操作及恢复范围。原应用私下备份，逐台操作，恢复后核对回读、原版本及配对。CI 不得烧录。分开记录真机串流、模拟器、视觉观察和发布验收。`serial` 关闭无线。[真机 BLE](docs/device-lab-radio.zh.md) 需另行明确授权无线测试及恢复。先通过 `verify --require-radios`，再在 macOS 上使用 `serial-ble`。逐台通过 `verify --require-serial-ble` 并在恢复后确认原 USB 与 BLE 连接。设备忙碌或不匹配时停止。

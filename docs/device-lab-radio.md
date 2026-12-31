@@ -6,7 +6,9 @@
 
 Use the shipping inbox, pending callers, Bluetooth reconnect timer, encrypted session,
 macOS helper and ESP32 GATT implementation. The lab supplies local requests to a
-disposable Hub. No real conversations or production pairings participate. USB carries
+disposable Hub. The standard suite uses no real conversations or production pairings.
+The separate [live Codex check](device-lab-codex.md) uses a dedicated conversation.
+USB carries
 screen updates, gestures, boot control and diagnostics. It also enrolls a new test
 key. Before the first BLE message the Hub detaches USB and the device rejects USB
 application traffic until its next boot. Wi-Fi stays off.
@@ -29,8 +31,9 @@ virtual profiles. Preserve the existing USB-only profiles for diagnosis.
 2. Obtain explicit authorization for the named board, radio use, temporary
    application write, any repeat writes and restoration. Check that the installed
    service owns the verified USB and BLE links, has no pending requests and the
-   board is idle. The device stops handling normal requests and may sound
-   alerts during tests. The screen and controls are unavailable while the
+   board is idle. The device stops handling normal requests. Use a newly
+   verified stream image with speaker output suppressed. Keep the controls idle.
+   Do not change volume or language. The screen and controls are unavailable while the
    programmer backs up, writes and checks the application. Keep USB connected.
    The last Passport and Waveshare trials took about 20 and 25 minutes each
    from handoff to verified return, including exploration and recovery.

@@ -1,6 +1,6 @@
 # SmartReminder product requirements
 
-SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.19 release notes](release-0.6.19.md) describe the update and how to review pending requests.
+SmartReminder lets people follow agent work from the Mac menu bar or a paired desk device. The bell works on its own. A device adds a glanceable display and physical controls. [0.6.20 release notes](release-0.6.20.md) describe the update and how to review pending requests.
 
 ## Opening and managing the service
 
@@ -16,9 +16,19 @@ Support keyboard navigation, range selection and confirmed batch operations on v
 
 Keep individual Mac notifications for a rolling 1–7, 14, 30, 60 or 90 days. Use 30 days unless a period was explicitly saved. Confirm any reduction or full clear. Keep separate limits for the grouped bell and the ten newest messages on a board. Live requests can be answered once and are never restored as actionable history. Typed replies to verified local Codex completions must continue only the original conversation. Explain unavailable targets and uncertain delivery without resending.
 
+## Optional macOS notice acceleration
+
+Users can switch existing Codex, Claude Code, dsh and WorkBuddy completion hooks [individually](menu-and-updates.md#fast-notices). Claude Code and dsh can also speed up notifications. Keep the original language, title, project, conversation, preview and pause settings. Preserve the native path for all approvals, questions and answers. Leave plugin definitions and unrelated settings intact. Codex users review any changed Stop command in Codex. Switching back must restore the original commands without a firmware change.
+
 ## Antigravity integration
 
+The optional macOS progress mode should reduce overhead during repeated tool calls. Switching modes keeps approval preferences, Stop, existing timeouts and client-owned settings intact. Users can restore the standard commands without reinstalling the service or updating a board.
+
 Receive questions, review reminders, errors, prolonged waits and task results while working in the app, CLI or IDE. Verify a silent fast tool, two parallel calls and cancellation. With optional command review on, test approval, denial and return to the original client on both boards. Keep questions read-only. See [setup and limits](menu-and-updates.md#antigravity).
+
+## What to verify in 0.6.20
+
+Upgrade from 0.6.19. Check standard and optional fast hooks for all five agents, including old command paths, trust, approvals, choices, typed replies and long messages with images. Test an unavailable local service and a lost acknowledgement. Keep the original conversation as the only reply target. Check recording from a muted startup, capture quality and Bluetooth upload on both boards.
 
 ## What to verify in 0.6.19
 

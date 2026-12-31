@@ -252,7 +252,7 @@ def verify(path, *, require_boards=False, require_streams=False, require_radios=
                 project = project_for(board, staged_profile(row['backend']), prepare=False)
                 build = project / '.pio/build' / TARGETS[board]
                 check_profile(build / 'firmware.bin', True, ble=native)
-                if (manifest['commit'] != commit or manifest['sources'] != sources
+                if (manifest.get('silentCues') is not True or manifest['commit'] != commit or manifest['sources'] != sources
                         or manifest['artifacts'] != current_stream(build, sources)):
                     raise ValueError('Serial run does not match the current checkout and USB build')
             for key, value in review(dest).items():

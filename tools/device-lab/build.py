@@ -161,6 +161,8 @@ def check_profile(path, stream, *, ble=False):
     for marker in (b'@SR1 id', b'lab-contact', b'lab-reboot', b'lab-fresh', b'sr-device-lab'):
         if (marker in data) != stream:
             raise ValueError(f'Unexpected USB test profile in {path.name}')
+    if (b'lab-cue-suppressed' in data) != stream or (stream and b'PCM bursts written' in data):
+        raise ValueError(f'Unexpected speaker profile in {path.name}')
     for marker in (b'lab-radio', b'lab-drop', b'lab-commit', b'SmartReminder Lab', b'ble-rx %s'):
         if (marker in data) != ble or (ble and not stream):
             raise ValueError(f'Unexpected Bluetooth test profile in {path.name}')
@@ -180,6 +182,13 @@ def stage_stream(src, *, ble=False):
             raise RuntimeError(f'Review the USB test attachment point in {file}: {before}')
         path.write_text(code.replace(before, after))
 
+    # Fresh lab NVS has its own default, which may be louder than the user's.
+    # Keep settings and capture intact. Stop before the codec, amp and PCM path,
+    # including previews and the first cue after a reset or lost USB session.
+    playback = '    if (capture != Capture::idle || selected == SoundLevel::muted) continue;'
+    insert('notification_sound.cpp', playback, playback + '''
+    Serial.println(R"({"t":"log","msg":"lab-cue-suppressed"})");
+    continue;''')
     insert('ui.cpp', 'static BoardDisplay lcd;', '#include "lab_display.h"\nstatic LabDisplay lcd;')
     insert('main.cpp', '#include "usb_presence.h"', '#include "usb_presence.h"\n#include "lab_stream.h"')
     insert('main.cpp', '  ui_init();', '  ui_init();\n  LabStream::begin();')

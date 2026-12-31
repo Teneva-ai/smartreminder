@@ -70,7 +70,10 @@ const installedFiles = [
   'language', 'device-guide-shown', 'host/help.zh.md', 'host/help.en.md',
   'host/smartreminder.js', 'host/agentreminder.js', 'host/launchers.js', 'host/mac-helper.js', 'host/linux-service.js',
   'host/device-pairing.js', 'host/tailnet.js', 'host/smartreminder-mesh', 'host/smart-mesh', 'host/workbuddy.js', 'host/antigravity.js', 'host/desktop-inbox.js',
-  'host/bluetooth.js', 'host/wifi.js', 'host/bluetooth/smartreminder-helper', 'host/bluetooth/agentreminder-bluetooth',
+  'host/bluetooth.js', 'host/wifi.js', 'host/bluetooth/smartreminder-helper', 'host/bluetooth/agentreminder-bluetooth', 'host/event-model.js',
+  'host/agent-adapters.js', 'host/command-hooks.js',
+  'host/antigravity-progress.js', 'host/AntigravityProgress.swift',
+  'host/hook-launcher.js', 'host/HookLauncher.swift', 'host/agent-notices.js', 'host/AgentNotices.swift',
   'host/codex-hooks.js', 'host/codex-voice.js', 'host/voice-history.js', 'host/voice-desktop.js', 'host/codex-approval-proxy.js', 'host/codex-approval-cli', 'host/open-codex.sh', 'host/configure-codex-dock.js',
   'host/tools/hardware-check.js', 'integrations/dsh/cordis.patch.yml', 'flash.sh',
   ...['bootloader.bin', 'partitions.bin', 'boot_app0.bin', 'firmware.bin', 'SHA256SUMS', 'THIRD-PARTY-NOTICES.txt']
@@ -152,6 +155,8 @@ async function main(args = process.argv.slice(2)) {
   fs.rmSync(path.join(HOME_DIR, 'codex-voice-history.json'), { force: true });
   removeDesktopInbox(HOME_DIR);
   fs.rmSync(path.join(HOME_DIR, 'menu-setup.token'), { force: true });
+  require('./antigravity-progress').installation(HOME_DIR).remove();
+  require('./agent-notices').installation(HOME_DIR).remove();
   removeRuntime();
   say('SmartReminder 主机服务已卸载。配对记录和日志已保留，请重开正在运行的 agent。',
     'SmartReminder host software was removed. Pairing data and logs were retained. Restart any running agent apps.');

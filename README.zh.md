@@ -44,8 +44,8 @@ AI 编程助手仍在原来的主机上运行。ESP32 是独立的通知和交�
 
 | 开发板 | 固件版本 | 交互方式 |
 | --- | --- | --- |
-| 微雪 Waveshare ESP32-S3-Touch-AMOLED-2.16 | v0.3.48 | 触摸屏、实体按键、麦克风 |
-| FoloToy AI Passport | v0.3.64 | 实体按键、麦克风、扬声器 |
+| 微雪 Waveshare ESP32-S3-Touch-AMOLED-2.16 | v0.3.50 | 触摸屏、实体按键、麦克风 |
+| FoloToy AI Passport | v0.3.67 | 实体按键、麦克风、扬声器 |
 
 两款设备均支持 BLE、Wi-Fi 和 USB。固件刷写和设备配对可通过 Mac 应用完成，无需为这些已支持的开发板单独搭建 PlatformIO 开发环境。
 
@@ -104,7 +104,7 @@ repo=Teneva-ai/smartreminder
 - [在 Mac 菜单栏或呼叫器上处理 Codex 审批](https://www.teneva.ai/smartreminder/codex-approvals/)
 - [为 Claude Code 和 Codex 制作并配对 ESP32 呼叫器](https://www.teneva.ai/smartreminder/esp32-pager/)
 
-使用 0.6.19 时，请参考[当前菜单指南](docs/menu-and-updates.zh.md)查看最新设置。
+使用 0.6.20 时，请参考[当前菜单指南](docs/menu-and-updates.zh.md)查看最新设置。
 
 ## 没有硬件？直接使用 Mac 菜单栏
 
@@ -163,8 +163,10 @@ bash install.sh --systemd --no-pair --lang zh
 | Claude Code CLI | 任务完成通知、权限审批、支持的交互问题 |
 | OpenAI Codex CLI & Desktop | 任务完成通知、权限审批、桌面端多端同步 |
 | DeepSeek dsh | 通过兼容 Claude Code 的 Hooks 桥接接入 |
-| Google Antigravity 应用、CLI 和 IDE | [接入说明](docs/menu-and-updates.zh.md#antigravity)涵盖任务完成、问题、审阅、异常、长时间等待提醒及可选的命令审批 |
+| Google Antigravity 应用、CLI 和 IDE | [接入说明](docs/menu-and-updates.zh.md#antigravity)涵盖任务完成、问题、审阅、异常、长时间等待提醒、可选的命令审批和 macOS 轻量进度试用 |
 | WorkBuddy（macOS） | 任务完成与审批提醒；审批操作在 WorkBuddy 内完成 |
+
+macOS 上可按 Agent 启用[轻量通知](docs/menu-and-updates.zh.md#fast-notices)，减少 Codex、Claude Code、dsh、WorkBuddy 完成通知以及 Claude Code、dsh 普通通知的启动耗时。默认保留标准命令。切换 Codex Stop 后可能需要重新审核信任。
 
 ## 连接方式与隐私
 
@@ -182,7 +184,7 @@ bash install.sh --systemd --no-pair --lang zh
 ## 文档
 
 - [最新版本下载](https://github.com/Teneva-ai/smartreminder/releases)
-- [v0.6.19 更新日志](docs/release-0.6.19.md)
+- [v0.6.20 更新日志](docs/release-0.6.20.md)
 - [硬件配置与按键说明](docs/hardware-and-buttons.zh.md)
 - [菜单栏、更新及多机设置](docs/menu-and-updates.zh.md)
 - [SSH 与通信协议](docs/protocol.md)

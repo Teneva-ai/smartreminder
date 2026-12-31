@@ -461,6 +461,46 @@ function asyncChoice(options = ['甲', '乙', '丙', '丁']) {
       questions: [{ title: '哪一项？', options }] } } });
 }
 
+test('reused question IDs and late answers stay bound to their turn and writer', async () => {
+  const { bridge, server, device } = fixture();
+  const other = fixture();
+  bridge.fromServer(asyncChoice());
+  other.bridge.fromServer(asyncChoice());
+  bridge.fromServer(JSON.stringify({ method: 'turn/started', params: { threadId: 'thread', turn: { id: 'second' } } }));
+  assert(device[0].signal.aborted);
+  const next = JSON.parse(asyncChoice());
+  next.params.turnId = 'second';
+  bridge.fromServer(JSON.stringify(next));
+  bridge.fromServer(JSON.stringify(next));
+  assert.equal(device.length, 2);
+  const questionItemId = JSON.stringify(['request_user_input_async', 'call_test', 0]);
+  const text = '<send_user_message_question_reply>\n' + JSON.stringify([{ questionItemId }]) + '\n</send_user_message_question_reply>';
+  bridge.fromServer(JSON.stringify({ method: 'item/completed', params: { threadId: 'thread', turnId: 'active',
+    item: { type: 'userMessage', content: [{ type: 'text', text }] } } }));
+  assert(!device[1].signal.aborted);
+  assert(!other.device[0].signal.aborted);
+  other.bridge.close();
+  device[0].resolve({ index: 0 });
+  other.device[0].resolve({ index: 1 });
+  device[1].resolve({ index: 2 });
+  await nextTick();
+  assert.deepEqual(other.server, []);
+  assert.deepEqual(server.map(line => JSON.parse(line).params.expectedTurnId), ['second']);
+  bridge.close();
+});
+
+test('numeric and string RPC IDs do not collide, ambiguous answers leave the original window active', async () => {
+  const { bridge, device, server } = fixture();
+  bridge.fromServer(request(7));
+  bridge.fromServer(request('7'));
+  device[0].resolve({ decision: 'allow', index: 0 });
+  device[1].resolve({ decision: 'deny' });
+  await nextTick();
+  bridge.fromDesktop(response(7, 'accept'));
+  bridge.fromDesktop(response('7', 'accept'));
+  assert.deepEqual(server, [response('7', 'decline'), response(7, 'accept')]);
+});
+
 test('question picker steers only the question turn and suppresses the private RPC response', async () => {
   const { bridge, desktop, device, server } = fixture();
   bridge.fromServer(request());
@@ -468,6 +508,9 @@ test('question picker steers only the question turn and suppresses the private R
   bridge.fromServer(asyncChoice());
   assert.equal(device.length, 2);
   assert.deepEqual(device[1].card.questionOptions, ['甲', '乙', '丙', '丁']);
+  // A display adapter can decorate an option. The answer must still use
+  // the exact original string held by the live writer.
+  device[1].card.questionOptions[2] = '③ 丙';
   device[1].resolve({ index: 2 });
   await nextTick();
   assert.equal(server.length, 1);

@@ -2,7 +2,9 @@
 
 [简体中文](passport-voice.zh.md) · [Device controls](hardware-and-buttons.md#board-controls) · [Offline help](../host/help.en.md)
 
-[SmartReminder 0.6.19](release-0.6.19.md) includes AI Passport 0.3.64 and Waveshare 0.3.48. Update the Mac first. Choose **Devices → Check device firmware** or **Check device firmware** in the 0.6.18 bell menu. Verify one board at a time and keep it connected until the bell confirms the version.
+[SmartReminder 0.6.20](release-0.6.20.md) includes AI Passport 0.3.67 and Waveshare 0.3.50. Update the Mac first. Choose **Devices → Check device firmware** or **Check device firmware** in the 0.6.18 bell menu. Verify one board at a time and keep it connected until the bell confirms the version.
+
+Recording starts more reliably on AI Passport, including after a muted startup. Both models reduce gaps in speech. If you see Recording unavailable, check the firmware version in Devices → Check device firmware. Wait for alerts to finish, then try again. If the issue persists, reply from the original chat.
 
 ## Send a reply
 

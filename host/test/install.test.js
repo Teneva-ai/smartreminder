@@ -247,7 +247,7 @@ exit 1
   assert.deepEqual(fs.readdirSync(bundle), ['my-notes.txt']);
 });
 
-test('installer stages firmware, and its uninstaller removes only managed files and hooks', { timeout: 15000 }, async t => {
+test('installer stages firmware, and its uninstaller removes only managed files and hooks', { timeout: 90000 }, async t => {
   const { home, state, codex, env } = fixture(t);
   const workbuddyFile = path.join(home, '.workbuddy', 'settings.json');
   const gravityFile = path.join(home, '.gemini/config/hooks.json');
@@ -272,6 +272,10 @@ test('installer stages firmware, and its uninstaller removes only managed files 
   assert(fs.existsSync(path.join(app, 'host/voice-desktop.js')));
   assert(fs.existsSync(path.join(app, 'host/desktop-inbox.js')));
   assert(fs.existsSync(path.join(app, 'host/device-pairing.js')));
+  for (const name of ['event-model', 'agent-adapters', 'command-hooks', 'agent-notices', 'hook-launcher']) {
+    const file = 'host/' + name + '.js';
+    assert.deepEqual(fs.readFileSync(path.join(app, file)), fs.readFileSync(path.join(root, file)));
+  }
   const firmware = path.join(app, 'firmware/release/waveshare-amoled-2.16/firmware.bin');
   assert(fs.statSync(firmware).size > 1_000_000);
   assert(fs.readFileSync(flashLog, 'utf8').split('\n').includes(firmware));
@@ -288,6 +292,26 @@ test('installer stages firmware, and its uninstaller removes only managed files 
   fs.writeFileSync(gravityFile, JSON.stringify(gravityHooks).replaceAll('/host/smartreminder.js', '/host/agentreminder.js'));
   await run(process.execPath, [path.join(app, 'host/smartreminder.js'), 'install', 'antigravity'], { env });
   assert.deepEqual(JSON.parse(fs.readFileSync(gravityFile)), gravityHooks);
+  const pilot = path.join(state, 'antigravity-progress');
+  assert(!fs.existsSync(pilot));
+  if (process.platform === 'darwin') {
+    const codexBefore = fs.readFileSync(path.join(codex, 'hooks.json'));
+    const command = path.join(app, 'host/agentreminder.js');
+    await run(process.execPath, [command, 'install', 'antigravity', '--fast-progress'], { env });
+    assert(fs.existsSync(path.join(pilot, 'launcher')));
+    assert.deepEqual(fs.readFileSync(path.join(codex, 'hooks.json')), codexBefore);
+    const updated = JSON.parse(fs.readFileSync(gravityFile));
+    assert.deepEqual(updated.custom, gravityConfig.custom);
+    assert.deepEqual(updated.smartreminder.Stop, gravityHooks.smartreminder.Stop);
+    assert.notDeepEqual(updated.smartreminder.PreToolUse, gravityHooks.smartreminder.PreToolUse);
+    for (const agent of ['codex', 'claude', 'dsh', 'workbuddy'])
+      await run(process.execPath, [command, 'install', agent, '--fast-notices'], { env });
+    assert(fs.existsSync(path.join(state, 'agent-notices/launcher')));
+    const fast = JSON.parse(fs.readFileSync(path.join(codex, 'hooks.json')));
+    assert.deepEqual(fast.hooks.PermissionRequest, JSON.parse(codexBefore).hooks.PermissionRequest);
+    assert.match(fast.hooks.Stop[0].hooks[0].command, /agent-notices/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(gravityFile)), updated);
+  }
   const workbuddyHooks = JSON.parse(fs.readFileSync(workbuddyFile)).hooks;
   assert.deepEqual(Object.keys(workbuddyHooks), ['Stop']);
   assert.match(workbuddyHooks.Stop[1].hooks[0].command, /--agent workbuddy --event stop$/);
@@ -322,6 +346,8 @@ test('installer stages firmware, and its uninstaller removes only managed files 
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, 'dsh-hooks.json'))), { hooks: {} });
   assert.deepEqual(JSON.parse(fs.readFileSync(workbuddyFile)), workbuddyConfig);
   assert.deepEqual(JSON.parse(fs.readFileSync(gravityFile)), gravityConfig);
+  assert(!fs.existsSync(pilot));
+  assert(!fs.existsSync(path.join(state, 'agent-notices')));
   assert.equal(fs.readFileSync(configPath, 'utf8'), config);
   assert(fs.existsSync(path.join(state, 'daemon.log')));
   assert.deepEqual(fs.readdirSync(app), ['mine.txt']);
@@ -780,7 +806,7 @@ test('package checkout rejects unsupported Tailnet setup and a stale release dig
   const build = () => run('python3', ['host/tools/release-package.py', '--update'], { cwd: checkout, env });
   const guide = path.join(checkout, 'host/help.en.md');
   const manual = fs.readFileSync(guide, 'utf8');
-  fs.writeFileSync(guide, manual.replace('SmartReminder 0.6.19', 'SmartReminder 0.6.2'));
+  fs.writeFileSync(guide, manual.replace('SmartReminder 0.6.20', 'SmartReminder 0.6.2'));
   await assert.rejects(build(), /Stale help versions/);
   fs.writeFileSync(guide, manual.replace('## 02 ·', '## 99 ·'));
   await assert.rejects(build(), /misplaced topic/);

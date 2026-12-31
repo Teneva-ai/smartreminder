@@ -2,6 +2,8 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { createAdapter } = require('./agent-adapters');
+const { deliverNotice } = require('./event-model');
 
 const MAX_TAIL_BYTES = 128 * 1024;
 const MAX_EVENT_AGE = 60_000;
@@ -53,6 +55,7 @@ function changedRecords(file, signatures) {
 }
 
 function createApprovalMonitor(directory, notify, log, clock = Date.now, localize = en => en) {
+  const source = createAdapter('workbuddy', 'audit');
   const signatures = new Map();
   const seen = new Map();
   let activeSince;
@@ -85,15 +88,16 @@ function createApprovalMonitor(directory, notify, log, clock = Date.now, localiz
         else asks.set(key, record);
       }
     }
-    for (const [key, { sessionId, timestamp }] of asks) {
+    for (const [key, { sessionId, toolCallId, timestamp }] of asks) {
       if (seen.has(key)) continue;
       seen.set(key, timestamp);
       // Only send the action needed. Audit records can contain command arguments and secrets.
       const reason = localize('Confirm in WorkBuddy', '请回到 WorkBuddy 确认');
-      Promise.resolve(notify({
-        agent: 'workbuddy', project: 'WorkBuddy', sessionId, kind: 'input',
+      const event = source.notice({ sessionId, toolId: toolCallId }, {
+        project: 'WorkBuddy', sessionId, kind: 'input',
         title: localize('WorkBuddy command pending', 'WorkBuddy 命令待确认'), reason, detail: reason,
-      })).catch(() => log('WorkBuddy approval reminder delivery failed'));
+      });
+      Promise.resolve(deliverNotice(event, notify)).catch(() => log('WorkBuddy approval reminder delivery failed'));
     }
   }
 

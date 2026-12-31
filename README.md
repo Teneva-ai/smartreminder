@@ -44,8 +44,8 @@ Your coding agents continue running on their original host. The ESP32 is the not
 
 | Board | Firmware | Controls |
 | --- | --- | --- |
-| Waveshare ESP32-S3-Touch-AMOLED-2.16 | v0.3.48 | Touchscreen, physical buttons, microphone |
-| FoloToy AI Passport | v0.3.64 | Physical buttons, microphone, speaker |
+| Waveshare ESP32-S3-Touch-AMOLED-2.16 | v0.3.50 | Touchscreen, physical buttons, microphone |
+| FoloToy AI Passport | v0.3.67 | Physical buttons, microphone, speaker |
 
 Both support Bluetooth LE, Wi-Fi, and USB. Firmware flashing and pairing are managed through the Mac app, so you do not need to set up PlatformIO for these supported boards.
 
@@ -104,7 +104,7 @@ Send a test notification from Settings to verify the connection. Test notificati
 - [Review Codex approvals from the Mac menu bar or pager](https://www.teneva.ai/smartreminder/codex-approvals/)
 - [Build and pair an ESP32 pager for Claude Code and Codex](https://www.teneva.ai/smartreminder/esp32-pager/)
 
-For 0.6.19, see [the current menu guide](docs/menu-and-updates.md) for the latest settings.
+For 0.6.20, see [the current menu guide](docs/menu-and-updates.md) for the latest settings.
 
 ## No hardware? Use the Mac menu bar
 
@@ -161,8 +161,10 @@ bash install.sh --systemd --no-pair
 | Claude Code CLI | Completion alerts, permission requests, and supported questions |
 | OpenAI Codex CLI & Desktop | Completion alerts, permission requests, synchronized Desktop approvals |
 | DeepSeek dsh | Claude Code-compatible hooks bridge |
-| Google Antigravity App, CLI and IDE | [Setup](docs/menu-and-updates.md#antigravity) for completions, questions, reviews, errors, possible stalls and optional command approvals |
+| Google Antigravity App, CLI and IDE | [Setup](docs/menu-and-updates.md#antigravity) for completions, questions, reviews, errors, possible stalls, optional command approvals and the opt-in macOS progress pilot |
 | WorkBuddy (macOS) | Completion and approval reminders; approve in WorkBuddy |
+
+On macOS, [fast notices](docs/menu-and-updates.md#fast-notices) can reduce startup time for completion hooks in Codex, Claude Code, dsh and WorkBuddy, and for Claude Code and dsh notifications. Enable it per agent. Standard commands remain the default. Switching Codex Stop may require reviewing its trust again.
 
 ## Connectivity and privacy
 
@@ -178,7 +180,7 @@ Local notifications and approvals do not require a Teneva account. The device-to
 ## Documentation
 
 - [Latest release](https://github.com/Teneva-ai/smartreminder/releases)
-- [Release notes v0.6.19](docs/release-0.6.19.md)
+- [Release notes v0.6.20](docs/release-0.6.20.md)
 - [Hardware and controls](docs/hardware-and-buttons.md)
 - [Menu bar and updates](docs/menu-and-updates.md)
 - [SSH and protocol](docs/protocol.md)
