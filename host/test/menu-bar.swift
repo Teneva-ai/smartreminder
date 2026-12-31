@@ -723,7 +723,7 @@ extension MenuBar {
             precondition(alert.buttons.map(\.title) == [label("好", "OK")])
             guard let list = alert.accessoryView as? NSTextField else { fatalError("Missing release highlights") }
             let lines = list.stringValue.components(separatedBy: "\n")
-            precondition(lines.count == 3 && lines.allSatisfy { $0.hasPrefix("• ") })
+            precondition(lines.count == 2 && lines.allSatisfy { $0.hasPrefix("• ") })
             let separator = installation.language == "en" ? " " : ""
             precondition(lines.map { String($0.dropFirst(2)) }.joined(separator: separator) == notice.informativeText)
             precondition(list.frame.height > 0 && list.frame.width > 0)
@@ -1495,7 +1495,8 @@ extension MenuBar {
         precondition(boardRows[passportID]!.title.contains("0.3.20 → " + FirmwareBoard.passport.version))
         precondition(firmwareSummary().1.count == 1)
         let local = firmwareSummary()
-        precondition(local.0.informativeText.contains(label("自行撰写回复", "Write your own reply")))
+        precondition(local.0.informativeText.contains(label("静音", "muted")))
+        precondition(local.0.informativeText.contains(label("录音中", "Recording")))
         precondition(local.1.count == 1)
         let passportUSB = ["id": passportID, "board": FirmwareBoard.passport.rawValue, "phase": "paired", "fw": "0.3.50"]
         try render([wiredPassport, wave], usb: waveUSB("0.3.35") + [passportUSB])
