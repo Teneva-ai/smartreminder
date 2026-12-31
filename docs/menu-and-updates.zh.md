@@ -1,6 +1,6 @@
 # Mac 菜单、更新与多机联机
 
-[SmartReminder 首页](../README.zh.md) · [English](menu-and-updates.md) · [0.6.19 版本说明](release-0.6.19.md) · [离线帮助](../host/help.zh.md)
+[SmartReminder 首页](../README.zh.md) · [English](menu-and-updates.md) · [0.6.20 版本说明](release-0.6.20.md) · [离线帮助](../host/help.zh.md)
 
 [菜单栏图标](#菜单栏图标) · [编程助手](#配置编程助手) · [更新](#更新或卸载) · [Teneva Hub](#多台电脑与多个设备) · [命令行](#linuxssh-与命令行)
 
@@ -162,6 +162,28 @@ WorkBuddy 搬动后，可先打开一次，再从「Agent」启用。dsh 请配�
 | [Antigravity](#antigravity) | 重开应用、CLI 或 IDE 后接收提醒。命令审批需单独启用。 |
 | WorkBuddy（macOS） | 重开 WorkBuddy。任务完成自动通知。命令触发 WorkBuddy 本地安全审批时，设备会提醒回 WorkBuddy 确认。审批提醒显示在「通知」。 |
 
+<a id="fast-notices"></a>
+### macOS 轻量通知
+
+装有 Xcode 命令行工具的 Mac 可以加速已配置的 Codex、Claude Code、DeepSeek dsh 和 WorkBuddy 完成通知。Claude Code 和 dsh 的 `Notification` 也会一起加速。审批、问题、表单、Codex 桌面桥和 WorkBuddy 审计提醒沿用原通道。Antigravity 的[进度开关](#antigravity)独立设置。
+
+先确认已安装版本的「帮助 → 04」列出了 `--fast-notices`，并通过「本地 Agent 接入」或安装器配置接入。按需选择下方命令，每个 Agent 一行。请使用原安装的账号和配置目录。以下命令采用默认服务路径。
+
+```sh
+smartreminder install codex --fast-notices
+smartreminder install claude --fast-notices
+smartreminder install dsh --fast-notices
+smartreminder install workbuddy --fast-notices
+```
+
+长消息会由原 Hook 将完整正文交给 Mac 收件箱，设备仍收到简短预览。
+
+切换后重开客户端。Codex 请在「设置 → Hooks」或 `/hooks` 中核对并审核改动过的 **Stop** 命令。SmartReminder 不会自动授信，**PermissionRequest** 定义保持不变。如果切换时报冲突，请核对命令是否缺失、重复或被编辑，并检查安装路径。仅通过插件注册的命令继续使用 Node。
+
+已运行的服务在启用本地套接字时，首条通知可能仍由标准命令送达。启动器丢失或过期时，重复执行同一条启用命令即可重建。详见[实测收益和回退开销](event-architecture.zh.md#fast-notices)。
+
+默认保留标准命令。恢复时把所选命令中的参数改为 `--standard-notices`，再重开客户端。恢复后请再次检查 Codex 信任。降级前逐个恢复已开启的 Agent。Linux 和转发安装沿用标准路径。遇到旧版本机服务、启动器缺失或无法识别的输入时，使用原命令。若服务可能已接收通知但回执丢失，先查看铃铛再决定是否补发。
+
 ### Antigravity
 
 在 **Agent → Antigravity** 中启用，或运行 `smartreminder install antigravity`，然后重开客户端。安装器也支持 `--agent antigravity`。应用、CLI 和 IDE 共用 `~/.gemini/config/hooks.json` 的 `smartreminder` 项。没有提醒时，在 CLI 的 `/hooks` 或客户端的 Hooks 设置中核对它是否已加载。停用接入会取消等待计时，保留配置。
@@ -170,6 +192,12 @@ WorkBuddy 搬动后，可先打开一次，再从「Agent」启用。dsh 请配�
 - [Antigravity hooks](https://antigravity.google/docs/hooks/) 没有单独的原生审批弹窗事件。工具超过预计等待时间约 15 秒仍未返回时，可能收到一次提醒。模型调用中约 2 分钟或调用后约 30 秒没有后续事件也会提醒。长任务可能仍在正常运行。未产生 hook 的界面提示可能无法检测。
 - **执行前审批命令** 默认关闭。在同一菜单中开启后，即使原本无需确认，可完整展示的短单行 `run_command` 命令也会先暂停。核对目录、命令和沙箱提示后，中键同意一次、左键拒绝、右键交还 Antigravity。超时、没有审批端、内容过长或检测到敏感字段时沿用原生规则。显式权限规则仍生效。无菜单时可在 `~/.agentreminder/config.json` 设置 `"antigravityApprovals": true` 并重启服务。命令审批需使用本机服务。
 - 提醒可包含问题、选项和当前会话最新可见回答的短预览。命令审批卡还会显示目录和命令。内容可能敏感，启用前请核对设备和跨电脑转发范围。
+
+**macOS 轻量进度试用。** 已安装 Xcode 命令行工具且使用本机 SmartReminder 服务时，运行 `smartreminder install antigravity --fast-progress`。这会在本机编译一个小程序，切换模型和工具的四个前后置 Hook。重开 Antigravity 后在 `/hooks` 核对受管条目。默认安装保留标准命令，只有手动选择才会试用。
+
+轻量入口处理模型进度和带调用 ID 的常用工具。问题、审阅、错误、未知工具、大输入和命令前置仍走原流程。Stop 保留原命令。本机服务没有进度通道时会自动执行原命令。试用不会开启审批或更改设备设置。
+
+要恢复原命令，请运行 `smartreminder install antigravity --standard-progress`，然后重开客户端。请在降级到旧版前完成恢复。如遇同名用户 Hook 或其他安装目录的 Hook，切换会保留原配置。提示冲突时请检查共享的 Hooks 文件。
 
 ### 验证真实审批
 
@@ -184,9 +212,9 @@ WorkBuddy 搬动后，可先打开一次，再从「Agent」启用。dsh 请配�
 
 | 组件 | 功能变化 | 如何使用 |
 | --- | --- | --- |
-| Mac 服务 0.6.19 | Mac 收件箱、Codex 回复和 Antigravity 提醒 | 使用 Codex 同步时重开 ChatGPT，现有固件保持不变。 |
-| AI Passport 0.3.64 | 进入详情后选择答案，滚动时保留选项序号 | 中键打开详情，右键切换，中键确认。 |
-| 微雪 0.3.48 | 可按键或触屏选择答案 | 点「详情」，用「下一条」切换，再点「确认」。 |
+| Mac 服务 0.6.20 | 可选轻量通知和进度上报 | 按 Agent 开启，切换后重开客户端并检查 Codex Hook 信任。 |
+| AI Passport 0.3.67 | 减少断音，改善静音开机后首次录音 | 按住右键，看到「录音中」后说话。 |
+| 微雪 0.3.50 | 改善麦克风采样，减少断音 | 按住右键，看到「录音中」后说话。 |
 
 在 Mac 更新预览或配对向导中，按回车安装更新或继续配对，按 Esc 暂缓。配对仍需在设备上确认。刷写前请核对目标并点击「开始刷写」。升级服务不会自动刷写设备。
 

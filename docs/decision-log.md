@@ -1,5 +1,35 @@
 # Decision Log
 
+## 2027-01-01 · Preserve local detail and existing hook trust
+
+Keep the existing v1 launchers usable across the CLI rename. Switch modes only for an exact managed command from this installation and preserve its original suffix. Decline a possibly truncated 400-unit preview before dispatch. The original command can then submit long text and image references to the authenticated desktop inbox once. The device and peer paths keep the bounded preview. A text answer requires the current question writer and the original conversation.
+
+## 2026-12-31 · Keep the minimum recording buffer available on a muted Passport
+
+On a muted C3, the first recording previously needed a contiguous ring allocation followed by a new worker stack. A fragmented heap could block either one before the first sample. Reserve the worker early and reuse the playback cache for the first 8 KiB of both voice formats. The C3 build uses 4,352 additional bytes of static RAM and allocates its worker at boot. Only request an extension when the heap allows it. Wipe both areas after use and rebuild the entire cue before playback. Tests cover a muted first recording, the split between the two areas, ring wrap, a slow receiver, allocation failure and the following notification sound. The original on-device error did not identify which startup check failed.
+
+## 2026-12-31 · Filter microphone input before reducing the sample rate
+
+Keep capture timing and slot width specific to each codec. Share the 16 kHz to 8 kHz conversion across both boards and both voice formats. A two-sample average attenuated 6 kHz by just 8.34 dB before it folded onto 2 kHz. A fixed-point half-band filter reduces that tone by 57.5 dB in the native test. Symmetry and alternate zero taps keep the filter to 13 multiplications per output sample. A per-recording check measures phase concentration before the filter can spread a sparse sample into its neighbours. The transport, ring buffer and Mac decoder stay compatible.
+
+## 2026-12-29 · Accelerate read-only notices on macOS
+
+Reuse the progress launcher's byte-preserving fallback and private socket handling with a separate [notice channel](menu-and-updates.md#fast-notices). Allow only four managed Stop hooks and two Notification hooks. Keep metadata lookup in the calling profile, including Codex thread names and bounded transcript reads. Retain filtering, localization, notification grouping and device routing in the host. Keep all native responders outside this channel.
+
+Opt in per agent. Preserve standard commands on new installs, leave plugins alone and change only the exact managed command strings on a mode switch. Never update Codex trust records. A missing launcher or explicit decline can use the original Node command. A missing reply after a complete send cannot safely distinguish a lost acknowledgement from a lost event, so never replay it. Keep Antigravity's installed prefix, token scope and timer behavior separate.
+
+## 2026-12-28 · Share events across built-in agents
+
+Use one [host registry](event-architecture.md) for Codex, Claude Code, DeepSeek dsh, WorkBuddy and Antigravity. Hook installation, detection and runtime conversion share the native event names. Keep Codex trust and Antigravity ownership checks in their existing installers. A registered channel limits which requests an adapter can create. Only the original invocation, RPC or active question writer can translate the first valid answer. Keep indices, legacy binary choices, voice and command decisions distinct. Ignore late answers. A mixed reply or unsupported action leaves the original client in control.
+
+Send ordinary read-only command notices directly to the existing notification endpoint. Retry only after connection refusal and the normal startup checks. Interactive requests keep the original readiness and authorization steps. Load only the parsers a hook needs and overlap the Mac name lookup with startup. Preserve the exact host identity and avoid caching it across invocations. The Swift progress path remains opt-in for Antigravity. General OS notification ingestion is outside this change.
+
+## 2026-12-28 · Pilot local progress with Antigravity
+
+Keep native source semantics. OS notifications alone cannot identify a pending native command or securely answer it. Start the [private event model](event-architecture.md) with Antigravity, retaining existing HTTP routes, Hook ownership, the original command responder, Hub and both board protocols. Keep the standard command as the default. Lazy module loading and one direct POST remove a status query, but process startup still exceeds the target.
+
+Offer an explicit macOS experiment for ordinary progress. Build a small Swift launcher on opt-in using the existing Mac toolchain. Exclude command starts, ambiguous calls, errors and interactive operations. Reuse the local daemon, preserve input bytes for fallback, and avoid a retry after an uncertain write. Measure user-visible command review separately. Keep the pilot opt-in pending real client and device acceptance. See [measurements and limits](antigravity-performance.md).
+
 ## 2026-12-31 · Verify Bluetooth while USB observes the device
 
 Keep the [combined bench](device-lab-radio.md) separate from ordinary builds and radio-free USB tests. Stage one additional application per board. CI drives it over virtual GATT before a separately authorized physical session on macOS. Share the screen, input, caller and replay assertions. Apply the S3 idle-stack adjustment in simulator memory only.

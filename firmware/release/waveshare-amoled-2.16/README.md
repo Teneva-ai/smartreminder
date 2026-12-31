@@ -1,6 +1,10 @@
-# SmartReminder · Waveshare ESP32-S3-Touch-AMOLED-2.16 0.3.48
+# SmartReminder · Waveshare ESP32-S3-Touch-AMOLED-2.16 0.3.50
 
-[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.19.md)
+0.3.50 改善麦克风采样，减少语音中的断音。看到「录音中」后再说话。
+
+0.3.50 improves microphone capture to reduce gaps in speech. Wait for Recording before speaking.
+
+[简体中文](#简体中文) · [English help](../../../host/help.en.md) · [Release notes](../../../docs/release-0.6.20.md)
 
 **Codex questions.** Read the question, then press the middle button (Details) to see the options without submitting. Details shows one numbered option at a time. Press right (bottom in portrait) to cycle and middle to confirm. Press left to reread the question, then left again to answer on the Mac. The number stays visible while the answer scrolls. A pending approval stays in front.
 
@@ -30,7 +34,7 @@ For a live Codex question, open Details and select **Write your own reply** when
 
 A blue outline marks a press. Release middle promptly on the same card to approve. Holding or changing cards cancels the press. On Waveshare, tap Allow and release inside it. Sliding off or mixing touch and keys does not approve.
 
-With SmartReminder 0.6.19, connect only the target over USB and use **Devices → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
+With SmartReminder 0.6.20, connect only the target over USB and use **Devices → Check device firmware**. Check the ID suffix, versions and changes. Wait for the same board to reconnect and report the target version. Send a test notification.
 
 From Home press middle for **Settings**. Press **Next** until **Language** is selected and **Adjust** to switch. In Chinese use 设置 → 下一条 → 语言 → 调整. New boards start in English. Previously paired boards keep Chinese on upgrade. Switching affects this board alone and survives a restart.
 
@@ -91,11 +95,11 @@ Codex 提问后若继续工作，可在题目详情选「自行撰写回复」�
 
 首页中键进设置，按「下一条」选到「语言」，中键「调整」切换。英文界面用 Settings → Next → Language → Adjust。新设备默认英文，已配对设备首次升级保留中文。与 Mac 分开保存，重启后保持。
 
-**SmartReminder 0.6.19 搭配微雪 0.3.48。** 升级前只连接目标板，核对编号和版本。0.3.34／0.3.35 右键同意，升级后中键同意、右键回电脑。等待重启后向导确认版本，再发送测试通知。
+**SmartReminder 0.6.20 搭配微雪 0.3.50。** 升级前只连接目标板，核对编号和版本。0.3.34／0.3.35 右键同意，升级后中键同意、右键回电脑。等待重启后向导确认版本，再发送测试通知。
 
-**Waveshare 0.3.48 for SmartReminder 0.6.19.** Press middle to confirm pairing or approve. Press right to hand an approval back to the Mac. Use [Help 05–07](../../../host/help.en.md) for notification history, local Codex voice replies and touch controls.
+**Waveshare 0.3.50 for SmartReminder 0.6.20.** Press middle to confirm pairing or approve. Press right to hand an approval back to the Mac. Use [Help 05–07](../../../host/help.en.md) for notification history, local Codex voice replies and touch controls.
 
-**微雪固件 0.3.48，Mac 服务 0.6.19。** 插入 USB 后服务会核对已有配对，添加电脑时先核对主机名和配对码，再短按中键确认。设备优先使用低功耗蓝牙。Wi-Fi 和蓝牙独立重连。电脑为每块板选择一条本地投递路径，优先蓝牙，其次 Wi-Fi 和 USB。两者都不可用时仍可通过已配对的 USB 接收通知和审批。
+**微雪固件 0.3.50，Mac 服务 0.6.20。** 插入 USB 后服务会核对已有配对，添加电脑时先核对主机名和配对码，再短按中键确认。设备优先使用低功耗蓝牙。Wi-Fi 和蓝牙独立重连。电脑为每块板选择一条本地投递路径，优先蓝牙，其次 Wi-Fi 和 USB。两者都不可用时仍可通过已配对的 USB 接收通知和审批。
 
 电量计检测到电池时在机器名右侧显示剩余百分比。绿色闪电表示电源芯片报告正在充电，充满或停止充电时闪电消失。电量不高于 15% 且没有充电时显示橙色。新版压缩字库并在 PSRAM 中缓存常用字形，保留原字号和字形。
 

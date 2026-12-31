@@ -14,7 +14,9 @@ host/help.zh.md host/help.en.md host/linux-service.js host/smartreminder.js host
 host/codex-approval-cli host/codex-approval-proxy.js host/codex-hooks.js host/codex-voice.js host/voice-history.js host/voice-desktop.js
 host/configure-codex-dock.js host/open-codex.sh host/tools/hardware-check.js
 host/tsnet/darwin-arm64.gz host/tsnet/darwin-amd64.gz
-host/device-pairing.js host/tailnet.js host/uninstall.js host/wifi.js host/workbuddy.js host/antigravity.js
+host/device-pairing.js host/tailnet.js host/uninstall.js host/wifi.js host/workbuddy.js host/antigravity.js host/event-model.js
+host/agent-adapters.js host/command-hooks.js host/antigravity-progress.js host/AntigravityProgress.swift
+host/hook-launcher.js host/HookLauncher.swift host/agent-notices.js host/AgentNotices.swift
 host/menu-bar/Info.plist host/menu-bar/Help.swift host/menu-bar/DesktopInbox.swift host/menu-bar/Main.swift host/menu-bar/DeviceSetup.swift
 host/menu-bar/InboxKeyboard.swift host/menu-bar/InboxImages.swift host/menu-bar/InboxDictation.swift host/menu-bar/DesktopWorkspace.swift host/menu-bar/DesktopSettings.swift host/menu-bar/SmartReminder.icns
 host/menu-bar/UpdateCheck.swift host/menu-bar/WiFiSettings.swift host/menu-bar/PortableKey.swift

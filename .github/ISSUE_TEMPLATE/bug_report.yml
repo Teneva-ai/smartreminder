@@ -13,7 +13,7 @@ body:
     id: host_version
     attributes:
       label: SmartReminder & macOS version
-      placeholder: "e.g. v0.6.19 on macOS 15.3 (Apple Silicon)"
+      placeholder: "e.g. v0.6.20 on macOS 15.3 (Apple Silicon)"
     validations:
       required: true
   - type: dropdown
@@ -31,7 +31,7 @@ body:
     id: firmware_version
     attributes:
       label: Firmware version (if using hardware)
-      placeholder: "e.g. v0.3.48 / v0.3.64"
+      placeholder: "e.g. v0.3.50 / v0.3.67"
   - type: dropdown
     id: transport
     attributes:

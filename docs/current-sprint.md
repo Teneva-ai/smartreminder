@@ -1,5 +1,11 @@
 # Current Sprint
 
+## SmartReminder 0.6.20 · [Build 67](release-0.6.20.md)
+
+The candidate combines optional macOS fast hooks for five agents with voice capture fixes in AI Passport 0.3.67 and Waveshare 0.3.50. The release checklist includes the signed Mac update, a separate bell update on each board and replies to the original Codex chat.
+
+候选版整合五款 Agent 的 macOS 可选轻量路径和两款设备的录音修复。发布验收覆盖 Mac 签名更新、两款真机分别通过铃铛升级以及回复原 Codex 会话。
+
 ## SmartReminder 0.6.19 · [Build 66](release-0.6.19.md)
 
 The Mac inbox, unified launcher, Codex settings, Antigravity and Linux host ship together. AI Passport 0.3.64 and Waveshare 0.3.48 retain the images from [#16](https://github.com/Teneva-ai/smartreminder/pull/16). See the release PR for the 0.6.18 upgrade and final checks.

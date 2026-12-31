@@ -1,6 +1,6 @@
 # Mac menus, updates and multiple Macs
 
-[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.19 release notes](release-0.6.19.md) · [Offline help](../host/help.en.md)
+[SmartReminder home](../README.md) · [简体中文](menu-and-updates.zh.md) · [0.6.20 release notes](release-0.6.20.md) · [Offline help](../host/help.en.md)
 
 [Menu bar icon](#menu-bar-icon) · [Agents](#agent-setup) · [Updates](#update-or-uninstall) · [Teneva Hub](#multiple-computers-and-devices) · [Command line](#linux-ssh-and-command-line)
 
@@ -162,6 +162,28 @@ After relocating WorkBuddy, open it once and enable it from **Agents**. Configur
 | [Antigravity](#antigravity) | Reopen the app, CLI or IDE for reminders. Enable command review separately. |
 | WorkBuddy (macOS) | Reopen WorkBuddy. Task completions are forwarded automatically. When a command triggers WorkBuddy's local security approval, the device prompts you to return to WorkBuddy to confirm. Approval reminders appear under **Notifications**. |
 
+<a id="fast-notices"></a>
+### Fast notices on macOS
+
+With Xcode Command Line Tools installed, you can speed up existing SmartReminder completion hooks for Codex, Claude Code, DeepSeek dsh and WorkBuddy. The same setting covers Claude Code and dsh `Notification` hooks. It leaves approvals, questions, forms, the Codex desktop bridge and WorkBuddy audit reminders on their original paths. Antigravity uses a [separate progress setting](#antigravity).
+
+Check that **Help → 04** in the installed version lists `--fast-notices`. Configure the integration in **Local agent integrations** or with the installer. Choose one line for each agent to switch. Use the same account and configuration directory as the original installation. Commands here assume the default service location.
+
+```sh
+smartreminder install codex --fast-notices
+smartreminder install claude --fast-notices
+smartreminder install dsh --fast-notices
+smartreminder install workbuddy --fast-notices
+```
+
+For long messages the original hook supplies the full text to the Mac inbox. Devices still receive a short preview.
+
+Reopen the client after switching. In Codex, check **Settings → Hooks** or `/hooks` and review the changed **Stop** command. SmartReminder does not grant trust. The **PermissionRequest** definition stays intact. If a switch reports a conflict, check for missing, duplicate or edited commands and verify the installation path. Plugin-only commands keep using Node.
+
+An already running service may receive the first notification through the standard command while activating the local socket. To rebuild a missing or outdated launcher, repeat the same enable command. See the [measured speed and fallback costs](event-architecture.md#fast-notices).
+
+Standard commands remain the default. To revert, repeat the selected command with `--standard-notices` and reopen the client. Check Codex trust again after reverting. Revert each enabled agent before downgrading. Linux and forwarded installations keep the standard path. An older local service, a missing launcher or an unsupported input uses the original command. If a service may have accepted a notification but its reply is lost, check the bell before sending another.
+
 ### Antigravity
 
 Enable **Agents → Antigravity** or run `smartreminder install antigravity`, then reopen the client. The installer also accepts `--agent antigravity`. The app, CLI and IDE share the `smartreminder` entry in `~/.gemini/config/hooks.json`. If alerts are missing, check that it is loaded in CLI `/hooks` or the client’s Hooks settings. Disabling the integration clears pending timers and keeps the configuration.
@@ -170,6 +192,12 @@ Enable **Agents → Antigravity** or run `smartreminder install antigravity`, th
 - [Antigravity hooks](https://antigravity.google/docs/hooks/) do not signal when a native approval dialog appears. A tool still outstanding about 15 seconds beyond its expected wait may trigger a reminder. A gap of about two minutes during a model call or 30 seconds after it also triggers a reminder. Long tasks can still be progressing. Prompts outside the hook lifecycle can go undetected.
 - **Review commands before execution** is off by default. Enable it in the same menu to pause short, fully displayable single-line `run_command` calls, even those that would normally proceed immediately. Check the directory, command and sandbox warning. Press middle to allow once, left to deny or right to return to Antigravity. Timeouts, no available reviewer, long commands and detected sensitive fields leave the native policy in control. Explicit permission rules still apply. Without the menu, set `"antigravityApprovals": true` in `~/.agentreminder/config.json` and restart the service. Command review needs a local service.
 - Alerts can include questions, options and a short preview of the latest visible response in this conversation. Approval cards also show the directory and command. These can be sensitive. Check paired devices and forwarding settings before enabling.
+
+**Optional macOS progress pilot.** With Xcode Command Line Tools and a local SmartReminder service, run `smartreminder install antigravity --fast-progress`. This builds a small launcher and changes the four model and tool hooks. Reopen Antigravity and check the managed entry in `/hooks`. Normal installs keep the standard commands unless you opt in.
+
+The launcher handles model activity and common tools with a call ID. Questions, reviews, errors, unknown tools, large inputs and command starts use the original handler. Stop keeps its original command. If the local service has no progress socket, the original command runs automatically. The pilot does not enable approvals or change device settings.
+
+To revert, run `smartreminder install antigravity --standard-progress` and reopen the client. Do this before installing an older version. A conflicting user hook or a hook installed elsewhere is left alone. Check the shared hooks file if the switch reports a conflict.
 
 ### Test a real request
 
@@ -184,9 +212,9 @@ Enable **Agents → Antigravity** or run `smartreminder install antigravity`, th
 
 | Component | What you get | What to do |
 | --- | --- | --- |
-| Mac service 0.6.19 | Mac inbox, Codex replies and Antigravity alerts | Reopen ChatGPT for Codex sync. Existing firmware stays in place. |
-| AI Passport 0.3.64 | Numbered answers in Details, with a fixed counter during scrolling | Press middle for Details, right to switch, middle to confirm. |
-| Waveshare 0.3.48 | Answers by touch or physical buttons | Tap Details, Next and Confirm. |
+| Mac service 0.6.20 | Optional fast notices and progress reporting | Enable per agent, reopen the client and check Codex hook trust. |
+| AI Passport 0.3.67 | Fewer gaps and more reliable recording after muted startup | Hold right and wait for Recording before speaking. |
+| Waveshare 0.3.50 | Improved microphone capture with fewer gaps | Hold right and wait for Recording before speaking. |
 
 Press Return to install the Mac update or advance the pairing guide. Press Esc to defer. Confirm pairing on the device. Review the target before clicking Start flashing. Service updates leave the board firmware untouched.
 

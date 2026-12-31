@@ -8,6 +8,8 @@ Run the actual ESP32 application with a private SmartReminder host. Start with a
 
 ## Required firmware check
 
+The voice prompt scenario checks a complete four-character phrase in the notification title and the first line of its details, then verifies the matching read receipt. The simulated card is read-only. A real microphone, radio upload and reply to the original thread need separate hardware testing.
+
 After any firmware or lab change, run the same command as CI from the repository root. It sets up the lab automatically. Have a C++17 compiler and the prerequisites below available.
 
 ```sh

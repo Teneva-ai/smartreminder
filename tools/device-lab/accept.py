@@ -503,6 +503,18 @@ class Acceptance:
             self.check(lab.state.get('volume') == 'soft' and lab.state['usbVerified'],
                        'High → Low retained with the same pairing after a second boot')
 
+        with self.case('complete voice prompt'):
+            # These crops verify the text only. Lab cards cannot record.
+            phrase = '白云九朵' if self.wave else '红色六号'
+            prompt = self.do('notify', title=phrase, detail='请念' + phrase)
+            self.screen('voice_phrase')
+            self.key(1)
+            self.screen('voice_prompt')
+            self.check(self.wire('in', 'read', prompt['id']) and self.wire('out', 'read', prompt['id']),
+                       'Opened and acknowledged the same prompt')
+            self.key(0)
+            self.key(0)
+
         with self.case('Chinese approval after restart'):
             for index in (1, 2, 2, 2, 2, 2, 2, 1):  # Settings → Language → Adjust
                 self.key(index)

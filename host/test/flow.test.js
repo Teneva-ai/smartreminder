@@ -288,7 +288,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     body: JSON.stringify({ id, decision }),
   });
   assert.equal((await menuInbox()).canResolveApprovals, true);
-  assert.equal((await menuInbox()).serviceVersion, '0.6.19');
+  assert.equal((await menuInbox()).serviceVersion, '0.6.20');
   if (process.platform === 'darwin') {
     const from = received.length;
     askAsync('mixed');
@@ -430,3 +430,89 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
 
   proxy.stdin.end();
 });
+
+test('five agents using the same session ID cannot consume each other’s answers', { timeout: 15000 }, async t => {
+  const { fixture } = require('./fixtures/antigravity-daemon');
+  const { env, home, start, api } = await fixture(t, { approvalTimeoutSec: 8, antigravityApprovals: true });
+  await start();
+  await api(); // register this test process as the menu
+  const invoke = (agent, kind, data) => childResult(spawn(process.execPath,
+    [host, 'hook', '--agent', agent, '--event', kind], {
+      env: { ...env, CODEX_HOME: home, AGENTREMINDER_CODEX_DUAL_APPROVAL: '0' }, timeout: 10000,
+    }), { session_id: 'shared', conversation_title: 'Test', cwd: '/tmp/demo', ...data });
+  const question = { tool_input: { questions: [{ question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }] } };
+  const tool = { tool_name: 'Tool', tool_input: { command: 'echo fixture' } };
+  const responses = Promise.all([
+    invoke('codex', 'permission', tool),
+    invoke('dsh', 'pretool', tool),
+    invoke('claude', 'question', question),
+    invoke('antigravity', 'pretool', { conversationId: 'shared', hookEventName: 'PreToolUse',
+      toolCall: { id: 'command', name: 'run_command', args: { CommandLine: 'echo fixture' } } }),
+  ]);
+  await invoke('workbuddy', 'stop', { last_assistant_message: 'Finished' });
+  const [done] = (await api()).notifications;
+  assert.equal(done.kind, 'done');
+  assert.equal(done.agent, 'workbuddy');
+  await invoke('dsh', 'question', question);
+  let pending;
+  for (let i = 0; i < 150; i++) {
+    pending = (await api('/status')).pending;
+    if (pending.length === 4) break;
+    await sleep(20);
+  }
+  const ids = Object.fromEntries(pending.map(({ agent, id }) => [agent, id]));
+  assert.equal(new Set(Object.values(ids)).size, 4);
+  const { notifications, approvals } = await api();
+  assert.equal(approvals.length, 4);
+  // The menu groups by host, project and session. A newer notice can replace
+  // that one row but neither notice owns any of these pending requests.
+  assert.deepEqual(notifications.map(n => [n.agent, n.kind]), [['dsh', 'input']]);
+  assert.notEqual(notifications[0].id, done.id);
+  assert(!notifications.some(n => n.choices || n.questionOptions || n.voiceReply));
+  await api('/inbox/clear', { notifications: notifications.map(n => n.id) });
+  for (const [agent, decision] of [['claude', 'deny'], ['antigravity', 'deny'], ['codex', 'skip'], ['dsh', 'allow']]) {
+    assert.deepEqual(await api('/inbox/decision', { id: ids[agent], decision }), { ok: true });
+    assert.deepEqual(await api('/inbox/decision', { id: ids[agent], decision: 'allow' }), { ok: false });
+  }
+  const [codex, dsh, claude, gravity] = await responses;
+  assert.equal(codex, '');
+  assert.equal(JSON.parse(dsh).hookSpecificOutput.permissionDecision, 'allow');
+  assert.deepEqual(JSON.parse(claude).hookSpecificOutput.updatedInput.answers, { 'Which?': 'A' });
+  assert.equal(JSON.parse(gravity).decision, 'deny');
+  assert.deepEqual((await api()).approvals, []);
+});
+
+test('a notification starts a cold daemon only after refusal and never replays a lost acknowledgement',
+  { timeout: 15000 }, async t => {
+    const { fixture } = require('./fixtures/antigravity-daemon');
+    const { env, state, api } = await fixture(t);
+    const { httpPort } = JSON.parse(fs.readFileSync(path.join(state, 'config.json')));
+    const calls = [];
+    const recorder = http.createServer(async (req, res) => {
+      for await (const chunk of req) { /* consume the complete request */ }
+      calls.push(req.url);
+      if (req.url === '/notify') res.destroy();
+      else res.end('{}');
+    });
+    recorder.listen(httpPort, '127.0.0.1');
+    await require('node:events').once(recorder, 'listening');
+    const notify = () => childResult(spawn(process.execPath, [host, 'hook', '--agent', 'claude', '--event', 'stop'],
+      { env }), { session_id: 'one', last_assistant_message: 'Example' });
+    try {
+      assert.equal(await notify(), '');
+      assert.deepEqual(calls, ['/notify']);
+    } finally { await new Promise(resolve => recorder.close(resolve)); }
+    const lock = path.join(state, 'firmware-update.pid');
+    fs.writeFileSync(lock, String(process.pid));
+    assert.equal(await notify(), '');
+    const pid = path.join(state, 'daemon.pid');
+    assert(!fs.existsSync(pid));
+    fs.unlinkSync(lock);
+    try {
+      assert.equal(await notify(), '');
+      assert(fs.existsSync(pid));
+      assert.deepEqual((await api()).notifications.map(n => n.detail), ['Example']);
+    } finally {
+      if (fs.existsSync(pid)) await childResult(spawn(process.execPath, [host, 'stop'], { env }), {});
+    }
+  });

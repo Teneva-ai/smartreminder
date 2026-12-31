@@ -30,6 +30,7 @@ void notification_sound_notify();
 bool voiceStart(bool stream = false);
 unsigned voiceProduced();
 bool voiceOverflow();
+// Both formats use aligned 1 KiB blocks. The last one can be shorter.
 const uint8_t *voiceBlock(unsigned offset);
 void voiceConsumed(unsigned end);
 void voiceStop();
@@ -37,5 +38,4 @@ bool voiceReady();
 unsigned voiceLevel();
 bool voiceHasSignal();
 unsigned voiceLength();
-const uint8_t *voiceData();
 void voiceDiscard();

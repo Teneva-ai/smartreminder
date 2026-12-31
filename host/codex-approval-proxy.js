@@ -7,7 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const readline = require('node:readline');
-const { localize, call, ensureDaemon, loadConfig, describeSession, questionCard, formCard } = require('./smartreminder');
+const { localize, sendAgentEvent, ensureDaemon, loadConfig, describeSession, questionCard, formCard } = require('./smartreminder');
+const { createAdapter } = require('./agent-adapters');
 
 const { desktopBridge, validText } = require('./voice-desktop');
 
@@ -94,7 +95,7 @@ function permissionRequest({ permissions, environmentId, reason }) {
   if (!readableSummary(summary)) return;
   return {
     card: { title: localize('Permission request', '权限申请'), reason: summary },
-    respond: decision => ({ permissions: decision === 'allow' ? permissions : {}, scope: 'turn' }),
+    respond: ({ action }) => ({ permissions: action === 'allow' ? permissions : {}, scope: 'turn' }),
   };
 }
 
@@ -144,7 +145,7 @@ function consentRequest({ mode, serverName, environmentId, message, requestedSch
   if (!readableSummary(summary)) return;
   return {
     card: { title: localize('Permission request', '权限申请'), reason: summary },
-    respond: decision => decision === 'allow' ? { action: 'accept', content: {} } : { action: 'decline', content: null },
+    respond: ({ action }) => action === 'allow' ? { action: 'accept', content: {} } : { action: 'decline', content: null },
   };
 }
 
@@ -152,6 +153,7 @@ function inputRequest(message) {
   const params = message.params || {};
   let request;
   let respond;
+  let intent = 'nativeOnly';
   switch (message.method) {
     case 'item/tool/requestUserInput': {
       const questionId = params.questions?.[0]?.id;
@@ -177,9 +179,8 @@ function inputRequest(message) {
         if (freeform || q.isOther === true) request.card.questionText = true;
       }
       if (request.card.questionOptions || request.choices) {
-        respond = (decision, index, text) => ({ answers: {
-          [questionId]: { answers: [text ?? labels[index ?? (decision === 'allow' ? 1 : 0)]] },
-        } });
+        intent = 'choice';
+        respond = ({ index, text }) => ({ answers: { [questionId]: { answers: [text ?? labels[index]] } } });
       }
       break;
     }
@@ -191,16 +192,21 @@ function inputRequest(message) {
       }
       request = consentRequest(params);
       if (request) {
+        intent = 'approval';
         respond = request.respond;
         break;
       }
       request = formCard(params.mode, params.message, params.requestedSchema);
-      if (request.content) respond = decision => ({ action: 'accept', content: request.content(decision) });
+      if (request.content) {
+        intent = 'form';
+        respond = ({ index }) => ({ action: 'accept', content: request.content(index) });
+      }
       break;
     }
     case 'item/permissions/requestApproval': {
       request = permissionRequest(params);
       if (request) {
+        intent = 'approval';
         respond = request.respond;
         break;
       }
@@ -217,7 +223,7 @@ function inputRequest(message) {
       break;
     default: return null;
   }
-  return { card: { agent: 'codex', ...describeSession({ thread_id: params.threadId, cwd: params.cwd }, 'codex'), ...request.card }, respond };
+  return { card: { agent: 'codex', ...describeSession({ thread_id: params.threadId, cwd: params.cwd }, 'codex'), ...request.card }, intent, respond };
 }
 
 function report(event, details) {
@@ -245,17 +251,22 @@ function fitsTextQuestion(title, options) {
     Buffer.byteLength(JSON.stringify([title, []])) <= 6000;
 }
 
-async function notifyQuestion(info) {
+async function notifyQuestion(event) {
   if (!(await ensureDaemon())) throw new Error('daemon unavailable');
-  await call('POST', '/notify', { background: true, info }, 3000);
+  await sendAgentEvent(event);
 }
 
 class ApprovalBridge {
-  constructor({ toDesktop, toServer, askDevice, notify = notifyQuestion, makeCard = approvalCard, trace = () => {} }) {
+  constructor({ toDesktop, toServer, askDevice, notify, makeCard = approvalCard, trace = () => {} }) {
     this.toDesktop = toDesktop;
     this.toServer = toServer;
-    this.askDevice = askDevice;
-    this.notify = notify;
+    const scope = randomUUID();
+    this.rpc = createAdapter('codex', 'desktop', scope);
+    this.asyncQuestions = createAdapter('codex', 'desktop-question', scope);
+    this.askDevice = askDevice
+      ? (event, signal, desktopOnly) => askDevice(event.payload.prompt, signal, desktopOnly)
+      : requestDevice;
+    this.notify = notify ? event => notify(event.payload) : notifyQuestion;
     this.makeCard = makeCard;
     this.trace = trace;
     this.pending = new Map();
@@ -263,6 +274,15 @@ class ApprovalBridge {
     this.questionItems = new Set();
     this.questions = new Map();
     this.steers = new Map();
+  }
+
+  mirror(source, context, intent, card, respond) {
+    const owner = source.request(context, intent, card, loadConfig().approvalTimeoutSec, respond);
+    const controller = new AbortController();
+    return { ...owner, signal: controller.signal, abort() {
+      owner.cancel('native');
+      controller.abort();
+    } };
   }
 
   rememberAnswer(id) {
@@ -289,12 +309,14 @@ class ApprovalBridge {
       const replies = match && parse(match[1]);
       if (Array.isArray(replies)) for (const reply of replies) answered.add(reply?.questionItemId);
     }
+    const answeredTurn = method === 'turn/steer' ? params.expectedTurnId : params.turnId;
     for (const [id, pending] of this.questions) {
       if (pending.threadId !== params.threadId) continue;
-      if (answered.has(pending.questionItemId) || method === 'thread/closed' || method === 'turn/start' ||
+      const matched = answered.has(pending.questionItemId) && (!answeredTurn || answeredTurn === pending.turnId);
+      if (matched || method === 'thread/closed' || method === 'turn/start' ||
           (method === 'turn/completed' && params.turn?.id === pending.turnId) ||
           (method === 'turn/started' && params.turn?.id !== pending.turnId)) {
-        pending.controller.abort();
+        pending.owner.abort();
         this.questions.delete(id);
       }
     }
@@ -302,37 +324,43 @@ class ApprovalBridge {
 
   async askQuestion(threadId, turnId, item, index, desktopOnly) {
     const { title: question, options: choices } = item.questions[index];
-    const options = choices ?? [];
+    const options = [...(choices ?? [])];
     const questionItemId = JSON.stringify(['request_user_input_async', item.id, index]);
-    const controller = new AbortController();
-    const key = JSON.stringify([threadId, questionItemId]);
-    this.questions.set(key, { threadId, turnId, questionItemId, controller });
+    const key = JSON.stringify([threadId, turnId, questionItemId]);
+    if (this.questions.has(key)) return;
     const info = { agent: 'codex', ...describeSession({ thread_id: threadId }, 'codex'),
       title: localize('Answer requested', '等待回答'), interaction: true,
       reason: [question, ...options.map((label, i) => `${i + 1}. ${label}`)].join('\n'),
-      question, questionOptions: options, questionText: true, questionVoice: !desktopOnly };
-    try {
-      const result = await this.askDevice(info, controller.signal, desktopOnly);
-      if (controller.signal.aborted || !result) return;
-      const input = [];
+      question, questionOptions: [...options], questionText: true, questionVoice: !desktopOnly };
+    const context = { sessionId: threadId, turnId, itemId: item.id, questionIndex: index };
+    const owner = this.mirror(this.asyncQuestions, context, 'choice', info, result => {
       const text = value => ({ type: 'text', text: value, text_elements: [] });
-      if (validText(result.text) || (Number.isInteger(result.index) && result.index >= 0 && result.index < options.length)) {
-        const answer = validText(result.text) ? result.text : options[result.index];
+      if (result.action === 'choose' || result.action === 'answerText') {
+        const answer = result.action === 'answerText' ? result.text : options[result.index];
         const body = JSON.stringify([{ questionItemId, question, answer }]).replaceAll('<', '\\u003c');
-        input.push(text('<send_user_message_question_reply>\n' + body + '\n</send_user_message_question_reply>\n'));
-      } else if (!desktopOnly && typeof result.audio === 'string' && result.audio.length <= 640060 &&
-                 /^UklGR[A-Za-z0-9+/]+=*$/.test(result.audio) && loadConfig().codexVoiceReplies === true) {
-        input.push(text('Voice reply to ' + JSON.stringify({ questionItemId, question })),
-          { type: 'audio', url: 'data:audio/wav;base64,' + result.audio });
-      } else return;
+        return [text('<send_user_message_question_reply>\n' + body + '\n</send_user_message_question_reply>\n')];
+      }
+      if (result.action === 'answerVoice' && result.audio.length <= 640060 &&
+          /^UklGR[A-Za-z0-9+/]+=*$/.test(result.audio) && loadConfig().codexVoiceReplies === true) {
+        return [text('Voice reply to ' + JSON.stringify({ questionItemId, question })),
+          { type: 'audio', url: 'data:audio/wav;base64,' + result.audio }];
+      }
+    });
+    this.questions.set(key, { threadId, turnId, questionItemId, owner });
+    try {
+      const result = await this.askDevice(owner.event, owner.signal, desktopOnly);
+      if (this.questions.get(key)?.owner !== owner) return;
+      const input = owner.respond(result);
+      if (!input) return;
       // Only the writer that emitted this question can steer its still-active turn.
       const id = 'smartreminder-question-' + randomUUID();
       this.steers.set(id, { turnId, info });
       this.toServer(JSON.stringify({ id, method: 'turn/steer', params: { threadId, expectedTurnId: turnId, input } }));
     } catch (error) {
-      if (!controller.signal.aborted) this.trace('question-error', { code: error.code || error.name });
+      owner.cancel('unavailable');
+      if (!owner.signal.aborted) this.trace('question-error', { code: error.code || error.name });
     } finally {
-      this.questions.delete(key);
+      if (this.questions.get(key)?.owner === owner) this.questions.delete(key);
     }
   }
 
@@ -342,7 +370,7 @@ class ApprovalBridge {
         !Array.isArray(item.questions)) return;
     const questions = item.questions.filter(q => typeof q?.title === 'string' && q.title.trim());
     if (!questions.length) return;
-    const key = JSON.stringify([threadId, item.id]);
+    const key = JSON.stringify([threadId, turnId, item.id]);
     if (this.questionItems.has(key)) return;
     this.questionItems.add(key);
     if (this.questionItems.size > 256) this.questionItems.delete(this.questionItems.values().next().value);
@@ -361,8 +389,10 @@ class ApprovalBridge {
           question: q.title, isSecret: q.isSecret,
           options: Array.isArray(q.options) ? q.options.map(label => ({ label })) : [],
         })), false);
-        await this.notify({ agent: 'codex', ...describeSession({ thread_id: threadId }, 'codex'),
-          kind: 'input', title: localize('Answer in Codex', '请在 Codex 中回答'), reason: card.reason });
+        const info = { agent: 'codex', ...describeSession({ thread_id: threadId }, 'codex'),
+          kind: 'input', title: localize('Answer in Codex', '请在 Codex 中回答'), reason: card.reason };
+        const notice = this.asyncQuestions.notice({ sessionId: threadId, turnId, itemId: item.id }, info);
+        await this.notify(notice);
       }
       this.trace('async-question', { count: questions.length });
     } catch (error) {
@@ -380,10 +410,10 @@ class ApprovalBridge {
       this.steers.delete(message.id);
       const ok = !message.error && message.result?.turnId === turnId;
       this.trace('question-response', { ok });
-      if (!ok) void call('POST', '/notify', { background: true, info: {
+      if (!ok) void sendAgentEvent(this.asyncQuestions.notice({ sessionId: info.sessionId, turnId }, {
         agent: 'codex', sessionId: info.sessionId, conversation: info.conversation, kind: 'input',
         title: localize('Check answer in Codex', '请在 Codex 核对回复'), reason: info.question,
-      } }, 3000).catch(() => {});
+      })).catch(() => {});
       return;
     }
     this.observeQuestions(message);
@@ -410,47 +440,43 @@ class ApprovalBridge {
         choices: Array.isArray(choices) ? choices.map(item => typeof item === 'string' ? item : 'structured') : null });
     }
     let card = this.makeCard(message);
+    let intent = 'approval';
     let respond;
     if (card) {
       const choices = approvalChoices(message);
-      if (choices) respond = decision => ({ decision: choices[decision] });
+      if (choices) respond = ({ action }) => ({ decision: choices[action] });
+      else intent = 'nativeOnly';
     } else {
       const input = inputRequest(message);
       card = input?.card;
+      intent = input?.intent;
       respond = input?.respond;
     }
     if (!card) return;
     if (message.method === 'mcpServer/elicitation/request' || message.method === 'item/permissions/requestApproval') {
       this.trace('permission-route', { method: message.method, route: !respond ? 'desktop' : card.interaction ? 'choice' : 'approval' });
     }
-    const controller = new AbortController();
-    this.pending.set(id, controller);
-    this.settleFromDevice(id, card, controller, respond);
+    const { threadId, turnId, itemId } = message.params || {};
+    const owner = this.mirror(this.rpc, { sessionId: threadId, turnId, itemId, requestId: id }, intent, card, respond);
+    this.pending.set(id, owner);
+    this.settleFromDevice(id, owner);
   }
 
-  async settleFromDevice(id, card, controller, respond) {
+  async settleFromDevice(id, owner) {
     try {
-      const result = await this.askDevice(card, controller.signal);
-      if (this.pending.get(id) !== controller) return;
+      const result = await this.askDevice(owner.event, owner.signal);
+      if (this.pending.get(id) !== owner) return;
       this.trace('device-response', { id, decision: result?.decision || null, reason: result?.reason || null });
-      if (!respond) return;
-      if (result?.text !== undefined) {
-        if (!card.questionText || !validText(result.text)) return;
-      } else if (result?.index !== undefined) {
-        if (!card.questionOptions || !Number.isInteger(result.index) || result.index < 0 ||
-            result.index >= card.questionOptions.length) return;
-      } else if ((result?.decision !== 'allow' && result?.decision !== 'deny') ||
-          (card.questionOptions && !card.choices)) return;
+      const response = owner.respond(result);
+      if (!response) return;
       this.rememberAnswer(id);
-      this.toServer(JSON.stringify({
-        id,
-        result: respond(result.decision, result.index, result.text),
-      }));
+      this.toServer(JSON.stringify({ id, result: response }));
     } catch (error) {
-      if (!controller.signal.aborted) this.trace('device-error', { id, code: error.code || error.name });
+      owner.cancel('unavailable');
+      if (!owner.signal.aborted) this.trace('device-error', { id, code: error.code || error.name });
       // The native approval stays available when the device goes offline.
     } finally {
-      if (this.pending.get(id) === controller) this.pending.delete(id);
+      if (this.pending.get(id) === owner) this.pending.delete(id);
     }
   }
 
@@ -470,7 +496,7 @@ class ApprovalBridge {
   }
 
   close() {
-    for (const { controller } of this.questions.values()) controller.abort();
+    for (const { owner } of this.questions.values()) owner.abort();
     this.questions.clear();
     this.steers.clear();
     for (const id of this.pending.keys()) this.stopMirroring(id);
@@ -481,15 +507,14 @@ function parse(line) {
   try { return JSON.parse(line); } catch (_) { return null; }
 }
 
-async function askDevice(info, signal, desktopOnly = false) {
+async function requestDevice(event, signal, desktopOnly = false) {
   if (signal.aborted || !(await ensureDaemon()) || signal.aborted) return null;
-  const timeoutSec = loadConfig().approvalTimeoutSec;
-  if (info.questionOptions) {
+  let token;
+  if (event.payload.prompt.questionOptions) {
     const home = process.env.AGENTREMINDER_HOME || path.join(os.homedir(), '.agentreminder');
-    const token = fs.readFileSync(path.join(home, 'menu-setup.token'), 'utf8').trim();
-    return call('POST', desktopOnly ? '/inbox/question' : '/interaction', { timeoutSec, info }, (timeoutSec + 10) * 1000, signal, token);
+    token = fs.readFileSync(path.join(home, 'menu-setup.token'), 'utf8').trim();
   }
-  return call('POST', info.interaction ? '/interaction' : '/approval', { timeoutSec, info }, (timeoutSec + 10) * 1000, signal);
+  return sendAgentEvent(event, { signal, token, desktopOnly });
 }
 
 function isStdioAppServer(args) {
@@ -526,7 +551,6 @@ function run(args) {
   const bridge = new ApprovalBridge({
     toDesktop: line => process.stdout.write(line + '\n'),
     toServer: line => { if (child.stdin.writable) child.stdin.write(line + '\n'); },
-    askDevice,
     trace: report,
   });
   bridge.voice = desktopBridge(state, bridge.toServer, () => loadConfig().codexVoiceReplies === true, report);

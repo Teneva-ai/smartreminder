@@ -28,6 +28,7 @@ CROPS = {
     'pending approval after BLE reconnect': 'approval approval_controls',
     'reboot and restore': '',
     'sleep, wake and settings': '',
+    'complete voice prompt': 'voice_phrase voice_prompt',
     'Chinese approval after restart': 'zh_language zh_approval_controls',
     'clean start': 'home',
     'layout change and restart': 'layout_changed rotated_home',
@@ -162,6 +163,13 @@ def review_inbox(cases, groups, radio, path='usb'):
     require(note['result']['delivered'] == 1 and len(sent) == 1 and sent[0]['id'] == ident and not sent[0].get('history'),
             'Missing or duplicate completion dispatch')
     review_read(groups['read receipt'], ident, path)
+    # The settings reboot returns all profiles to USB before this card.
+    prompts = groups['complete voice prompt']
+    prompt, = matches(prompts, 'done', op='notify')
+    delivery, = matches(prompts, 'wire', direction='out', transport='usb', t='notify', kind='done')
+    require(prompt['result']['delivered'] == 1 and delivery['id'] == prompt['result']['id']
+            and not delivery.get('history'), 'Missing or duplicate prompt dispatch')
+    review_read(prompts, prompt['result']['id'], 'usb')
     for name, unread in [('completion', True), ('read receipt', False)]:
         inbox = cases[name]['host']['inbox']
         require(len(inbox) == 1 and inbox[0]['id'] == ident and inbox[0]['unread'] is unread,
@@ -606,15 +614,19 @@ def review_bench_states(board, cases, groups):
             ident = note['result']['id']
             require(ident and ident not in inbox, 'Reused notification identity')
             inbox.append(ident)
-            titles.append('Offline build' if name == 'BLE replay' else 'Build complete')
+            if name == 'complete voice prompt':
+                titles.append('白云九朵' if board == 'wave' else '红色六号')
+            else:
+                titles.append('Offline build' if name == 'BLE replay' else 'Build complete')
         notes = matches(group, 'wire', t='notify')
         if name in (*BLE_SCENARIOS, 'reboot and restore', 'sleep, wake and settings', 'Chinese approval after restart'):
-            require(len(inbox) == 2 and [e['id'] for e in notes] == inbox[::-1] and all(
+            count = 3 if name == 'Chinese approval after restart' else 2
+            require(len(inbox) == count and [e['id'] for e in notes] == inbox[::-1] and all(
                     e['direction'] == 'out' and e.get('kind') == 'done' and e.get('history') is True
                     and e.get('unread') is (name == 'BLE replay' and e['id'] == inbox[-1]) for e in notes),
                     'Missing, reordered or stale notification history')
         else:
-            require(len(notes) == int(name == 'completion'), 'Unexpected notification traffic')
+            require(len(notes) == int(name in ('completion', 'complete voice prompt')), 'Unexpected notification traffic')
         paired = bool(results)
         ble = name in ('completion', 'read receipt', 'approval safeguards', 'return approval to Mac',
                        'answer a question', *BLE_SCENARIOS, 'two original callers in the rotated layout')

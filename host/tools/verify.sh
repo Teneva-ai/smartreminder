@@ -12,6 +12,7 @@ case "${1:-}" in
     xcrun clang -Wall -Werror -Wno-deprecated-declarations tools/device-lab/reconnect.c \
       -framework IOKit -framework CoreFoundation -o "$work/reconnect-check"
     node --test --test-concurrency=2 host/test/*.test.js
+    node --test host/test/{antigravity,agent}-upgrade.js
     xcrun swiftc -parse-as-library host/menu-bar/PortableKey.swift host/test/portable-key.swift -o "$work/portable-key"
     "$work/portable-key"
     bash host/test/menu-bar.sh
@@ -29,7 +30,7 @@ case "${1:-}" in
   linux)
     [[ "$(uname -s)" == Linux ]] || { echo 'Run the Linux suite on Linux.' >&2; exit 1; }
     bash install.sh --check-env --no-pair
-    node --test --test-concurrency=2 host/test/{linux-service,launchers,mac-helper,smartreminder,flow,bluetooth,device-pairing,passport-pairing,codex-hooks,wifi,wifi-setup,workbuddy,antigravity}.test.js
+    node --test --test-concurrency=2 host/test/{linux-service,launchers,mac-helper,smartreminder,flow,bluetooth,device-pairing,passport-pairing,codex-hooks,wifi,wifi-setup,workbuddy,antigravity,antigravity-contract,event-model,agent-adapters,agent-notices,antigravity-progress}.test.js
     ;;
   firmware)
     umask 077

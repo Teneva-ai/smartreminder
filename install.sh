@@ -560,13 +560,21 @@ fi
 if grep -Fq 'function showHelp(' "$source_dir/host/smartreminder.js"; then
   files+=(host/help.zh.md host/help.en.md)
 fi
+if [[ "$platform" == Darwin && -f "$source_dir/host/AntigravityProgress.swift" ]]; then
+  files+=(host/AntigravityProgress.swift)
+  if grep -Fq "require('./agent-notices')" "$source_dir/host/smartreminder.js"; then
+    files+=(host/HookLauncher.swift host/AgentNotices.swift)
+  fi
+fi
 for file in "${files[@]}"; do
   mkdir -p "$stage/$(dirname "$file")"
   cp "$source_dir/$file" "$stage/$file"
 done
 # Fetch runtime modules only when the selected revision uses them.
-for module in tailnet workbuddy antigravity codex-hooks codex-voice voice-history voice-desktop desktop-inbox wifi device-pairing; do
+for module in tailnet workbuddy antigravity antigravity-progress agent-notices hook-launcher agent-adapters command-hooks event-model codex-hooks codex-voice voice-history voice-desktop desktop-inbox wifi device-pairing; do
   if grep -Fq "require('./$module')" "$stage/host/smartreminder.js" ||
+     { [[ "$module" == hook-launcher && -f "$stage/host/agent-notices.js" ]] &&
+       grep -Fq "require('./$module')" "$stage/host/agent-notices.js"; } ||
      { [[ ( "$module" == voice-history || "$module" == voice-desktop ) && -f "$stage/host/codex-voice.js" ]] &&
        grep -Fq "require('./$module')" "$stage/host/codex-voice.js"; }; then
     file="host/$module.js"

@@ -262,6 +262,59 @@ test('unpair cuts radio and USB access without deciding a shared approval', asyn
   assert.equal(hub.notify({ title: 'private' }), 0);
 });
 
+for (const interaction of [false, true]) test(`mixed progress stays silent and one shared card reaches both boards (interaction=${interaction})`, t => {
+  const { progressFor, eventFor, createMonitor } = require('../antigravity');
+  const pairedDevices = ['folotoy-passport', 'waveshare-amoled-2.16'].map((board, i) =>
+    ({ id: 'test-' + i, board, key: String(i + 1).repeat(64) }));
+  const hub = new Hub({ pairedDevices });
+  const clients = pairedDevices.map(({ id, board, key }) => {
+    const client = device(hub, id);
+    Object.assign(client.link.info, { id, board, interaction, notificationHistory: 10, notificationHistoryById: true });
+    client.link.verifiedKey = key;
+    client.messages.length = 0;
+    t.after(() => client.link.close());
+    return client;
+  });
+  const timers = new Set();
+  const monitor = createMonitor(note => hub.notify(note), run => {
+    const timer = { run, unref() {} };
+    timers.add(timer);
+    return timer;
+  }, timer => timers.delete(timer));
+  const cfg = { notify: { idle: true } }, en = text => text;
+  const session = { host: 'local', sessionId: 'chat', project: 'demo' };
+  const start = toolId => monitor.receive(progressFor({ event: 'PreToolUse', sessionId: 'chat',
+    project: 'demo', tool: 'read_file', toolId }, () => session, cfg, en), true);
+  start('waiting');
+  for (let i = 0; i < 500; i++) {
+    const id = 'call-' + i;
+    start(id);
+    monitor.receive(eventFor({ hookEventName: 'PostToolUse', conversationId: 'chat', toolCall: { id, name: 'read_file' } },
+      'posttool', session, cfg, en));
+  }
+  assert.equal(timers.size, 1);
+  assert.equal(hub.notifications.size, 0);
+  assert.equal(hub.deviceMessages.size, 0);
+  for (const client of clients) assert.deepEqual(client.messages, []);
+  const [remaining] = timers;
+  remaining.run();
+  remaining.run();
+  assert.equal(hub.pending.size, 0);
+  assert.equal(hub.deviceMessages.size, 1);
+  const [id] = hub.notifications.keys();
+  hub.markNotificationsRead([id]);
+  for (const { messages } of clients) {
+    assert.deepEqual(messages.map(frame => frame.t), ['notify', 'read']);
+    assert.equal(messages[0].id, id);
+    assert.equal(messages[0].kind, 'input');
+    const reason = 'read_file · Check Antigravity';
+    assert.equal(messages[0].title, interaction ? 'May need approval' : 'May need approval · ' + reason);
+    assert.equal(messages[0].reason, interaction ? reason : '');
+    assert.deepEqual(messages[1].ids, [id]);
+    assert.equal(messages[0].voiceReply, undefined);
+  }
+});
+
 test('Antigravity questions stay read-only during a shared Passport and Waveshare command approval', async () => {
   const { eventFor, approval } = require('../antigravity');
   const hub = new Hub({ codexVoiceReplies: true });
@@ -294,4 +347,50 @@ test('Antigravity questions stay read-only during a shared Passport and Waveshar
     assert.equal(messages.filter(m => m.t === 'resolved').length, 1);
     link.close();
   }
+});
+
+test('both board profiles receive legacy cards and can independently settle each command hook type', async () => {
+  const { normalizeHook } = require('../command-hooks')(en => en, (text, n) => String(text).slice(0, n));
+  const session = { host: 'local', sessionId: 's', project: 'demo' };
+  const normalize = (agent, kind, input) => normalizeHook(agent, kind, input, session, loadConfig());
+  const question = { tool_input: { questions: [{ question: 'Place?', options: [{ label: 'A' }, { label: 'B' }] }] } };
+  const form = { mode: 'form', requested_schema: { type: 'object', properties: { save: { type: 'boolean' } } } };
+  const hub = new Hub({});
+  const boards = ['folotoy-passport', 'waveshare-amoled-2.16'].map((board, index) => {
+    const client = device(hub, board);
+    Object.assign(client.link.info, { id: 'board-' + index, board, interaction: true });
+    return client;
+  });
+  for (const delivery of [normalize('workbuddy', 'stop', {}), normalize('dsh', 'question', question)]) {
+    hub.notify(delivery.event.payload);
+    for (const { messages } of boards) {
+      const card = messages.at(-1);
+      assert.equal(card.t, 'notify');
+      assert.equal(card.agent, delivery.event.source.agent);
+      assert(!card.choices && !card.questionOptions && !card.voiceReply);
+    }
+  }
+  for (const [agent, kind, data] of [['codex', 'permission', {}], ['claude', 'permission', {}],
+    ['dsh', 'pretool', {}], ['claude', 'question', question], ['claude', 'elicitation', form]]) {
+    for (const winner of [0, 1]) {
+      const delivery = normalize(agent, kind, data);
+      const { id, promise } = hub.requestApproval(delivery.event.payload.prompt, 1000);
+      for (const { messages } of boards) {
+        const card = messages.at(-1);
+        assert.equal(card.t, 'approval');
+        assert.equal(card.id, id);
+        assert(!('eventId' in card || 'actions' in card || 'source' in card || 'requestRef' in card));
+      }
+      const decision = winner ? 'allow' : 'deny';
+      hub.onMessage(boards[winner].link, { t: 'decision', decision, id });
+      hub.onMessage(boards[1 - winner].link, { t: 'decision', decision: winner ? 'deny' : 'allow', id });
+      const output = delivery.respond(await promise).hookSpecificOutput;
+      if (kind === 'question') assert.equal(output.updatedInput.answers['Place?'], winner ? 'B' : 'A');
+      else if (kind === 'elicitation') assert.equal(output.content.save, Boolean(winner));
+      else assert.equal(output.permissionDecision || output.decision.behavior, decision);
+      for (const { messages } of boards)
+        assert.equal(messages.filter(m => m.id === id && m.t === 'resolved').length, 1);
+    }
+  }
+  for (const { link } of boards) link.close();
 });

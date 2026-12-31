@@ -13,6 +13,18 @@
  */
 'use strict';
 
+const { spawn, execFile, execFileSync } = require('child_process');
+const { isDeepStrictEqual, promisify } = require('node:util');
+const hookProcess = process.argv[2] === 'hook' && (require.main === module ||
+  (module.parent === require.main && require.main?.filename === __dirname + '/agentreminder.js'));
+const hookAgent = hookProcess && arg(process.argv.slice(3), 'agent', 'agent');
+const hostQuery = ['/usr/sbin/scutil', ['--get', 'LocalHostName'],
+  { encoding: 'utf8', timeout: 300, stdio: ['ignore', 'pipe', 'ignore'] }];
+// Overlap the same Mac name lookup with loading the hook and reading stdin.
+// Keep its exact value for forwarded hosts and grouping, without a disk cache.
+const pendingHost = hookProcess && process.platform === 'darwin' &&
+  promisify(execFile)(...hostQuery).then(({ stdout }) => stdout.trim(), () => '');
+
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
@@ -21,21 +33,24 @@ const http = require('http');
 const tty = require('tty');
 const { StringDecoder } = require('string_decoder');
 const crypto = require('crypto');
-const { spawn, execFileSync } = require('child_process');
-const bluetooth = require('./bluetooth');
-const { MacHelper, createSleepPrevention } = require('./mac-helper');
-const pairing = require('./device-pairing');
-const wifi = require('./wifi');
-const tailnet = require('./tailnet');
-const workbuddy = require('./workbuddy');
-const antigravity = require('./antigravity');
-const voice = require('./codex-voice');
+// A short-lived Hook never constructs a Hub. A cold start launches a separate
+// daemon process, which loads the full transport stack as usual.
+const { bluetooth, pairing, wifi, tailnet, workbuddy, voice } = hookProcess ? {} : {
+  bluetooth: require('./bluetooth'),
+  pairing: require('./device-pairing'),
+  wifi: require('./wifi'),
+  tailnet: require('./tailnet'),
+  workbuddy: require('./workbuddy'),
+  voice: require('./codex-voice'),
+};
+const antigravity = !hookProcess || hookAgent === 'antigravity' ? require('./antigravity') : null;
+const { deliverNotice } = require('./event-model');
+const codexHooks = hookProcess ? null : require('./codex-hooks');
+const { MacHelper, createSleepPrevention } = hookProcess ? {} : require('./mac-helper');
 const { DesktopInbox, desktopInboxVersion, validDays, detailLimit: desktopDetailLimit } = require('./desktop-inbox');
-const { validAttempt } = require('./voice-history');
-const codexHooks = require('./codex-hooks');
-const { isDeepStrictEqual } = require('node:util');
+const { validAttempt } = hookProcess ? {} : require('./voice-history');
 
-const VERSION = '0.6.19';
+const VERSION = '0.6.20';
 const SERVICE_NAME = 'smartreminderd';
 const WAVE_BOARD = 'waveshare-amoled-2.16';
 const PASSPORT_BOARD = 'folotoy-passport';
@@ -44,6 +59,10 @@ if (HOME_DIR !== path.join(os.homedir(), '.agentreminder')) process.env.AGENTREM
 
 function serviceLanguage() {
   if (['zh', 'en'].includes(process.env.AGENTREMINDER_LANG)) return process.env.AGENTREMINDER_LANG;
+  return installedLanguage();
+}
+
+function installedLanguage() {
   try {
     if (fs.readFileSync(path.join(HOME_DIR, 'app/language'), 'utf8').trim() === 'zh') return 'zh';
   } catch { /* New installs and standalone CLI use English. */ }
@@ -56,7 +75,7 @@ function localize(english, chinese) {
 
 const CONFIG_PATH = path.join(HOME_DIR, 'config.json');
 const LOG_PATH = path.join(HOME_DIR, 'daemon.log');
-const INTEGRATION_AGENTS = ['codex', 'claude', 'dsh', 'workbuddy', 'antigravity'];
+const { agents: INTEGRATION_AGENTS, createAdapter, requiredHooks, namedHooks, noticeHooks, hookGroups } = require('./agent-adapters');
 const AGENT_CONFIG_ENV = { codex: 'CODEX_HOME', claude: 'CLAUDE_CONFIG_DIR' };
 const WORKBUDDY_DIR = path.join(os.homedir(), '.workbuddy');
 const INBOX_HANDOFF_PATH = path.join(HOME_DIR, 'inbox-upgrade.json');
@@ -181,10 +200,10 @@ function cardTime(ts) {
   const two = n => String(n).padStart(2, '0');
   return `${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
 }
-const hostName = (() => {
-  if (process.platform === 'darwin') {
+let hostName = (() => {
+  if (process.platform === 'darwin' && !hookProcess) {
     try {
-      const name = execFileSync('/usr/sbin/scutil', ['--get', 'LocalHostName'], { encoding: 'utf8', timeout: 300, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      const name = execFileSync(...hostQuery).trim();
       if (name) return clip(name, 100);
     } catch (_) { /* use the system hostname */ }
   }
@@ -1113,10 +1132,11 @@ function readSavedConfig() {
   catch (error) { if (error.code === 'ENOENT') return {}; throw error; }
 }
 
-function writePrivateFile(file, contents) {
+function writePrivateFile(file, contents, preserveMode) {
   const tmp = `${file}.${crypto.randomUUID()}.tmp`;
   try {
     fs.writeFileSync(tmp, contents, { mode: 0o600, flag: 'wx' });
+    if (preserveMode !== undefined) fs.chmodSync(tmp, preserveMode);
     fs.renameSync(tmp, file);
   } finally { fs.rmSync(tmp, { force: true }); }
 }
@@ -1181,8 +1201,46 @@ function runDaemon() {
   });
   const notify = async (info, desktop) => mesh ? await mesh.notify(info, desktop) :
     hub.notify(info, undefined, false, undefined, desktop);
+  const backgroundNotice = (info, desktop) => notify(info, desktop).catch(error => log('notification failed', error.message));
   const gravityMonitor = antigravity.createMonitor(info =>
     notify(info).catch(() => log('Antigravity notification failed')));
+  const refreshProgress = require('./antigravity-progress').listen(HOME_DIR, writePrivateFile, frame => {
+    const current = loadConfig();
+    if (current.httpPort !== cfg.httpPort) return false;
+    if (!integrationAllowed(cfg, 'antigravity') || !integrationAllowed(current, 'antigravity')) return true;
+    const update = antigravity.progressFor(frame, antigravitySession, current, localize);
+    if (!update) return false;
+    gravityMonitor.receive(update, Boolean(update.toolId));
+    return true;
+  }, log);
+  const notices = require('./agent-notices');
+  const refreshNotices = notices.listen(HOME_DIR, writePrivateFile, frame => {
+    const decoded = notices.parseFrame(frame);
+    if (!decoded) return false;
+    const { agent, event, input, sessionId, project, name, lang } = decoded;
+    const current = loadConfig();
+    if (current.httpPort !== cfg.httpPort) return false;
+    if (!integrationAllowed(current, agent)) {
+      // Only the original Codex process knows if a connected desktop owns
+      // this Stop independently of the CLI preference. Never trust a flag.
+      return agent !== 'codex';
+    }
+    if (agent !== 'codex' && !integrationAllowed(cfg, agent)) return true;
+    // v1 launchers send only the card preview. Ask the original command for
+    // the full inbox detail before accepting any truncated notice.
+    if (frame.preview.length === 400 && frame.preview.endsWith('…')) return false;
+    const language = lang || installedLanguage();
+    const translate = (en, zh) => language === 'zh' ? zh : en;
+    const session = sessionFields(sessionId, name, project, translate);
+    const delivery = commandHooks(translate, clip).normalizeHook(agent, event, input, session, current);
+    if (!delivery) return true; // muted, recursive Stop or duplicate permission prompt
+    if (delivery.event.type !== 'notice') return false;
+    // The private, authenticated socket identifies local notices. A peer
+    // receives only the bounded card, never the desktop attachment details.
+    deliverNotice(delivery.event, info => backgroundNotice(info,
+      info.kind === 'done' || info.detail?.includes('](') ? { local: true, detail: info.detail } : undefined));
+    return true;
+  }, log, hostName);
   const workbuddyApprovals = workbuddy.createApprovalMonitor(path.join(WORKBUDDY_DIR, 'audit-log'), notify, log, Date.now, localize);
   const mac = new MacHelper();
   const sleepPrevention = createSleepPrevention(mac, log);
@@ -1543,6 +1601,7 @@ function runDaemon() {
         return reply(200, { ok: true });
       }
       if (req.url === '/antigravity/event') {
+        refreshProgress();
         if (integrationAllowed(cfg, 'antigravity') && body) gravityMonitor.receive(body);
         return reply(202, { accepted: true });
       }
@@ -1696,13 +1755,14 @@ function runDaemon() {
         return finish(await promise);
       }
       if (req.url === '/notify') {
+        refreshNotices();
         const info = body.info || {};
         if (info.agent !== 'codex' && !integrationAllowed(cfg, info.agent)) return reply(200, { delivered: 0 });
         const desktop = authorizedSetup(req) && hub.desktop && typeof body.desktopDetail === 'string'
           ? { local: true, detail: body.desktopDetail } : undefined;
         if (body.background === true) {
           // Hooks only need local acceptance. The daemon keeps sending to slow peers.
-          notify(info, desktop).catch(error => log('notification failed', error.message));
+          backgroundNotice(info, desktop);
           return reply(202, { accepted: true });
         }
         return reply(200, { delivered: await notify(info, desktop) });
@@ -1813,6 +1873,8 @@ function runDaemon() {
       hub.desktop = new DesktopInbox(HOME_DIR, cfg.notificationRetentionDays, writePrivateFile, log);
       setInterval(() => hub.pruneDesktop(), 60000).unref();
     }
+    refreshProgress();
+    refreshNotices();
     const imported = new Set();
     try {
       const notifications = JSON.parse(fs.readFileSync(INBOX_HANDOFF_PATH, 'utf8'));
@@ -1899,6 +1961,31 @@ function call(method, urlPath, body, timeoutMs, signal, setupToken) {
     if (data) req.write(data);
     req.end();
   });
+}
+
+// Keep the internal event and its owner local. Older services receive the
+// same card and timeout, including setup authentication for desktop pickers.
+function sendAgentEvent(event, { signal, token, nonce, desktopOnly = false, noticeTimeout = 3000 } = {}) {
+  if (event.v !== 1) throw Error('Unsupported event version');
+  if (event.type === 'notice') return deliverNotice(event, info => call('POST', '/notify', { background: true, info }, noticeTimeout));
+  if (event.type !== 'request') throw Error('Unsupported event type');
+  const { intent, prompt: info, timeoutSec } = event.payload;
+  if (!['approval', 'choice', 'form', 'nativeOnly'].includes(intent) || info.agent !== event.source.agent)
+    throw Error('Invalid agent request');
+  if (desktopOnly && (event.source.channel !== 'desktop-question' || intent !== 'choice' || !token))
+    throw Error('Invalid desktop question');
+  const route = desktopOnly ? '/inbox/question' : intent === 'approval' ? '/approval' : '/interaction';
+  return call('POST', route, { timeoutSec, info, ...(nonce ? { nonce } : {}) }, (timeoutSec + 10) * 1000, signal, token);
+}
+
+// A progress edge or ordinary notification only needs an acknowledgement.
+// Never replay a write after an ambiguous timeout, reset or lost response.
+async function postUpdate(send) {
+  try { return await send(); }
+  catch (error) {
+    if (error.code !== 'ECONNREFUSED') throw error;
+    if (await ensureDaemon()) return send();
+  }
 }
 
 function localDaemonPid() {
@@ -2152,70 +2239,27 @@ function codexThread(sessionId) {
   return {};
 }
 
-function describeSession(input, agent, fallbackCwd = '') {
+function describeSession(input, agent, fallbackCwd = '', translate = localize) {
   const sessionId = input.session_id || input.thread_id || (agent === 'workbuddy' && input.sessionId) || '';
   const explicit = input.conversation_title || input.session_title || input.thread_title || input.session_name ||
     (agent === 'workbuddy' && (input.conversationTitle || input.sessionTitle));
   const cwd = typeof input.cwd === 'string' ? input.cwd : '';
   const thread = agent === 'codex' && (!explicit || !cwd) ? codexThread(sessionId) : {};
   const title = explicit || thread.title || transcriptTitle(input.transcript_path, sessionId);
+  return sessionFields(sessionId, title, path.basename(cwd || thread.cwd || fallbackCwd), translate);
+}
+
+function sessionFields(sessionId, title, project, translate) {
   return {
     sessionId: clip(sessionId, 128),
-    conversation: clip(String(title || (sessionId ? `${localize("Chat", "对话")} ${sessionId.slice(0, 8)}` : localize("Untitled chat", "未命名对话"))).replace(/\s+/g, ' ').trim(), 100),
+    conversation: clip(String(title || (sessionId ? `${translate("Chat", "对话")} ${sessionId.slice(0, 8)}` : translate("Untitled chat", "未命名对话"))).replace(/\s+/g, ' ').trim(), 100),
     host: hostName,
-    project: clip(path.basename(cwd || thread.cwd || fallbackCwd), 80),
+    project: clip(project, 80),
   };
 }
 
-function describeTool(input) {
-  const name = input.tool_name || 'tool';
-  const ti = input.tool_input || {};
-  let detail = ti.command || ti.file_path || ti.path || ti.url || ti.pattern || ti.description || '';
-  if (!detail && Object.keys(ti).length) detail = JSON.stringify(ti);
-  const reason = input.permission_message || input.approval_message || ti.description || input.message || '';
-  return { title: name, detail: clip(detail, 900), reason: clip(reason, 300) };
-}
-
-function questionCard(questions, canAnswer = true, { allowOptionalOther = false } = {}) {
-  const list = Array.isArray(questions) ? questions.filter(q => q && typeof q.question === 'string') : [];
-  const first = list[0];
-  const options = Array.isArray(first?.options) ? first.options.map(option => option?.label) : [];
-  const choices = canAnswer && list.length === 1 && questions.length === 1 &&
-    (allowOptionalOther || !first.isOther) && !first.isSecret && !first.multiSelect &&
-    options.length === 2 && options.every(label => typeof label === 'string' && label.trim()) && options[0] !== options[1]
-    ? options : null;
-  const reason = list.map(q => {
-    if (q.isSecret) return localize("Enter the answer securely on your computer.", '请在电脑上安全输入答案。');
-    const labels = Array.isArray(q.options) ? q.options.filter(option => typeof option?.label === 'string') : [];
-    return [q.question, ...labels.map((option, index) => `${index + 1}. ${option.label}${option.description ? ` · ${option.description}` : ''}`)].join('\n');
-  }).join('\n\n');
-  return { card: { title: localize("Answer requested", '等待回答'), reason: clip(reason || localize("Review the question on your computer.", '请在电脑上查看问题。'), 1200), interaction: true,
-    ...(choices ? { choices: choices.map(label => clip(label, 80)) } : {}) }, question: first, choices };
-}
-
-function formCard(mode, message, schema) {
-  const card = { title: localize("Form requested", '等待填写'), interaction: true,
-    reason: mode === 'url' ? localize("Complete verification in your browser.", '请在电脑上打开浏览器完成验证。') : clip(message || localize("Review the form on your computer.", '请在电脑上查看表单。'), 700) };
-  if (mode !== 'form' || schema?.type !== 'object' || !schema.properties) return { card };
-  const fields = Object.entries(schema.properties);
-  const details = fields.map(([name, field]) => `${field?.title || name}${field?.description ? ` · ${field.description}` : ''}`);
-  card.reason = clip([card.reason, ...details].join('\n'), 900);
-  if (fields.length !== 1) return { card };
-  const [name, field] = fields[0];
-  if (Array.isArray(schema.required) && schema.required.some(required => required !== name)) return { card };
-  // Only an ordinary boolean or a two-value enum can be reproduced without a desktop form.
-  const titled = Array.isArray(field?.oneOf) ? field.oneOf : [];
-  const binaryBoolean = field?.type === 'boolean';
-  const values = binaryBoolean ? [false, true] : field?.type === 'string' ? (field.enum || titled.map(option => option?.const)) : null;
-  if (!Array.isArray(values) || values.length !== 2 || values[0] === values[1] ||
-      !values.every(value => binaryBoolean || (typeof value === 'string' && value.trim()))) return { card };
-  const labels = binaryBoolean ? (serviceLanguage() === 'en' ? ['No', 'Yes'] : ['否', '是']) : values.map((value, index) =>
-    String(field.enum ? field.enumNames?.[index] || value : titled[index]?.title || value));
-  if (!labels.every(label => label.trim()) || labels[0] === labels[1]) return { card };
-  card.choices = labels.map(label => clip(label, 80));
-  card.reason = clip(`${card.reason}\n1. ${labels[0]}\n2. ${labels[1]}`, 1000);
-  return { card, content: decision => ({ [name]: values[decision === 'allow' ? 1 : 0] }) };
-}
+const commandHooks = hookAgent === 'antigravity' ? null : require('./command-hooks');
+const { describeTool, questionCard, formCard, normalizeHook } = commandHooks ? commandHooks(localize, clip) : {};
 
 function arg(argv, name, def) {
   const i = argv.indexOf('--' + name);
@@ -2237,35 +2281,53 @@ async function notifyFromHook(info, detail) {
     info: { ...info, detail: clip(detail, 400) } }, 3000, undefined, token);
 }
 
+function antigravitySession(sessionId, cwd, translate = localize) {
+  const session = describeSession({ session_id: sessionId, cwd }, 'antigravity', '', translate);
+  session.conversation = 'Antigravity · ' + session.conversation;
+  return session;
+}
+
 async function runAntigravityHook(input, event, cfg) {
   if (typeof input?.conversationId !== 'string') return;
   const cwd = input.cwd || (Array.isArray(input.workspacePaths) ? input.workspacePaths[0] : '');
-  const session = describeSession({ session_id: input.conversationId, cwd }, 'antigravity');
-  session.conversation = 'Antigravity · ' + session.conversation;
+  const session = antigravitySession(input.conversationId, cwd);
   const update = antigravity.eventFor(input, event, session, cfg, localize);
-  if (!update || !(await ensureDaemon())) return;
+  if (!update) return;
   const send = async data => {
     const response = await call('POST', '/antigravity/event', data, 2000);
     // During handoff an older daemon can still deliver immediate cards.
     if (response?.error === 'not found' && data.info && !data.delay)
-      await call('POST', '/notify', { background: true, info: data.info }, 2000);
+      await sendAgentEvent(createAdapter('antigravity', 'hook').notice(
+        { host: session.host, sessionId: session.sessionId }, data.info), { noticeTimeout: 2000 });
     return response?.accepted === true;
   };
+  if (!input.error && antigravity.isProgress(event, input.toolCall?.name) && (!update.info || update.delay))
+    return postUpdate(() => send(update));
+  if (!(await ensureDaemon())) return;
   const command = event === 'pretool' && cfg.antigravityApprovals === true &&
     typeof input.toolCall?.id === 'string' && input.toolCall.id && antigravity.approval(input, localize);
   if (command) {
     // Pause the model watchdog while the existing approval card owns the wait.
     if (!await send({ ...update, info: undefined })) return;
     const timeoutSec = Math.min(3600, Math.max(5, Number(cfg.approvalTimeoutSec) || 300));
-    const info = { agent: 'antigravity', ...session, ...command };
     const nonce = crypto.randomBytes(16).toString('hex');
     let token;
     try { token = fs.readFileSync(path.join(HOME_DIR, 'menu-setup.token'), 'utf8').trim(); }
     catch { await send(update); return; }
-    const reply = await call('POST', '/approval', { info, timeoutSec, nonce }, (timeoutSec + 10) * 1000);
-    const decision = antigravity.verifiedDecision(token, nonce, info, reply);
+    const review = createAdapter('antigravity', 'hook').request(
+      { host: session.host, sessionId: session.sessionId, toolId: update.toolId },
+      'approval', { agent: 'antigravity', ...session, ...command }, timeoutSec, ({ action }) => action);
+    const reply = await sendAgentEvent(review.event, { nonce }).catch(error => {
+      review.cancel('unavailable');
+      throw error;
+    });
+    const verified = antigravity.verifiedDecision(token, nonce, review.event.payload.prompt, reply);
     const current = loadConfig();
-    if (current.antigravityApprovals !== true || !integrationAllowed(current, 'antigravity')) return;
+    if (current.antigravityApprovals !== true || !integrationAllowed(current, 'antigravity')) {
+      review.cancel('disabled');
+      return;
+    }
+    const decision = review.respond({ decision: verified });
     if (decision === 'deny') return process.stdout.write(JSON.stringify({ decision: 'deny', reason: 'Denied from SmartReminder' }));
     if (decision === 'allow') {
       // Explicit client rules may still require native confirmation.
@@ -2278,84 +2340,43 @@ async function runAntigravityHook(input, event, cfg) {
 }
 
 async function runHook(argv) {
-  const agent = arg(argv, 'agent', 'agent');
+  const agent = hookAgent;
   const event = arg(argv, 'event', 'permission');     // permission | pretool | stop | notification
   if (agent === 'workbuddy' && event !== 'stop') return;
   const desktopCodex = agent === 'codex' && process.env.AGENTREMINDER_CODEX_DUAL_APPROVAL === '1';
   if (agent === 'codex' && event === 'permission' && (desktopCodex ||
-      codexHooks.deferPermission(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), HOME_DIR))) {
+      require('./codex-hooks').deferPermission(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), HOME_DIR))) {
     // The app-server proxy mirrors the native request after Codex creates it.
     return;
   }
   const input = await readStdin();
   const cfg = loadConfig();
   if (!desktopCodex && !integrationAllowed(cfg, agent)) return;
+  if (pendingHost) hostName = clip(await pendingHost || hostName, 100);
   if (agent === 'antigravity') {
     try { await runAntigravityHook(input, event, cfg); }
     catch { log('Antigravity hook unavailable'); }
     return;
   }
-  const session = describeSession(input, agent, process.cwd());
-  const out = (obj) => { if (obj) process.stdout.write(JSON.stringify(obj)); };
-
+  let delivery;
   try {
-    if (event === 'question' || event === 'elicitation') {
-      if (!(await ensureDaemon())) return;
-      const form = event === 'elicitation';
-      const request = form ? formCard(input.mode, input.message, input.requested_schema) :
-        questionCard(input.tool_input?.questions, agent === 'claude');
-      if (!form && input.tool_input?.answers && Object.keys(input.tool_input.answers).length) return;
-      const info = { agent, ...session, ...request.card };
-      if (!info.choices) {
-        await call('POST', '/notify', { background: true, info: { ...info, kind: 'input' } }, 3000);
-        return;
-      }
-      const timeoutSec = cfg.approvalTimeoutSec;
-      const { decision } = await call('POST', '/interaction', { timeoutSec, info }, (timeoutSec + 10) * 1000);
-      if (!decision) return;
-      if (form) out({ hookSpecificOutput: { hookEventName: 'Elicitation', action: 'accept', content: request.content(decision) } });
-      else out({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: {
-        ...input.tool_input, answers: { [request.question.question]: request.choices[decision === 'allow' ? 1 : 0] },
-      } } });
+    const session = describeSession(input, agent, process.cwd());
+    delivery = normalizeHook(agent, event, input, session, cfg);
+    if (!delivery) return;
+    if (delivery.event.type === 'notice') {
+      const send = () => deliverNotice(delivery.event, info =>
+        delivery.desktopDetail === undefined ? call('POST', '/notify', { background: true, info }, 3000)
+          : notifyFromHook(info, delivery.desktopDetail));
+      if (delivery.event.source.channel === 'hook') return await postUpdate(send);
+      if (await ensureDaemon()) return await send();
       return;
     }
-
-    if (event === 'permission' || event === 'pretool') {
-      if (!(await ensureDaemon())) return;
-      const { title, detail, reason } = describeTool(input);
-      const timeoutSec = cfg.approvalTimeoutSec;
-      const r = await call('POST', '/approval', { timeoutSec, info: { agent, ...session, title, detail, reason } }, (timeoutSec + 10) * 1000);
-      if (!r.decision) return;                         // no device / timeout / "use terminal": normal flow
-      const msg = r.decision === 'deny' ? 'Denied from SmartReminder' : 'Approved from SmartReminder';
-      if (event === 'permission') {
-        out({ hookSpecificOutput: { hookEventName: 'PermissionRequest',
-          decision: r.decision === 'allow' ? { behavior: 'allow' } : { behavior: 'deny', message: msg } } });
-      } else {
-        out({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: r.decision, permissionDecisionReason: msg } });
-      }
-      return;
-    }
-
-    if (event === 'stop') {
-      if (!cfg.notify.stop || input.stop_hook_active) return;
-      if (!(await ensureDaemon())) return;
-      await notifyFromHook({ agent, ...session, kind: 'done', title: localize("Task complete", '任务完成') },
-        input.last_assistant_message || '');
-      return;                                          // never block stopping
-    }
-
-    if (event === 'notification') {
-      const type = input.notification_type || input.matcher || '';
-      if (type === 'permission_prompt') return;        // covered by PermissionRequest
-      if (!cfg.notify.idle) return;
-      if (!(await ensureDaemon())) return;
-      const needsInput = ['agent_needs_input', 'elicitation_dialog', 'elicitation_url_dialog', 'auth_storage_failure', 'quota_auto_resume_disabled'].includes(type);
-      const detail = type === 'elicitation_url_dialog' ? localize("Complete verification in your browser.", '请在电脑上打开浏览器完成验证。') : String(input.message || '');
-      await notifyFromHook({ agent, ...session, kind: needsInput ? 'input' : type === 'idle_prompt' ? 'idle' : 'info',
-        title: type === 'idle_prompt' ? localize("Input requested", '等待你的输入') : (input.title || localize("Notification", '通知')),
-        ...(needsInput ? { reason: clip(detail, 400) } : {}) }, detail);
-    }
+    if (!(await ensureDaemon())) return delivery.cancel?.('unavailable');
+    const result = await sendAgentEvent(delivery.event);
+    const output = delivery.respond?.(result);
+    if (output) process.stdout.write(JSON.stringify(output));
   } catch (e) {
+    delivery?.cancel?.('unavailable');
     log('hook error', agent, event, e.message);       // never break the agent
   }
 }
@@ -2377,7 +2398,11 @@ function readHookSettings(file) {
 function mergeHooks(file, hooks, agent) {
   const cur = readHookSettings(file);
   cur.hooks = cur.hooks || {};
+  const fast = usesFastNotices(cur, agent);
   for (const [ev, groups] of Object.entries(hooks)) {
+    if (fast && Object.hasOwn(noticeHooks(agent), ev)) {
+      for (const group of groups) for (const rule of group.hooks) rule.command = noticePrefix() + rule.command;
+    }
     const newCommands = new Set(groups.flatMap(group => group.hooks.map(hook => hook.command)).filter(command => typeof command === 'string'));
     const keep = (cur.hooks[ev] || []).flatMap(group => {
       if (!Array.isArray(group?.hooks)) return [group];
@@ -2415,10 +2440,97 @@ const hookSettings = {
 const managedCommand = /^'(?:[^']|'\\'')+' '(?:[^']|'\\'')*\/host\/(?:smart|agent)reminder\.js' hook --agent (codex|claude|dsh|workbuddy|antigravity) --event (permission|pretool|stop|notification|question|elicitation|posttool|beforemodel|aftermodel)$/;
 
 function managedHookAgent(hook) {
-  return hook?.type === 'command' && typeof hook.command === 'string' ? hook.command.match(managedCommand)?.[1] : undefined;
+  if (hook?.type !== 'command' || typeof hook.command !== 'string') return;
+  if (!hook.command.startsWith('sr_dir=')) return hook.command.match(managedCommand)?.[1];
+  const notices = noticePrefix();
+  if (hook.command.startsWith(notices)) {
+    const match = hook.command.slice(notices.length).match(managedCommand);
+    if (match && Object.values(noticeHooks(match[1])).includes(match[2])) return match[1];
+    return;
+  }
+  const prefix = require('./antigravity-progress').installation(HOME_DIR).prefix(shellQuote);
+  if (!hook.command.startsWith(prefix)) return;
+  const match = hook.command.slice(prefix.length).match(managedCommand);
+  if (match?.[1] === 'antigravity' && ['beforemodel', 'aftermodel', 'pretool', 'posttool'].includes(match[2]))
+    return 'antigravity';
 }
 
-const codexEvents = { Stop: 'stop', PermissionRequest: 'permission' };
+function noticePrefix() {
+  return require('./agent-notices').installation(HOME_DIR).prefix(shellQuote);
+}
+
+function usesFastNotices(settings, agent) {
+  return Object.keys(noticeHooks(agent)).some(event =>
+    settings.hooks?.[event]?.some(group => Array.isArray(group?.hooks) && group.hooks.some(hook =>
+      managedHookAgent(hook) === agent && hook.command.startsWith(noticePrefix()))));
+}
+
+function sameInterpreter(command, suffix) {
+  if (!command.endsWith(suffix)) return false;
+  const interpreter = command.slice(0, -suffix.length).slice(1, -1).replaceAll("'\\''", "'");
+  return path.isAbsolute(interpreter) && codexHooks.realPath(interpreter) === codexHooks.realPath(process.execPath);
+}
+
+function matchesLocalHook(original, agent, kind) {
+  const entries = [__filename, path.join(__dirname, 'agentreminder.js')];
+  return entries.some(entry => sameInterpreter(original, ' ' + shellQuote(entry) + ' hook --agent ' + agent + ' --event ' + kind));
+}
+
+// Mode switches edit only existing, unambiguous commands from this installation.
+// Never regenerate matchers or interactive hooks, including trusted Codex rules.
+function switchNotices(agent, fast) {
+  const files = require('./agent-notices').installation(HOME_DIR);
+  const prefix = files.prefix(shellQuote);
+  const file = hookSettings[agent];
+  const unavailable = () => Error(localize('Check the installed SmartReminder hooks before switching notice mode.',
+    '请先核对已安装的 SmartReminder hooks，再切换通知模式。'));
+  if (!fs.existsSync(file)) throw unavailable();
+  const target = fs.realpathSync(file);
+  const before = fs.readFileSync(target, 'utf8');
+  const settings = JSON.parse(before);
+  const changed = new Map();
+  for (const [event, kind] of Object.entries(noticeHooks(agent))) {
+    const groups = settings?.hooks?.[event];
+    if (!Array.isArray(groups)) throw unavailable();
+    const rules = groups.flatMap(group => Array.isArray(group?.hooks) ? group.hooks : [])
+      .filter(hook => hook?.type === 'command' && typeof hook.command === 'string' &&
+        hook.command.includes(' hook --agent ' + agent + ' --event ' + kind));
+    if (rules.length !== 1 || managedHookAgent(rules[0]) !== agent) throw unavailable();
+    const rule = rules[0];
+    const original = rule.command.startsWith(prefix) ? rule.command.slice(prefix.length) : rule.command;
+    if (!matchesLocalHook(original, agent, kind)) throw unavailable();
+    const desired = fast ? prefix + original : original;
+    if (desired !== rule.command) {
+      changed.set(rule.command, desired);
+      rule.command = desired;
+    }
+  }
+  // Preserve formatting and unrelated JSON (including large integer literals).
+  // Refuse if the same text also appeared outside the managed hook.
+  const after = before.replace(/"(?:[^"\\]|\\.)*"/g, literal => {
+    const replacement = changed.get(JSON.parse(literal));
+    return replacement ? JSON.stringify(replacement) : literal;
+  });
+  if (!isDeepStrictEqual(JSON.parse(after), settings)) throw unavailable();
+  if (fast) files.build();
+  if (changed.size) {
+    // Compilation can take seconds. Do not overwrite intervening user edits.
+    if (fs.realpathSync(file) !== target || fs.readFileSync(target, 'utf8') !== before) throw unavailable();
+    writePrivateFile(target, after, fs.statSync(target).mode & 0o777);
+  }
+  if (!fast && !INTEGRATION_AGENTS.some(other => {
+    if (other === agent || !Object.keys(noticeHooks(other)).length) return false;
+    try { return usesFastNotices(readHookSettings(hookSettings[other]), other); }
+    catch { return true; } // keep a shared launcher if another profile is unreadable
+  })) files.remove();
+  if (!changed.size) console.log(localize('Notice hooks are unchanged.', '通知 hooks 未变。'));
+  else if (agent === 'codex') console.log(localize(
+    'Codex Stop changed. Review Stop in Settings → Hooks or /hooks. PermissionRequest was left unchanged.',
+    'Codex Stop 已变更，请在「设置 → Hooks」或 /hooks 审核 Stop。PermissionRequest 保持不变。'));
+  else console.log(localize('Reopen the agent to load the selected notice mode.', '请重开客户端以加载所选通知模式。'));
+}
+
+const codexEvents = namedHooks('codex');
 
 function codexHookPositions(settings) {
   return Object.fromEntries(Object.entries(codexEvents).map(([event, kind]) => {
@@ -2452,13 +2564,11 @@ function installCodexHooks(file, approvalTimeout, existingOnly) {
         if (managedHookAgent(hook) !== 'codex') return [hook];
         if (retained || !unfiltered) return [];
         retained = true;
-        // Keep the exact approved command for this installation. A matching
-        // basename in another state directory must still be replaced.
-        const matched = [suffix, legacy].find(ending => hook.command.endsWith(ending));
-        const interpreter = matched
-          ? hook.command.slice(0, -matched.length).slice(1, -1).replaceAll("'\\''", "'") : '';
-        const sameCommand = path.isAbsolute(interpreter) && codexHooks.realPath(interpreter) === runningNode;
-        return [sameCommand && hook.timeout === timeout ? hook : { ...hook, ...desired }];
+        // Preserve exact executable, entry point and prefix for a trusted
+        // rule belonging to this installation, including the old CLI name.
+        const prefix = kind === 'stop' && hook.command.startsWith(noticePrefix()) ? noticePrefix() : '';
+        const sameCommand = [suffix, legacy].some(end => sameInterpreter(hook.command.slice(prefix.length), end));
+        return [sameCommand && hook.timeout === timeout ? hook : { ...hook, ...desired, command: prefix + desired.command }];
       });
       if (rules.length === group.hooks.length && rules.every((rule, i) => rule === group.hooks[i])) return [group];
       return rules.length ? [{ ...group, hooks: rules }] : [];
@@ -2496,8 +2606,7 @@ function integrationHasHooks(agent) {
   try { file = JSON.parse(fs.readFileSync(hookSettings[agent], 'utf8')); }
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
   if (agent === 'antigravity') return antigravity.owned(file, hook => managedHookAgent(hook) === agent, true);
-  const requiredEvents = agent === 'workbuddy' ? ['Stop'] : ['Stop', agent === 'dsh' ? 'PreToolUse' : 'PermissionRequest'];
-  return requiredEvents.every(event => {
+  return requiredHooks(agent).every(event => {
     const groups = file?.hooks?.[event];
     return Array.isArray(groups) && groups.some(group =>
       Array.isArray(group?.hooks) && group.hooks.some(hook => managedHookAgent(hook) === agent));
@@ -2533,34 +2642,19 @@ function claudeElicitationSupported(executable) {
   } catch (_) { return false; }
 }
 
-function install(target, report = console.log, claudeExecutable, enable = false) {
-  const t = (cfg) => ({ type: 'command', command: cfg.cmd, timeout: cfg.timeout });
+function install(target, report = console.log, claudeExecutable, enable = false, progressMode) {
   const appr = loadConfig().approvalTimeoutSec + 30;
   if (target === 'codex') {
     reportCodexInstall(installCodexHooks(hookSettings.codex, appr, false), report);
   } else if (target === 'dsh') {
-    const f = mergeHooks(hookSettings.dsh, {
-      PreToolUse: [{ matcher: loadConfig().dshMatcher || 'bash|shell|write|edit|apply_patch|Bash|Shell|Write|Edit|MultiEdit',
-        hooks: [t({ cmd: hookCmd('dsh', 'pretool'), timeout: appr })] },
-        { matcher: 'AskUserQuestion|ask_user_question', hooks: [t({ cmd: hookCmd('dsh', 'question'), timeout: 10 })] }],
-      Notification: [{ matcher: 'agent_needs_input|elicitation_dialog|elicitation_url_dialog', hooks: [t({ cmd: hookCmd('dsh', 'notification'), timeout: 10 })] }],
-      Stop: [{ hooks: [t({ cmd: hookCmd('dsh', 'stop'), timeout: 10 })] }],
-    }, target);
+    const f = mergeHooks(hookSettings.dsh, hookGroups(target, hookCmd, appr, loadConfig()), target);
     report(serviceLanguage() === 'en' ? `Saved ${f}. See the README for client setup and restart instructions.` : `已写入 ${f}\n把 integrations/dsh/cordis.patch.yml 里的 configPath 指向它（见 README）。`);
   } else if (target === 'claude') {
     const savedExecutable = loadConfig().claudeExecutable;
     const executable = claudeExecutable || (typeof savedExecutable === 'string' && path.isAbsolute(savedExecutable)
       && fs.existsSync(savedExecutable) ? savedExecutable : claudeExecutableOnPath());
     const elicitation = claudeElicitationSupported(executable);
-    const notifications = 'idle_prompt|agent_needs_input|auth_storage_failure|quota_auto_resume_disabled';
-    const f = mergeHooks(hookSettings.claude, {
-      PermissionRequest: [{ hooks: [t({ cmd: hookCmd('claude', 'permission'), timeout: appr })] }],
-      PreToolUse: [{ matcher: 'AskUserQuestion', hooks: [t({ cmd: hookCmd('claude', 'question'), timeout: appr })] }],
-      Elicitation: elicitation ? [{ hooks: [t({ cmd: hookCmd('claude', 'elicitation'), timeout: appr })] }] : [],
-      Notification: [{ matcher: elicitation ? notifications : `${notifications}|elicitation_dialog|elicitation_url_dialog`,
-        hooks: [t({ cmd: hookCmd('claude', 'notification'), timeout: 10 })] }],
-      Stop: [{ hooks: [t({ cmd: hookCmd('claude', 'stop'), timeout: 10 })] }],
-    }, target);
+    const f = mergeHooks(hookSettings.claude, hookGroups(target, hookCmd, appr, { elicitation }), target);
     report(serviceLanguage() === 'en' ? `Saved ${f}. See the README for client setup and restart instructions.` : `已写入 ${f}（推荐改用插件方式安装，见 README）`);
   } else if (target === 'antigravity') {
     const file = hookSettings.antigravity;
@@ -2568,19 +2662,21 @@ function install(target, report = console.log, claudeExecutable, enable = false)
     if (Object.hasOwn(settings, antigravity.key) && !antigravity.owned(settings, hook => managedHookAgent(hook) === target)) {
       throw Error(localize('Existing Antigravity hook name in use', 'Antigravity hook 名称已被占用'));
     }
-    const group = antigravity.definition(hookCmd, appr);
-    if (!enable && settings[antigravity.key]?.enabled === false) group.enabled = false;
-    if (!isDeepStrictEqual(group, settings[antigravity.key])) {
+    const progress = require('./antigravity-progress').installation(HOME_DIR);
+    const existing = settings[antigravity.key];
+    const group = antigravity.configuredDefinition(existing, hookCmd, appr, enable,
+      progress.prefix(shellQuote), progressMode, localize, matchesLocalHook);
+    if (progressMode === '--fast-progress') progress.build();
+    if (!isDeepStrictEqual(group, existing)) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       if (fs.existsSync(file)) fs.copyFileSync(file, file + '.bak');
       settings[antigravity.key] = group;
       writePrivateFile(codexHooks.realPath(file), JSON.stringify(settings, null, 2) + '\n');
     }
+    if (progressMode === '--standard-progress') progress.remove();
     report(localize('Reopen Antigravity to load SmartReminder hooks.', '请重开 Antigravity 加载 SmartReminder hooks。'));
   } else if (target === 'workbuddy') {
-    const f = mergeHooks(hookSettings.workbuddy, {
-      Stop: [{ hooks: [t({ cmd: hookCmd(target, 'stop'), timeout: 10 })] }],
-    }, target);
+    const f = mergeHooks(hookSettings.workbuddy, hookGroups(target, hookCmd, appr), target);
     report(serviceLanguage() === 'en' ? `Saved ${f}. See the README for client setup and restart instructions.` : `已写入 ${f}。请重开 WorkBuddy。`);
   } else {
     report(localize('Usage', '用法') + `: smartreminder install codex|dsh|claude|workbuddy|antigravity`);
@@ -2686,8 +2782,16 @@ async function main() {
       return reportCodexInstall(installCodexHooks(hookSettings.codex, loadConfig().approvalTimeoutSec + 30, true), console.log);
     case 'install': {
       const agent = rest[0];
+      if (rest.some(arg => ['--fast-notices', '--standard-notices'].includes(arg))) {
+        if (rest.length !== 2 || !Object.keys(noticeHooks(agent)).length)
+          throw Error('install codex|claude|dsh|workbuddy [--fast-notices|--standard-notices]');
+        return switchNotices(agent, rest[1] === '--fast-notices');
+      }
       const claudeExecutable = agent === 'claude' ? claudeExecutableOnPath() : undefined;
-      install(agent, console.log, claudeExecutable);
+      const modes = rest.slice(1).filter(arg => ['--fast-progress', '--standard-progress'].includes(arg));
+      if (modes.length && (agent !== 'antigravity' || rest.length !== 2))
+        throw Error('install antigravity [--fast-progress|--standard-progress]');
+      install(agent, console.log, claudeExecutable, false, modes[0]);
       // Menu daemons launched at login do not inherit the installer's shell variables.
       const directory = Object.hasOwn(AGENT_CONFIG_ENV, agent) && process.env[AGENT_CONFIG_ENV[agent]]
         ? agentConfigDirectory(agent) : undefined;
@@ -2714,6 +2818,8 @@ async function main() {
   test                              Send a test notification and approval
   wifi <SSID> <password>            Set up Wi-Fi over USB
   install codex|dsh|claude|workbuddy|antigravity Configure hooks
+  install codex|claude|dsh|workbuddy --fast-notices | --standard-notices   Switch existing macOS notice hooks
+  install antigravity --fast-progress | --standard-progress   macOS pilot / revert
   hook --agent <a> --event <e>      Called by the agent` : `SmartReminder ${VERSION}
   help [01-10] [--lang zh|en]       操作指南 / Offline help
   open                              打开 Mac 应用
@@ -2726,6 +2832,8 @@ async function main() {
   test                              向设备发测试通知和审批
   wifi <SSID> <密码>                通过 USB 给设备配 Wi-Fi
   install codex|dsh|claude|workbuddy|antigravity 手动写入 hook 配置
+  install codex|claude|dsh|workbuddy --fast-notices | --standard-notices   切换已安装的 macOS 通知入口
+  install antigravity --fast-progress | --standard-progress   macOS 试用 / 恢复
   hook --agent <a> --event <e>      (由 agent 调用)`);
   }
 }
@@ -2747,6 +2855,6 @@ async function launch() {
   }
 }
 
-module.exports = { launch, localize, serviceLanguage, Hub, Link, passportPairing, mergeHooks, describeTool, describeSession, transcriptTitle, questionCard, formCard, shellQuote, call, ensureDaemon, stopLocalDaemon, loadConfig, HOME_DIR, hookSettings, managedHookAgent };
+module.exports = { launch, localize, serviceLanguage, Hub, Link, passportPairing, mergeHooks, describeTool, describeSession, transcriptTitle, questionCard, formCard, shellQuote, call, sendAgentEvent, ensureDaemon, stopLocalDaemon, loadConfig, HOME_DIR, hookSettings, managedHookAgent };
 
 if (require.main === module) launch();

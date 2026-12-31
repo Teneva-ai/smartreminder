@@ -847,13 +847,13 @@ static void beginReply() {
 }
 
 static void uploadPart() {
-  const unsigned offset = replySeq * 1024;
+  const unsigned offset = replySeq * speechChunk;
   if (offset >= voiceLength()) { setReply(ReplyMode::result, uiText("Send failed", "发送失败"), 3000); return; }
-  const unsigned size = std::min(1024U, voiceLength() - offset);
+  const unsigned size = std::min(speechChunk, voiceLength() - offset);
   const bool final = offset + size == voiceLength();
   replyUntil = millis() + (final ? 80000 : 10000);
   finalSent = final;
-  sendVoice(replyLink, replyId, replySeq, voiceData() + offset, size, final);
+  sendVoice(replyLink, replyId, replySeq, voiceBlock(offset), size, final);
 }
 
 static const char *voiceMessage(const String &status) {
