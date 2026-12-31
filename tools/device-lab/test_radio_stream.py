@@ -163,7 +163,9 @@ class IsolationTests(unittest.TestCase):
                      usbDevices=[peer, target], devices=[dict(kind='ble', info=info)])
         log = Mock()
         params = ('passport', '/dev/cu.usbmodem101', info['id'].lower(), info['fw'], log)
-        with patch('trial.time.sleep'), patch('trial.status', return_value=state):
+        with patch('trial.time.sleep'), patch('trial.status', return_value=state), \
+                patch('trial.Path.read_text', return_value='1'), patch('trial.mac_usb.owners', return_value={1}), \
+                patch('trial.usb_identity', return_value=params[2]):
             trial.confirm_return(*params, original=state)
             log.assert_called_once()
             state['usbDevices'] = [peer]
@@ -179,6 +181,126 @@ class IsolationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'physical CoreBluetooth'):
                     suite.verify(f, require_serial_ble=True)
 
+    def test_trial_needs_restore_pairing_and_both_original_links_before_success(self):
+        manifest = dict(physical=True, trial=dict(id='this', handoff='online-pair'), backend='serial-ble',
+                        board='wave', firmware='expected')
+        receipt = dict(trialId='this', handoff='online-pair', board='wave', application='expected', testVerified=True,
+                       restored=True, paired=True, serviceUnchanged=True, bleReturned=True, peerVerified=True)
+        suite.review_return(manifest, receipt)
+        for key in receipt:
+            with self.subTest(key=key), patch.dict(receipt, {key: False}), self.assertRaises(ValueError):
+                suite.review_return(manifest, receipt)
+        with self.assertRaises(ValueError):
+            suite.review_return(manifest, None)
+        with self.assertRaisesRegex(ValueError, 'stale'):
+            suite.review_return(manifest, dict(receipt, trialId='previous'))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'suite.json'
+            path.write_text(json.dumps(dict(status='pending-restore', runs=[{}])))
+            with self.assertRaises(ValueError):
+                suite.verify(path)
+            with patch('suite.verify', side_effect=ValueError('changed evidence')), self.assertRaises(ValueError):
+                suite.finish_trial(path, dict(receipt, profile='stream-ble'))
+            self.assertEqual(json.loads(path.read_text())['status'], 'pending-restore')
+
+    def test_green_bench_result_waits_for_the_matching_automatic_trial(self):
+        # No serial driver, firmware or saved physical evidence participates.
+        trial_id = dict(id='run', handoff='service')
+        with tempfile.TemporaryDirectory() as tmp, patch('suite.session') as start, patch('suite.Acceptance'), \
+                patch('suite.review', return_value=dict(status='pass')), patch('suite.records', return_value={}), \
+                patch('suite.write_report'), patch('builtins.print'):
+            folder = Path(tmp) / 'fixture'
+            path = folder / 'suite.json'
+            self.assertEqual(suite.run('wave', 'serial-ble', False, False, folder, port='fixture', trial=trial_id), 0)
+            self.assertEqual(start.call_args.kwargs['trial'], trial_id)
+            self.assertEqual(json.loads(path.read_text())['status'], 'pending-restore')
+            with self.assertRaises(ValueError):
+                suite.verify(path, require_serial_ble=True)
+            record = dict(profile='stream-ble', board='wave', trialId='run', handoff='service', application='expected',
+                          testVerified=True, restored=True, paired=True, serviceUnchanged=True, bleReturned=True,
+                          backup='private')
+            with patch('suite.verify', return_value=0) as check:
+                self.assertEqual(suite.finish_trial(path, record), 0)
+                self.assertTrue(check.call_args.kwargs['require_serial_ble'])
+            result = json.loads(path.read_text())
+            self.assertEqual(result['status'], 'pass')
+            self.assertNotIn('backup', result['restoration'])
+            suite.review_return(dict(trial=trial_id, board='wave', physical=True, backend='serial-ble',
+                                     firmware='expected'), result['restoration'])
+
+
+class BenchChecks(unittest.TestCase):
+    def test_decisions_require_correct_sampled_short_key_and_native_callback(self):
+        tap = dict(category='action', op='tap', data=dict(x=90, y=56), ms=10)
+        sample = dict(category='contact', ms=22)
+        rx = dict(category='corebluetooth', direction='in', bytes=97, ms=40)
+        reply = dict(category='wire', direction='in', transport='ble', t='decision', decision='deny', id='a'*36, ms=40)
+        done = dict(category='done', op='tap', ms=90)
+        def check(*events):
+            evidence.review_bench_gestures('wave', 'answer', events, True)
+        check(tap, sample, rx, reply, done)
+        check(tap, sample, dict(rx, bytes=80), dict(rx, bytes=17), reply, done)
+        for events in [(tap, sample, reply), (tap, rx, sample, reply), (tap, sample, rx, done, reply),
+                       (tap, sample, dict(rx, bytes=96), reply),
+                       (dict(tap, op='hold'), sample, rx, reply), (tap, sample, rx, dict(reply, decision='allow')),
+                       (tap, rx, reply, sample), (tap, sample, rx, dict(reply, t='read'))]:
+            with self.subTest(events=events), self.assertRaises(AssertionError):
+                check(*events)
+
+    def test_approval_safeguards_exercise_real_allow_and_drag_boundaries(self):
+        def action(op, x, **rest):
+            return dict(category='action', op=op, data=dict(x=x, y=56, **rest))
+        actions = [action('hold', 240), action('swipe', 240, x2=90, y2=56),
+                   action('swipe', 240, x2=240, y2=240), action('tap', 90), action('tap', 240)]
+        def check():
+            evidence.review_bench_gestures('wave', 'approval safeguards', actions, False)
+        check()
+        for i, change in [(0, dict(x=90)), (1, dict(x2=240)), (2, dict(y2=56)), (4, dict(x=390))]:
+            with patch.dict(actions[i]['data'], change), self.assertRaises(AssertionError):
+                check()
+
+    def test_replay_needs_explicit_details_before_automatic_read(self):
+        replay = [dict(category='usb-frame', frame=4, ms=50),
+                  dict(category='screen', frame=4, file='note'), dict(category='pixels', label='offline', file='note'),
+                  dict(category='action', op='tap', ms=100), dict(category='contact', ms=400),
+                  dict(category='firmware', message='detail reply 0', ms=2000)]
+        evidence.review_replay_read(replay)
+        with patch.dict(replay[-1], ms=2050), self.assertRaises(AssertionError):
+            evidence.review_replay_read(replay)
+        with self.assertRaises(AssertionError):
+            evidence.review_replay_read(replay[:-1])
+
+    def test_host_results_cannot_lose_prior_callers_or_acquire_a_usb_fallback(self):
+        result = dict(kind='pair', id='p', saved=True)
+        state = dict(results=[result], inbox=[], connected=['ble'], links=['ble'], paired=True, usbVerified=False,
+                     bluetooth=True, wifi=False, font=True, volume='loud', orientation='portrait', picker=1, history=10)
+        cases = [dict(name='USB enrollment', host=dict(state, connected=['usb'], links=['usb'], usbVerified=True)),
+                 dict(name='read receipt', host=state.copy())]
+        groups = {'USB enrollment': [dict(category='outcome', **result)], 'read receipt': []}
+        def check():
+            evidence.review_bench_states('passport', cases, groups)
+        check()
+        for change in [dict(results=[]), dict(links=['ble', 'usb']), dict(volume='soft'), dict(wifi=True),
+                       dict(picker=0), dict(history=0)]:
+            with patch.dict(cases[1]['host'], change), self.assertRaises(AssertionError):
+                check()
+        for calls in ([dict(kind='pair', saved=False)], [dict(kind='question', session='shared')] * 2):
+            events = [dict(category='outcome', **call) for call in calls]
+            with patch.dict(groups, {'USB enrollment': events}), self.assertRaisesRegex(AssertionError, 'caller'):
+                check()
+
+    def test_selection_must_be_on_the_previous_confirmed_frame_before_the_answer(self):
+        screen = dict(category='done', op='key', result=dict(file='selected.png'))
+        crop = dict(category='pixels', label='second', file='selected.png')
+        press = dict(category='action', op='key', data=dict(index=1), ms=10)
+        contact = dict(category='contact', ms=11)
+        choice = dict(category='wire', direction='in', t='decision', decision='choice', ms=12)
+        def check(*events):
+            evidence.review_bench_gestures('wave', 'answer a question', events, False)
+        check(screen, crop, press, contact, choice)
+        with self.assertRaisesRegex(AssertionError, 'visible before'):
+            check(screen, press, contact, choice, crop)
+
 
 class CallbackTests(unittest.TestCase):
     @staticmethod
@@ -192,6 +314,7 @@ class CallbackTests(unittest.TestCase):
                 for state in ('scanning', 'connecting', 'ready'):
                     add(channel=channel, state=state, closed=False)
                 add('gatt', state='subscribed', central='CoreBluetooth')
+                add('ble-mtu', mtu=185)
                 add(channel=channel, session='authenticating')
                 add(channel=channel, direction='out', bytes=18)
                 add(channel=channel, direction='in', bytes=18)
@@ -245,6 +368,9 @@ class CallbackTests(unittest.TestCase):
                 self.assertRaisesRegex(AssertionError, 'authentication'):
             evidence.review_corebluetooth(events)
         write = next(e for e in events if e.get('bytes') == 160)
+        read = next(e for e in events if e.get('bytes') == 164)
+        with patch.dict(read, bytes=183), self.assertRaisesRegex(AssertionError, 'peer payload'):
+            evidence.review_corebluetooth(events)
         for bad in (dict(bytes=1), dict(bytes=18), dict(bytes=16403), dict(direction='unknown')):
             with self.subTest(bad=bad), patch.dict(write, bad), self.assertRaises(AssertionError):
                 evidence.review_corebluetooth(events)

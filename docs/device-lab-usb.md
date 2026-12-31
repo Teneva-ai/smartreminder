@@ -305,3 +305,18 @@ and port locks and waits up to 20 seconds for the original path. It checks the
 full USB identity and requires a free port before the ROM and layout checks.
 It never switches to another port or retries a failed write. If the wait
 expires or a check fails, keep the private backup and stop the bench.
+
+After backup, the programmer rechecks its update lock, service process,
+pairings, pending work, USB identity and both macOS serial device nodes.
+During a temporary trial, use the same checkout for the viewer. It checks
+the active programmer, port, full chip identity, model and image before
+opening the port. For an automatic trial, `pending-restore` is incomplete.
+Only a matching restoration record can finish that run.
+
+Before restoring, the programmer compares all affected sectors with the
+expected test write, including padding and any untouched original sectors.
+If the original is already present it reads it back without writing. After
+an interrupted first write it accepts only original, erased or attempted
+bytes in the write span, with the remainder unchanged. Unexpected changes
+require a manual recovery review. Keep power connected and preserve the
+backup. Do not override the checks or start another trial.

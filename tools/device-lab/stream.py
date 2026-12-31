@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import stat
 import struct
@@ -11,7 +12,7 @@ import threading
 import time
 import zlib
 
-from build import BLE_STREAM, PHYSICAL, assisted
+from build import BLE_STREAM, CACHE, PHYSICAL, assisted
 from screen import Screen
 
 
@@ -29,6 +30,30 @@ def usb_identity(path):
     if len(entries) != 1 or not re.fullmatch(r'(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}', entries[0].serial_number or ''):
         raise ValueError('Expected one identifiable Espressif USB-JTAG device at the named port')
     return bytes.fromhex(entries[0].serial_number.replace(':', ''))[::-1].hex()
+
+
+def active_trial():
+    return CACHE / 'backups' / 'active.json'
+
+
+def trial_target(pid, board, port, ident, firmware):
+    return dict(pid=pid, board=board, port=port.replace('/dev/tty.', '/dev/cu.'),
+                chip=hashlib.sha256(ident.encode()).hexdigest(), firmware=firmware)
+
+
+def check_trial_target(board, port, ident, firmware):
+    """Bind a separate viewer or suite to the programmer's verified USB target."""
+    try:
+        owner = (Path.home() / '.agentreminder/firmware-update.pid').read_text().strip()
+    except FileNotFoundError:
+        owner = ''
+    marker = active_trial()
+    if not owner and not marker.exists():
+        return  # Standalone, already provisioned bench.
+    if not owner.isdecimal() or int(owner) <= 0 or not marker.is_file() or (
+            json.loads(marker.read_text()) != trial_target(int(owner), board, port, ident, firmware)):
+        raise RuntimeError('Active firmware update or wrong temporary test target')
+    os.kill(int(owner), 0)  # A stale marker never authorizes a session.
 
 
 class Receiver(Screen):
@@ -259,6 +284,8 @@ class SerialBench:
 
     def open_port(self):
         import serial
+        if self.lab.backend in PHYSICAL:
+            check_trial_target(self.lab.board, self.path, self.ident, self.lab.firmware)
         if not stat.S_ISCHR(os.lstat(self.path).st_mode):
             raise ValueError('Expected a serial character device')
         self.port = serial.Serial(port=None, baudrate=115200, timeout=.25, write_timeout=1, exclusive=True)

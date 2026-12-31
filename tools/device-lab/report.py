@@ -120,6 +120,11 @@ def write_report(report, source):
                   'USB captures display writes and injects input. The bench controls the radio outage. '
                   'Optical output, physical controls, sound, voice, battery, Wi-Fi, range, live conversations '
                   'and service-driven upgrades need separate checks.')
+    if physical or report.get('evidence') == 'physical BLE and USB':
+        if report.get('restoration'):
+            detail += ' Original application readback, service and required connections verified.'
+        else:
+            detail += ' This report does not establish restoration. Check the separate trial record.'
     path.write_text(f"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SmartReminder · Device acceptance</title><style>{STYLE}</style>

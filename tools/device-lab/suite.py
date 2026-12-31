@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 from PIL import Image
 
@@ -145,6 +146,43 @@ def require_current_board(dest, manifest, commit, sources, *, stream=False, radi
         raise ValueError(f'{board} requires every scenario to pass with assertions')
 
 
+def review_return(manifest, receipt):
+    """An automatic application trial cannot pass on the bench results alone."""
+    if 'trial' not in manifest and receipt is None:
+        return
+    trial = manifest.get('trial')
+    if (not manifest['physical'] or not isinstance(trial, dict) or not isinstance(receipt, dict)
+            or trial.get('handoff') not in ('service', 'online-pair') or not trial.get('id')
+            or trial['id'] != receipt.get('trialId') or trial['handoff'] != receipt.get('handoff')):
+        raise ValueError('Missing or stale trial receipt')
+    required = ['testVerified', 'restored', 'paired', 'serviceUnchanged']
+    if manifest['backend'] == 'serial-ble' or trial['handoff'] == 'online-pair':
+        required.append('bleReturned')
+    if trial['handoff'] == 'online-pair':
+        required.append('peerVerified')
+    if (receipt['board'] != manifest['board']
+            or receipt['application'] != manifest['firmware'] or any(receipt.get(k) is not True for k in required)):
+        raise ValueError('Missing or inconsistent restoration and reconnection checks')
+
+
+def finish_trial(path, record):
+    report = json.loads(path.read_text())
+    if report['status'] != 'pending-restore':
+        raise ValueError('Expected a successful bench run awaiting restoration')
+    fields = ('trialId', 'board', 'handoff', 'application', 'testVerified', 'restored', 'paired',
+              'serviceUnchanged', 'bleReturned', 'peerVerified')
+    report.update(status='pass', restoration={k: record.get(k) for k in fields})
+    # Leave the on-disk result pending if any evidence or return check fails.
+    with tempfile.NamedTemporaryFile('w', dir=path.parent) as f:
+        json.dump(report, f)
+        f.flush()
+        native = record['profile'] == 'stream-ble'
+        verify(f.name, require_serial=not native, require_serial_ble=native)
+    save_json(path, report)
+    print(f'Restoration verified  {write_report(report, path)}', flush=True)
+    return 0
+
+
 def verify(path, *, require_boards=False, require_streams=False, require_radios=False,
            require_serial=False, require_serial_ble=False):
     """Re-read the original PNGs. Checks integrity relative to a trusted suite, not authorship."""
@@ -180,6 +218,7 @@ def verify(path, *, require_boards=False, require_streams=False, require_radios=
             if records(dest) != row['sha256']:
                 raise ValueError(f'Changed evidence in {name}')
             manifest = json.loads((dest / 'manifest.json').read_text())
+            review_return(manifest, report.get('restoration'))
             if any(manifest[k] != row[k] for k in ('board', 'backend')):
                 raise ValueError(f'Incorrect board or backend for {name}')
             if (manifest['physical'] is not physical or (row['backend'] in PHYSICAL) != physical
@@ -218,7 +257,7 @@ def verify(path, *, require_boards=False, require_streams=False, require_radios=
     return 2 if partial else 0
 
 
-def run(board, backend, no_build, allow_blocked, output=None, *, port=None):
+def run(board, backend, no_build, allow_blocked, output=None, *, port=None, trial=None):
     profiles = GROUPS.get(board, [(board, backend)])
     report = dict(started=stamp(), selection=board, evidence='simulator', hardware='not run', runs=[])
     if backend in PHYSICAL:
@@ -237,6 +276,8 @@ def run(board, backend, no_build, allow_blocked, output=None, *, port=None):
         dest = location.parent / name
         try:
             bench = dict(port=port, reset_lab=True) if mode in STREAM else {}
+            if trial:
+                bench['trial'] = trial
             with session(model, no_build, mode, name=name, runs=location.parent, **bench) as lab:
                 Acceptance(lab).run()
             row.update(review(dest), sha256=records(dest))
@@ -256,6 +297,8 @@ def run(board, backend, no_build, allow_blocked, output=None, *, port=None):
     failed = any(r['status'] == 'fail' for r in report['runs'])
     blocked = [r for r in report['runs'] if r['status'] == 'partial']
     report.update(ended=stamp(), status='fail' if failed else 'partial' if blocked else 'pass')
+    if trial and report['status'] == 'pass':
+        report['status'] = 'pending-restore'
     save_json(location, report)
     print(f"Suite  {report['status']}  {location}", flush=True)
     print(f'Open  {write_report(report, location)}', flush=True)

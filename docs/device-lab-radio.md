@@ -66,6 +66,12 @@ string alone is insufficient. The tool verifies chip, flash, partitions, origina
 bytes and checksum before writing. Keep its private, sector-aligned backup.
 Never attach backups, private host data, or viewer links to an issue or CI run.
 
+With `--output`, a successful run stays at `pending-restore` until the
+programmer has read back the original application and verified the original
+service, pairing set, USB and BLE. A two-board handoff also requires the peer.
+The report ties those checks to the trial ID, model, application hash and
+handoff mode. A failed or stale return check cannot complete a trial.
+
 To explore first, replace `--output "$new_output"` with `--hold` in a terminal.
 After **BENCH READY**, use another terminal for the following commands. Pair in the
 viewer and select **Use physical BLE**. Stop the viewer with Ctrl-C before testing.
@@ -80,7 +86,8 @@ Close the session and press Return in the trial terminal to restore immediately.
 Finish before the 30-minute automatic restore. Keep power and USB attached.
 Require successful readback of the saved sectors, unchanged installed service and
 pairing set, authenticated USB and the original BLE version. Keep the restore
-record separate from the suite. If recovery fails, retain the backup and follow
+record separate from a viewer or standalone suite. A pass during `--hold`
+covers only the running bench. If recovery fails, retain the backup and follow
 the [USB procedure](device-lab-usb.md). Do not proceed to another device.
 
 ## Reading the evidence
@@ -201,3 +208,24 @@ target. Separate offline tests showed that the two-port check could accept
 a BLE link with the correct ID and a stale version or model. The updated
 check rejects those cases and ambiguous duplicates for either device. Both
 handoff modes also refuse to start during a service upgrade.
+
+## Independent review of [#32](https://github.com/Teneva-ai/smartreminder/pull/32)
+
+At `6bfcf2b` we changed copies of event and result data from both physical BLE
+runs and both virtual BLE streaming runs. The semantic checks alone missed
+110 of 114 additional changes. These probes deliberately ran below the file
+integrity check. All four original traces passed after the fix and all 114
+changes failed. The verifier now correlates the sampled control, selected
+option, Mac callback bytes, firmware notification history, caller identities
+and Hub state. It rejects a reply during a hold, a late selection screenshot
+and two callers collapsed into one. For the unread replay, the device must
+open Details within the two-second exposure window. The BLE receipt can
+arrive later. File hashes presuppose a trusted original report.
+
+We also used each board's saved application and test build in a memory-only
+programmer with ten cases per model. A changed application on the same chip
+previously caused an unconditional overwrite. The new checks stopped that
+write, rejected a changed backup and skipped a redundant restore. Partial
+writes, readback loss and interrupted tests restored the saved bytes.
+Pending work and competing readers stopped programming. These are offline
+fault tests. The original single-board trials remain the physical evidence.

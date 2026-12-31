@@ -551,7 +551,7 @@ def run_name(board, backend):
 
 
 @contextmanager
-def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=None, reset_lab=False):
+def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=None, reset_lab=False, trial=None):
     physical = backend in PHYSICAL
     if backend == 'serial-ble' and (sys.platform != 'darwin' or not reset_lab or os.getenv('CI')):
         raise ValueError('Use a local macOS bench with --reset-lab for CoreBluetooth')
@@ -580,6 +580,8 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
                         screenBaselines=sha(HERE / 'screens.json'),
                         node=subprocess.check_output(['node', '--version'], text=True).strip(),
                         built=False, firmware=None)
+        if trial:
+            manifest['trial'] = trial
         if assisted(board, backend):
             from s3 import ASSIST, STACK
             manifest.update(s3Assist=ASSIST, idleStackBytes=STACK)

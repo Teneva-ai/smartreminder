@@ -63,6 +63,10 @@ Use the [physical USB procedure](docs/device-lab-usb.md) only on an explicitly a
 
 仅在明确授权的目标上执行[真机 USB 验收](docs/device-lab-usb.zh.md)。临时刷写前确认操作及恢复范围。原应用私下备份，逐台操作，恢复后核对回读、原版本及配对。CI 不得烧录。分开记录真机串流、模拟器、视觉观察和发布验收。`serial` 关闭无线。[真机 BLE](docs/device-lab-radio.zh.md) 需另行明确授权无线测试及恢复。先通过 `verify --require-radios`，再在 macOS 上使用 `serial-ble`。逐台通过 `verify --require-serial-ble` 并在恢复后确认原 USB 与 BLE 连接。设备忙碌或不匹配时停止。
 
+For an automatic trial, treat `pending-restore` as incomplete. For `--hold`, check the separate return record after closing the viewer. If the original application, ownership or restored connections cannot be verified, keep the backup and stop before testing another device.
+
+自动试验的 `pending-restore` 表示尚未完成。使用 `--hold` 时，关闭查看器后另查恢复记录。若原应用、串口归属或恢复后的连接无法核实，保留备份，暂停下一台测试。
+
 ## Device compatibility and feature preservation / 设备兼容与功能保留
 
 - 默认在所有受支持的设备类型上同步实现和测试每项设备功能，包括 AI Passport 和微雪。保持操作含义和屏幕提示一致，保留各机型的硬件特性和默认值。硬件确有限制时，说明原因、替代操作或降级行为，并验证新旧服务与固件的兼容性。
