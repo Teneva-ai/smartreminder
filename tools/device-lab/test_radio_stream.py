@@ -1,4 +1,5 @@
 """Offline guard tests. Synthetic callbacks here never constitute bench evidence."""
+from contextlib import nullcontext
 from pathlib import Path
 import json
 import os
@@ -8,7 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import build
-from accept import notification_state
+from accept import notification_state, replay_screens
 import evidence
 import suite
 import trial
@@ -231,6 +232,42 @@ class IsolationTests(unittest.TestCase):
 
 
 class BenchChecks(unittest.TestCase):
+    def test_replay_screens_need_current_cards_and_unread_counts_in_order(self):
+        table = json.loads((build.HERE / 'replay-screens.json').read_text())
+        actions = [dict(op=op, file=f'{i}.png') for i, op in enumerate(('ble', 'tap', 'tap', 'tap', 'tap'))]
+        for board in build.BOARDS:
+            refs = list(table[board].values())
+            self.assertEqual(len(set(key for boxes, key in refs)), 5)
+
+            def sample(image, boxes):
+                reference, key = refs[int(image.stem)]
+                return key if boxes == reference else 'wrong pixels'
+
+            def compare(items):
+                with patch('accept.Image.open') as opened, patch('accept.pixel_digest', side_effect=sample):
+                    opened.side_effect = nullcontext
+                    return [match for match, _ in replay_screens(board, Path('.'), items)]
+
+            self.assertEqual(compare(actions), [True] * 5)
+            for i in range(5):
+                for j in range(5):
+                    if i != j:
+                        wrong = [dict(a) for a in actions]
+                        wrong[i]['file'] = actions[j]['file']
+                        self.assertEqual(compare(wrong), [k != i for k in range(5)])
+            with self.assertRaisesRegex(AssertionError, 'Incomplete navigation'):
+                compare(actions[1:])
+
+    def test_only_the_original_waveshare_body_may_scroll(self):
+        refs = json.loads((build.HERE / 'replay-screens.json').read_text())['wave']
+        actions = [dict(op=op, file='frame.png') for op in ('ble', 'tap', 'tap', 'tap', 'tap')]
+        with patch('accept.Image.open'), patch('accept.pixel_digest', return_value='wrong') as digest:
+            self.assertFalse(any(ok for ok, _ in replay_screens('wave', Path('.'), actions)))
+        boxes = [args[1] for args, _ in digest.call_args_list]
+        original, *rest = [rects for rects, _ in refs.values()]
+        self.assertEqual(boxes[:19], [[[12, 171 - dy, 458, 298 - dy], *original[1:]] for dy in range(19)])
+        self.assertEqual(boxes[19:], rest)
+
     def test_read_label_cannot_substitute_for_unread_replay_or_vice_versa(self):
         table = json.loads((build.HERE / 'notification-states.json').read_text())
         for board in build.BOARDS:

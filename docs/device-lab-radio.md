@@ -239,3 +239,20 @@ with reviewed pixels. Initial and replayed cards show **New**. After opening
 Details and rebooting, the card shows **Read**. Both real and virtual runs
 matched these expectations and all eight swaps failed. The original
 physical assertion totals above remain unchanged.
+
+**Which card is open.** At `7ee5f19` a correct receipt could accompany stale
+details. In six archived runs (two ordinary simulations, two streaming
+simulations and two physical trials), we swapped the original and replayed
+details in either direction and substituted the wrong summary. Fifteen of
+18 substitutions passed. All 18 now fail and the originals still pass.
+Both the running suite and the offline verifier check the [five screens](../tools/device-lab/replay-screens.json)
+in order. Reconnection keeps **Build complete** open. Back shows the read
+card **2/2**. Home shows Bluetooth, two recent items and one new item.
+Alerts opens **Offline build** as new **1/2**. Details must show that
+card's title and body with the correct controls.
+
+Only the original Waveshare detail text can move up by 0–18 px as it
+scrolls. The controls stay fixed. We check Bluetooth separately from the
+USB indicator. The ordinary app may still show USB during its inactivity
+timeout. The combined bench releases the USB application link immediately.
+Message traces must show BLE delivery in both cases.

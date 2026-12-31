@@ -9,7 +9,8 @@ import tempfile
 
 from PIL import Image
 
-from accept import Acceptance, NOTIFICATION_CARDS, notification_state, pixel_digest, regions, screen_reference
+from accept import (Acceptance, NOTIFICATION_CARDS, notification_state, pixel_digest, regions,
+                    replay_screens, screen_reference)
 from build import (BLE_STREAM, CACHE, HERE, PHYSICAL, ROOT, STREAM, TARGETS, artifacts, assisted,
                    check_profile, current_stream, project_for, sha, source_digest, staged_profile)
 from device import run_name, save_json, session, stamp
@@ -93,6 +94,11 @@ def review(dest):
                     raise AssertionError(f'Expected {state} on the current notification in {scenario}')
         if region != p['region'] or expected != p['expected'] or actual != expected:
             raise AssertionError(f'Cannot reproduce {p["label"]} from {p["file"]}')
+    for case in result['scenarios']:
+        if case['name'] == 'BLE replay' and case['status'] == 'pass':
+            for match, name in replay_screens(result['board'], dest, case['actions']):
+                if not match:
+                    raise AssertionError(f'Wrong screen during replay. Expected {name}')
     frames = [e for e in events if e['category'] == 'usb-frame']
     matches = sum(e['category'] == 'panel-match' for e in events)
     if result['backend'] in ('stream', 'stream-ble'):
@@ -234,6 +240,8 @@ def verify(path, *, require_boards=False, require_streams=False, require_radios=
                     or (row['backend'] == 'serial-ble') != native
                     or ('notificationBaselines' in manifest
                         and manifest['notificationBaselines'] != sha(HERE / 'notification-states.json'))
+                    or ('replayBaselines' in manifest
+                        and manifest['replayBaselines'] != sha(HERE / 'replay-screens.json'))
                     or manifest['screenBaselines'] != sha(HERE / 'screens.json')):
                 raise ValueError('Board type or screen baselines do not match the tested revision')
             revisions.add((manifest['commit'], manifest['sources']))

@@ -37,6 +37,26 @@ def notification_state(board, scenario, image):
     return state, pixel_digest(image, table['region']) == table[state]
 
 
+def replay_screens(board, dest, actions):
+    """Tie each screen to the action that produced it, independent of the read receipt."""
+    path = actions[-5:]
+    if [a['op'] for a in path] != ['ble', 'tap', 'tap', 'tap', 'tap']:
+        raise AssertionError('Incomplete navigation after BLE reconnect')
+    table = json.loads((HERE / 'replay-screens.json').read_text())[board]
+    steps = ('original details', 'read original 2/2', 'two recent and one new',
+             'unread replay 1/2', 'replayed details')
+    for step, action in zip(steps, path):
+        boxes, expected = table[step]
+        # The Waveshare reader scrolls the original title and body by up to
+        # 18 px while disconnected. The controls and every other crop stay fixed.
+        travel = 18 if board == 'wave' and step == 'original details' else 0
+        x, y, right, bottom = boxes[0]
+        with Image.open(dest / action['file']) as image:
+            match = any(pixel_digest(image, [[x, y - offset, right, bottom - offset], *boxes[1:]]) == expected
+                        for offset in range(travel + 1))
+        yield match, f"BLE replay shows {step} in {action['file']}"
+
+
 def screen_reference(table, label, image, info, physical_board=None):
     """Check power in both live and offline reviews, using the last USB report of this boot."""
     passport = physical_board == 'passport'
@@ -373,6 +393,8 @@ class Acceptance:
                 self.key(1)
                 self.check(self.wire('in', 'read', ident, 'ble') and not lab.state['inbox'][-1]['unread'],
                            'Opening the replay updated this host item via BLE')
+                for match, name in replay_screens(lab.board, lab.dest, self.case_data['actions']):
+                    self.check(match, name)
 
             with self.case(BLE_RESTART):
                 previous = lab.state['fw']
