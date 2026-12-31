@@ -36,6 +36,10 @@ On success or failure press Return in the trial terminal to restore. Leave enoug
 
 ## Evidence and limits
 
-Only a successful run and archive produce `live.json`. Inspect the device manifest, events, screenshots, scenario results and turn identifiers alongside it. Keep these files private. Rerun after a fix with a fresh output directory. The per-device lock excludes concurrent lab sessions.
+Only a successful run and archive produce `live.json`. It includes the device file hashes. Inspect the manifest, events, screenshots, scenario results and turn identifiers alongside it. The runner checks the current sources, application, ELF, bootloader and partitions before and after the dialogue. A stale image requires a new firmware check. Keep these files private. Rerun after a fix with a fresh output directory. The per-device lock excludes concurrent lab sessions.
 
 The production Codex proxy, Stop handler, Desktop bridge, Hub and firmware run against a private loopback relay. The relay implements only the test routes. Global hook trust, installed daemon HTTP handling, fast notices, speech, optical display, mechanical controls and upgrades need separate checks. USB streams pixels and injects gestures. The virtual radio in `stream-ble` and CoreBluetooth in `serial-ble` are separate evidence classes. The ordinary firmware gate and its reviewed pixels remain mandatory.
+
+## Initial verification
+
+On macOS with Codex CLI 0.178.0, the 0.6.20 candidate ran six turns each on the virtual AI Passport 0.3.67 and Waveshare 0.3.50. Both runs on `7eb8f7a` passed 102 checks each. AI visual review covered the read-only completion, all three choices and both command cards. An earlier trial printed a question without a native request. Explicit tool discovery in Plan mode produced a blocking request. The check still rejects text-only questions. Both previous build records were also rejected after the source check changed. These observations concern the simulator.

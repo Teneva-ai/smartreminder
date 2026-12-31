@@ -1,11 +1,28 @@
 """Offline guards. None of these tests launches an agent or contacts a device."""
+import json
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from live_codex import APPROVE, QUESTION, validate_request, validate_turn
+from live_codex import APPROVE, QUESTION, check_image, validate_request, validate_turn
 
 
 class LiveGuards(unittest.TestCase):
+    def test_stale_firmware(self):
+        with TemporaryDirectory() as root, patch('live_codex.source_digest', return_value='now'), \
+                patch('live_codex.current_stream', return_value={'app': 'current'}):
+            lab = SimpleNamespace(dest=Path(root), build='build', firmware='current')
+            path = lab.dest / 'manifest.json'
+            m = dict(sources='now', firmware='current', artifacts=dict(app='current'))
+            path.write_text(json.dumps(m))
+            check_image(lab)
+            for changes in (dict(sources='before'), dict(firmware='old'), dict(artifacts=dict(app='old'))):
+                path.write_text(json.dumps(dict(m, **changes)))
+                with self.assertRaises(RuntimeError):
+                    check_image(lab)
+
     def setUp(self):
         self.p = dict(threadId='t', turnId='r', itemId='i', cwd='/work', command='/bin/zsh -c ./receipt',
                       availableDecisions=['accept', {'acceptWithExecpolicyAmendment': {}}, 'decline'])

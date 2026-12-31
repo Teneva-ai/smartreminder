@@ -10,7 +10,7 @@ import time
 
 from PIL import Image
 from accept import Acceptance, notification_state
-from build import HERE, TARGETS, sha
+from build import HERE, TARGETS, current_stream, sha, source_digest
 from codex_io import Client, require
 from device import reserve, save_json, session
 
@@ -23,6 +23,16 @@ COMMANDS = {'allow': './receipt', 'deny': './decline'}
 
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def check_image(lab):
+    """Both backends use prebuilt firmware. Never accept a stale virtual image."""
+    manifest = json.loads((lab.dest / 'manifest.json').read_text())
+    sources = source_digest()
+    files = current_stream(lab.build, sources)
+    require(manifest['sources'] == sources and files == manifest['artifacts']
+            and files['app'] == manifest['firmware'] == lab.firmware,
+            'Running image or lab sources changed. Repeat the firmware checks.')
 
 
 def validate_request(msg, thread, turn, cwd, task):
@@ -72,7 +82,7 @@ class Live(Acceptance):
         self.result['unchecked'] += ['global hook registration', 'production daemon HTTP handlers',
                                       'automatic reply on read (no such feature)', 'microphone']
         self.result.update(codex=client.version, model=client.model, threadSha256=digest(client.thread),
-                           turns=self.turns, archived=False)
+                           turns=self.turns)
 
     def ble(self):
         s = self.lab.state
@@ -194,7 +204,7 @@ class Live(Acceptance):
             msg = c.next(deadline)
             method, p = msg.get('method'), msg.get('params', {})
             if 'id' in msg:
-                self.lab.log('native', method=method, blocking=p.get('isBlocking'),
+                self.lab.log('native', method=method, request=msg['id'], turn=turn, blocking=p.get('isBlocking'),
                              timeout=p.get('autoResolutionMs'), choices=[
                                  x if isinstance(x, str) else 'structured' for x in p.get('availableDecisions', [])])
                 require(started and not requested and task in (*COMMANDS, 'question'), 'Unexpected native request')
@@ -206,12 +216,14 @@ class Live(Acceptance):
             elif method == 'serverRequest/resolved':
                 self.check(requested and not resolved and p['threadId'] == c.thread and p['requestId'] == req['id'],
                            'Codex resolved exactly the original request')
+                self.lab.log('native-resolved', request=p['requestId'], turn=turn, threadSha256=digest(p['threadId']))
                 resolved = True
             elif method in ('turn/started', 'turn/completed'):
                 self.check(p['threadId'] == c.thread and p['turn']['id'] == turn, method + ' belongs to this turn')
                 if method == 'turn/completed':
                     c.active = None
-                    self.lab.log('native-turn', task=task, status=p['turn']['status'], resolved=resolved)
+                    self.lab.log('native-turn', task=task, turn=turn, threadSha256=digest(p['threadId']),
+                                 status=p['turn']['status'], resolved=resolved)
                     status = 'interrupted' if cancelled else 'completed'
                     self.check(started and p['turn']['status'] == status, 'Expected turn status: ' + status)
                     break
@@ -224,7 +236,9 @@ class Live(Acceptance):
                 if it['type'] == 'commandExecution':
                     require(task in COMMANDS and command is None, 'Unexpected command')
                     if method == 'item/completed':
-                        self.lab.log('native-command', status=it['status'], exit=it.get('exitCode'))
+                        self.lab.log('native-command', turn=turn, itemSha256=digest(it['id']),
+                                     status=it['status'], exit=it.get('exitCode'),
+                                     outputSha256=digest((it.get('aggregatedOutput') or '').strip()))
                         require(requested and it['id'] == req['params']['itemId'], 'Wrong command item')
                         command = it
                 if method == 'item/completed' and it['type'] == 'agentMessage':
@@ -248,6 +262,8 @@ class Live(Acceptance):
         t = c.rpc('thread/read', threadId=c.thread, includeTurns=True)['thread']
         validate_turn(t, c.thread, self.turns, turn, prompt, expected, cancelled=cancelled)
         self.check(t['model'] == c.model, 'Original conversation contains the exact prompt and expected outcome')
+        self.lab.log('thread-read', threadSha256=digest(t['id']), turn=t['turns'][-1]['id'],
+                     count=len(t['turns']), responseSha256=None if cancelled else digest(final))
         self.turns.append(turn)
         self.case_data.update(turn=turn, statusInCodex=status, responseSha256=None if cancelled else digest(expected))
         return event
@@ -320,7 +336,9 @@ def main():
         client = Client(Path(tmp))
         with client.open(), session(args.board, True, args.backend, args.port, runs=args.output,
                                     name='device', reset_lab=physical) as lab:
+            check_image(lab)
             result = Live(lab, client).run()
+            check_image(lab)
         result.update(archived=True, baseline=sha(HERE / 'codex-screens.json'),
                       files={p.name: sha(p) for p in sorted(lab.dest.iterdir()) if p.is_file()})
         save_json(args.output / 'live.json', result)
