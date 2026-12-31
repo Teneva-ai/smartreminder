@@ -1,6 +1,6 @@
 # SmartReminder device lab
 
-[简体中文](device-lab.zh.md) · [Feasibility and hardware](device-lab-research.md) · [Physical USB testing](device-lab-usb.md) · [Waveshare BLE diagnosis](device-lab-ble.md) · [Acceptance record](#acceptance) · [Physical release checks](release-checklist.md)
+[简体中文](device-lab.zh.md) · [Feasibility and hardware](device-lab-research.md) · [Physical USB testing](device-lab-usb.md) · [Physical BLE with USB streaming](device-lab-radio.md) · [Waveshare BLE diagnosis](device-lab-ble.md) · [Acceptance record](#acceptance) · [Physical release checks](release-checklist.md)
 
 Run the actual ESP32 application with a private SmartReminder host. Start with a virtual device. Inspect the panel, try an interaction, then add the stable steps and their observable outcomes to [accept.py](../tools/device-lab/accept.py). The program has no AI provider dependency. Neither the app nor the normal firmware loads the lab.
 
@@ -14,15 +14,15 @@ After any firmware or lab change, run the same command as CI from the repository
 bash host/tools/verify.sh firmware
 ```
 
-The command checks the lab and browser handlers, then builds four images. `test boards` runs ordinary AI Passport `emu` and Waveshare `sim-hci` with virtual BLE. Waveshare starts at the app with adjusted virtual idle stacks. `test streams` runs both isolated USB test images over pseudo-terminals. Each USB screenshot must match its own independent panel capture. Only the stream images exclude the three BLE scenarios. The ordinary outputs also feed the native, Wi-Fi, font and size checks.
+The command checks the lab and browser handlers, then builds six images. `test boards` runs ordinary AI Passport `emu` and Waveshare `sim-hci` with virtual BLE. Waveshare starts at the app with adjusted virtual idle stacks. `test streams` runs both isolated USB test images over pseudo-terminals. Each USB screenshot must match its own independent panel capture. Only `streams` excludes the three BLE scenarios. `test radios` exercises both [combined streaming images](device-lab-radio.md) with virtual BLE, the same panel comparisons and the same S3 assist. The ordinary outputs also feed the native, Wi-Fi, font and size checks.
 
-The local checks `verify --require-boards` and `verify --require-streams` require a fresh build of each exact profile and compare the checkout, current application, ELF, bootloader, partitions and build log. A SHA-256 digest covers tracked and untracked, non-ignored inputs under `firmware`, `host` and `tools/device-lab`. Local edits are allowed. Rebuild after any change, even at the same commit. No partial suite counts.
+The local checks `verify --require-boards`, `verify --require-streams` and `verify --require-radios` require a fresh build of each exact profile and compare the checkout, current application, ELF, bootloader, partitions and build log. A SHA-256 digest covers tracked and untracked, non-ignored inputs under `firmware`, `host` and `tools/device-lab`. Local edits are allowed. Rebuild after any change, even at the same commit. No partial suite counts.
 
 1. Explore UI or control changes on both virtual devices first. Add checks for the intended behavior and recovery. Keep the full before and after screens if a reviewed crop changes.
-2. Require exit 0. On failure keep the **Firmware evidence** directory under `.runtime/device-lab/checks/`. Start with the earliest failing step in `boards/suite.html` or `streams/suite.html` or the console if setup failed. Use each run's `build.log`, `manifest.json`, `events.jsonl`, `result.json` and PNGs to reproduce it. After setup and unit checks, a failed profile leaves the other boards and transports running. Any failure still fails the command.
+2. Require exit 0. On failure keep the **Firmware evidence** directory under `.runtime/device-lab/checks/`. Start with the earliest failing step in `boards/suite.html`, `streams/suite.html` or `radios/suite.html` or the console if setup failed. Use each run's `build.log`, `manifest.json`, `events.jsonl`, `result.json` and PNGs to reproduce it. After setup and unit checks, a failed profile leaves the other boards and transports running. Any failure still fails the command.
 3. Fix the cause in scope and rerun the entire command. A targeted run can help diagnosis. Never skip BLE, refresh expected hashes blindly, or accept a retry without understanding the failure. Record the failing and passing runs. If blocked, include the remaining failure and evidence.
 
-[Branch pushes](../.github/workflows/firmware-push.yml) affecting firmware, the host link and pairing files, lab code or the check itself and [PR, main and manual verification](../.github/workflows/verify.yml) use the [same action](../.github/actions/firmware/action.yml). Branch and PR runs check the branch commit and proposed integration respectively. The job keeps each run's available evidence for seven days in a separate `device-lab-*` artifact, including on failure. Extract it and open `boards/suite.html` and `streams/suite.html`. Use `python3 tools/device-lab/lab.py verify PATH/boards/suite.json` and repeat with `PATH/streams/suite.json` for offline integrity checks with the matching baselines. The stricter local check also requires the original build outputs.
+[Branch pushes](../.github/workflows/firmware-push.yml) affecting firmware, the host link and pairing files, lab code or the check itself and [PR, main and manual verification](../.github/workflows/verify.yml) use the [same action](../.github/actions/firmware/action.yml). Branch and PR runs check the branch commit and proposed integration respectively. The job keeps each run's available evidence for seven days in a separate `device-lab-*` artifact, including on failure. Extract it and open `boards/suite.html`, `streams/suite.html` and `radios/suite.html`. Use `python3 tools/device-lab/lab.py verify PATH/boards/suite.json` and repeat with `PATH/streams/suite.json` and `PATH/radios/suite.json` for offline integrity checks with the matching baselines. The stricter local check also requires the original build outputs.
 
 CI runs deterministic checks. The active agent inspects the latest run, implements repairs and repeats local and authorized PR checks. Record visual observations and physical checks separately. No physical devices are contacted by the firmware command.
 
@@ -49,8 +49,8 @@ Open the printed **Open** URL locally in Computer Use. Keep the fragment private
 1. Click **Pair over USB** and tap the middle confirmation label on the device. Wait for **USB · verified**.
 2. Use **Send completion**, open Details, then compare the screen and unread count. Try **Ask for approval**. Holding or dragging off Allow must leave the request pending. A short tap can decide it.
 3. Use **Ask a question**. Open the picker, advance to the second option, then confirm. Check both the answer and pending count. **Save PNG** preserves the current panel.
-4. On a BLE profile, choose **Use virtual BLE**, **Disconnect BLE**, **Send completion**, then **Use virtual BLE** again. The host detaches USB before BLE. Open Alerts and inspect the replay.
-5. **Reboot** retains device storage and the host and reconnects over USB. On a paired virtual radio, **Reboot to BLE** tests recovery without a USB link. **New simulator** creates new flash and a new host. Stop the session with Ctrl-C before running a suite on that model.
+4. On a virtual BLE profile, choose **Use virtual BLE**, **Disconnect BLE**, **Send completion**, then **Use virtual BLE** again. The host detaches USB messaging before BLE. On the macOS `serial-ble` bench use **Use physical BLE**. The USB stream stays active. Open Alerts and inspect the replay.
+5. **Reboot** retains device storage and the host and reconnects over USB. On a paired radio, **Reboot to BLE** tests recovery without a USB link. **New simulator** creates new flash and a new host. Stop the session with Ctrl-C before running a suite on that model.
 
 `Run clock` advances in 250 ms steps. By default the virtual chip pauses between actions. The host uses wall time, including its five-minute request deadline. The serial bench runs continuously. The browser polls every 250 ms. **Rotate view** maps pointer coordinates back to the native panel. PNGs keep the native orientation.
 
@@ -81,9 +81,9 @@ Match the question's `result.id` and `result.session` against `state.host.result
 | `tap`, `hold`, `swipe` | Integer `x,y` from the upper left of the raw screen. For a drag also set `x2,y2`. Optional `ms` defaults to 180, 750 or 450 respectively. Ranges are 100–400, 600–3000 and 150–3000 ms. |
 | `key` | `index` 0/1/2 and optional `ms` 100–3000. Passport uses three ADC levels. Virtual Waveshare uses BOOT/−, PWR and +. The Waveshare USB test image supports injected touch only. |
 | `notify`, `approval`, `question` | Optional `title,detail`, `title,reason` or `prompt,options`. Use 2–16 choices of at most 80 characters. Defaults provide a ready-to-run test. |
-| `pair`, `usb`, `detach`, `ble`, `disconnect` | Pair over USB, attach or detach the host USB link, connect virtual BLE, disconnect virtual BLE. Pairing requires a separate tap. |
+| `pair`, `usb`, `detach`, `ble`, `disconnect` | Pair over USB, attach or detach the host USB link, connect or disconnect BLE. In combined profiles, `ble` enables advertising and blocks USB messages until reboot. `disconnect` drops GATT and pauses advertising. Pairing requires a separate tap. |
 | `step`, `wait` | Advance virtual time or wait on the physical clock for 10–120000 `ms`. |
-| `reboot`, `fresh`, `sync` | Restart, start over or request a complete USB refresh. Paired virtual radios accept `{"link":"ble"}` with `reboot` to skip USB reconnection. Physical `fresh` requires `--reset-lab` and clears only the USB test settings and isolated host. |
+| `reboot`, `fresh`, `sync` | Restart, start over or request a complete USB refresh. Paired radios accept `{"link":"ble"}` with `reboot` to skip USB reconnection. Physical `fresh` requires `--reset-lab` and clears only the USB test settings and isolated host. |
 
 Waveshare touch targets in the default layout are around `(90,56)`, `(240,56)` and `(390,56)`. Passport maps clicks or holds on the three visible labels to button presses. Use `(213,56)`, `(213,160)` and `(213,272)` in portrait or `(56,26)`, `(160,26)` and `(272,26)` in landscape. Body taps and swipes are rejected on this button-only model.
 
@@ -92,6 +92,7 @@ Waveshare touch targets in the default layout are around `(90,56)`, `(240,56)` a
 ```sh
 python3 tools/device-lab/lab.py test boards
 python3 tools/device-lab/lab.py test streams
+python3 tools/device-lab/lab.py test radios
 python3 tools/device-lab/lab.py test all
 python3 tools/device-lab/lab.py test passport
 python3 tools/device-lab/lab.py test wave --backend sim-hci
@@ -99,7 +100,7 @@ python3 tools/device-lab/lab.py test wave --backend stream
 python3 tools/device-lab/lab.py verify .runtime/device-lab/runs/RUN-suite.json
 ```
 
-Start with **`test boards`** to build and test the ordinary applications in the first two rows, including virtual BLE. Waveshare uses a declared runtime assist. `test all` runs all eight profiles. A single board still defaults to `emu`. `build BOARD` compiles only. `serve` and `test` compile by default, assemble a temporary flash and start the emulator. `--no-build` reuses an existing image and ELF. Never rely on it to test a source change. `release` uses checksum-verified repository bundles directly.
+Start with **`test boards`** to build and test the ordinary applications in the first two rows, including virtual BLE. Waveshare uses a declared runtime assist. `test all` runs the ten virtual profiles. A single board still defaults to `emu`. `build BOARD` compiles only. `serve` and `test` compile by default, assemble a temporary flash and start the emulator. `--no-build` reuses an existing image and ELF. Never rely on it to test a source change. `release` uses checksum-verified repository bundles directly.
 
 | Board and backend | What runs | BLE |
 | --- | --- | --- |
@@ -108,10 +109,12 @@ Start with **`test boards`** to build and test the ordinary applications in the 
 | `wave emu` | Ordinary S3 build, Bluetooth off in temporary NVS | Blocked on this emulator |
 | `wave hci` | S3 test-only idle stacks, 4096 bytes per core | Virtual GATT |
 | `passport stream`, `wave stream` | USB test firmware over a pseudo-terminal, with independent SPI/QSPI comparisons | Both radios off |
+| `passport stream-ble`, `wave stream-ble` | USB stream and injection in ESP-EMU with independent display checks | Virtual GATT, assisted on S3 |
+| `passport serial-ble`, `wave serial-ble` | [Physical USB stream and input](device-lab-radio.md) with a private macOS host | Real CoreBluetooth and GATT |
 | `passport serial`, `wave serial` | [Physical ESP32](device-lab-usb.md) on the named port, already running the matching test application. Always opt in separately. | Both radios off |
 | `passport release`, `wave release` | Bundled applications with Bluetooth off in temporary NVS | No matching ELF |
 
-`sim-hci` overlays two stack-size constants only in simulated memory. Stack protection stays enabled. On restart it checks the saved flash for changes outside NVS and erased padding. It skips ROM and the bootloader and cannot validate original S3 stack headroom. Use `diagnose-ble` to reproduce the problem in a standalone Arduino sketch. See the [controls and findings](device-lab-ble.md).
+Waveshare `sim-hci` and `stream-ble` overlay two stack-size constants only in simulated memory. Stack protection stays enabled. On restart it checks the saved flash for changes outside NVS and erased padding. It skips ROM and the bootloader and cannot validate original S3 stack headroom. Use `diagnose-ble` to reproduce the problem in a standalone Arduino sketch. See the [controls and findings](device-lab-ble.md).
 
 `test wave --backend stock-hci` is a separate diagnostic that enables BLE on the ordinary build. It is expected to fail at the IDLE0 watchpoint with this emulator version. Recheck it when changing the emulator, SDK or task layout. Never hide a panic as a passing test.
 
@@ -120,7 +123,7 @@ Return codes are `0` for all applicable checks passing, `1` for execution or ass
 ## Boundaries and recovery
 
 - The [controller](../tools/device-lab/device.py) owns lifecycle, host, actions and evidence. Each model has a per-user OS lock shared across worktrees. A serial bench also has a normalized port lock and exclusive serial access. Concurrent actions are rejected. Browser inputs send the `view` value returned by `state`. CLI and API callers can include this value in the JSON operation to reject a stale view.
-- [Emulator](../tools/device-lab/emulator.py) translates actual bus transactions. [Screen](../tools/device-lab/screen.py) handles RGB565 and gestures. [Radio](../tools/device-lab/radio.py) connects firmware Bluedroid to a local Bumble controller over HCI. The [host adapter](../tools/device-lab/host.js) uses the real Hub, Link, question cards and encrypted Session with a temporary home. It substitutes a fixture caller and simulated transports. It does not run a desktop bridge, system radio or user daemon. The virtual central applies the [Mac service filter](../host/bluetooth/Bridge.swift) to advertisements and GATT discovery, checks acknowledged write and notification properties and caps writes at 180 bytes.
+- [Emulator](../tools/device-lab/emulator.py) translates actual bus transactions. [Screen](../tools/device-lab/screen.py) handles RGB565 and gestures. [Radio](../tools/device-lab/radio.py) connects firmware Bluedroid to a local Bumble controller over HCI. The [host adapter](../tools/device-lab/host.js) uses the real Hub, Link, question cards and encrypted Session with a temporary home. It uses a fixture caller. Only `serial-ble` uses the system radio through the production Mac helper. The lab host starts neither desktop bridges nor a user daemon. The virtual central applies the [Mac service filter](../host/bluetooth/Bridge.swift) to advertisements and GATT discovery, checks acknowledged write and notification properties and caps writes at 180 bytes.
 - [USB receiver](../tools/device-lab/stream.py) shares the same gesture contract. A [staged build](../tools/device-lab/build.py) adds `SR_LAB_STREAM` only in `.runtime/device-lab/variants`. Each strip follows the actual display write. Run lengths and RGB565 words are little-endian, sent as base64 with sequence and CRC32 checks. The run buffer holds 144 bytes on Passport and 384 on Waveshare. Both use a 576-byte line buffer. Passport waits for room for a complete packet in the USB transmit queue. The computer assembles full frames. Missing data invalidates the screen and blocks input until `sync`. A contact is acknowledged at sampling and release. A restarted device must present a different boot nonce. On a physical serial session a six-second beacon gap invalidates the image until resync. A hold starts at the first firmware sample. A drag samples its endpoint before release.
 - [Physical USB sessions](device-lab-usb.md) use only the named port. The controller checks the enumerated USB identity, model and full ELF digest in the test beacon before writing. Reopening during a requested restart requires the same port and identity. A nonce limits accidental commands across boots. It offers no protection against another party with local USB access. Only the separate trial utility can flash an authorized board. Neither the viewer nor CI can call it.
 - HTTP binds to `127.0.0.1` and requires the local session token for state and actions. Keep the host, test board and evidence private. Do not forward the port. The CLI is the preferred integration for automation.

@@ -1,6 +1,6 @@
 # SmartReminder 设备实验室
 
-[English](device-lab.md) · [选型与硬件](device-lab-research.zh.md) · [真机 USB 验收](device-lab-usb.zh.md) · [微雪蓝牙诊断](device-lab-ble.zh.md) · [验收记录](#acceptance) · [发版真机检查](release-checklist.zh.md)
+[English](device-lab.md) · [选型与硬件](device-lab-research.zh.md) · [真机 USB 验收](device-lab-usb.zh.md) · [真机 BLE 与 USB 串流](device-lab-radio.zh.md) · [微雪蓝牙诊断](device-lab-ble.zh.md) · [验收记录](#acceptance) · [发版真机检查](release-checklist.zh.md)
 
 直接运行 ESP32 应用，连接隔离的 SmartReminder 主机。开发时先启动虚拟设备，观察画面、尝试交互，再将稳定步骤和可观察的结果写入 [accept.py](../tools/device-lab/accept.py)。工具不依赖特定模型。应用和常规固件都不加载实验室代码。
 
@@ -14,15 +14,15 @@
 bash host/tools/verify.sh firmware
 ```
 
-命令先检查实验室代码和浏览器输入处理，再构建四个镜像。`test boards` 用虚拟 BLE 运行两款常规固件，AI Passport 使用 `emu`，微雪使用 `sim-hci`，从应用启动并调整模拟器内的空闲任务栈。`test streams` 在伪终端上运行两款隔离 USB 测试镜像，每张 USB 截图都要与当时独立采集的屏幕画面相符。这四个镜像中，只有串流镜像排除三个 BLE 场景。常规固件产物还用于原生、Wi-Fi、字体和尺寸检查。
+命令先检查实验室代码和浏览器输入处理，再构建六个镜像。`test boards` 用虚拟 BLE 运行两款常规固件，AI Passport 使用 `emu`，微雪使用 `sim-hci`，从应用启动并调整模拟器内的空闲任务栈。`test streams` 在伪终端上运行两款隔离 USB 测试镜像，每张 USB 截图都要与当时独立采集的屏幕画面相符。仅 `streams` 排除三个 BLE 场景。`test radios` 同时验证两款[联合串流镜像](device-lab-radio.zh.md)的虚拟 BLE 和屏幕总线画面，微雪沿用虚拟栈调整。常规固件产物还用于原生、Wi-Fi、字体和尺寸检查。
 
-本地的 `verify --require-boards` 和 `verify --require-streams` 要求本轮按指定配置重新构建，并比对代码、当前应用、ELF、引导程序、分区表和构建日志。SHA-256 摘要覆盖 `firmware`、`host` 和 `tools/device-lab` 下的已跟踪文件及未被忽略的新文件。允许未提交的本地改动，但同一提交下再次修改后也要重建。部分通过不能代替完整验收。
+本地的 `verify --require-boards`、`verify --require-streams` 和 `verify --require-radios` 要求本轮按指定配置重新构建，并比对代码、当前应用、ELF、引导程序、分区表和构建日志。SHA-256 摘要覆盖 `firmware`、`host` 和 `tools/device-lab` 下的已跟踪文件及未被忽略的新文件。允许未提交的本地改动，但同一提交下再次修改后也要重建。部分通过不能代替完整验收。
 
 1. 界面或交互改动先探索两款虚拟设备，补充预期行为和恢复流程的断言。确需变更已审阅的区域基线时，保留前后完整截图。
-2. 必须返回 0。失败时保留命令打印的 **Firmware evidence** 目录，默认位于 `.runtime/device-lab/checks/`。从 `boards/suite.html` 或 `streams/suite.html` 的首个失败步骤开始，安装阶段失败看命令输出。用各次运行的 `build.log`、`manifest.json`、`events.jsonl`、`result.json` 和 PNG 复现。环境和单元检查通过后，某一配置失败不会中断其他机型和链路的测试。只要有失败，整个命令仍会失败。
+2. 必须返回 0。失败时保留命令打印的 **Firmware evidence** 目录，默认位于 `.runtime/device-lab/checks/`。从 `boards/suite.html`、`streams/suite.html` 或 `radios/suite.html` 的首个失败步骤开始，安装阶段失败看命令输出。用各次运行的 `build.log`、`manifest.json`、`events.jsonl`、`result.json` 和 PNG 复现。环境和单元检查通过后，某一配置失败不会中断其他机型和链路的测试。只要有失败，整个命令仍会失败。
 3. 在范围内修复根因，再跑完整命令。可用单项测试定位。禁止跳过 BLE、盲目刷新基线，或仅凭重试成功忽略故障。记录失败和通过的两次证据。确实受阻时列出剩余故障和证据。
 
-[开发分支推送](../.github/workflows/firmware-push.yml)涉及固件、主机链路及配对相关文件、实验室或检查本身时，以及 [PR、main 推送和手动验证](../.github/workflows/verify.yml)时，使用[同一个操作](../.github/actions/firmware/action.yml)。分支推送和 PR 分别检查分支提交与预期集成结果。成功或失败均将本轮已有证据作为独立 `device-lab-*` 附件保留 7 天。解压后打开 `boards/suite.html` 和 `streams/suite.html`。使用匹配基线的工作树执行 `python3 tools/device-lab/lab.py verify PATH/boards/suite.json`，并将路径换成 `PATH/streams/suite.json` 分别离线检查完整性。严格本地复核还需要原构建产物。
+[开发分支推送](../.github/workflows/firmware-push.yml)涉及固件、主机链路及配对相关文件、实验室或检查本身时，以及 [PR、main 推送和手动验证](../.github/workflows/verify.yml)时，使用[同一个操作](../.github/actions/firmware/action.yml)。分支推送和 PR 分别检查分支提交与预期集成结果。成功或失败均将本轮已有证据作为独立 `device-lab-*` 附件保留 7 天。解压后打开 `boards/suite.html`、`streams/suite.html` 和 `radios/suite.html`。使用匹配基线的工作树执行 `python3 tools/device-lab/lab.py verify PATH/boards/suite.json`，并将路径换成 `PATH/streams/suite.json` 和 `PATH/radios/suite.json` 分别离线检查完整性。严格本地复核还需要原构建产物。
 
 CI 只负责确定性检查。当前 Agent 跟进最新任务，修复后重跑本地检查和已获授权的 PR 检查。视觉判断和真机实测另记。固件检查命令不接触真机。
 
@@ -45,8 +45,8 @@ python3 tools/device-lab/lab.py serve wave --backend sim-hci
 1. 点击 **Pair over USB**，再点设备中央的确认提示。等到出现 **USB · verified**。
 2. 点击 **Send completion**，进入详情，对照设备画面和未读数量。点击 **Ask for approval**。长按允许或从允许拖到别处应保持待审批。短按可作出决定。
 3. 点击 **Ask a question**。打开选项，切到第二项，确认。核对回答及待处理数量。**Save PNG** 保存当前屏幕。
-4. 在支持 BLE 的配置中，依次选择 **Use virtual BLE**、**Disconnect BLE**、**Send completion**、**Use virtual BLE**。主机会在切到蓝牙前断开 USB。进入 Alerts 查看补发内容。
-5. **Reboot** 保留设备存储和主机，默认恢复 USB。已配对的虚拟蓝牙设备可用 **Reboot to BLE** 验证重启后能否仅经蓝牙连接。**New simulator** 创建新 Flash 和新主机。完成后用 Ctrl-C 停止会话，再运行同型号的自动验收。
+4. 在虚拟 BLE 配置中，依次选择 **Use virtual BLE**、**Disconnect BLE**、**Send completion**、**Use virtual BLE**。主机会在切到蓝牙前断开 USB 消息通道。macOS 的 `serial-ble` 真机使用 **Use physical BLE**，USB 串流保持工作。进入 Alerts 查看补发内容。
+5. **Reboot** 保留设备存储和主机，默认恢复 USB。已配对的蓝牙设备可用 **Reboot to BLE** 验证重启后能否仅经蓝牙连接。**New simulator** 创建新 Flash 和新主机。完成后用 Ctrl-C 停止会话，再运行同型号的自动验收。
 
 `Run clock` 每步推进 250 毫秒。默认情况下虚拟芯片会在操作间暂停。主机仍按真实时间运行，审批和问题有五分钟时限。真机串口模式持续运行。浏览器每 250 毫秒轮询。**Rotate view** 会反向映射鼠标坐标，PNG 保留面板原方向。
 
@@ -77,9 +77,9 @@ python3 tools/device-lab/lab.py action wave logs
 | `tap`、`hold`、`swipe` | 原始屏幕左上角为原点，传整数 `x,y`。滑动还需 `x2,y2`。可选 `ms` 依次默认 180、750、450，范围依次为 100–400、600–3000、150–3000 毫秒。 |
 | `key` | `index` 为 0/1/2，`ms` 可选 100–3000。Passport 对应三个 ADC 电平，虚拟微雪对应 BOOT/−、PWR 和 +。微雪 USB 测试固件仅支持触摸注入。 |
 | `notify`、`approval`、`question` | 可选 `title,detail`、`title,reason` 或 `prompt,options`。选项 2–16 个，每个最多 80 字符。省略参数可直接使用样例。 |
-| `pair`、`usb`、`detach`、`ble`、`disconnect` | USB 配对、连接或断开主机 USB 链路、连接虚拟 BLE、断开虚拟 BLE。配对还需要点按确认。 |
+| `pair`、`usb`、`detach`、`ble`、`disconnect` | USB 配对、连接或断开主机 USB 链路、连接或断开 BLE。联合串流模式下 `ble` 开启广播并锁定 USB 消息直至重启，`disconnect` 断开 GATT 并暂停广播。配对还需要点按确认。 |
 | `step`、`wait` | 分别用于推进模拟器时间、按真机时间等待，`ms` 范围为 10–120000。 |
-| `reboot`、`fresh`、`sync` | 重启、重新开始或请求完整 USB 画面。已配对的虚拟蓝牙设备可用 `reboot` 参数 `{"link":"ble"}` 跳过 USB 重连。真机只有显式启用 `--reset-lab` 才能用 `fresh`，仅清理 USB 测试设置并重建隔离主机。 |
+| `reboot`、`fresh`、`sync` | 重启、重新开始或请求完整 USB 画面。已配对的蓝牙设备可用 `reboot` 参数 `{"link":"ble"}` 跳过 USB 重连。真机只有显式启用 `--reset-lab` 才能用 `fresh`，仅清理 USB 测试设置并重建隔离主机。 |
 
 微雪默认方向三个触摸目标约为 `(90,56)`、`(240,56)` 和 `(390,56)`。Passport 只能点击或长按对应按键提示，竖屏为 `(213,56)`、`(213,160)`、`(213,272)`，横屏为 `(56,26)`、`(160,26)`、`(272,26)`。这款机型没有触摸屏，正文点击和滑动会被拒绝。
 
@@ -88,6 +88,7 @@ python3 tools/device-lab/lab.py action wave logs
 ```sh
 python3 tools/device-lab/lab.py test boards
 python3 tools/device-lab/lab.py test streams
+python3 tools/device-lab/lab.py test radios
 python3 tools/device-lab/lab.py test all
 python3 tools/device-lab/lab.py test passport
 python3 tools/device-lab/lab.py test wave --backend sim-hci
@@ -95,7 +96,7 @@ python3 tools/device-lab/lab.py test wave --backend stream
 python3 tools/device-lab/lab.py verify .runtime/device-lab/runs/RUN-suite.json
 ```
 
-开发时先运行 **`test boards`**，一次构建并验收前两行的常规应用，含虚拟蓝牙。微雪使用显式标记的模拟器栈调整。`test all` 跑下表全部八种配置。单独指定型号时仍默认 `emu`。`build BOARD` 只构建。`serve` 和 `test` 默认会编译、组装临时 Flash 并启动模拟器。`--no-build` 复用已有镜像和 ELF，修改源码后应重新构建。`release` 直接运行仓库中通过校验的发布包。
+开发时先运行 **`test boards`**，一次构建并验收前两行的常规应用，含虚拟蓝牙。微雪使用显式标记的模拟器栈调整。`test all` 跑下表十种虚拟配置。单独指定型号时仍默认 `emu`。`build BOARD` 只构建。`serve` 和 `test` 默认会编译、组装临时 Flash 并启动模拟器。`--no-build` 复用已有镜像和 ELF，修改源码后应重新构建。`release` 直接运行仓库中通过校验的发布包。
 
 | 型号与后端 | 实际运行内容 | BLE |
 | --- | --- | --- |
@@ -104,10 +105,12 @@ python3 tools/device-lab/lab.py verify .runtime/device-lab/runs/RUN-suite.json
 | `wave emu` | 常规 S3 构建，在临时 NVS 中关闭蓝牙 | 当前模拟器受阻 |
 | `wave hci` | 只在 S3 测试构建里将每核空闲任务栈改为 4096 字节 | 虚拟 GATT |
 | `passport stream`、`wave stream` | USB 测试固件走伪终端，另用 SPI/QSPI 独立比对 | 两种无线均关闭 |
+| `passport stream-ble`、`wave stream-ble` | ESP-EMU 中 USB 串流及输入注入，另行核对屏幕写入 | 虚拟 GATT，S3 使用模拟器辅助 |
+| `passport serial-ble`、`wave serial-ble` | [真机 USB 串流及输入](device-lab-radio.zh.md)，使用隔离的 macOS 主机 | 真实 CoreBluetooth 与 GATT |
 | `passport serial`、`wave serial` | [ESP32 真机](device-lab-usb.zh.md)在指定端口运行匹配的测试应用，必须单独启用 | 两种无线均关闭 |
 | `passport release`、`wave release` | 已打包的应用，在临时 NVS 中关闭蓝牙 | 无匹配 ELF |
 
-`sim-hci` 只在模拟器内存中覆盖两处栈大小常量，保留栈保护。重启前检查模拟器保存的 Flash 除 NVS 和空白填充外没有变化。它绕过 ROM 和引导程序，不能验证未经调整的 S3 栈空间。`diagnose-ble` 可单独构建最小 Arduino 程序复现原始问题，详见[对照及证据](device-lab-ble.zh.md)。
+微雪的 `sim-hci` 和 `stream-ble` 只在模拟器内存中覆盖两处栈大小常量，保留栈保护。重启前检查模拟器保存的 Flash 除 NVS 和空白填充外没有变化。它绕过 ROM 和引导程序，不能验证未经调整的 S3 栈空间。`diagnose-ble` 可单独构建最小 Arduino 程序复现原始问题，详见[对照及证据](device-lab-ble.zh.md)。
 
 `test wave --backend stock-hci` 在常规构建上启用蓝牙，是单独诊断命令。当前模拟器版本下预期会触发 IDLE0 栈保护而失败。升级模拟器、SDK 或改变任务布局后应重新检查。不能把崩溃记成通过。
 
@@ -116,7 +119,7 @@ python3 tools/device-lab/lab.py verify .runtime/device-lab/runs/RUN-suite.json
 ## 边界和恢复
 
 - [控制器](../tools/device-lab/device.py) 负责生命周期、主机、操作和取证。按用户和型号跨工作树加系统锁。真机另有归一化端口锁和串口独占。拒绝并发操作。浏览器输入会带上 `state` 返回的 `view` 值，CLI 或 API 也可把它放进操作 JSON，拒绝基于旧画面的输入。
-- [模拟器](../tools/device-lab/emulator.py) 解析实际总线事务。[画面层](../tools/device-lab/screen.py) 处理 RGB565 和手势。[无线层](../tools/device-lab/radio.py) 经 HCI 将固件 Bluedroid 接到本地 Bumble 控制器。[主机适配](../tools/device-lab/host.js) 在临时目录中复用真实 Hub、Link、问题卡和加密 Session。使用测试调用方和模拟传输，不运行桌面桥接、系统蓝牙或用户守护进程。虚拟中心设备沿用 [Mac 服务筛选条件](../host/bluetooth/Bridge.swift)，要求广播和 GATT 都包含配对设备的完整服务 UUID，检查可确认写和通知属性，写入分片上限为 180 字节。
+- [模拟器](../tools/device-lab/emulator.py) 解析实际总线事务。[画面层](../tools/device-lab/screen.py) 处理 RGB565 和手势。[无线层](../tools/device-lab/radio.py) 经 HCI 将固件 Bluedroid 接到本地 Bumble 控制器。[主机适配](../tools/device-lab/host.js) 在临时目录中复用真实 Hub、Link、问题卡和加密 Session。使用测试调用方，仅 `serial-ble` 通过正式 Mac 助手使用系统蓝牙。实验室主机不启动桌面桥接或用户守护进程。虚拟中心设备沿用 [Mac 服务筛选条件](../host/bluetooth/Bridge.swift)，要求广播和 GATT 都包含配对设备的完整服务 UUID，检查可确认写和通知属性，写入分片上限为 180 字节。
 - [USB 接收器](../tools/device-lab/stream.py) 复用同一套手势。[隔离构建](../tools/device-lab/build.py) 只在 `.runtime/device-lab/variants` 中加入 `SR_LAB_STREAM`。真实显示写入后再发送像素条，游程长度与 RGB565 均按小端编码，经 base64 分行，带序号和 CRC32。Passport 和微雪的游程缓冲区分别为 144 和 384 字节，行缓冲区均为 576 字节。Passport 等待 USB 发送队列能容纳整包后再发送，整帧由电脑组装。丢块立即标记无效，直到 `sync` 完成前禁止交互。输入采样和释放均有回执。重启后必须收到不同的启动随机数。真机串口超过 6 秒未收到信标即停用旧画面，需重新同步。长按从固件首次采样开始计时，滑动结束前单独采样终点。
 - [真机 USB 会话](device-lab-usb.zh.md)只打开指定串口。写入前比对枚举的 USB 身份、测试信标中的机型和完整 ELF 摘要。主动重启时只允许原设备在原端口重新连接。启动随机数防止跨次误操作，无法防护另一名能直接访问 USB 的操作者。只有单独的临时刷测工具可以烧录已授权设备，查看器和 CI 都不调用它。
 - HTTP 只绑定 `127.0.0.1`，读取状态和发操作均需本地会话令牌。主机、测试板及证据应妥善保管。不要转发端口。自动化优先通过 CLI 接入。
@@ -168,7 +171,7 @@ Ubuntu x86-64 上的[分支构建](https://github.com/Teneva-ai/smartreminder/ac
 - **完整对照**　`164e962` 的 `test all` 及复核均返回 2。八种配置合计 96 个场景通过、1 个受阻、4 个排除，627 条断言、377 张截图、108 次画面区域匹配、168 次串流与独立屏幕比对。无辅助的 S3 蓝牙仍受阻。两份发布包缺少匹配 ELF，两份串流构建禁用了无线。各轮结果有重叠，不能相加。
 - **新副本复验**　全新检出 `164e962`，单独安装实验室环境并重新构建两款应用。`test boards` 再次通过 26 个场景和全部 177 条断言，离线复核通过。两款应用与先前构建各有 65 字节差异，均局限于内嵌 ELF 摘要、末尾校验字节和摘要。每份应用使用各自的 ELF。
 - **串流回归和修复**　第一轮八组测试在微雪旋转布局下发现 957 个像素不一致。虚拟时钟恰好暂停在滚动文字写入面板之后、相应 USB 数据发完之前。只在有未完成的传输时继续推进虚拟时间，每次 1 毫秒，最多 200 毫秒。连续 280 次 10 毫秒步进后，含启动和操作的 292 次对照全部一致，最长额外推进 11 毫秒。完整帧错一个像素和半帧卡死仍会失败。当时 33 项工具测试通过，补充[回调和堆诊断](device-lab-ble.zh.md)后共 36 项通过。
-- **当轮真机状态**　只读观察到微雪 0.3.48 已连接 BLE。该轮未操作真机。后续两款设备的[真机 USB 验收](device-lab-usb.zh.md)单独记录。
+- **当轮真机状态**　只读观察到微雪 0.3.48 已连接 BLE。该轮未操作真机。后续两款设备的[真机 USB 验收](device-lab-usb.zh.md) · [真机 BLE 与 USB 串流](device-lab-radio.zh.md)单独记录。
 
 ### 最初七组配置的验收记录
 

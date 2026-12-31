@@ -49,19 +49,19 @@ case "${1:-}" in
     lab=tools/device-lab/lab.py
     python3 "$lab" setup
     .runtime/device-lab/venv/bin/python -m unittest discover -s tools/device-lab -v 2>&1 | tee "$evidence/unit.log"
-    node --test tools/device-lab/view.test.js 2>&1 | tee "$evidence/browser.log"
+    node --test tools/device-lab/*.test.js 2>&1 | tee "$evidence/browser.log"
     # A failure on one transport must not hide failures on the other. Finish
-    # both suites and keep the failing status even if the second one passes.
+    # all suites and keep the failing status even if a later one passes.
     failed=0
     completed=()
-    for profile in boards streams; do
+    for profile in boards streams radios; do
       if python3 "$lab" test "$profile" --output "$evidence/$profile" 2>&1 | tee "$evidence/$profile.log"; then
         completed+=("$profile")
       else
         failed=1
       fi
     done
-    # Recheck both sets of outputs against the final checkout before use.
+    # Recheck all outputs against the final checkout before use.
     if [[ ${#completed[@]} -gt 0 ]]; then
       for profile in "${completed[@]}"; do
         python3 "$lab" verify "--require-$profile" "$evidence/$profile/suite.json" 2>&1 | tee -a "$evidence/verify.log" || failed=1

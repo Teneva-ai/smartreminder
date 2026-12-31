@@ -11,12 +11,14 @@ from pathlib import Path
 import queue
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 
-from build import (BOARDS, CACHE, HERE, ROOT, TARGETS, VERSION, app_binary, artifacts, check_profile,
-                   compile_board, current_stream, image, project_for, release, sha, source_digest, virtual_ble)
+from build import (BLE_STREAM, BOARDS, CACHE, HERE, PHYSICAL, ROOT, STREAM, TARGETS, VERSION, app_binary,
+                   artifacts, assisted, check_profile, compile_board, current_stream, image, project_for,
+                   release, sha, source_digest, staged_profile, virtual_ble)
 from screen import controls, gesture
 
 
@@ -93,6 +95,8 @@ class Lab:
         self.reset_lab = False
         self.port = port
         self.board, self.build, self.dest, self.backend = board, build, dest, backend
+        self.physical = backend in PHYSICAL
+        self.ble_sent = 0
         self.events = deque(maxlen=300)
         self.last_frame = self.ble_write = None
         self.replayed = set()
@@ -148,23 +152,24 @@ class Lab:
         self.scratch = tempfile.TemporaryDirectory(prefix='sr-lab-')
         self.tmp = Path(self.scratch.name).resolve()
         from stream import SerialBench, StreamDevice, VirtualBench
-        if self.backend == 'serial':
+        if self.physical:
             self.expected_elf = artifacts(self.build)['elf']
             self.device = StreamDevice(self, SerialBench(self, self.port))
-            self.log('attach', backend='serial')
+            self.log('attach', backend=self.backend)
         else:
             from emulator import Emulator
             flash, elf = image(self.board, self.build, self.tmp, self.backend)
             if hashlib.sha256(flash.read_bytes()[0x10000:]).hexdigest() != self.firmware:
                 raise RuntimeError('The application changed before virtual boot')
             chip = Emulator(self, flash, elf)
-            self.device = StreamDevice(self, VirtualBench(self, chip)) if self.backend == 'stream' else chip
+            self.device = StreamDevice(self, VirtualBench(self, chip)) if self.backend in STREAM else chip
             self.log('power-on', backend=self.backend, flash=sha(flash), elf=sha(elf) if elf else None)
         # Terminal Ctrl-C belongs to the controller. It still needs the Hub
         # to verify the empty enrollment after resetting the test namespace.
         self.host = subprocess.Popen(['node', HERE / 'host.js'], cwd=self.tmp, start_new_session=True,
                                      env={'PATH': os.environ['PATH'], 'HOME': str(self.tmp),
                                           'AGENTREMINDER_HOME': str(self.tmp / 'private-host'),
+                                          'SR_LAB_NATIVE': '1' if self.backend == 'serial-ble' else '0',
                                           'AGENTREMINDER_LANG': 'en'},
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.worker(self.read_host)
@@ -175,7 +180,7 @@ class Lab:
         if self.reset_lab and self.state.get('macCount') != 0:
             raise RuntimeError('USB test namespace was not cleared')
         self.verify()
-        if self.backend == 'serial':
+        if self.physical:
             self.worker(self.keepalive)
 
     def keepalive(self):
@@ -209,6 +214,8 @@ class Lab:
             self.log('console', message=line[:240])
 
     def connect_usb(self):
+        if self.backend in BLE_STREAM and self.device.screen.ble_only:
+            raise ValueError('Reboot before returning to USB application messages')
         self.replayed.clear()
         self.request('usb')
         self.until(lambda: 'usb' in self.state.get('connected', []) and
@@ -223,6 +230,11 @@ class Lab:
         # A reboot alone cannot prove the lab enrollment was removed.
         if self.state.get('pending') and not closing:
             raise ValueError('Resolve the isolated requests before clearing test state')
+        if self.backend in BLE_STREAM:
+            if self.device.radio.conn:
+                self.perform('disconnect', {})
+            if self.backend == 'serial-ble':
+                self.request('native-stop')
         self.request('detach')
         self.device.reboot(clear=True)
         if self.state.get('pending'):
@@ -293,6 +305,8 @@ class Lab:
                 self.state = msg['state']
             elif 'usb' in msg:
                 self.device.write(msg['usb'])
+            elif 'native' in msg:
+                self.device.native.event(msg['native'])
             elif 'ble' in msg:
                 radio = self.device.radio
                 future = radio.submit(radio.write(msg['ble']))
@@ -303,6 +317,8 @@ class Lab:
             elif 'event' in msg:
                 event = msg['event']
                 self.log('wire', **event)
+                if event['direction'] == 'out' and event['transport'] == 'ble':
+                    self.ble_sent += 1
                 if event.get('history') and event.get('t') == 'notify':
                     self.replayed.add(event['id'])
             elif 'error' in msg:
@@ -335,6 +351,8 @@ class Lab:
         if delivery is not None:
             self.until(delivery.done, 'BLE write acknowledgement')
             delivery.result()
+        if self.backend in BLE_STREAM:
+            self.until(lambda: self.device.screen.received == self.ble_sent, 'firmware BLE message receipt')
 
     def snapshot(self, name):
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', name):
@@ -343,7 +361,7 @@ class Lab:
         screen = self.device.screen
         with screen.lock:
             data = screen.png()
-            physical = dict(frame=screen.frames, lit=screen.lit) if self.backend == 'serial' else {}
+            physical = dict(frame=screen.frames, lit=screen.lit) if self.physical else {}
             self.log('screen', file=file, valid=getattr(screen, 'valid', True),
                      sha256=hashlib.sha256(data).hexdigest(), **physical)
         (self.dest / file).write_bytes(data)
@@ -374,6 +392,7 @@ class Lab:
                     controls=controls(self.board, dev.screen.size), view=self.view_id(dev),
                     ms=dev.ms, lit=dev.screen.lit, host=self.state, error=self.failure or getattr(dev.screen, 'error', None),
                     synced=getattr(dev.screen, 'valid', True), ble=bool(dev.radio),
+                    bleOnly=getattr(dev.screen, 'ble_only', False),
                     events=events, directory=self.dest.name)
 
     def action(self, op, data=None, *, view=None):
@@ -403,6 +422,8 @@ class Lab:
                     raise RuntimeError(self.device.screen.error or 'No complete USB screen, request sync')
             result = self.perform(op, data, view=view) or {}
             self.request('barrier')
+            if self.backend in BLE_STREAM:
+                self.finish_ble_write()
             self.check()
             self.verify()
             if op not in ('pair', 'tick') and 'file' not in result:
@@ -423,16 +444,18 @@ class Lab:
                 # flash here would conceal a broken reset on a physical board.
                 self.clear_usb()
                 return
-            if self.backend == 'serial':
+            if self.physical:
                 raise ValueError('Fresh start requires explicit --reset-lab')
             self.stop()
             self.start()
         elif op == 'reboot':
             link = data.get('link', 'usb')
             if link == 'ble' and (not dev.radio or not self.state.get('paired')):
-                raise ValueError('BLE restart requires an enrolled virtual radio')
+                raise ValueError('BLE restart requires an enrolled radio')
             if dev.radio and dev.radio.conn:
                 self.perform('disconnect', {})
+            if self.backend == 'serial-ble' and link != 'ble':
+                self.request('native-stop')
             self.request('detach')
             dev.reboot()
             if link == 'ble':
@@ -443,7 +466,7 @@ class Lab:
         elif op == 'capture':
             return  # Snapshot only after verifying this frame, including any final USB strips.
         elif op in ('step', 'tick', 'wait'):
-            if (self.backend == 'serial') != (op == 'wait'):
+            if self.physical != (op == 'wait'):
                 raise ValueError('A physical clock cannot be stepped')
             ms = 250 if op == 'tick' else data.get('ms', 1000)
             if type(ms) is not int or not 10 <= ms <= 120000:
@@ -468,7 +491,7 @@ class Lab:
             # Keep the summary open for inspection before the firmware's
             # 2 s intentional auto-read threshold.
             dev.advance(1300 if op == 'notify' else 2100)
-            if (self.backend == 'serial' and self.board == 'passport' and op == 'notify'
+            if (self.physical and self.board == 'passport' and op == 'notify'
                     and value.get('delivered') and not self.state.get('pending')):
                 # The physical C3 can spend most of the first 1.3 s drawing the
                 # card. PassportKeys needs 120 ms of neutral samples *after*
@@ -484,16 +507,20 @@ class Lab:
             self.request('detach')
         elif op in ('ble', 'disconnect'):
             if not dev.radio:
-                raise ValueError('Virtual BLE is unavailable on this target')
+                raise ValueError('BLE is unavailable on this target')
             if op == 'ble':
                 if not self.state.get('paired') or dev.radio.conn:
                     raise ValueError('Pair over USB first and close any existing BLE session')
                 target = self.request('radio-target')['id']
                 self.request('detach')
-                dev.radio_call(dev.radio.connect(target))
                 self.replayed.clear()
-                self.request('radio')
-                self.until(lambda: self.state.get('links') == ['ble'], 'authenticated BLE hello')
+                if self.backend in BLE_STREAM:
+                    dev.select_ble(target)
+                else:
+                    dev.radio_call(dev.radio.connect(target))
+                    self.request('radio')
+                self.until(lambda: self.state.get('links') == ['ble'], 'authenticated BLE hello',
+                           20000 if self.physical else 8000)
                 self.last_ping = dev.ms
                 self.drain_replay()
                 self.finish_ble_write()
@@ -501,7 +528,11 @@ class Lab:
             else:
                 if not dev.radio.conn:
                     raise ValueError('No BLE connection')
-                dev.radio_call(dev.radio.conn.disconnect())
+                if self.backend in BLE_STREAM:
+                    self.finish_ble_write()
+                    dev.drop_ble()
+                else:
+                    dev.radio_call(dev.radio.conn.disconnect())
                 self.until(lambda: 'ble' not in self.state['connected'], 'GATT disconnect')
                 dev.advance(500)
         else:
@@ -520,8 +551,10 @@ def run_name(board, backend):
 
 
 @contextmanager
-def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=None, reset_lab=False):
-    physical = backend == 'serial'
+def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=None, reset_lab=False, trial=None):
+    physical = backend in PHYSICAL
+    if backend == 'serial-ble' and (sys.platform != 'darwin' or not reset_lab or os.getenv('CI')):
+        raise ValueError('Use a local macOS bench with --reset-lab for CoreBluetooth')
     if physical:
         if not port or not re.fullmatch(r'/dev/(?:(?:cu|tty)\.usbmodem[\w.-]+|ttyACM\d+)', port):
             raise ValueError('Supply a dedicated test USB device with --port')
@@ -541,12 +574,17 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
                         dirty=bool(git('status', '--porcelain')), sources=source_digest(),
                         virtualBle=virtual_ble(board, backend),
                         btDisabledInVirtualNvs=backend == 'release' or (board == 'wave' and backend == 'emu'),
-                        testStream=backend in ('stream', 'serial'),
+                        testStream=backend in STREAM,
+                        nativeBle=backend == 'serial-ble',
                         idleStackBytes=4096 if backend == 'hci' else None,
                         screenBaselines=sha(HERE / 'screens.json'),
+                        notificationBaselines=sha(HERE / 'notification-states.json'),
+                        replayBaselines=sha(HERE / 'replay-screens.json'),
                         node=subprocess.check_output(['node', '--version'], text=True).strip(),
                         built=False, firmware=None)
-        if backend == 'sim-hci':
+        if trial:
+            manifest['trial'] = trial
+        if assisted(board, backend):
             from s3 import ASSIST, STACK
             manifest.update(s3Assist=ASSIST, idleStackBytes=STACK)
             print(f'S3 assist  ESP-EMU direct app boot, {STACK} bytes per idle stack in virtual IRAM', flush=True)
@@ -557,7 +595,7 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
             if backend == 'release':
                 build = release(board)
             else:
-                project = project_for(board, 'stream' if physical else backend, prepare=not (physical or no_build))
+                project = project_for(board, staged_profile(backend), prepare=not (physical or no_build))
                 build = project / '.pio/build' / TARGETS[board]
                 if not physical and not no_build:
                     phase = 'build'
@@ -566,7 +604,7 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
             if build:
                 app = app_binary(board, build, backend)
                 if not manifest['built']:
-                    check_profile(app, backend in ('stream', 'serial'))
+                    check_profile(app, backend in STREAM, ble=backend in BLE_STREAM)
                 manifest['firmware'] = sha(app)
                 if backend != 'release':
                     manifest['artifacts'] = current_stream(build, manifest['sources']) if physical else artifacts(build)
@@ -575,7 +613,7 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
             save_json(dest / 'manifest.json', manifest)
             phase = 'start'
             lab = Lab(board, build, dest, backend, port, manifest['firmware'])
-            lab.reset_lab = reset_lab and backend in ('serial', 'stream')
+            lab.reset_lab = reset_lab and backend in STREAM
             lab.start()
             manifest['reportedVersion'] = lab.state.get('fw')
             lab.snapshot('boot')
@@ -606,7 +644,8 @@ def session(board, no_build=False, backend='emu', port=None, *, name=None, runs=
             if not (dest / 'result.json').exists():
                 save_json(dest / 'result.json', dict(board=board, backend=backend,
                           status='fail' if 'error' in manifest else 'observed',
-                          evidence='physical serial' if physical else 'simulator',
+                          evidence=('physical BLE and USB' if backend == 'serial-ble' else
+                                    'physical serial' if physical else 'simulator'),
                           phase=phase, error=manifest.get('error'), assertion='not evaluated',
                           visual='not evaluated by this program'))
             if 'error' in manifest and 'failedAt' not in manifest:

@@ -27,6 +27,8 @@ figcaption{font-size:12px;white-space:nowrap;color:#51657c}
 TITLES = {'passport': 'AI Passport', 'wave': 'Waveshare AMOLED 2.16'}
 MODES = {'sim-hci': 'Ordinary S3 application · virtual stack assist',
          'serial': 'Physical device · isolated USB firmware',
+         'serial-ble': 'Physical device · CoreBluetooth with USB display and input',
+         'stream-ble': 'USB stream with virtual BLE',
          'hci': 'S3 test build with larger idle stacks', 'stock-hci': 'Stock S3 HCI probe',
          'stream': 'USB test image over a pseudo-terminal', 'release': 'Bundled release · USB'}
 
@@ -99,6 +101,8 @@ def write_report(report, source):
         totals.update(row.get('counts', {}))
         board = row['board']
         profile = MODES.get(row['backend'], 'Stock · USB and BLE' if board == 'passport' else 'Stock · USB')
+        if board == 'wave' and row['backend'] == 'stream-ble':
+            profile += ' · virtual stack assist'
         title = TITLES[board] + ' / ' + profile
         menu.append(f'<a href="#run-{i}">{title} {badge(row["status"])}</a>')
         articles.append(f'<article id="run-{i}">{entry(source.parent, row, title)}</article>')
@@ -110,6 +114,17 @@ def write_report(report, source):
               'battery and service-driven updates need separate checks.' if physical else
               'Program checks on virtual ESP32 chips with an isolated host. Physical screens, controls, RF, '
               'sound, voice, battery and updates remain unverified.')
+    if report.get('evidence') == 'physical BLE and USB':
+        scope = 'Physical BLE and USB acceptance'
+        detail = ('Physical ESP32 with an isolated host and synthetic requests. CoreBluetooth carries messages. '
+                  'USB captures display writes and injects input. The bench controls the radio outage. '
+                  'Optical output, physical controls, sound, voice, battery, Wi-Fi, range, live conversations '
+                  'and service-driven upgrades need separate checks.')
+    if physical or report.get('evidence') == 'physical BLE and USB':
+        if report.get('restoration'):
+            detail += ' Original application readback, service and required connections verified.'
+        else:
+            detail += ' This report does not establish restoration. Check the separate trial record.'
     path.write_text(f"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SmartReminder · Device acceptance</title><style>{STYLE}</style>

@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 
-from build import CACHE, emulator_command, virtual_ble
+from build import CACHE, assisted, emulator_command, virtual_ble
 from screen import Panel
 
 sys.path.insert(0, str(CACHE))
@@ -206,6 +206,7 @@ class Emulator:
         return self.bus.ms
 
     def start(self, console=None):
+        self.console = console
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
             port = s.getsockname()[1]
@@ -214,7 +215,7 @@ class Emulator:
         args += ['--chip', 'esp32s3' if wave else 'esp32c3', '--firmware', self.flash,
                  '--console', 'usb-jtag', '--batch-size', '50000',
                  '--net', 'user,restrict=yes,net=10.0.2.0/24', '--cosim-tcp', f'127.0.0.1:{port}']
-        if self.lab.backend == 'sim-hci':
+        if assisted(self.lab.board, self.lab.backend):
             from s3 import overlay
             if not self.overlay:
                 self.overlay = overlay(self.lab.tmp, self.flash, self.elf, self.lab.firmware)
@@ -329,7 +330,7 @@ class Emulator:
         bus.panel.version += self.screen.version
         self.bus, self.screen = bus, bus.panel
         self.powering_off = False
-        self.start()
+        self.start(self.console)
 
     def radio_call(self, task):
         future = self.radio.submit(task)

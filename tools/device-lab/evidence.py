@@ -3,13 +3,15 @@
 from collections import Counter
 from array import array
 import hashlib
+import json
 import re
 import sys
 
 from PIL import Image
 
 from accept import BLE_RESTART, BLE_SCENARIOS
-from build import BOARDS, virtual_ble
+from build import BLE_STREAM, BOARDS, PHYSICAL, STREAM, assisted, virtual_ble
+from screen import controls, gesture
 
 # The body of a card and its actions can regress independently. A single
 # matching home crop is never evidence for a complete interaction.
@@ -150,16 +152,16 @@ def review_read(events, ident, transport):
             f'Expected the device read and host acknowledgement for the same {transport} notification')
 
 
-def review_inbox(cases, groups, radio):
+def review_inbox(cases, groups, radio, path='usb'):
     enrolled = cases['USB enrollment']['host']
     require(enrolled['usbVerified'] and enrolled['paired'] and enrolled['links'] == ['usb'],
             'Missing USB enrollment proof')
     note, = matches(groups['completion'], 'done', op='notify')
     ident = note['result']['id']
-    sent = matches(groups['completion'], 'wire', direction='out', transport='usb', t='notify', kind='done')
-    require(len(sent) == 1 and sent[0]['id'] == ident and not sent[0].get('history'),
+    sent = matches(groups['completion'], 'wire', direction='out', transport=path, t='notify', kind='done')
+    require(note['result']['delivered'] == 1 and len(sent) == 1 and sent[0]['id'] == ident and not sent[0].get('history'),
             'Missing or duplicate completion dispatch')
-    review_read(groups['read receipt'], ident, 'usb')
+    review_read(groups['read receipt'], ident, path)
     for name, unread in [('completion', True), ('read receipt', False)]:
         inbox = cases[name]['host']['inbox']
         require(len(inbox) == 1 and inbox[0]['id'] == ident and inbox[0]['unread'] is unread,
@@ -196,9 +198,10 @@ def review_pending_restart(events):
     require(not matches(events[start:ready], 'wire', t='approval'), 'Dispatch before BLE subscription')
 
 
-def review_ble(groups):
+def review_ble(groups, *, combined=False, native=False):
     replay, restart, pending = (groups[k] for k in BLE_SCENARIOS)
-    for group, states in [(replay, ['subscribed', 'disconnected', 'subscribed']),
+    first = [] if combined else ['subscribed']
+    for group, states in [(replay, first + ['disconnected', 'subscribed']),
                           (restart, ['disconnected', 'subscribed']), (pending, ['disconnected', 'subscribed'])]:
         require([e['state'] for e in matches(group, 'gatt')] == states, 'Incomplete BLE link transition')
         require(not matches(group, 'wire', transport='usb'), 'Unexpected USB fallback during BLE acceptance')
@@ -206,7 +209,8 @@ def review_ble(groups):
         for index, event in enumerate(transitions):
             if event['state'] != 'subscribed':
                 continue
-            require(event.get('matchedService') is True and event['mtu'] == 185 and event['writeLimit'] == 180,
+            require(event.get('matchedService') is True and (event.get('central') == 'CoreBluetooth'
+                    if native else event['mtu'] == 185 and event['writeLimit'] == 180),
                     'Incomplete BLE discovery or write limits')
             end = group.index(transitions[index + 1]) if index + 1 < len(transitions) else len(group)
             link = group[group.index(event):end]
@@ -215,6 +219,11 @@ def review_ble(groups):
     note, = matches(replay, 'done', op='notify')
     ident = note['result']['id']
     require(note['result']['delivered'] == 0, 'Missing offline dispatch')
+    drop, = matches(replay, 'gatt', state='disconnected')
+    resumed = matches(replay, 'gatt', state='subscribed')[-1]
+    begin, end = replay.index(drop), replay.index(resumed)
+    require(begin < replay.index(note) < end and not matches(replay[begin:end], 'wire'),
+            'Notification must be queued while disconnected')
     review_pending_restart(restart)
     for group, unread in [(replay, True), (restart, False)]:
         history = matches(group, 'wire', direction='out', transport='ble', t='notify', id=ident)
@@ -252,7 +261,7 @@ def review_inputs(events, board, stream):
     require(action is None, 'Unfinished input')
 
 
-def review_stream(events, physical=False):
+def review_stream(events, physical=False, *, combined=False):
     """A comparison for an earlier USB refresh cannot vouch for a later PNG."""
     expected = None
     for event in events:
@@ -267,10 +276,13 @@ def review_stream(events, physical=False):
     require(len(errors) == 1 and 'sequence gap' in errors[0] and len(matches(events, 'fault')) == 1
             and [e['op'] for e in matches(events, 'rejected')] == ['sync', 'tap'],
             f'Expected one deliberate USB packet loss and refusal before resync. Observed {errors}')
-    require(not matches(events, 'gatt') and not matches(events, 'wire', transport='ble'),
-            'Unexpected Bluetooth traffic in the USB-only image')
+    if not combined:
+        require(not matches(events, 'gatt') and not matches(events, 'wire', transport='ble')
+                and not any(e['category'].startswith('ble-') for e in events),
+                'Unexpected Bluetooth traffic in the USB-only image')
     if not physical:
-        require(len(matches(events, 'lab-boot')) == len(matches(events, 'power-on')) + len(matches(events, 'chip-reset')),
+        boots = len(matches(events, 'power-on')) + len(matches(events, 'chip-reset')) + len(matches(events, 'power-cycle'))
+        require(len(matches(events, 'lab-boot')) == boots,
                 'Missing or unexpected USB boot identity')
 
 
@@ -312,10 +324,20 @@ def review_usb_resets(manifest, events, groups):
     # firmware cleared its own test records. Keep one chip for the whole run.
     boots = matches(events, 'lab-boot')
     resets = matches(events, 'usb-restart')
-    require(len(boots) == 8 and len({e['boot'] for e in boots}) == len(boots) and all(
+    combined = manifest['backend'] in BLE_STREAM
+    expected = [True, False, False, False, True, False, True]
+    if combined:
+        expected.insert(1, False)
+        require([e['clearedLab'] for e in matches(events, 'restarting')] == expected,
+                'Missing test reset commit or unexpected restart')
+        method = 'power-cycle' if assisted(manifest['board'], manifest['backend']) else 'usb'
+        commits = matches(events, 'restart-commit')
+        require([(e['clearedLab'], e['method']) for e in commits] == [(v, method) for v in expected],
+                'Missing host acknowledgement or wrong restart mechanism')
+    require(len(boots) == len(expected) + 1 and len({e['boot'] for e in boots}) == len(boots) and all(
             e['model'] == manifest['board'] and e['elf'] == manifest['artifacts']['elf']
             and re.fullmatch('[0-9a-f]{64}', e['boot']) for e in boots), 'Unexpected USB images or boot identities')
-    require([r['clearedLab'] for r in resets] == [True, False, False, False, True, False, True]
+    require([r['clearedLab'] for r in resets] == expected
             and events.index(resets[0]) < events.index(matches(events, 'scenario')[0])
             and events.index(resets[-1]) > events.index(matches(events, 'done')[-1]),
             'Unexpected restart or test reset sequence')
@@ -324,6 +346,16 @@ def review_usb_resets(manifest, events, groups):
         finish = events.index(reset)
         require(begin < finish and (not i or events.index(resets[i - 1]) < begin)
                 and matches(events[begin:finish], 'usb-frame'), 'Expected a fresh USB boot and a complete refresh')
+        if combined:
+            request = matches(events, 'restarting')[i]
+            require(events.index(boots[i]) < events.index(request) < events.index(commits[i]) < begin,
+                    'Wrong boot for restart acknowledgement')
+            if 0 < i < len(resets) - 1:
+                op = 'fresh' if reset['clearedLab'] else 'reboot'
+                actions = matches(events[:begin], 'action')
+                require(actions and actions[-1]['op'] == op and events.index(actions[-1]) < events.index(request)
+                        and not matches(events[events.index(actions[-1]):finish], 'done'),
+                        'Restart acknowledgement outside the requested operation')
         if reset['clearedLab']:
             limit = events.index(boots[i + 2]) if i + 2 < len(boots) else len(events)
             greetings = matches(events[finish:limit], 'wire', t='hello', direction='in', transport='usb')
@@ -343,16 +375,20 @@ def review_usb_resets(manifest, events, groups):
                 'Missing USB hello after restart')
 
 
-def review_serial_read(board, groups):
+def review_serial_read(board, groups, path='usb'):
     # The firmware also marks a card read after 2 s of exposure. Require the
     # user's sampled Details gesture to precede the matching receipt within
     # that window, in addition to checking the actual details pixels.
     summary, details = groups['completion'], groups['read receipt']
-    screen, = matches(summary, 'screen')
+    if path == 'ble':
+        note, = matches(summary, 'done', op='notify')
+        screen, = matches(summary, 'screen', file=note['result']['file'])
+    else:
+        screen, = matches(summary, 'screen')
     frame, = matches(summary, 'usb-frame', frame=screen['frame'])
     tap, = matches(details, 'action', op='tap')
     contact, = matches(details, 'contact')
-    receipt, = matches(details, 'wire', t='read', direction='in', transport='usb')
+    receipt, = matches(details, 'wire', t='read', direction='in', transport=path)
     quiet = 120 if board == 'passport' else 0
     require(frame['ms'] + quiet <= tap['ms'] <= contact['ms'] <= receipt['ms'] < frame['ms'] + 2000
             and details.index(tap) < details.index(contact) < details.index(receipt),
@@ -360,15 +396,17 @@ def review_serial_read(board, groups):
 
 
 def review_physical(manifest, events, groups):
-    forbidden = {'power-on', 'pseudo-terminal', 'panel-ready', 'panel-match', 's3-overlay', 'chip-reset'}
+    forbidden = {'power-on', 'power-cycle', 'pseudo-terminal', 'panel-ready', 'panel-match', 's3-overlay', 'chip-reset'}
     require(manifest['physical'] and manifest['emulator'] is None and not manifest['built']
             and manifest['firmware'] == manifest['artifacts']['app']
             and not any(e['category'] in forbidden for e in events), 'Invalid serial provenance')
     ports = matches(events, 'usb-port')
-    starts = matches(events, 'attach', backend='serial')
+    starts = matches(events, 'attach', backend=manifest['backend'])
     require(len(ports) >= len(starts) == 1 and all(e['vid'] == 0x303a and e['pid'] == 0x1001 and e['matched']
             for e in ports), 'Missing physical USB session or wrong adapter')
-    review_serial_read(manifest['board'], groups)
+    review_serial_read(manifest['board'], groups, 'ble' if manifest['backend'] == 'serial-ble' else 'usb')
+    if manifest['backend'] == 'serial-ble':
+        review_replay_read(groups['BLE replay'])
     sleep = groups['sleep, wake and settings']
     wait, = matches(sleep, 'action', op='wait', data={'ms': 32000})
     end, = matches(sleep, 'done', op='wait')
@@ -376,16 +414,290 @@ def review_physical(manifest, events, groups):
             and matches(sleep, 'screen', lit=False, file=end['result']['file']), 'Missing real display timeout')
 
 
+def review_replay_read(replay):
+    # The device marks the card read in the Details handler. The encrypted
+    # receipt may arrive later. Require a sampled tap and the *device's*
+    # Details render before the independent two-second exposure timeout.
+    summary, = matches(replay, 'pixels', label='offline')
+    screen, = matches(replay, 'screen', file=summary['file'])
+    frame, = matches(replay, 'usb-frame', frame=screen['frame'])
+    opened = replay[replay.index(summary) + 1:]
+    tap, = matches(opened, 'action', op='tap')
+    contact, = matches(opened, 'contact')
+    rendered = matches(opened, 'firmware', message='detail reply 0')
+    require(rendered and opened.index(tap) < opened.index(contact) < opened.index(rendered[0])
+            and frame['ms'] <= tap['ms'] <= contact['ms'] <= rendered[0]['ms'] < frame['ms'] + 2000,
+            'Missing explicit Details on the unread replay before automatic read')
+
+
+def review_corebluetooth(events):
+    """Require the real helper's callbacks around each encrypted exchange, including automatic retry."""
+    pending_scan = None
+    connected = False
+    lifecycle = []
+    for event in events:
+        if event['category'] != 'corebluetooth':
+            continue
+        if event.get('controller'):
+            require(not connected, 'Central stopped before a real disconnect')
+            lifecycle.append(event['controller'])
+            pending_scan = None
+        elif event.get('state') == 'scanning':
+            require(not connected and not pending_scan, 'Unexpected native scan')
+            pending_scan = event
+        elif event.get('state') == 'ready':
+            require(pending_scan and pending_scan['channel'] == event['channel'], 'No matching native scan')
+            lifecycle.append('ready')
+            pending_scan = None
+            connected = True
+        elif event.get('closed'):
+            require(connected and event.get('state') == 'disconnected', 'Unexpected CoreBluetooth closure')
+            connected = False
+        elif 'direction' in event:
+            require(connected and event['direction'] in ('in', 'out')
+                    and type(event.get('bytes')) is int and event['bytes'] > 0,
+                    'Invalid or disconnected native traffic')
+    require(not connected, 'Unclosed native link')
+    require(lifecycle == ['start', *(['ready'] * 4), 'stop', 'start', 'ready', 'stop'],
+            'Expected automatic retry on the original controller and a separate clean enrollment')
+    ready = matches(events, 'corebluetooth', state='ready')
+    ended = matches(events, 'corebluetooth', state='disconnected')
+    require(len(ready) == len(ended) == 5 and [e['channel'] for e in ready] == [1, 2, 3, 4, 1],
+            'Missing or reused native BLE connection attempts')
+    for i, (up, down) in enumerate(zip(ready, ended)):
+        start, end = events.index(up), events.index(down)
+        begin = events.index(ended[i-1]) + 1 if i else 0
+        channel = up['channel']
+        starts = matches(events[begin:start], 'corebluetooth', controller='start')
+        if starts:
+            begin = events.index(starts[-1]) + 1
+        scans = matches(events[begin:start], 'corebluetooth', state='scanning')
+        connecting = matches(events[begin:start], 'corebluetooth', state='connecting')
+        require(begin < start < end and type(channel) is int and down['channel'] == channel and down['closed']
+                and len(scans) == len(connecting) == 1 and connecting[0]['channel'] == channel
+                and events.index(scans[0]) < events.index(connecting[0]) and not up['closed'],
+                'Incomplete BLE discovery or disconnect callback')
+        link = events[start:end]
+        require(all(e['channel'] == channel for e in matches(link, 'corebluetooth'))
+                and len(matches(link, 'gatt', state='subscribed', central='CoreBluetooth')) == 1
+                and len(matches(link, 'corebluetooth', session='connected')) == 1
+                and len(matches(link, 'corebluetooth', session='authenticating')) == 1,
+                'Wrong native channel or missing authenticated session')
+        review_native_frames(link)
+
+
+def review_native_frames(link):
+    """Check the framing observed by MacHelper without retaining packet contents."""
+    def positions(category, **attrs):
+        return [i for i, e in enumerate(link) if e['category'] == category
+                and all(e.get(k) == v for k, v in attrs.items())]
+
+    auth, = positions('corebluetooth', session='authenticating')
+    ready, = positions('corebluetooth', session='connected')
+    hello, reply = positions('wire', transport='ble', t='hello')
+    outgoing = positions('wire', transport='ble', direction='out')
+    incoming = positions('wire', transport='ble', direction='in')
+    writes = positions('corebluetooth', direction='out')
+    reads = positions('corebluetooth', direction='in')
+    mtu, = matches(link, 'ble-mtu')
+    require(all(link[i]['bytes'] <= mtu['mtu'] - 3 for i in reads), 'Native chunk exceeds peer payload')
+    # Session.start sends a 2-byte length and 16-byte challenge. The return
+    # challenge can arrive in fragments. No application traffic precedes it.
+    require(outgoing and incoming and outgoing[0] == hello and incoming[0] == reply
+            and len(writes) == len(outgoing) + 1 and reads
+            and auth < writes[0] < reads[0] < hello < writes[1] < reply < ready
+            and link[writes[0]]['bytes'] == 18
+            and sum(link[i]['bytes'] for i in reads if i < hello) == 18
+            and sum(link[i]['bytes'] for i in reads if writes[1] < i < reply) > 18,
+            'Missing native challenge, reply or ordered authentication')
+    # Each Link write becomes one Session frame before the next Link write.
+    # The helper may split it into several lower-level GATT writes.
+    require(all(start < write < limit and 18 < link[write]['bytes'] <= 16384 + 18
+                for start, write, limit in zip(outgoing, writes[1:], outgoing[1:] + [len(link)])),
+            'Native write does not match the application frame')
+
+
+def review_bench_gestures(board, name, events, native):
+    """Check what the firmware sampled when a read or decision reached the Hub."""
+    rotated = name == 'two original callers in the rotated layout'
+    size = (480, 480) if board == 'wave' else (320, 240) if rotated else (240, 320)
+    def hit(x, y):
+        return next((i for i, (l, t, r, b) in enumerate(controls(board, size))
+                     if l <= x < r and t <= y < b), None)
+
+    presses = []
+    choices = {'answer a question': ['second'], BLE_RESTART: ['replayed_second'],
+               'two original callers in the rotated layout': ['rotated_staging', 'rotated_amber']}.get(name, [])
+    selected = 0
+    last_screen = None
+    action = sampled = None
+    received = 0
+    for event in events:
+        category = event['category']
+        if category == 'pixels' and board == 'passport' and event['label'] == 'layout_changed':
+            size = (320, 240)
+        elif category == 'action' and event['op'] in ('key', 'tap', 'hold', 'swipe'):
+            action = event
+            g = gesture(board, size, event['op'], event['data'])
+            key = g.key if g.key is not None else hit(g.x, g.y)
+            held = g.ms >= 500
+            if event['op'] == 'swipe':
+                presses.append(('swipe', key, hit(g.end_x, g.end_y)))
+            else:
+                presses.append(('hold' if held else 'press', key))
+        elif category == 'contact':
+            sampled, received = event, 0
+        elif category == 'corebluetooth' and event.get('direction') == 'in':
+            received += event['bytes']
+        elif category == 'wire' and event['direction'] == 'in':
+            if event['t'] not in ('read', 'decision'):
+                received = 0  # A pong is not a read receipt.
+                continue
+            expected = {'deny': 0, 'allow': 1, 'choice': 1, 'skip': 2}[event['decision']] if event['t'] == 'decision' else 1
+            require(action and sampled and action['op'] in ('key', 'tap') and not held and key == expected
+                    and action['ms'] <= sampled['ms'] <= event['ms'],
+                    'Reply without a sampled short press on its own control')
+            if native and event['transport'] == 'ble':
+                # These two firmware messages have no redacted fields. Include
+                # the newline, two-byte length and 16-byte Session overhead.
+                line = {k: event[k] for k in ('t', 'ids', 'id', 'decision', 'index') if k in event}
+                length = len(json.dumps(line, separators=(',', ':')).encode()) + 1 + 2 + 16
+                require(received == length, 'Wrong native framed reply after the sampled control')
+            if event.get('decision') == 'choice':
+                require(selected < len(choices) and last_screen, 'Unexpected picker confirmation')
+                pixel, = matches(events, 'pixels', label=choices[selected], file=last_screen['result']['file'])
+                require(events.index(last_screen) < events.index(pixel) < events.index(action),
+                        'The selected option was not visible before confirmation')
+                selected += 1
+            sampled = None
+        elif category in ('done', 'rejected'):
+            last_screen = event if category == 'done' else None
+            action = sampled = None
+    require(selected == len(choices), 'Missing picker confirmation')
+    if name == 'approval safeguards':
+        swipes = [('swipe', 1, 0), ('swipe', 1, None)] if board == 'wave' else []
+        require(presses == [('hold', 1), *swipes, ('press', 0), ('press', 1)],
+                'Missing Allow hold, slide cancellation, denial or short approval')
+    if name == 'pending approval after BLE reconnect':
+        require(presses == [('hold', 1), ('press', 1)], 'Expected hold protection on the replayed approval')
+
+
+def review_bench_states(board, cases, groups):
+    """Reconstruct the isolated Hub from the observed requests, outcomes and resets."""
+    results, inbox, titles = [], [], []
+    default, rotated = ('portrait', 'landscape') if board == 'passport' else ('landscape', 'portrait')
+    volume, layout = 'loud', default
+    for case in cases:
+        name, state = case['name'], case['host']
+        group = groups[name]
+        if name == 'clean start':
+            results, inbox, titles, volume = [], [], [], 'loud'
+        if name == 'sleep, wake and settings':
+            volume = 'soft'
+        if name == 'layout change and restart':
+            layout = rotated
+        outcomes = matches(group, 'outcome')
+        callers = [e['session'] for e in outcomes if e['kind'] == 'question']
+        require(len(set(callers)) == len(callers) and all(callers)
+                and all(e.get('saved') is True for e in outcomes if e['kind'] == 'pair'),
+                'Repeated question caller or unconfirmed enrollment')
+        results.extend({k: v for k, v in e.items() if k not in ('utc', 'ms', 'category')} for e in outcomes)
+        for note in matches(group, 'done', op='notify'):
+            ident = note['result']['id']
+            require(ident and ident not in inbox, 'Reused notification identity')
+            inbox.append(ident)
+            titles.append('Offline build' if name == 'BLE replay' else 'Build complete')
+        notes = matches(group, 'wire', t='notify')
+        if name in (*BLE_SCENARIOS, 'reboot and restore', 'sleep, wake and settings', 'Chinese approval after restart'):
+            require(len(inbox) == 2 and [e['id'] for e in notes] == inbox[::-1] and all(
+                    e['direction'] == 'out' and e.get('kind') == 'done' and e.get('history') is True
+                    and e.get('unread') is (name == 'BLE replay' and e['id'] == inbox[-1]) for e in notes),
+                    'Missing, reordered or stale notification history')
+        else:
+            require(len(notes) == int(name == 'completion'), 'Unexpected notification traffic')
+        paired = bool(results)
+        ble = name in ('completion', 'read receipt', 'approval safeguards', 'return approval to Mac',
+                       'answer a question', *BLE_SCENARIOS, 'two original callers in the rotated layout')
+        transport = ['ble'] if ble else ['usb']
+        require(state['connected'] == transport and state['links'] == (transport if paired else [])
+                and state['paired'] is paired and state['usbVerified'] is (paired and not ble)
+                and state['bluetooth'] is True and state['wifi'] is False and state['font'] is True,
+                f'Unexpected host connection or enrollment in {name}')
+        require(state['results'] == results and [n['id'] for n in state['inbox']] == inbox
+                and state['picker'] == 1 and state['history'] >= 2
+                and [n['title'] for n in state['inbox']] == titles
+                and all(n['unread'] is (name == 'completion') for n in state['inbox']),
+                f'Unexpected caller results or inbox in {name}')
+        require(state['volume'] == volume and state['orientation'] == layout, f'Wrong retained settings in {name}')
+
+
+def review_radio_stream(events, groups, *, native):
+    """Trace the USB control channel separately from the isolated BLE data path."""
+    starts = matches(events, 'ble-only')
+    drops = matches(events, 'ble-down')
+    expected = ['subscribed', 'disconnected'] * 5
+    require(len(starts) == len(drops) == 5 and [e['state'] for e in matches(events, 'gatt')] == expected,
+            'Expected five BLE sessions with both disconnect callbacks')
+    require(len(matches(events, 'ble-mtu')) == len(starts), 'Missing peer MTU observations')
+    locked = False
+    for event in events:
+        if event['category'] == 'ble-only':
+            locked = True
+        elif event['category'] == 'lab-boot':
+            locked = False
+        elif event['category'] == 'wire':
+            require(event['transport'] == ('ble' if locked else 'usb'), 'Application message on the wrong link')
+            if event['direction'] == 'in' and event['t'] == 'hello':
+                require(event.get('link') == event['transport'], 'Firmware reported a different active transport')
+    cuts = matches(events, 'gatt', state='disconnected')
+    for i, (start, down, cut) in enumerate(zip(starts, drops, cuts)):
+        left = events.index(start)
+        right = min(events.index(cut), events.index(down))
+        limit = events.index(starts[i + 1]) if i + 1 < len(starts) else len(events)
+        require(left < right and max(events.index(cut), events.index(down)) < limit,
+                'Wrong order for the two BLE disconnect callbacks')
+        link = events[left:right]
+        sub, = matches(link, 'gatt', state='subscribed', matchedService=True)
+        mtu, = matches(link, 'ble-mtu')
+        require(link.index(sub) < link.index(mtu) and type(mtu['mtu']) is int and 23 <= mtu['mtu'] <= 185
+                and (native or (sub['mtu'] == mtu['mtu'] == 185 and sub['writeLimit'] == 180)),
+                'Wrong service or peer MTU')
+        hello = matches(link, 'wire', t='hello', transport='ble')
+        require(hello and hello[0]['direction'] == 'out' and hello[-1]['direction'] == 'in'
+                and link.index(sub) < link.index(hello[0]), 'Missing authenticated BLE session')
+        require(matches(link, 'contact') and matches(link, 'usb-frame'), 'BLE session without stream or input')
+        sent = matches(link, 'wire', direction='out', transport='ble')
+        received = matches(link, 'ble-rx')
+        require(len(sent) == len(received) and all(
+                a['t'] == b['t'] and a.get('id', (a.get('ids') or [None])[0]) == b['id']
+                and link.index(a) < link.index(b) for a, b in zip(sent, received)),
+                'Missing, reordered or misdirected BLE frame at firmware')
+        require(not matches(events[right:limit], 'wire', transport='ble')
+                and not matches(events[right:limit], 'ble-rx'), 'BLE traffic during a disconnect')
+    for name in ('completion', 'read receipt', 'approval safeguards', 'return approval to Mac',
+                 'answer a question', *BLE_SCENARIOS):
+        require(not matches(groups[name], 'wire', transport='usb'), f'USB fallback in {name}')
+    restart = groups[BLE_RESTART]
+    boot, = matches(restart, 'usb-restart', clearedLab=False)
+    require(restart.index(matches(restart, 'ble-down')[0]) < restart.index(boot)
+            < restart.index(matches(restart, 'ble-only')[0]), 'No fresh BLE-only boot with pending requests')
+    if native:
+        review_corebluetooth(events)
+
+
 def review_trace(manifest, result, events):
     board, backend = manifest['board'], manifest['backend']
-    physical = backend == 'serial'
-    stream = backend in ('stream', 'serial')
-    radio = virtual_ble(board, backend)
+    physical = backend in PHYSICAL
+    stream = backend in STREAM
+    combined = backend in BLE_STREAM
+    native = backend == 'serial-ble'
+    radio = native or virtual_ble(board, backend)
     blocked = board == 'wave' and backend == 'emu'
-    require(result['hardware'] == ('USB test image' if physical else 'not run')
-            and result['evidence'] == ('physical serial' if physical else 'simulator')
+    require(result['hardware'] == ('CoreBluetooth and USB test image' if native else 'USB test image' if physical else 'not run')
+            and result['evidence'] == ('physical BLE and USB' if native else 'physical serial' if physical else 'simulator')
             and result['visual'] == 'not evaluated by this program'
-            and result['assertion'] == 'deterministic' and manifest['virtualBle'] is radio
+            and result['assertion'] == 'deterministic' and manifest['virtualBle'] is virtual_ble(board, backend)
+            and manifest.get('nativeBle', False) is native and bool(matches(events, 'corebluetooth')) is native
             and manifest['testStream'] is stream
             and manifest['btDisabledInVirtualNvs'] is (blocked or backend == 'release')
             and result['status'] == ('partial' if blocked else 'pass'), 'Incorrect simulator verdict or scope')
@@ -425,33 +737,41 @@ def review_trace(manifest, result, events):
                     for e in hello if e['direction'] == 'in')
             and all(s['host']['board'] == BOARDS[board] and s['host']['fw'] == manifest['reportedVersion']
                     for s in active), 'Wrong or missing USB hello, model, firmware or font')
-    review_inbox(by_name, groups, radio)
+    review_inbox(by_name, groups, radio, 'ble' if combined else 'usb')
     review_inputs(events, board, stream)
     review_decisions(events, active)
     if radio:
-        review_ble(groups)
+        review_ble(groups, combined=combined, native=native)
     if stream:
         boot = by_name['boot']['host']
-        require(boot['bluetooth'] is False and boot['wifi'] is False and all(
-                e.get('bluetooth') is False and e.get('wifi') is False
-                for e in hello if e['direction'] == 'in'), 'USB test image must disable both radios')
+        require(boot['bluetooth'] is combined and boot['wifi'] is False and all(
+                e.get('bluetooth') is combined and e.get('wifi') is False
+                for e in hello if e['direction'] == 'in'), 'Unexpected BLE or Wi-Fi state on USB test image')
         require(boot['macCount'] == by_name['clean start']['host']['macCount'] == 0
                 and by_name['USB enrollment']['host']['macCount'] == 1, 'Unexpected test enrollment count')
-        review_stream(events, physical)
+        review_stream(events, physical, combined=combined)
         review_usb_resets(manifest, events, groups)
+        if combined:
+            review_radio_stream(events, groups, native=native)
+            review_bench_states(board, active, groups)
+            for name, group in groups.items():
+                review_bench_gestures(board, name, group, native)
+            require(all(type(e[k]) is int and e[k] >= minimum for e in matches(events, 'usb-frame')
+                        for k, minimum in [('raw', 2), ('encoded', 1), ('stripUs', 0), ('minHeap', 0)]),
+                    'Invalid stream telemetry')
         if physical:
             return review_physical(manifest, events, groups)
     else:
         require(not matches(events, 'rejected'), 'Unexpected rejected operation')
     resets = len(matches(events, 'usb-restart') if stream else matches(events, 'done', op='reboot'))
-    require(resets and len(matches(events, 'chip-reset')) == (0 if backend == 'sim-hci' else resets),
+    require(resets and len(matches(events, 'chip-reset')) == (0 if assisted(board, backend) else resets),
             'Missing or unexpected chip reset')
     boots = matches(events, 'power-on')
     if backend != 'release':
         require(boots and all(e['elf'] == manifest['artifacts']['elf'] for e in boots)
                 and manifest['firmware'] == manifest['artifacts']['app'], 'Booted different firmware or symbols')
     ready = matches(events, 'panel-ready')
-    require(len(ready) == len(boots) + (0 if backend == 'stream' else resets)
+    require(len(ready) == len(boots) + (0 if stream and not assisted(board, backend) else resets)
             and all(e['lit'] and e['format'] == 0x55 and
                     (e['madctl'] == 0xa0 if board == 'wave' else e['inverted'] and e['madctl'] in (0, 0x60))
                     for e in ready), 'Missing panel initialization evidence')

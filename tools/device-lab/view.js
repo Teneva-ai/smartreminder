@@ -11,7 +11,9 @@ const modes = {
   release: 'ESP-EMU  /  Bundled release · USB',
   'sim-hci': 'ESP-EMU  /  S3 virtual idle stacks · direct app boot',
   'stock-hci': 'ESP-EMU  /  Stock S3 HCI probe',
-  stream: 'ESP-EMU  /  USB test stream', serial: 'Dedicated USB bench  /  Physical hardware'
+  stream: 'ESP-EMU  /  USB test stream', serial: 'Dedicated USB bench  /  Physical hardware',
+  'stream-ble': 'ESP-EMU  /  USB stream + simulated BLE',
+  'serial-ble': 'Physical hardware  /  USB stream + CoreBluetooth'
 };
 
 function status(text, error = false) {
@@ -40,8 +42,9 @@ async function update() {
     if (s.restarting) { frame = press = undefined; synced = false; return; }
     const wave = s.board === 'wave', links = host.connected || [];
     el('board').textContent = (wave ? 'Waveshare AMOLED 2.16' : 'AI Passport') + ' · ' + (host.fw || 'offline');
-    const physical = s.backend === 'serial', stream = physical || s.backend === 'stream';
-    el('mode').textContent = modes[s.backend];
+    const physical = ['serial', 'serial-ble'].includes(s.backend);
+    const stream = physical || ['stream', 'stream-ble'].includes(s.backend);
+    el('mode').textContent = modes[s.backend] + (wave && s.backend === 'stream-ble' ? ' · S3 stack assist' : '');
     el('rotate').hidden = !wave;
     el('ble-restart').hidden = !s.ble;
     el('rotate').disabled = busy;
@@ -49,6 +52,7 @@ async function update() {
     el('live').textContent = live ? 'Pause clock' : 'Run clock';
     document.querySelector('[data-op="fresh"]').hidden = physical;
     document.querySelector('[data-op="sync"]').hidden = !stream;
+    document.querySelector('[data-op="ble"]').textContent = s.backend === 'serial-ble' ? 'Use physical BLE' : 'Use virtual BLE';
     synced = s.synced && !s.error;
     screenImage.style.visibility = synced ? 'visible' : 'hidden';
     el('ms').textContent = (s.ms / 1000).toFixed(2) + ' s';
@@ -63,7 +67,7 @@ async function update() {
       + ' unread · ' + (host.pending || []).length + ' pending';
     const last = host.results?.at(-1);
     el('answer').textContent = last ? last.kind + ' → ' + (last.answer || last.decision || 'skipped') : '';
-    const disabled = {pair: host.paired || !links.includes('usb'), usb: links.includes('usb'),
+    const disabled = {pair: host.paired || !links.includes('usb'), usb: s.bleOnly || links.includes('usb'),
       detach: !links.includes('usb'), ble: !s.ble || !host.paired || links.includes('ble'),
       disconnect: !links.includes('ble')};
     for (const b of document.querySelectorAll('[data-op]')) {

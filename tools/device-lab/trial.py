@@ -14,10 +14,11 @@ import subprocess
 import sys
 import time
 
-from build import BOARDS, CACHE, TARGETS, app_binary, check_profile, current_stream, project_for, release, source_digest
+from build import (BOARDS, CACHE, ROOT, TARGETS, app_binary, artifacts, check_profile, current_stream,
+                   project_for, release, source_digest)
 from device import reserve, run_name, save_json, stamp
 import mac_usb
-from stream import usb_identity
+from stream import active_trial, trial_target, usb_identity
 
 HOME = Path.home() / '.agentreminder'
 HOST = HOME / 'app/host/agentreminder.js'
@@ -132,7 +133,7 @@ def update_lock():
 
 
 @contextmanager
-def handoff(board, port, ident, version):
+def handoff(board, port, ident, version, *, ble=False):
     # Same lock and target-aware handoff as flash.sh --menu-update. Keep the service running.
     from serial.tools.list_ports import comports
     require([p.device for p in comports() if p.vid == 0x303a and p.pid == 0x1001] == [port],
@@ -140,18 +141,23 @@ def handoff(board, port, ident, version):
     with update_lock():
         state = status()
         info = check_link(state, board, port, ident, version)
-        require(not state['pending'] and state['pid'] == int((HOME / 'daemon.pid').read_text()),
-                'Pending approval or wrong local service')
+        require(not state['pending'] and not (HOME / 'inbox-upgrade.json').exists()
+                and state['pid'] == int((HOME / 'daemon.pid').read_text()),
+                'Pending approval, service upgrade or wrong local service')
+        if ble:
+            require(ble_returned(state, board, ident, version)
+                    and ident in {v.lower() for v in state['pairedDeviceIds']}
+                    and mac_usb.owners(port) == {state['pid']}, 'Unconfirmed USB and BLE ownership')
         result = subprocess.run(['node', HOST, 'firmware-prepare', 'en', info['id'], info['board'],
                                  port, version], timeout=8, capture_output=True)
         require(result.returncode == 0, 'The installed service refused to release this USB target')
-        yield
+        yield state
 
 
 class OnlinePair:
     """Standalone bench handoff, separate from a menu upgrade. The peer stays on USB and BLE."""
 
-    def check(self, state, *, released=False, returning=False):
+    def check(self, state, *, released=False, returning=False, programming=False):
         from serial.tools.list_ports import comports
         ports = [p.device for p in comports() if (p.vid, p.pid) == (0x303a, 0x1001)]
         require(len(ports) == 2 and set(ports) == {self.target[1], self.peer[1]},
@@ -162,15 +168,15 @@ class OnlinePair:
                 'Pending requests or service upgrade')
         expected = [self.peer] if released else [self.target, self.peer]
         require(len(state['usbDevices']) == len(expected), 'Unexpected USB link count')
-        online = {link['info']['id'].lower() for link in state['devices'] if link['kind'] == 'ble'}
         for key, port, ident, version in expected:
             links = [link for link in state['usbDevices'] if link['name'] == Path(port).name]
             check_link(dict(usbDevices=links), key, port, ident, version)
-            require(ident in online and ident in {p.lower() for p in self.pairings}
+            require(ble_returned(state, key, ident, version) and ident in {p.lower() for p in self.pairings}
                     and usb_identity(port) == ident and mac_usb.owners(port) == {self.pid},
                     'Unconfirmed USB owner, pairing or BLE link')
         if released:
-            require(usb_identity(self.target[1]) == self.target[2] and not mac_usb.owners(self.target[1]),
+            owners = {os.getpid()} if programming else set()
+            require(usb_identity(self.target[1]) == self.target[2] and mac_usb.owners(self.target[1]) == owners,
                     'Selected port not released or identity changed')
 
     @contextmanager
@@ -208,7 +214,7 @@ class OnlinePair:
                 require(final['pid'] == self.pid and not final['pending'], 'Service or requests changed during USB handoff')
                 check_link(final, *self.peer)
                 print('Selected USB port released. Service and peer remain online.', flush=True)
-            yield
+            yield final
 
     def confirm(self, board, port, ident, version, log):
         end = time.monotonic() + 85
@@ -216,12 +222,30 @@ class OnlinePair:
             time.sleep(2)
             try:
                 self.check(status(), returning=True)
-            except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+            except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
                 continue
             log('Verified both original USB versions, pairings and BLE on the same running service.',
                 paired=True, peerVerified=True, bleReturned=True, serviceUnchanged=True)
             return
         raise RuntimeError('Check the return of both production links')
+
+
+def before_write(port, ident, initial, pair):
+    """The release handshake may be several minutes old by the end of backup."""
+    from serial.tools.list_ports import comports
+    state = status()
+    require((HOME / 'firmware-update.pid').read_text().strip() == str(os.getpid()),
+            'Lost the service firmware lock')
+    if pair:
+        pair.check(state, released=True, programming=True)
+        return
+    require(state['pid'] == initial['pid'] == int((HOME / 'daemon.pid').read_text())
+            and set(state['pairedDeviceIds']) == set(initial['pairedDeviceIds'])
+            and not state['pending'] and not (HOME / 'inbox-upgrade.json').exists(),
+            'Service, pairings or pending work changed during backup')
+    require([p.device for p in comports() if (p.vid, p.pid) == (0x303a, 0x1001)] == [port]
+            and not state['usbDevices'] and usb_identity(port) == ident and mac_usb.owners(port) == {os.getpid()},
+            'USB target or programmer ownership changed during backup')
 
 
 @contextmanager
@@ -251,6 +275,21 @@ def loader(board, port, ident, table):
             esp._port.close()
 
 
+def read_app(esp, length, phase):
+    """Keep long reads observable even while the board is in the ROM loader."""
+    reported = 0
+
+    def progress(done, total):
+        nonlocal reported
+        if done > reported and (done == total or done - reported >= 1024 * 1024):
+            reported = done
+            try:
+                print(f'{phase} {done:,} / {total:,} bytes', flush=True)
+            except (OSError, ValueError):
+                pass  # A closed terminal must not interrupt the restore.
+    return esp.read_flash(APP, length, progress)
+
+
 def write_app(esp, data):
     require(esp.CHIP_NAME in {c[0] for c in MODELS.values()}
             and 0 < len(data) <= next(c[3] for c in MODELS.values() if c[0] == esp.CHIP_NAME),
@@ -265,11 +304,11 @@ def write_app(esp, data):
     esp.WRITE_FLASH_ATTEMPTS = 1
     with redirect_stdout(io.StringIO()):
         write_flash(esp, args)
-    require(esp.read_flash(APP, len(data)) == data, 'Application readback mismatch')
+    require(read_app(esp, len(data), 'Readback') == data, 'Application readback mismatch')
 
 
 def save_original(esp, length, old, backup):
-    saved = esp.read_flash(APP, length)
+    saved = read_app(esp, length, 'Backup')
     require(len(saved) == length and saved.startswith(old) and esp.flash_md5sum(APP, length) == md5(saved).hexdigest(),
             'Backup differs from the released application or device checksum. Nothing written.')
     with backup.open('xb') as f:
@@ -280,19 +319,54 @@ def save_original(esp, length, old, backup):
     return saved
 
 
+def wait_for_restore_port(port, ident):
+    """A reset or interrupted read may temporarily remove the USB callout."""
+    end = time.monotonic() + 20
+    while not os.path.exists(port):
+        require(time.monotonic() < end, 'Timed out waiting for the original USB port. Keep the verified backup.')
+        time.sleep(.25)
+    # Wait only for absence. Never retry a different device, a busy port or
+    # an ambiguous identity. The loader rechecks the ROM on its live handle.
+    require(usb_identity(port) == ident, 'USB identity changed before restoration')
+    require(not mac_usb.owners(port), 'USB port in use before restoration')
+
+
+def restore_app(esp, saved, test, verified):
+    """Never replace a different application, even on the same chip and partition."""
+    # Flashing erases whole sectors. The end of a longer original remains untouched.
+    written = test.ljust((len(test) + 4095) & ~4095, b'\xff')
+    expected = written[:len(saved)] + saved[len(written):]
+    checksum = esp.flash_md5sum(APP, len(saved))
+    if checksum == md5(saved).hexdigest():
+        require(read_app(esp, len(saved), 'Original') == saved, 'Original readback mismatch')
+        return
+    if checksum != md5(expected).hexdigest():
+        require(not verified, 'Test application changed during trial. Keep the backup.')
+        # The initial write may have stopped mid-sector. Only permit original,
+        # erased or attempted bytes, with no unrelated change outside the write.
+        current = read_app(esp, len(saved), 'Interrupted write')
+        require(len(current) == len(saved) and md5(current).hexdigest() == checksum
+                and current[len(written):] == saved[len(written):]
+                and all(b in (old, new, 0xff) for b, old, new in zip(current, saved, written)),
+                'Unknown data after interrupted write. Keep the backup.')
+    write_app(esp, saved)
+
+
 @contextmanager
-def temporary_app(board, port, ident, table, old, test, length, backup, log):
+def temporary_app(board, port, ident, table, old, test, length, backup, log, *, guard):
     key = 'usb:' + port.replace('/dev/cu.', '/dev/')
-    rollback = False
+    rollback = verified = False
     try:
         with reserve(f'emu:{board}'), reserve(key), loader(board, port, ident, table) as (esp, layout):
-            log('Chip and partitions verified. Reading the affected application sectors.',
+            log('Chip and partitions verified. The screen and input are offline during backup and programming.',
                 physicalPartitions=layout)
             saved = save_original(esp, length, old, backup)
             original_hash = digest(saved)
-            log('Backup verified. Writing USB application only.', backup=original_hash)
+            log('Backup verified. Rechecking the handoff before programming.', backup=original_hash)
+            guard()
             rollback = True
             write_app(esp, test)
+            verified = True
         log('Test application verified. Waiting for USB.', testVerified=True)
         time.sleep(3)
         yield
@@ -301,30 +375,67 @@ def temporary_app(board, port, ident, table, old, test, length, backup, log):
             # An interruption during the trial must not skip restoration.
             try:
                 log('Restoring the original application.')
-            except OSError:
+            except (OSError, ValueError):
                 pass  # Losing the log or terminal must not prevent a verified restore.
             require(digest(saved) == original_hash and backup.read_bytes() == saved, 'Backup changed')
-            with reserve(key, wait=10), loader(board, port, ident, table) as (esp, returning):
-                require(returning == layout, 'Physical partition table changed during trial')
-                write_app(esp, saved)
+            with reserve(key, wait=10):
+                wait_for_restore_port(port, ident)
+                with loader(board, port, ident, table) as (esp, returning):
+                    require(returning == layout, 'Physical partition table changed during trial')
+                    restore_app(esp, saved, test, verified)
             log('Original application restored and read back.', restored=True)
 
 
-def confirm_return(board, port, ident, version, log):
+def ble_returned(state, board, ident, version):
+    links = [link['info'] for link in state['devices']
+             if link['kind'] == 'ble' and link['info'].get('id', '').lower() == ident]
+    return len(links) == 1 and links[0].get('board') == BOARDS[board] and links[0].get('fw') == version
+
+
+def confirm_return(board, port, ident, version, log, *, original=None, ble=True):
     end = time.monotonic() + 65
     while time.monotonic() < end:
         time.sleep(2)
         try:
-            check_link(status(), board, port, ident, version)
-        except (RuntimeError, subprocess.TimeoutExpired):
+            state = status()
+            # A second paired board may have arrived after a single-board
+            # handoff. Verify only the original target on its original port.
+            links = [link for link in state['usbDevices'] if link['name'] == Path(port).name]
+            check_link(dict(usbDevices=links), board, port, ident, version)
+            if original is not None:
+                require(state['pid'] == original['pid'] == int((HOME / 'daemon.pid').read_text())
+                        and set(state['pairedDeviceIds']) == set(original['pairedDeviceIds'])
+                        and ident in {v.lower() for v in state['pairedDeviceIds']}
+                        and usb_identity(port) == ident and mac_usb.owners(port) == {state['pid']}
+                        and (not ble or ble_returned(state, board, ident, version)), 'Waiting for original pairing')
+        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
             continue
-        log('Production pairing and firmware version verified.', paired=True)
+        log('Original service, version and required links verified.', paired=True,
+            bleReturned=original is not None and ble, serviceUnchanged=original is not None)
         return
-    raise RuntimeError('Original application restored. Could not confirm production USB pairing.')
+    raise RuntimeError('Original application restored. Could not confirm all original links.')
+
+
+def original_app(board, version, table, *, build=None, confirmed=None):
+    """Use the release by default. A development board needs its own reviewed ordinary build."""
+    if build is None:
+        require(confirmed is None, 'An original build path is required with the original digest')
+        path = app_binary(board, release(board), 'release')
+    else:
+        path = build / 'firmware.bin'
+        require(confirmed and build.name == TARGETS[board] and artifacts(build)['app'] == confirmed
+                and (build / 'partitions.bin').read_bytes() == table, 'Wrong original build, hash or layout')
+    check_profile(path, False)
+    data = path.read_bytes()
+    validate_image(board, data)
+    require((build is None or digest(data) == confirmed) and re.fullmatch(r'\d+\.\d+\.\d+', version)
+            and (version + '\0').encode() in data, 'Original version or digest mismatch')
+    return data
 
 
 def trial(args):
     import esptool
+    require(not os.getenv('CI'), 'Never run the programmer in CI')
     require(sys.platform == 'darwin' and esptool.__version__ == '4.9.0', 'Requires macOS and esptool 4.9.0')
     require(os.environ.get('AGENTREMINDER_HOME', str(HOME)) == str(HOME), 'Expected the installed service home')
     require(args.hold and sys.stdin.isatty() or args.output and not args.output.exists(),
@@ -334,18 +445,27 @@ def trial(args):
     ident = usb_identity(port)
     require(re.fullmatch('[a-f0-9]{4,12}', args.suffix.lower()) and ident.endswith(args.suffix.lower()),
             'Wrong USB target')
-    build = project_for(board, 'stream', prepare=False) / '.pio/build' / TARGETS[board]
+    if args.ble:
+        from suite import verify
+        require(args.radio_suite and verify(args.radio_suite, require_radios=True) == 0,
+                'Verify both virtual BLE streaming images before a physical trial')
+        helper = ROOT / 'host/bluetooth/smartreminder-helper'
+        require(os.access(helper, os.X_OK) and subprocess.run(
+            ['codesign', '--verify', '--strict', helper], timeout=8).returncode == 0, 'Invalid Bluetooth helper')
+    else:
+        require(not (args.radio_suite or args.original_build or args.confirm_original),
+                'USB-only trials require the bundled release')
+    profile = 'stream-ble' if args.ble else 'stream'
+    build = project_for(board, profile, prepare=False) / '.pio/build' / TARGETS[board]
     app = build / 'firmware.bin'
-    check_profile(app, True)
+    check_profile(app, True, ble=args.ble)
     hashes = current_stream(build, source_digest())
     test = app.read_bytes()
     require(digest(test) == hashes['app'] == args.confirm_write, 'Review the exact test build SHA-256 before writing')
     table = (build / 'partitions.bin').read_bytes()
     require(digest(table) == hashes['partitions'], 'Partitions changed')
     validate_table(board, table)
-    # Only an exact, recognized previous release may be temporarily replaced.
-    old = app_binary(board, release(board), 'release').read_bytes()
-    validate_image(board, old)
+    old = original_app(board, args.version, table, build=args.original_build, confirmed=args.confirm_original)
     validate_image(board, test)
     length = (max(len(old), len(test)) + 4095) & ~4095
     require(length <= MODELS[board][3], 'Write beyond application partition')
@@ -353,10 +473,23 @@ def trial(args):
     history.mkdir(parents=True, mode=0o700)
     backup = history / 'original.bin'
     pair = OnlinePair() if args.keep_peer_online else None
-    acquire = pair.acquire if pair else handoff
-    confirm = pair.confirm if pair else confirm_return
-    record = dict(started=stamp(), board=board, version=args.version, application=hashes['app'],
-                  handoff='online-pair' if pair else 'service',
+    params = board, port, ident, args.version
+    acquire = pair.acquire(*params) if pair else handoff(*params, ble=args.ble)
+    writing = handed_off = False
+
+    def guard():
+        nonlocal writing
+        before_write(port, ident, baseline, pair)
+        writing = True
+
+    def confirm(*params):
+        if pair:
+            pair.confirm(*params)
+        else:
+            confirm_return(*params, original=baseline, ble=args.ble)
+    record = dict(started=stamp(), trialId=os.urandom(16).hex(), board=board, version=args.version, application=hashes['app'],
+                  handoff='online-pair' if pair else 'service', profile=profile,
+                  originalSource='reviewed build' if args.original_build else 'release',
                   original=digest(old), partitions=digest(table), offset=APP, bytes=length)
     def log(phase, **data):
         record.update(phase=phase, updated=stamp(), **data)
@@ -365,27 +498,33 @@ def trial(args):
 
     print('Private backup', history, flush=True)
     log('Checking service and USB handoff.')
-    handed_off = False
     try:
-        with acquire(board, port, ident, args.version):
+        with acquire as baseline:
             handed_off = True
-            with temporary_app(board, port, ident, table, old, test, length, backup, log):
-                if args.hold:
-                    print('BENCH READY. Enter to restore. Auto-restore after 30 minutes.', flush=True)
-                    if select.select([sys.stdin], [], [], 1800)[0]:
-                        sys.stdin.readline()
-                    return 0
-                from suite import run, verify
-                result = run(board, 'serial', False, False, args.output, port=port)
-                return result or verify(args.output / 'suite.json', require_serial=True)
+            require(not mac_usb.owners(port), 'Another task owns the USB device')
+            with temporary_app(board, port, ident, table, old, test, length, backup, log, guard=guard):
+                marker = active_trial()
+                save_json(marker, trial_target(os.getpid(), board, port, ident, hashes['app']))
+                try:
+                    if args.hold:
+                        print('BENCH READY. Enter to restore. Auto-restore after 30 minutes.', flush=True)
+                        if select.select([sys.stdin], [], [], 1800)[0]:
+                            sys.stdin.readline()
+                        return 0
+                    from suite import finish_trial, run
+                    result = run(board, 'serial-ble' if args.ble else 'serial', False, False, args.output,
+                                 port=port, trial=dict(id=record['trialId'], handoff=record['handoff']))
+                finally:
+                    marker.unlink(missing_ok=True)
     finally:
         if record.get('restored'):
-            confirm(board, port, ident, args.version, log)
-        elif handed_off and 'backup' not in record:
+            confirm(*params, log)
+        elif handed_off and not writing:
             # Entering the ROM resets the board even if a guard rejects it before writing.
             def returned(_, **fields):
                 log('Preflight stopped before writing. Production link verified.', written=False, **fields)
-            confirm(board, port, ident, args.version, returned)
+            confirm(*params, returned)
+    return result or finish_trial(args.output / 'suite.json', record)
 
 
 if __name__ == '__main__':
@@ -400,6 +539,10 @@ if __name__ == '__main__':
     parser.add_argument('--suffix', required=True)
     parser.add_argument('--version', required=True)
     parser.add_argument('--confirm-write', required=True, help='authorized test firmware SHA-256')
+    parser.add_argument('--ble', action='store_true', help='explicitly select the isolated CoreBluetooth trial')
+    parser.add_argument('--radio-suite', type=Path, help='current radios/suite.json for --ble')
+    parser.add_argument('--original-build', type=Path, help='authorized ordinary development build to match in flash')
+    parser.add_argument('--confirm-original', help='reviewed SHA-256 of that exact original application')
     parser.add_argument('--keep-peer-online', action='store_true',
                         help='two paired boards on USB and BLE, reconnect only the selected USB device')
     action = parser.add_mutually_exclusive_group(required=True)

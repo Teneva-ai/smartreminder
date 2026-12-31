@@ -30,8 +30,22 @@ async function page(rotated = false) {
   function pointer(type, x, y, timeStamp = 0, extra = {}) {
     screen['onpointer' + type]({isPrimary: true, pointerId: 1, button: 0, clientX: x, clientY: y, timeStamp, ...extra});
   }
-  return {calls, pointer, state, draws: () => draws, update: () => vm.runInContext('update()', context)};
+  return {calls, pointer, state, get, draws: () => draws, update: () => vm.runInContext('update()', context)};
 }
+
+test('the streaming viewer distinguishes physical BLE and simulator controls', async () => {
+  const {state, get, update} = await page();
+  for (const physical of [true, false]) {
+    state.backend = physical ? 'serial-ble' : 'stream-ble';
+    state.ble = true;
+    await update();
+    assert.equal(get('[data-op="ble"]').textContent, physical ? 'Use physical BLE' : 'Use virtual BLE');
+    assert.equal(get('timeline').hidden, physical);
+    assert.equal(get('[data-op="fresh"]').hidden, physical);
+    assert.equal(get('[data-op="sync"]').hidden, false);
+    assert.match(get('mode').textContent, physical ? /CoreBluetooth/ : /S3 stack assist/);
+  }
+});
 
 test('leaving Allow by seven pixels cancels, including a return to the same key', async () => {
   const {pointer, calls} = await page();

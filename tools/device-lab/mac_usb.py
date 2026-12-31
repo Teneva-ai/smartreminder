@@ -21,10 +21,17 @@ def registry_id(ident):
 
 
 def owners(port):
-    result = subprocess.run(['/usr/sbin/lsof', '-t', port], capture_output=True, text=True, timeout=5)
-    if (result.stderr or result.returncode not in (0, 1) or bool(result.stdout) != (result.returncode == 0)):
-        raise RuntimeError('Cannot confirm exclusive serial handoff')
-    return set(map(int, result.stdout.split()))
+    # The dial-in and callout nodes refer to the same physical serial port.
+    peer = port.replace('/dev/cu.', '/dev/tty.')
+    paths = [port, peer] if peer != port and Path(peer).exists() else [port]
+    # On macOS a single lsof invocation returns 1 if *either* path is idle.
+    owners = set()
+    for path in paths:
+        result = subprocess.run(['/usr/sbin/lsof', '-t', path], capture_output=True, text=True, timeout=5)
+        if (result.stderr or result.returncode not in (0, 1) or bool(result.stdout) != (result.returncode == 0)):
+            raise RuntimeError('Cannot confirm exclusive serial handoff')
+        owners.update(map(int, result.stdout.split()))
+    return owners
 
 
 @contextmanager

@@ -1,5 +1,15 @@
 # Decision Log
 
+## 2026-12-31 · Verify Bluetooth while USB observes the device
+
+Keep the [combined bench](device-lab-radio.md) separate from ordinary builds and radio-free USB tests. Stage one additional application per board. CI drives it over virtual GATT before a separately authorized physical session on macOS. Share the screen, input, caller and replay assertions. Apply the S3 idle-stack adjustment in simulator memory only.
+
+Enroll an isolated host on USB. Change the test radio address and service UUID, keep Wi-Fi off and prevent USB application delivery during each BLE session. Require matching device receipts and, on hardware, the native helper's discovery, connection, authentication, data and disconnect events. To exercise automatic recovery, pause advertising after a real GATT disconnect and leave the original reconnect timer running. Collect offline and post-restart replay evidence before accepting results.
+
+Accept a development application for rollback only with explicit authorization, matching board artifacts and digest, and a complete comparison with the device before writing. Restore the affected sectors, check the original pairing set and verify both USB and BLE on the same installed service. Neither a virtual result nor this temporary application trial satisfies the release upgrade checks.
+
+Bind the viewer to the programmer's target and recheck ownership after backup. Stop if the current application cannot be attributed to this trial. Keep automatic results pending until restoration and reconnection are linked to the same trial. Standalone sessions only attest to interaction with the running application.
+
 ## 2026-12-30 · Separate hardware access from USB test actions
 
 Run the same [USB scenarios](device-lab-usb.md) on ESP-EMU and an explicitly selected ESP32. Require the USB hardware identity, board model, complete ELF digest and a fresh boot identifier before control. Drive both through the firmware input sampler and verify replies in the isolated Hub. Use the same test-namespace reset in both runs so an empty virtual disk cannot hide a broken reset.

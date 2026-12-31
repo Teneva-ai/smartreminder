@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import stat
 import struct
@@ -11,7 +12,14 @@ import threading
 import time
 import zlib
 
+from build import BLE_STREAM, CACHE, PHYSICAL, assisted
 from screen import Screen
+
+
+def radio_id(ident):
+    if not re.fullmatch('[0-9a-f]{12}', ident):
+        raise ValueError('Missing USB chip identity')
+    return f'{(int(ident, 16) | 2) ^ 0x8000:012x}'
 
 
 def usb_identity(path):
@@ -22,6 +30,30 @@ def usb_identity(path):
     if len(entries) != 1 or not re.fullmatch(r'(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}', entries[0].serial_number or ''):
         raise ValueError('Expected one identifiable Espressif USB-JTAG device at the named port')
     return bytes.fromhex(entries[0].serial_number.replace(':', ''))[::-1].hex()
+
+
+def active_trial():
+    return CACHE / 'backups' / 'active.json'
+
+
+def trial_target(pid, board, port, ident, firmware):
+    return dict(pid=pid, board=board, port=port.replace('/dev/tty.', '/dev/cu.'),
+                chip=hashlib.sha256(ident.encode()).hexdigest(), firmware=firmware)
+
+
+def check_trial_target(board, port, ident, firmware):
+    """Bind a separate viewer or suite to the programmer's verified USB target."""
+    try:
+        owner = (Path.home() / '.agentreminder/firmware-update.pid').read_text().strip()
+    except FileNotFoundError:
+        owner = ''
+    marker = active_trial()
+    if not owner and not marker.exists():
+        return  # Standalone, already provisioned bench.
+    if not owner.isdecimal() or int(owner) <= 0 or not marker.is_file() or (
+            json.loads(marker.read_text()) != trial_target(int(owner), board, port, ident, firmware)):
+        raise RuntimeError('Active firmware update or wrong temporary test target')
+    os.kill(int(owner), 0)  # A stale marker never authorizes a session.
 
 
 class Receiver(Screen):
@@ -39,6 +71,10 @@ class Receiver(Screen):
         self.total_bytes = self.strip_us = self.raw_bytes = 0
         self.min_heap = None
         self.expected_usb = None
+        self.identity = None
+        self.ble_only = False
+        self.restarting = None
+        self.drops = self.arms = self.received = 0
         self.title_only = False
         self.published = self.idle_frame = self.version
 
@@ -89,6 +125,8 @@ class Receiver(Screen):
             tail = int(parts[4])
             self.last_beacon = time.monotonic()
             if self.cookie != parts[3]:
+                self.identity = identity[0] if identity else None
+                self.ble_only = False
                 self.cookie = parts[3]
                 self.valid, self.wait_sync, self.sequence = False, True, 0
                 self.sync_cookie = None
@@ -122,6 +160,26 @@ class Receiver(Screen):
             self.power(values[0] == '1')
             if self.expected_usb:
                 self.log('usb-power', lit=self.lit)
+        elif tag == 'ble-only' and not values:
+            self.ble_only = True
+            self.arms += 1
+            self.log('ble-only')
+        elif tag == 'ble-down' and not values:
+            self.drops += 1
+            self.log('ble-down')
+        elif tag == 'ble-mtu' and len(values) == 1 and 23 <= int(values[0]) <= 185:
+            self.log('ble-mtu', mtu=int(values[0]))
+        elif tag == 'ble-rx' and len(values) == 2 and values[0] in (
+                'hello', 'approval', 'notify', 'resolved', 'ping', 'read', 'cancel', 'dismiss'):
+            if not self.ble_only:
+                raise ValueError('Radio message before USB lock')
+            if not re.fullmatch('[0-9a-f-]{36}' if values[0] not in ('hello', 'ping') else '-', values[1]):
+                raise ValueError('Invalid radio receipt')
+            self.log('ble-rx', t=values[0], id=None if values[1] == '-' else values[1])
+            self.received += 1
+        elif tag == 'restarting' and values in (['0'], ['1']):
+            self.restarting = values == ['1']
+            self.log('restarting', clearedLab=self.restarting)
         elif tag == 'rect':
             if self.rect:
                 raise ValueError('unterminated strip')
@@ -218,7 +276,7 @@ class SerialBench:
         return int(1000 * (time.monotonic() - self.started))
 
     def start(self):
-        if self.lab.backend == 'serial':
+        if self.lab.backend in PHYSICAL:
             self.ident = usb_identity(self.path)
             self.lab.device.screen.expected_usb = (self.ident, self.lab.expected_elf)
         self.open_port()
@@ -226,13 +284,15 @@ class SerialBench:
 
     def open_port(self):
         import serial
+        if self.lab.backend in PHYSICAL:
+            check_trial_target(self.lab.board, self.path, self.ident, self.lab.firmware)
         if not stat.S_ISCHR(os.lstat(self.path).st_mode):
             raise ValueError('Expected a serial character device')
         self.port = serial.Serial(port=None, baudrate=115200, timeout=.25, write_timeout=1, exclusive=True)
         self.port.dtr = self.port.rts = False
         self.port.port = self.path
         self.port.open()
-        if self.lab.backend == 'serial':
+        if self.lab.backend in PHYSICAL:
             if usb_identity(self.path) != self.ident:
                 self.close()
                 raise RuntimeError('USB device changed during open')
@@ -272,7 +332,7 @@ class SerialBench:
                 pending.clear()
                 self.reopen()
                 continue
-            if self.lab.backend == 'serial':
+            if self.lab.backend in PHYSICAL:
                 if not self.reset_deadline:
                     self.lab.device.screen.expire()
             while b'\n' in pending:
@@ -281,7 +341,7 @@ class SerialBench:
                 del pending[:end + 1]
                 if line.startswith('@SR1 '):
                     self.on_stream(line)
-                elif self.lab.device.armed or self.lab.backend == 'stream' or (
+                elif self.lab.device.armed or self.lab.backend not in PHYSICAL or (
                         self.reset_deadline and not line.startswith('{')):
                     self.lab.console(line)
             if len(pending) > 32768:
@@ -306,6 +366,7 @@ class VirtualBench(SerialBench):
     def __init__(self, lab, chip):
         super().__init__(lab, None)
         self.chip, self.screen = chip, chip.screen
+        self.console = None
 
     @property
     def ms(self):
@@ -316,7 +377,9 @@ class VirtualBench(SerialBench):
         try:
             self.path = os.ttyname(slave)
             super().start()
-            self.chip.start(console=master)
+            if assisted(self.lab.board, self.lab.backend):
+                self.console = os.dup(master)
+            self.chip.start(console=self.console if self.console is not None else master)
         finally:
             os.close(master)
             os.close(slave)
@@ -327,19 +390,73 @@ class VirtualBench(SerialBench):
 
     def close(self):
         self.chip.close()
+        if self.console is not None:
+            os.close(self.console)
+            self.console = None
         super().close()
 
 
+class NativeRadio:
+    """Only the child Node process owns CoreBluetooth. No virtual HCI fallback."""
+    def __init__(self, lab):
+        self.lab = lab
+        self.conn = self.dropping = False
+
+    def event(self, event):
+        self.lab.log('corebluetooth', **event)
+        state = event.get('state')
+        if state == 'ready' and not self.conn and not event.get('closed'):
+            self.conn = True
+            self.lab.log('gatt', state='subscribed', matchedService=True, central='CoreBluetooth')
+        elif state == 'disconnected' and event.get('closed') and self.conn and self.dropping:
+            self.conn = self.dropping = False
+            self.lab.log('gatt', state='disconnected', central='CoreBluetooth')
+        elif event.get('closed') or (state and state not in ('scanning', 'connecting')):
+            self.lab.fail('Unexpected CoreBluetooth event: ' + str(state))
+        elif event.get('session') not in (None, 'scanning', 'connecting', 'authenticating',
+                                          'connected', 'disconnected'):
+            self.lab.fail('Bluetooth session failed: ' + str(event['session']))
+
+
 class StreamDevice:
-    radio = None
 
     def __init__(self, lab, transport):
         self.lab, self.transport = lab, transport
         self.screen = Receiver(lab.board, lab.log)
         self.transport.on_stream = self.screen.consume
         self.panel_offset = None
+        self.native = NativeRadio(lab) if lab.backend == 'serial-ble' else None
         self.armed = False
         self.write_lock = threading.Lock()
+
+    @property
+    def radio(self):
+        if self.lab.backend == 'stream-ble':
+            return self.transport.chip.radio
+        return self.native
+
+    def radio_call(self, task):
+        return self.transport.chip.radio_call(task)
+
+    def select_ble(self, target):
+        if not self.screen.identity or target.lower() != radio_id(self.screen.identity):
+            raise RuntimeError('The enrolled service does not match this test chip')
+        before = self.screen.arms
+        self.write({'t': 'lab-radio'})
+        self.lab.until(lambda: self.screen.arms > before, 'device USB application lock')
+        if self.native:
+            self.lab.request('native', id=target)
+        else:
+            self.radio_call(self.radio.connect(target))
+            self.lab.request('radio')
+
+    def drop_ble(self):
+        before = self.screen.drops
+        if self.native:
+            self.native.dropping = True
+        self.write({'t': 'lab-drop'})
+        self.lab.until(lambda: self.screen.drops > before and not self.radio.conn,
+                       'peripheral and central disconnect callbacks', 12000)
 
     @property
     def ms(self):
@@ -373,10 +490,12 @@ class StreamDevice:
 
     def write(self, msg):
         with self.screen.lock:
-            if self.lab.backend == 'serial':
+            if self.lab.backend in PHYSICAL:
                 self.screen.expire()
             if not self.armed or not self.screen.cookie:
                 raise RuntimeError(self.screen.error or 'No test device handshake')
+            if self.screen.ble_only and not msg.get('t', '').startswith('lab-'):
+                raise RuntimeError('USB application traffic is locked until reboot')
             if msg.get('t') != 'lab-sync' and (self.screen.error or self.screen.wait_sync):
                 raise RuntimeError(self.screen.error or 'New USB boot. Request sync.')
             cookie = self.screen.cookie
@@ -452,26 +571,44 @@ class StreamDevice:
             raise RuntimeError('Requested short contact reached the hold threshold at the firmware input sampler')
 
     def reboot(self, clear=False):
-        # The USB driver can still contain a queued beacon from the old boot.
-        # Never resync using it, even if it arrives after we sent the reset.
-        with self.screen.lock:
-            previous = self.screen.cookie
-            if isinstance(self.transport, VirtualBench):
-                self.transport.chip.bus.expect_reset = True
-            if self.lab.backend == 'serial':
-                self.transport.reset_deadline = time.monotonic() + 12
-            self.write({'t': 'lab-fresh' if clear else 'lab-reboot'})
-            self.screen.valid = self.armed = False
-            # Retire this boot's decoder immediately. Queued final strips
-            # and sync packets cannot begin a refresh on the next boot.
-            self.screen.wait_sync, self.screen.sync_cookie = True, None
         try:
-            self.lab.until(lambda: self.screen.cookie and self.screen.cookie != previous,
-                           'a new test boot identity', 15000)
+            self._restart(clear)
         finally:
             self.transport.reset_deadline = 0
         self.sync()
         self.lab.log('usb-restart', clearedLab=clear)
+
+    def _restart(self, clear):
+        # The USB driver can still contain a queued beacon from the old boot.
+        # Never resync using it, even if it arrives after we sent the reset.
+        with self.screen.lock:
+            previous = self.screen.cookie
+            overlay = assisted(self.lab.board, self.lab.backend)
+            if isinstance(self.transport, VirtualBench) and not overlay:
+                self.transport.chip.bus.expect_reset = True
+            if self.lab.backend in PHYSICAL:
+                self.transport.reset_deadline = time.monotonic() + 12
+            self.screen.restarting = None
+            self.write({'t': 'lab-fresh' if clear else 'lab-reboot'})
+        if self.lab.backend in BLE_STREAM:
+            self.lab.until(lambda: self.screen.restarting is not None or self.screen.cookie != previous,
+                           'restart acknowledgement', 2500)
+        with self.screen.lock:
+            if self.lab.backend in BLE_STREAM:
+                if self.screen.restarting is not clear or self.screen.cookie != previous:
+                    raise RuntimeError('Wrong boot or clear flag in restart acknowledgement')
+                if not overlay:
+                    self.write({'t': 'lab-commit', 'fresh': clear})
+                self.lab.log('restart-commit', clearedLab=clear, method='power-cycle' if overlay else 'usb')
+            self.screen.valid = self.armed = False
+            # Retire this boot's decoder immediately. Queued final strips
+            # and sync packets cannot begin a refresh on the next boot.
+            self.screen.wait_sync, self.screen.sync_cookie = True, None
+        if overlay:
+            self.transport.chip.reboot()
+            self.transport.screen = self.transport.chip.screen
+        self.lab.until(lambda: self.screen.cookie and self.screen.cookie != previous,
+                       'a new test boot identity', 15000)
 
     def close(self):
         self.transport.close()

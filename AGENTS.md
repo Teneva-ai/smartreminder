@@ -45,23 +45,27 @@ For every firmware change, including board configuration, assets and build scrip
 
    改动界面或输入时，先用 Computer Use 探索[两款虚拟设备](docs/device-lab.zh.md)，再把预期行为和恢复路径写成 `tools/device-lab/accept.py` 的确定性断言。确需更新画面基线时，先审阅改动前后的完整截图。涉及审批和问答时，核对可见文案、取消手势和原请求 ID 对应的主机结果。
 
-2. **Run `bash host/tools/verify.sh firmware` from the repository root after changes and again after every fix.** It tests both ordinary applications with virtual BLE and both isolated USB streaming images, verifies this run’s evidence and runs the native checks. Only the USB test images exclude BLE. Require exit 0 on the final changes before reporting success or opening a PR. A previous build, one board, a partial suite or a skipped ordinary BLE case cannot satisfy this check.
+2. **Run `bash host/tools/verify.sh firmware` from the repository root after changes and again after every fix.** It tests both ordinary applications with virtual BLE and both pairs of isolated streaming images. The `streams` pair has radios off. The `radios` pair sends cards over virtual BLE with USB display and input. The command checks all six runs and the native tests. Require exit 0 on the final changes before reporting success or opening a PR. A previous build, one board, a partial suite or a skipped ordinary BLE case cannot satisfy this check.
 
-   **完成改动后及每次修复后，都从仓库根目录运行 `bash host/tools/verify.sh firmware`。** 命令构建两款常规固件并用虚拟 BLE 验收，另测两款隔离 USB 串流镜像，复核本轮证据并执行原生检查。只有串流镜像排除 BLE。只有最终改动退出码为 0 才能报通过或提交 PR。不得以旧构建、单机、部分通过或跳过常规固件的 BLE 代替。
+   **完成改动后及每次修复后，都从仓库根目录运行 `bash host/tools/verify.sh firmware`。** 命令验收两款常规固件及两组隔离串流镜像。`streams` 关闭无线，`radios` 经虚拟 BLE 收发卡片并通过 USB 串流和注入输入。复核六次运行证据并执行原生检查。只有最终改动退出码为 0 才能报通过或提交 PR。不得以旧构建、单机、部分通过或跳过常规固件的 BLE 代替。
 
-3. On failure, keep the printed evidence directory. Find the first failure in `boards/suite.html` or `streams/suite.html`, build logs, `events.jsonl`, screenshots and host results. Reproduce, diagnose, fix the cause within scope and add regression coverage. Repeat step 2 on **both** boards without waiting for routine confirmation. Never weaken checks or regenerate baselines just to pass. If genuinely blocked, report the failure, evidence and missing access or dependency.
+3. On failure, keep the printed evidence directory. Find the first failure in `boards/suite.html`, `streams/suite.html` or `radios/suite.html`, build logs, `events.jsonl`, screenshots and host results. Reproduce, diagnose, fix the cause within scope and add regression coverage. Repeat step 2 on **both** boards without waiting for routine confirmation. Never weaken checks or regenerate baselines just to pass. If genuinely blocked, report the failure, evidence and missing access or dependency.
 
-   失败时保留打印出的证据目录，从 `boards/suite.html` 或 `streams/suite.html`、构建日志、`events.jsonl`、截图和主机结果定位首个故障。自主复现、排查、在任务范围内修复根因并补回归测试，然后回到第 2 步重跑**两款**设备。不要为变绿而放宽断言或重录基线。确实受阻时说明失败点、证据和缺少的权限或依赖。
+   失败时保留打印出的证据目录，从 `boards/suite.html`、`streams/suite.html` 或 `radios/suite.html`、构建日志、`events.jsonl`、截图和主机结果定位首个故障。自主复现、排查、在任务范围内修复根因并补回归测试，然后回到第 2 步重跑**两款**设备。不要为变绿而放宽断言或重录基线。确实受阻时说明失败点、证据和缺少的权限或依赖。
 
 4. When authorized to submit a PR, follow CI on the latest commit. Inspect any failed job and its `device-lab-*` artifact, fix and recheck locally, then update the same branch and check CI again. Record both board results, [S3 simulator assistance](docs/device-lab-ble.md), fixes and evidence. Separate program checks, visual observations and outstanding hardware work. The firmware check does not authorize flashing, merging or publishing.
 
    获准提交 PR 后跟进最新提交的 CI。检查失败任务与 `device-lab-*` 附件，修复并本地复验，再更新原分支并继续检查 CI。记录两款结果、[微雪模拟器辅助](docs/device-lab-ble.zh.md)、修复与证据。分开报告程序断言、视觉观察和真机待验项。固件验收不授权刷机、合并或发布。
 
-### Optional physical USB acceptance / 可选真机 USB 验收
+### Optional physical USB and BLE acceptance / 可选真机 USB 与 BLE 验收
 
-Use the [physical USB procedure](docs/device-lab-usb.md) only on an explicitly authorized target. Confirm any temporary write and restoration scope first. Keep the application backup private, work on one device at a time and verify readback, the original version and pairing after restoration. Never run a programmer from CI. Keep the serial report, simulator report, visual observations and release checks separate. A serial test image has no radio coverage.
+Use the [physical USB procedure](docs/device-lab-usb.md) only on an explicitly authorized target. Confirm any temporary write and restoration scope first. Keep the application backup private, work on one device at a time and verify readback, the original version and pairing after restoration. Never run a programmer from CI. Keep the serial report, simulator report, visual observations and release checks separate. `serial` has radios off. For [physical BLE](docs/device-lab-radio.md), obtain explicit authorization including radio use and restoration. Use `serial-ble` on macOS after `verify --require-radios`. Require `verify --require-serial-ble` on each board plus renewed production USB and BLE after restoration. Stop on any busy or mismatched target.
 
-仅在明确授权的目标上执行[真机 USB 验收](docs/device-lab-usb.zh.md)。临时刷写前确认操作及恢复范围。原应用私下备份，逐台操作，恢复后核对回读、原版本及配对。CI 不得烧录。分开记录真机串流、模拟器、视觉观察和发布验收。串流测试镜像不覆盖无线功能。
+仅在明确授权的目标上执行[真机 USB 验收](docs/device-lab-usb.zh.md)。临时刷写前确认操作及恢复范围。原应用私下备份，逐台操作，恢复后核对回读、原版本及配对。CI 不得烧录。分开记录真机串流、模拟器、视觉观察和发布验收。`serial` 关闭无线。[真机 BLE](docs/device-lab-radio.zh.md) 需另行明确授权无线测试及恢复。先通过 `verify --require-radios`，再在 macOS 上使用 `serial-ble`。逐台通过 `verify --require-serial-ble` 并在恢复后确认原 USB 与 BLE 连接。设备忙碌或不匹配时停止。
+
+For an automatic trial, treat `pending-restore` as incomplete. For `--hold`, check the separate return record after closing the viewer. If the original application, ownership or restored connections cannot be verified, keep the backup and stop before testing another device.
+
+自动试验的 `pending-restore` 表示尚未完成。使用 `--hold` 时，关闭查看器后另查恢复记录。若原应用、串口归属或恢复后的连接无法核实，保留备份，暂停下一台测试。
 
 ## Device compatibility and feature preservation / 设备兼容与功能保留
 

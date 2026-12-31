@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 from urllib.parse import urlsplit
 
-from build import CACHE, PY, TARGETS, compile_board, project_for, setup
+from build import CACHE, PHYSICAL, PY, TARGETS, compile_board, project_for, setup
 
 
 def remote(args):
@@ -56,9 +56,11 @@ def main():
     gate.add_argument('--require-boards', action='store_true', help='require both current ordinary images with BLE')
     gate.add_argument('--require-streams', action='store_true', help='require both current USB test images')
     gate.add_argument('--require-serial', action='store_true', help='require a physical run of the current USB build')
+    gate.add_argument('--require-serial-ble', action='store_true', help='require physical USB and CoreBluetooth')
+    gate.add_argument('--require-radios', action='store_true', help='require both simulated BLE streaming images')
     for name in ('build', 'serve', 'action', 'test'):
         sub = commands.add_parser(name)
-        sub.add_argument('board', choices=list(TARGETS) + (['boards', 'streams', 'all'] if name == 'test' else []),
+        sub.add_argument('board', choices=list(TARGETS) + (['boards', 'streams', 'radios', 'all'] if name == 'test' else []),
                          help='boards runs both applications with BLE, streams tests USB, all includes controls'
                          if name == 'test' else 'board model')
         if name == 'test':
@@ -66,7 +68,7 @@ def main():
             sub.add_argument('--allow-blocked-s3', action='store_true',
                              help='keep the stock S3 BLE block visible but allow exit 0 if all other checks pass')
         if name != 'action':
-            choices = ('emu', 'sim-hci', 'hci', 'stock-hci', 'stream') + (('serial',) if name != 'build' else ())
+            choices = ('emu', 'sim-hci', 'hci', 'stock-hci', 'stream', 'stream-ble') + (PHYSICAL if name != 'build' else ())
             if name != 'build':
                 choices += ('release',)
             sub.add_argument('--backend', choices=choices)
@@ -93,16 +95,19 @@ def main():
     if args.cmd == 'verify':
         from suite import verify
         return verify(args.report, require_boards=args.require_boards, require_streams=args.require_streams,
-                      require_serial=args.require_serial)
+                      require_radios=args.require_radios, require_serial=args.require_serial,
+                      require_serial_ble=args.require_serial_ble)
     if args.cmd == 'action':
         return remote(args)
-    if args.board in ('boards', 'streams', 'all') and args.backend:
+    if args.board in ('boards', 'streams', 'radios', 'all') and args.backend:
         parser.error(f'test {args.board} selects its own profiles')
     args.backend = args.backend or 'emu'
     if args.cmd in ('test', 'serve'):
-        if (args.backend == 'serial') != bool(args.port) or (args.reset_lab and not args.port):
+        if (args.backend in PHYSICAL) != bool(args.port) or (args.reset_lab and not args.port):
             parser.error('--port is required for serial and invalid for virtual boards')
-        if args.backend == 'serial' and (args.no_build or (args.cmd == 'test' and (
+        if args.backend == 'serial-ble' and not args.reset_lab:
+            parser.error('A BLE bench requires an isolated --reset-lab session')
+        if args.backend in PHYSICAL and (args.no_build or (args.cmd == 'test' and (
                 not args.reset_lab or args.allow_blocked_s3))):
             parser.error('Serial test needs --reset-lab. Build flags and simulator overrides are invalid.')
     if args.cmd == 'test':

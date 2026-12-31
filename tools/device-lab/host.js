@@ -14,7 +14,7 @@ let hub = isolatedHub();
 const fixture = {agent: 'codex', project: 'Device lab', host: 'Lab', conversation: 'Smoke test',
   sessionId: 'lab-turn-1'};
 const results = [];
-let usb, ble, session;
+let usb, ble, session, native;
 let questionNumber = 0;
 
 function emit(event) { process.stdout.write(JSON.stringify(event) + '\n'); }
@@ -32,12 +32,12 @@ function state() {
   }});
 }
 function record(direction, transport, line) {
-  const {t, id, ids, kind, decision, index, history, unread, fw, board, font_ok, questionOptions,
+  const {t, id, ids, kind, decision, index, history, unread, fw, board, font_ok, questionOptions, link,
     batteryPercent, batteryPower, macCount, bluetooth_enabled, wifiStatus} = JSON.parse(line);
   const safe = value => typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value);
   emit({event: {direction, transport, t, kind, id: safe(id) ? id : undefined,
     ids: Array.isArray(ids) ? ids.filter(safe) : undefined, decision, index, history, unread,
-    fw, board, font_ok, batteryPercent, batteryPower, macCount, bluetooth: bluetooth_enabled,
+    fw, board, font_ok, link, batteryPercent, batteryPower, macCount, bluetooth: bluetooth_enabled,
     wifi: wifiStatus?.enabled, choices: questionOptions?.length}});
 }
 function attachUsb() {
@@ -107,7 +107,8 @@ function dispatch(msg) {
     case 'usb': attachUsb(); break;
     case 'detach': usb?.close(); break;
     case 'new-usb-host':
-      if (session || hub.pending.size || hub.connectedLinks().length) throw new Error('Host still busy');
+      if (session || native?.active || hub.pending.size || hub.connectedLinks().length) throw new Error('Host still busy');
+      native = undefined;
       usb = undefined;
       hub = isolatedHub();
       results.length = questionNumber = 0;
@@ -117,7 +118,21 @@ function dispatch(msg) {
       if (pairs.size !== 1) throw new Error('BLE needs one enrolled device');
       return {id: pairs.values().next().value.id};
     }
-    case 'radio': attachBle(); break;
+    case 'native':
+      if (process.env.SR_LAB_NATIVE !== '1' || session || !usb?.closed || !/^[a-f0-9]{12}$/i.test(msg.id)) {
+        throw new Error('CoreBluetooth requires an enrolled and detached physical bench');
+      }
+      if (!native) {
+        native = require('./native-ble').bench(hub, Link, record, event => emit({native: event}), state);
+      }
+      native.start(msg.id);
+      break;
+    case 'native-stop':
+      native?.stop();
+      break;
+    case 'radio':
+      if (process.env.SR_LAB_NATIVE === '1') throw new Error('No virtual radio on the physical bench');
+      attachBle(); break;
     case 'lost': ble?.close(); session = undefined; break;
     case 'heartbeat': hub.heartbeat(); break;
     case 'barrier': break;

@@ -6,15 +6,18 @@ import time
 
 from PIL import Image
 
-from build import HERE
+from build import BLE_STREAM, HERE, PHYSICAL, STREAM
 from device import save_json, stamp
 
 BLE_RESTART = 'BLE-only restart with two pending requests'
 BLE_SCENARIOS = ('BLE replay', BLE_RESTART, 'pending approval after BLE reconnect')
+NOTIFICATION_CARDS = ('completion', 'offline')
 
 
 def regions(board, backend):
     table = json.loads((HERE / 'screens.json').read_text())
+    if backend in BLE_STREAM:
+        backend = backend.removesuffix('-ble')
     profile = {**table[board], **table.get(f'{board}-{backend}', {})}
     if backend == 'serial':
         profile['battery'] = table['battery']
@@ -24,6 +27,34 @@ def regions(board, backend):
 def pixel_digest(image, region):
     boxes = region if isinstance(region[0], list) else [region]
     return hashlib.sha256(b''.join(image.crop(box).convert('RGB').tobytes() for box in boxes)).hexdigest()
+
+
+def notification_state(board, scenario, image):
+    # The same card body appears on delivery and after reboot. Verify the
+    # independently reviewed status line even when replaying older PNGs.
+    table = json.loads((HERE / 'notification-states.json').read_text())[board]
+    state = {'completion': 'New', 'BLE replay': 'New', 'reboot and restore': 'Read'}[scenario]
+    return state, pixel_digest(image, table['region']) == table[state]
+
+
+def replay_screens(board, dest, actions):
+    """Tie each screen to the action that produced it, independent of the read receipt."""
+    path = actions[-5:]
+    if [a['op'] for a in path] != ['ble', 'tap', 'tap', 'tap', 'tap']:
+        raise AssertionError('Incomplete navigation after BLE reconnect')
+    table = json.loads((HERE / 'replay-screens.json').read_text())[board]
+    steps = ('original details', 'read original 2/2', 'two recent and one new',
+             'unread replay 1/2', 'replayed details')
+    for step, action in zip(steps, path):
+        boxes, expected = table[step]
+        # The Waveshare reader scrolls the original title and body by up to
+        # 18 px while disconnected. The controls and every other crop stay fixed.
+        travel = 18 if board == 'wave' and step == 'original details' else 0
+        x, y, right, bottom = boxes[0]
+        with Image.open(dest / action['file']) as image:
+            match = any(pixel_digest(image, [[x, y - offset, right, bottom - offset], *boxes[1:]]) == expected
+                        for offset in range(travel + 1))
+        yield match, f"BLE replay shows {step} in {action['file']}"
 
 
 def screen_reference(table, label, image, info, physical_board=None):
@@ -82,8 +113,9 @@ class Acceptance:
     def __init__(self, lab):
         self.lab = lab
         self.wave = lab.board == 'wave'
-        self.stream = lab.backend in ('stream', 'serial')
-        self.physical = lab.backend == 'serial'
+        self.stream = lab.backend in STREAM
+        self.physical = lab.backend in PHYSICAL
+        self.combined = lab.backend in BLE_STREAM
         self.regions = regions(lab.board, lab.backend)
         self.result = dict(start=stamp(), board=lab.board, backend=lab.backend,
                            evidence='simulator', assertion='deterministic', scenarios=[],
@@ -93,6 +125,9 @@ class Acceptance:
             self.result.update(evidence='physical serial', hardware='USB test image',
                                unchecked=['optical display', 'mechanical keys and touch sensor', 'sound and voice',
                                           'power', 'RF', 'service-driven upgrades', 'live agent conversations'])
+            if self.combined:
+                self.result.update(evidence='physical BLE and USB', hardware='CoreBluetooth and USB test image')
+                self.result['unchecked'][4] = 'Wi-Fi and RF range'
 
     @contextmanager
     def case(self, name):
@@ -126,6 +161,9 @@ class Acceptance:
                                              self.lab.state if self.physical else None,
                                              self.lab.board if self.physical else None)
             actual = pixel_digest(image, box)
+            if label in NOTIFICATION_CARDS:
+                state, match = notification_state(self.lab.board, self.case_data['name'], image)
+                self.check(match, f'{self.file} shows the {state} notification label')
         self.lab.log('pixels', label=label, file=self.file, region=box, expected=expected, actual=actual)
         self.check(actual == expected, f'{label} pixels in {self.file} {box} match the reviewed crop',
                    f'{label} pixel mismatch in {self.file} {box}. Expected {expected}, got {actual}')
@@ -235,6 +273,7 @@ class Acceptance:
 
     def scenarios(self):
         lab = self.lab
+        path = 'ble' if self.combined else 'usb'
         with self.case('boot'):
             self.do('capture', name='initial')
             self.check(lab.state['font'] and lab.state['fw'], 'Firmware hello and packed font ready')
@@ -243,8 +282,8 @@ class Acceptance:
             self.screen('home')
             self.screen('home_controls')
             if self.stream:
-                self.check(lab.state.get('bluetooth') is False and lab.state.get('wifi') is False,
-                           'Test image reports both radios disabled')
+                self.check(lab.state.get('bluetooth') is self.combined and lab.state.get('wifi') is False,
+                           'BLE enabled and Wi-Fi disabled' if self.combined else 'Test image reports both radios disabled')
 
         if self.stream:
             with self.case('USB stream loss and resync'):
@@ -258,9 +297,13 @@ class Acceptance:
                        'Device saved enrollment and passed a fresh two-way USB challenge')
 
         with self.case('completion'):
+            if self.combined:
+                self.do('ble')
+                self.check(lab.device.screen.ble_only and lab.state['links'] == lab.state['connected'] == ['ble']
+                           and not lab.state['usbVerified'], 'Only BLE can deliver application messages')
             note = self.do('notify')
             ident = note['id']
-            self.check(note['delivered'] == 1 and len(self.wire('out', 'notify', ident, kind='done')) == 1,
+            self.check(note['delivered'] == 1 and len(self.wire('out', 'notify', ident, path, kind='done')) == 1,
                        'Exactly one notification dispatched')
             self.screen('completion')
             self.screen('completion_controls')
@@ -270,7 +313,7 @@ class Acceptance:
             self.key(1)
             self.screen('details')
             self.screen('detail_controls')
-            self.check(self.wire('in', 'read', ident) and self.wire('out', 'read', ident),
+            self.check(self.wire('in', 'read', ident, path) and self.wire('out', 'read', ident, path),
                        'Read receipt and host acknowledgement match the notification')
             self.check(not lab.state['inbox'][0]['unread'], 'Host marked this item read')
 
@@ -288,26 +331,26 @@ class Acceptance:
                 self.pending(approval)
             self.screen('approval_controls')
             self.key(0)
-            self.check(self.decision(approval, 'deny')['decision'] == 'deny', 'Denial received')
+            self.check(self.decision(approval, 'deny', path)['decision'] == 'deny', 'Denial received')
             approval = self.do('approval')['id']
             self.screen('approval_controls')
             self.key(1)
-            self.check(self.decision(approval, 'allow')['decision'] == 'allow', 'Short tap allowed')
+            self.check(self.decision(approval, 'allow', path)['decision'] == 'allow', 'Short tap allowed')
 
         with self.case('return approval to Mac'):
             approval = self.do('approval')['id']
             self.pending(approval)
             self.screen('approval_controls')
             self.button(2)
-            answer = self.decision(approval, 'skip')
-            self.check(answer['decision'] is None and len(self.wire('out', 'resolved', approval, decision='skip')) == 1,
+            answer = self.decision(approval, 'skip', path)
+            self.check(answer['decision'] is None and len(self.wire('out', 'resolved', approval, path, decision='skip')) == 1,
                        'Handed back to host without granting or denying permission')
 
         with self.case('answer a question'):
             question = self.do('question')['id']
             self.screen('question')
             self.screen('question_controls')
-            self.check(self.wire('out', 'approval', question, choices=3), 'Three real picker options dispatched')
+            self.check(self.wire('out', 'approval', question, path, choices=3), 'Three real picker options dispatched')
             self.key(1)
             self.screen('first')
             self.screen('picker_controls')
@@ -316,7 +359,7 @@ class Acceptance:
             self.screen('picker_controls')
             self.pending(question)
             self.key(1)
-            answer = self.decision(question, 'choice', index=1)
+            answer = self.decision(question, 'choice', path, index=1)
             self.check(answer.get('answer') == 'Full suite' and answer.get('session') == 'lab-turn-1',
                        'Second option returned to the same fixture caller')
 
@@ -328,7 +371,8 @@ class Acceptance:
                                                      reason=reason or 'S3 IDLE0 canary in ESP-EMU 1.7.0'))
         else:
             with self.case('BLE replay'):
-                self.do('ble')
+                if not self.combined:
+                    self.do('ble')
                 self.check(lab.state['links'] == ['ble'], 'Encrypted GATT hello with USB detached')
                 self.do('disconnect')
                 self.check(not lab.state['connected'], 'No fallback link')
@@ -349,6 +393,8 @@ class Acceptance:
                 self.key(1)
                 self.check(self.wire('in', 'read', ident, 'ble') and not lab.state['inbox'][-1]['unread'],
                            'Opening the replay updated this host item via BLE')
+                for match, name in replay_screens(lab.board, lab.dest, self.case_data['actions']):
+                    self.check(match, name)
 
             with self.case(BLE_RESTART):
                 previous = lab.state['fw']
@@ -370,9 +416,15 @@ class Acceptance:
                     events = list(lab.events)
                 start = max(i for i, e in enumerate(events) if e['category'] == 'action' and e['op'] == 'reboot')
                 reboot = events[start:]
-                self.check(any(e['category'] == 'gatt' and e['state'] == 'subscribed' and e['mtu'] == 185
-                               and e['matchedService'] and e['writeLimit'] == 180 for e in reboot),
-                           'Enrolled service advertised and subscribed with MTU 185 and 180-byte writes')
+                if self.physical:
+                    self.check(any(e['category'] == 'gatt' and e['state'] == 'subscribed'
+                                   and e['matchedService'] and e['central'] == 'CoreBluetooth' for e in reboot)
+                               and any(e['category'] == 'ble-mtu' and 23 <= e['mtu'] <= 185 for e in reboot),
+                               'CoreBluetooth subscribed and the peripheral reported its negotiated MTU')
+                else:
+                    self.check(any(e['category'] == 'gatt' and e['state'] == 'subscribed' and e['mtu'] == 185
+                                   and e['matchedService'] and e['writeLimit'] == 180 for e in reboot),
+                               'Enrolled service advertised and subscribed with MTU 185 and 180-byte writes')
                 messages = [e for e in reboot if e['category'] == 'wire']
                 self.check(all(e['transport'] == 'ble' for e in messages)
                            and {e['direction'] for e in messages if e['t'] == 'hello'} == {'in', 'out'},
@@ -422,7 +474,7 @@ class Acceptance:
                 self.button(1)
                 self.check(self.decision(approval, 'allow', 'ble')['decision'] == 'allow'
                            and len(self.wire('out', 'resolved', approval, 'ble', decision='allow')) == 1,
-                           'Short hardware key press resolved the replay once')
+                           'Short press resolved the replay once')
 
         with self.case('reboot and restore'):
             previous = lab.state['fw']
