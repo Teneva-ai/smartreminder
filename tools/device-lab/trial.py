@@ -281,6 +281,18 @@ def save_original(esp, length, old, backup):
     return saved
 
 
+def wait_for_restore_port(port, ident):
+    """A reset or interrupted read may temporarily remove the USB callout."""
+    end = time.monotonic() + 20
+    while not os.path.exists(port):
+        require(time.monotonic() < end, 'Timed out waiting for the original USB port. Keep the verified backup.')
+        time.sleep(.25)
+    # Wait only for absence. Never retry a different device, a busy port or
+    # an ambiguous identity. The loader rechecks the ROM on its live handle.
+    require(usb_identity(port) == ident, 'USB identity changed before restoration')
+    require(not mac_usb.owners(port), 'USB port in use before restoration')
+
+
 @contextmanager
 def temporary_app(board, port, ident, table, old, test, length, backup, log):
     key = 'usb:' + port.replace('/dev/cu.', '/dev/')
@@ -305,9 +317,11 @@ def temporary_app(board, port, ident, table, old, test, length, backup, log):
             except OSError:
                 pass  # Losing the log or terminal must not prevent a verified restore.
             require(digest(saved) == original_hash and backup.read_bytes() == saved, 'Backup changed')
-            with reserve(key, wait=10), loader(board, port, ident, table) as (esp, returning):
-                require(returning == layout, 'Physical partition table changed during trial')
-                write_app(esp, saved)
+            with reserve(key, wait=10):
+                wait_for_restore_port(port, ident)
+                with loader(board, port, ident, table) as (esp, returning):
+                    require(returning == layout, 'Physical partition table changed during trial')
+                    write_app(esp, saved)
             log('Original application restored and read back.', restored=True)
 
 

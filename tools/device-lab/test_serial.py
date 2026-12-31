@@ -264,7 +264,7 @@ class SerialTests(unittest.TestCase):
     def test_restore_exact_sectors_on_partial_write_and_interruption(self):
         # In-memory programmer doubles exercise control flow only.
         saved = b'old' + bytes(range(256)) + b'padding'
-        for failure in ('write', 'session', 'log', 'layout', 'none'):
+        for failure in ('write', 'session', 'log', 'layout', 'replacement', 'busy', 'none'):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
                 first, second = Mock(), Mock()
                 first.read_flash.return_value = saved
@@ -277,19 +277,38 @@ class SerialTests(unittest.TestCase):
                         raise OSError('lost log')
                 backup = Path(tmp) / 'original.bin'
                 target = ('wave', '/dev/cu.usbmodemTEST', 'abc', b'layout')
-                error = {'write': RuntimeError, 'session': KeyboardInterrupt, 'layout': RuntimeError}.get(failure)
+                error = {'write': RuntimeError, 'session': KeyboardInterrupt, 'layout': RuntimeError,
+                         'replacement': RuntimeError, 'busy': RuntimeError}.get(failure)
+                missing = failure == 'write'
+                stopped = failure in ('replacement', 'busy')
+                port_check = Mock(side_effect=[False, False, True] if missing else [True])
                 with patch.object(trial, 'reserve', side_effect=lambda *a, **k: nullcontext()), \
                         patch.object(trial, 'loader', check), patch.object(trial, 'write_app', write), \
+                        patch('trial.os.path.exists', port_check), \
+                        patch('trial.usb_identity', return_value='changed' if failure == 'replacement' else 'abc'), \
+                        patch('trial.mac_usb.owners', return_value={1} if failure == 'busy' else set()), \
                         patch.object(trial.time, 'sleep'), self.assertRaises(error) if error else nullcontext():
                     with trial.temporary_app(*target, b'old', b'test', len(saved), backup, log):
                         self.assertEqual(backup.read_bytes(), saved)
                         if failure == 'session':
                             raise KeyboardInterrupt
-                self.assertEqual(check.call_args_list, [call(*target), call(*target)])
+                self.assertEqual(port_check.call_args_list, [call(target[1])] * (3 if missing else 1))
+                self.assertEqual(check.call_args_list, [call(*target)] * (1 if stopped else 2))
                 expected = [call(first, b'test')]
-                if failure != 'layout':
+                if not stopped and failure != 'layout':
                     expected.append(call(second, saved))
                 self.assertEqual(write.call_args_list, expected)
+
+    def test_restore_wait_expires_without_opening_or_selecting_another_port(self):
+        port = '/dev/cu.usbmodemTEST'
+        with patch('trial.os.path.exists', return_value=False) as exists, \
+                patch('trial.time.monotonic', side_effect=[0, 1, 20]), patch('trial.time.sleep'), \
+                patch('trial.usb_identity') as identity, patch('trial.mac_usb.owners') as owners, \
+                self.assertRaisesRegex(RuntimeError, 'original USB port'):
+            trial.wait_for_restore_port(port, 'a' * 12)
+        self.assertEqual(exists.call_args_list, [call(port), call(port)])
+        identity.assert_not_called()
+        owners.assert_not_called()
 
     def test_serial_reattach_refuses_a_changed_board(self):
         from stream import SerialBench

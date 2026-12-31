@@ -427,6 +427,10 @@ def review_corebluetooth(events):
         elif event.get('closed'):
             require(connected and event.get('state') == 'disconnected', 'Unexpected CoreBluetooth closure')
             connected = False
+        elif 'direction' in event:
+            require(connected and event['direction'] in ('in', 'out')
+                    and type(event.get('bytes')) is int and event['bytes'] > 0,
+                    'Invalid or disconnected native traffic')
     require(not connected, 'Unclosed native link')
     require(lifecycle == ['start', *(['ready'] * 4), 'stop', 'start', 'ready', 'stop'],
             'Expected automatic retry on the original controller and a separate clean enrollment')
@@ -452,13 +456,36 @@ def review_corebluetooth(events):
                 and len(matches(link, 'corebluetooth', session='connected')) == 1
                 and len(matches(link, 'corebluetooth', session='authenticating')) == 1,
                 'Wrong native channel or missing authenticated session')
-        native = [e for e in matches(link, 'corebluetooth') if 'direction' in e]
-        require(native and all(type(e['bytes']) is int and e['bytes'] > 0 for e in native)
-                and native[0]['direction'] == 'out' and native[0]['bytes'] == 18
-                and len([e for e in native if e['direction'] == 'out']) ==
-                1 + len(matches(link, 'wire', transport='ble', direction='out'))
-                and len([e for e in native if e['direction'] == 'in']) >= 2,
-                'Missing native framed traffic or challenge')
+        review_native_frames(link)
+
+
+def review_native_frames(link):
+    """Check the framing observed by MacHelper without retaining packet contents."""
+    def positions(category, **attrs):
+        return [i for i, e in enumerate(link) if e['category'] == category
+                and all(e.get(k) == v for k, v in attrs.items())]
+
+    auth, = positions('corebluetooth', session='authenticating')
+    ready, = positions('corebluetooth', session='connected')
+    hello, reply = positions('wire', transport='ble', t='hello')
+    outgoing = positions('wire', transport='ble', direction='out')
+    incoming = positions('wire', transport='ble', direction='in')
+    writes = positions('corebluetooth', direction='out')
+    reads = positions('corebluetooth', direction='in')
+    # Session.start sends a 2-byte length and 16-byte challenge. The return
+    # challenge can arrive in fragments. No application traffic precedes it.
+    require(outgoing and incoming and outgoing[0] == hello and incoming[0] == reply
+            and len(writes) == len(outgoing) + 1 and reads
+            and auth < writes[0] < reads[0] < hello < writes[1] < reply < ready
+            and link[writes[0]]['bytes'] == 18
+            and sum(link[i]['bytes'] for i in reads if i < hello) == 18
+            and sum(link[i]['bytes'] for i in reads if writes[1] < i < reply) > 18,
+            'Missing native challenge, reply or ordered authentication')
+    # Each Link write becomes one Session frame before the next Link write.
+    # The helper may split it into several lower-level GATT writes.
+    require(all(start < write < limit and 18 < link[write]['bytes'] <= 16384 + 18
+                for start, write, limit in zip(outgoing, writes[1:], outgoing[1:] + [len(link)])),
+            'Native write does not match the application frame')
 
 
 def review_radio_stream(events, groups, *, native):

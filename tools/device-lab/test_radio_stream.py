@@ -198,6 +198,7 @@ class CallbackTests(unittest.TestCase):
                 add('wire', direction='out', transport='ble', t='hello')
                 add(channel=channel, direction='out', bytes=160)
                 add(channel=channel, direction='in', bytes=164)
+                add('wire', direction='in', transport='ble', t='hello')
                 add(channel=channel, session='connected')
                 add(channel=channel, state='disconnected', closed=True)
                 add('gatt', state='disconnected', central='CoreBluetooth')
@@ -213,11 +214,45 @@ class CallbackTests(unittest.TestCase):
             broken.remove(next(e for e in broken if e.get(key) == value))
             with self.subTest(missing=value), self.assertRaises(AssertionError):
                 evidence.review_corebluetooth(broken)
+        cut = events.index(next(e for e in events if e.get('state') == 'disconnected')) + 1
         with self.assertRaises(AssertionError):
-            evidence.review_corebluetooth(events[:14] + [events[-1], events[0]] + events[14:])
+            evidence.review_corebluetooth(events[:cut] + [events[-1], events[0]] + events[cut:])
         wrong = next(e for e in events if e.get('state') == 'disconnected')
         with patch.dict(wrong, channel=99), self.assertRaises(AssertionError):
             evidence.review_corebluetooth(events)
+
+    def test_return_challenge_may_fragment_but_cannot_disappear_into_later_data(self):
+        events = self.trace()
+        reply = next(e for e in events if e.get('direction') == 'in')
+        i = events.index(reply)
+        # A long device hello has several chunks, so counting all reads in
+        # the session alone cannot detect a missing challenge response.
+        data = next(e for e in events if e.get('bytes') == 164)
+        events.insert(events.index(data), dict(data, bytes=40))
+        events[i:i+1] = [dict(reply, bytes=7), dict(reply, bytes=11)]
+        evidence.review_corebluetooth(events)
+        for size in (0, 1, 17, 19):
+            with self.subTest(size=size), self.assertRaisesRegex(AssertionError, 'challenge|traffic'):
+                evidence.review_corebluetooth(events[:i] + [dict(reply, bytes=size)] + events[i+2:])
+        with self.assertRaisesRegex(AssertionError, 'challenge'):
+            evidence.review_corebluetooth(events[:i] + events[i+2:])
+
+    def test_authentication_order_and_framed_writes_are_mandatory(self):
+        events = self.trace()
+        auth = next(e for e in events if e.get('session') == 'authenticating')
+        ready = next(e for e in events if e.get('session') == 'connected')
+        with patch.dict(auth, session='connected'), patch.dict(ready, session='authenticating'), \
+                self.assertRaisesRegex(AssertionError, 'authentication'):
+            evidence.review_corebluetooth(events)
+        write = next(e for e in events if e.get('bytes') == 160)
+        for bad in (dict(bytes=1), dict(bytes=18), dict(bytes=16403), dict(direction='unknown')):
+            with self.subTest(bad=bad), patch.dict(write, bad), self.assertRaises(AssertionError):
+                evidence.review_corebluetooth(events)
+        bad = events.copy()
+        i = bad.index(write)
+        bad[i-1], bad[i] = bad[i], bad[i-1]
+        with self.assertRaises(AssertionError):
+            evidence.review_corebluetooth(bad)
 
 
 if __name__ == '__main__':
