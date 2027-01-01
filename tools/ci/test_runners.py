@@ -16,6 +16,24 @@ WORKFLOW = (ROOT / '.github/workflows/verify.yml').read_text()
 
 
 class GateTests(unittest.TestCase):
+    def test_official_action_pins_use_node24_releases(self):
+        # Check the release labels offline. Verify runs.using in the pinned manifests when updating.
+        first_node24 = {'checkout': 5, 'setup-node': 5, 'setup-python': 6,
+                        'upload-artifact': 6, 'download-artifact': 7}
+        pins = {}
+        for path in [*ROOT.glob('.github/workflows/*.y*ml'), *ROOT.glob('.github/actions/**/action.y*ml')]:
+            source = path.read_text()
+            for override in ('ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION', 'FORCE_JAVASCRIPT_ACTIONS_TO_NODE24'):
+                self.assertNotRegex(source, rf'{override}\s*:')
+            for name, pin in re.findall(r'uses:\s*actions/([\w-]+)@([^\n]+)', source):
+                if name not in first_node24:
+                    continue
+                match = re.fullmatch(r'[0-9a-f]{40} # v(\d+)\.\d+\.\d+', pin)
+                self.assertIsNotNone(match, f'{path}: {name} needs a full SHA and release label')
+                self.assertGreaterEqual(int(match[1]), first_node24[name], f'{path}: {name}')
+                self.assertEqual(pins.setdefault(name, pin), pin, f'Inconsistent pins for {name}')
+        self.assertEqual(pins.keys(), first_node24.keys())
+
     def gate(self, scope, **overrides):
         snippet = WORKFLOW.split('  gate:\n', 1)[1].split('        run: |\n', 1)[1].split('\n  draft:', 1)[0]
         dependencies = re.search(r'needs: \[([^\]]+)\]', WORKFLOW.split('  gate:\n', 1)[1])[1].split(', ')
