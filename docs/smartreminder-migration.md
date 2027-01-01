@@ -18,6 +18,8 @@ New hooks call `host/smartreminder.js`. The old `host/agentreminder.js` forwards
 
 ## GitHub Actions
 
+When updating an Action, check `runs.using` in the official manifest at the pinned SHA. Keep the full SHA and release label consistent across workflows. On PRs that select `ci`, the runner downloads its own small plan and compares it byte for byte. Later runs use only metadata to reuse results.
+
 **Verify and prepare release** compares complete Git trees. Use a full clone to inspect the working tree (including untracked files) or a pair of commits. The local plan previews scope. CI also checks successful runs.
 
 ```sh

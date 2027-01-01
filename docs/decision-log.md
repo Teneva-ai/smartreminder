@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2027-01-01 · Separate Action runtimes from host compatibility
+
+Pin official Actions by full commit and record the release next to the pin. Check their declared runtime independently of the Node.js versions under test. Keep automatic npm caching disabled and exercise the artifact transfer on a small plan in the same read-only PR job. Release jobs continue to use fresh candidates from main.
+
 ## 2027-01-01 · Reuse acceptance for unchanged behavior
 
 Base regression scope on the difference from a successful baseline and all affected consumers. Trace reuse to CI runs or recorded acceptance. Include both models for shared firmware paths and expand coverage when the impact is unclear. A matching PR integration tree can cover a merge. A release draft still needs fresh assets built from accepted main, explicit acceptance and digest checks. Keep real upgrades for changed images or upgrade paths and verify public delivery on every release. See the [checklist](release-checklist.md).

@@ -2,6 +2,10 @@
 
 ## 2027-01-01 · Regression scope after [0.6.20](https://github.com/Teneva-ai/smartreminder/pull/33)
 
+The pinned GitHub Actions use Node.js 24. The host test matrix stays on Node.js 18, 22 and 24. PRs with CI changes also verify the plan artifact transfer.
+
+GitHub Actions 已固定到使用 Node.js 24 的版本。主机测试矩阵保留 Node.js 18、22 和 24。涉及 CI 的 PR 还会验证计划附件的上传和下载。
+
 Use [the impact plan](smartreminder-migration.md#github-actions) to select jobs and document reused results. The release process still builds from the accepted main revision and verifies published files. These workflow changes leave the released service and firmware unchanged.
 
 按[变更影响](smartreminder-migration.zh.md#github-actions)选择检查，记录复用依据。发布仍从验收通过的 main 生成附件并核对公开文件。此次流程调整不变更已发布的服务或固件。
