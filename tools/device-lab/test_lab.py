@@ -678,6 +678,31 @@ class FirmwareCheckTests(unittest.TestCase):
                 with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'boards suite|profiles'):
                     verify(source, require_boards=True)
 
+    def test_scoped_evidence_requires_the_selected_board_and_backend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'suite.json'
+            for group in ('boards', 'streams', 'radios'):
+                for board, backend in suite.GROUPS[group]:
+                    required = {'require_' + group: True}
+                    row = dict(board=board, backend=backend)
+                    report = dict(selection=board, status='pass', hardware='not run',
+                                  evidence='simulator', runs=[row])
+                    for change in ({'runs': [dict(row, backend='serial')]},
+                                   {'runs': [row, row]}, {'selection': group}, {'status': 'partial'}):
+                        source.write_text(json.dumps({**report, **change}))
+                        with self.assertRaisesRegex(ValueError, 'profiles|suite'):
+                            verify(source, only=board, **required)
+                    source.write_text(json.dumps(report))
+                    with self.assertRaisesRegex(ValueError, 'suite'):
+                        verify(source, **required)
+                    with self.assertRaisesRegex(ValueError, 'suite'):
+                        verify(source, only='passport' if board == 'wave' else 'wave', **required)
+                    with self.assertRaisesRegex(ValueError, 'strict simulator'):
+                        verify(source, only=board)
+                    # Even a matching board must still have complete evidence, not just a row.
+                    with self.assertRaisesRegex(ValueError, 'Incomplete evidence'):
+                        verify(source, only=board, **required)
+
     def test_current_build_and_every_required_scenario_must_pass(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(suite, 'ROOT', Path(tmp)):
             dest = Path(tmp)

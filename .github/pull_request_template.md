@@ -1,17 +1,24 @@
-## Changes and compatibility / 变更与兼容性
+## Change and impact / 变更与影响
 
-Describe the user-visible changes, older versions supported and recovery steps. List known issues.
-说明功能变化、旧版兼容、恢复路径和已知问题。
+Describe the user-visible change, baseline, compatibility, recovery and any risks.
+说明实际变更、对照基线、兼容、恢复路径及风险。
 
-## Before merge / 合并前验收
+Review `bash host/tools/verify.sh plan` against shared dependencies and the [checklist](../docs/release-checklist.md). Explain any expansion or exclusions.
+按[清单](../docs/release-checklist.zh.md)核对计划及共享依赖，说明扩大范围或排除的原因。
 
-Record actual versions, results and evidence. Leave unverified items unchecked. CI uses simulated updates.
-记录实测版本、结果和依据。未验证的项目留空。CI 模拟升级不能代替实机验收。
+## Evidence / 验收记录
 
-- [ ] Firmware and lab changes — `bash host/tools/verify.sh firmware` passed. Link both CI reports. List virtual BLE and USB stream results per board, the Waveshare simulator assist, fixes and retests. Record visual findings separately. 固件和实验室改动须双机验证通过。附两套 CI 报告、各机型的虚拟蓝牙和 USB 串流结果、微雪模拟器辅助及修复复验记录。单列视觉观察。
-- [ ] English and Chinese READMEs, guides, packaged menu and CLI help, release notes and prompts match the build. 中英文文档、帮助和升级提示与实物一致。
-- [ ] Source, extracted release and pinned download agree. Check prerequisites and retry failures. 源码、解压发布包和指定提交下载安装一致，已检查依赖和下载重试。
-- [ ] Mac service / 真实服务升级 — … → … · cancel, install, restart, notices, settings, pairings and notifications
-- [ ] AI Passport / 铃铛升级固件 — … → … · target, reboot, reconnect, pairing, notifications, controls and language
-- [ ] Waveshare / 铃铛升级固件 — … → … · same checks plus touch and rotation
-- [ ] Existing features and recovery paths verified on both models. 已回归两款设备的已有功能及恢复路径。
+Use passed now, reused, not applicable, failed or unverified. Cite the source run or PR, commit, versions, models and relevant inputs. Explain why previous evidence still applies.
+逐项标明本次通过、复用、不适用、失败或未验证。附原记录、提交、起止版本、机型和适用依据。可合并同一证据覆盖的项目。
+
+| Area / 项目 | Result / 结果 | Evidence, scope and issues / 依据、范围与问题 |
+| --- | --- | --- |
+| Affected features, recovery and CI / 功能、恢复及 CI | | |
+| Bilingual help, prompts and packaging / 双语帮助、提示与打包 | | |
+| Simulation by model and transport / 按机型与链路的模拟结果 | | |
+| Mac update / 真实服务升级 | | |
+| AI Passport / 铃铛升级与交互 | | |
+| Waveshare / 铃铛升级与交互 | | |
+
+Separate simulation (including S3 assistance), visual findings and real hardware. Link failures and focused retests. Merge only when all required checks have valid evidence.
+分开记录模拟（含微雪辅助）、视觉观察与真机结果。附失败和针对性复验记录。必查项均有有效通过依据后方可合并。

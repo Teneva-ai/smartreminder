@@ -1,12 +1,18 @@
 # Current Sprint
 
+## 2027-01-01 · Regression scope after [0.6.20](https://github.com/Teneva-ai/smartreminder/pull/33)
+
+Use [the impact plan](smartreminder-migration.md#github-actions) to select jobs and document reused results. The release process still builds from the accepted main revision and verifies published files. These workflow changes leave the released service and firmware unchanged.
+
+按[变更影响](smartreminder-migration.zh.md#github-actions)选择检查，记录复用依据。发布仍从验收通过的 main 生成附件并核对公开文件。此次流程调整不变更已发布的服务或固件。
+
 ## SmartReminder 0.6.20 · [Build 67](release-0.6.20.md)
 
-The optional [live Codex checks](device-lab-codex.md) exercise the candidate's proxy and both firmware models. Record virtual and physical runs separately. They do not replace release upgrades.
+The optional [live Codex checks](device-lab-codex.md) exercise the candidate's proxy and both firmware models. Record virtual and physical runs separately. Required upgrade checks remain separate.
 
 The physical suites use a silent stream build and preserve volume and language. The simulators still exercise both settings. Discard runs with overlapping manual input.
 
-可选的[真实 Codex 对话验收](device-lab-codex.zh.md)覆盖候选版代理和两款固件。模拟与真机结果分开记录，发布前仍需按流程升级。
+可选的[真实 Codex 对话验收](device-lab-codex.zh.md)覆盖候选版代理和两款固件。模拟与真机结果分开记录，按变更范围另行验收受影响的升级路径。
 
 真机套件使用禁止提示音播放的串流镜像，保持音量和语言不变。两项设置切换在模拟器验收。有人同时操作时该轮不计入验收。
 
@@ -22,7 +28,7 @@ The Mac inbox, unified launcher, Codex settings, Antigravity and Linux host ship
 
 ## Agent device testing
 
-Use the [dual-board check](device-lab.md#firmware-check) after each firmware or lab change. Both ordinary applications passed 16 simulator scenarios each with virtual BLE. A BLE-only restart must replay a pending approval and question in order and resolve each with the original caller. Both USB test images passed 14 each over pseudo-terminals with three BLE exclusions per image. The [PR review](device-lab.md#review) reproduced false passes involving display configuration, approval labels, BLE discovery and stale records. CI retains all three suites on failure. The coding agent diagnoses, fixes and reruns the full check.
+Select the affected [lab checks](device-lab.md#firmware-check). Both ordinary applications passed 16 simulator scenarios each with virtual BLE. A BLE-only restart must replay a pending approval and question in order and resolve each with the original caller. Both USB test images passed 14 each over pseudo-terminals with three BLE exclusions per image. The [PR review](device-lab.md#review) reproduced false passes involving display configuration, approval labels, BLE discovery and stale records. CI retains all three suites on failure. The coding agent diagnoses, fixes and reruns the full check.
 
 The [combined bench](device-lab-radio.md) streams the display and injects input over USB during encrypted BLE traffic. Both boards passed 17/17 each in simulation and on real BLE at `afaf240`. We fixed a missing Passport restart acknowledgement in the test image and recovered from a USB interruption during Waveshare readback. We restored Passport 0.3.65 and Waveshare 0.3.49 and verified the original pairings, USB and BLE. The subsequent offline checks cover missing Bluetooth replies and a temporarily absent USB port during recovery.
 
@@ -32,7 +38,7 @@ Passport boots normally. Waveshare starts at the app with a [virtual idle-stack 
 
 The [USB bench](device-lab-usb.md) shares the viewer, gestures, isolated host and USB scenarios with ESP-EMU. The physical adapter requires an exact board and image match and measures elapsed time. Both virtual boards passed application rollback and test namespace reset. CI checks the displayed battery percentage and detects incorrect readings on both virtual boards. Keep physical results, optical review and service-driven upgrades separate.
 
-每次改动固件或设备实验室后运行[双机检查](device-lab.zh.md#firmware-check)。两款常规应用在虚拟 BLE 环境中各通过 16 个场景。仅经 BLE 重连后必须按顺序补发待审批事项和待答问题，并将结果分别交还原调用方。两款 USB 测试镜像在伪终端上各通过 14 项，各排除 3 项蓝牙测试。[PR 复查](device-lab.zh.md#review)复现了显示配置、审批按键、蓝牙发现和旧记录造成的误通过。CI 在失败时保留三组验收证据。编程 Agent 负责定位、修复并重跑整套检查。
+按变更选择[实验室检查](device-lab.zh.md#firmware-check)。两款常规应用在虚拟 BLE 环境中各通过 16 个场景。仅经 BLE 重连后必须按顺序补发待审批事项和待答问题，并将结果分别交还原调用方。两款 USB 测试镜像在伪终端上各通过 14 项，各排除 3 项蓝牙测试。[PR 复查](device-lab.zh.md#review)复现了显示配置、审批按键、蓝牙发现和旧记录造成的误通过。CI 在失败时保留三组验收证据。编程 Agent 负责定位、修复并重跑整套检查。
 
 [真机 USB 验收](device-lab-usb.zh.md)与 ESP-EMU 共用查看器、手势、隔离主机和 USB 场景。真机适配器严格匹配设备和镜像，使用实际经过的时间。两款虚拟设备通过应用恢复演练和测试命名空间重置。CI 核对两款虚拟设备显示的电量百分比并拒绝错误读数。真机结果、实物观察和服务内升级分别记录。
 

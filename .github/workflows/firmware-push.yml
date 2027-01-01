@@ -5,7 +5,10 @@ on:
     paths:
       - 'firmware/**'
       - 'tools/device-lab/**'
-      - 'host/tools/verify.sh'
+      - 'host/tools/hardware-check.js'
+      - 'host/tailnet.js'
+      - 'host/wifi.js'
+      - 'flash.sh'
       - 'host/agentreminder.js'
       - 'host/smartreminder.js'
       - 'host/mac-helper.js'
@@ -13,15 +16,32 @@ on:
       - 'host/bluetooth/**'
       - 'host/device-pairing.js'
       - '.github/actions/firmware/**'
-      - '.github/workflows/firmware-push.yml'
-      - '.github/workflows/verify.yml'
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  plan:
+    name: Determine affected checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.plan.outputs.scope }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/ci/plan.py --github --branch
+
   firmware:
-    name: Device lab on branch head
+    needs: plan
+    if: fromJSON(needs.plan.outputs.scope).firmware
+    name: Firmware preflight (${{ fromJSON(needs.plan.outputs.scope).firmware || 'unaffected' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -29,3 +49,5 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/firmware
+        with:
+          board: ${{ fromJSON(needs.plan.outputs.scope).firmware }}

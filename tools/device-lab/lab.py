@@ -58,6 +58,7 @@ def main():
     gate.add_argument('--require-serial', action='store_true', help='require a physical run of the current USB build')
     gate.add_argument('--require-serial-ble', action='store_true', help='require physical USB and CoreBluetooth')
     gate.add_argument('--require-radios', action='store_true', help='require both simulated BLE streaming images')
+    verify.add_argument('--only', choices=TARGETS, help='strict simulator verification for one affected board')
     for name in ('build', 'serve', 'action', 'test'):
         sub = commands.add_parser(name)
         sub.add_argument('board', choices=list(TARGETS) + (['boards', 'streams', 'radios', 'all'] if name == 'test' else []),
@@ -96,7 +97,7 @@ def main():
         from suite import verify
         return verify(args.report, require_boards=args.require_boards, require_streams=args.require_streams,
                       require_radios=args.require_radios, require_serial=args.require_serial,
-                      require_serial_ble=args.require_serial_ble)
+                      require_serial_ble=args.require_serial_ble, only=args.only)
     if args.cmd == 'action':
         return remote(args)
     if args.board in ('boards', 'streams', 'radios', 'all') and args.backend:

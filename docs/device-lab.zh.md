@@ -6,27 +6,27 @@
 
 <a id="firmware-check"></a>
 
-## 固件修改必须执行的检查
+## 选择固件检查范围
 
 语音提示场景检查通知标题和详情正文首行能否完整显示四字测试句，并核对同一张卡的已读回执。模拟卡只读，麦克风录音、无线传输和原会话回传需要另行真机验证。
 
-每次修改固件或实验室后，在仓库根目录运行与 CI 相同的命令。它会自动安装实验室。除下述依赖外还需准备好 C++17 编译器。
+在仓库根目录运行 `bash host/tools/verify.sh plan`。独立实验室和浏览器测试用 `bash host/tools/verify.sh lab`。只改独立 C++ 测试时按计划传入测试名，例如 `bash host/tools/verify.sh native voice_pcm`。仅影响一款机型时在下方命令末尾加 `passport` 或 `wave`。共享设备功能、传输、构建或模拟器变化时使用双机。命令会自动安装实验室。除下述依赖外还需准备好 C++17 编译器。
 
 ```sh
 bash host/tools/verify.sh firmware
 ```
 
-命令先检查实验室代码和浏览器输入处理，再构建六个镜像。`test boards` 用虚拟 BLE 运行两款常规固件，AI Passport 使用 `emu`，微雪使用 `sim-hci`，从应用启动并调整模拟器内的空闲任务栈。`test streams` 在伪终端上运行两款隔离 USB 测试镜像，每张 USB 截图都要与当时独立采集的屏幕画面相符。仅 `streams` 排除三个 BLE 场景。`test radios` 同时验证两款[联合串流镜像](device-lab-radio.zh.md)的虚拟 BLE 和屏幕总线画面，微雪沿用虚拟栈调整。常规固件产物还用于原生、Wi-Fi、字体和尺寸检查。
+命令先检查实验室代码和浏览器输入处理，再为每款选中的机型构建三个镜像。双机运行时，`test boards` 用虚拟 BLE 运行两款常规固件，AI Passport 使用 `emu`，微雪使用 `sim-hci`，从应用启动并调整模拟器内的空闲任务栈。`test streams` 在伪终端上运行两款隔离 USB 测试镜像，每张 USB 截图都要与当时独立采集的屏幕画面相符。仅 `streams` 排除三个 BLE 场景。`test radios` 同时验证两款[联合串流镜像](device-lab-radio.zh.md)的虚拟 BLE 和屏幕总线画面，微雪沿用虚拟栈调整。常规固件产物还用于原生、Wi-Fi、字体和尺寸检查。
 
-本地的 `verify --require-boards`、`verify --require-streams` 和 `verify --require-radios` 要求本轮按指定配置重新构建，并比对代码、当前应用、ELF、引导程序、分区表和构建日志。SHA-256 摘要覆盖 `firmware`、`host` 和 `tools/device-lab` 下的已跟踪文件及未被忽略的新文件。允许未提交的本地改动，但同一提交下再次修改后也要重建。部分通过不能代替完整验收。
+本地的 `verify --require-boards`、`verify --require-streams` 和 `verify --require-radios` 要求本轮按指定配置重新构建，并比对代码、当前应用、ELF、引导程序、分区表和构建日志。SHA-256 摘要覆盖 `firmware`、`host` 和 `tools/device-lab` 下的已跟踪文件及未被忽略的新文件。允许未提交的本地改动，每次新运行的证据都须匹配其输入。单机报告必须同时指定所需配置和 `--only passport` 或 `--only wave`，默认仍要求双机。部分通过无效。未受影响的机型单独引用[既有结果](release-checklist.zh.md)。
 
-1. 界面或交互改动先探索两款虚拟设备，补充预期行为和恢复流程的断言。确需变更已审阅的区域基线时，保留前后完整截图。
+1. 界面或交互改动先探索受影响的虚拟设备，补充预期行为和恢复流程的断言。确需变更已审阅的区域基线时，保留前后完整截图。
 2. 必须返回 0。失败时保留命令打印的 **Firmware evidence** 目录，默认位于 `.runtime/device-lab/checks/`。从 `boards/suite.html`、`streams/suite.html` 或 `radios/suite.html` 的首个失败步骤开始，安装阶段失败看命令输出。用各次运行的 `build.log`、`manifest.json`、`events.jsonl`、`result.json` 和 PNG 复现。环境和单元检查通过后，某一配置失败不会中断其他机型和链路的测试。只要有失败，整个命令仍会失败。
-3. 在范围内修复根因，再跑完整命令。可用单项测试定位。禁止跳过 BLE、盲目刷新基线，或仅凭重试成功忽略故障。记录失败和通过的两次证据。确实受阻时列出剩余故障和证据。
+3. 修复根因后只重跑失败项和受影响的检查。禁止跳过 BLE、盲目刷新基线，或仅凭重试成功忽略故障。记录失败和通过的两次证据。确实受阻时列出剩余故障和证据。
 
-[开发分支推送](../.github/workflows/firmware-push.yml)涉及固件、主机链路及配对相关文件、实验室或检查本身时，以及 [PR、main 推送和手动验证](../.github/workflows/verify.yml)时，使用[同一个操作](../.github/actions/firmware/action.yml)。分支推送和 PR 分别检查分支提交与预期集成结果。成功或失败均将本轮已有证据作为独立 `device-lab-*` 附件保留 7 天。解压后打开 `boards/suite.html`、`streams/suite.html` 和 `radios/suite.html`。使用匹配基线的工作树执行 `python3 tools/device-lab/lab.py verify PATH/boards/suite.json`，并将路径换成 `PATH/streams/suite.json` 和 `PATH/radios/suite.json` 分别离线检查完整性。严格本地复核还需要原构建产物。
+[开发分支推送](../.github/workflows/firmware-push.yml)涉及固件、主机链路及配对相关文件、实验室或检查本身时，以及 [PR、main 推送和手动验证](../.github/workflows/verify.yml)时，使用[同一个操作](../.github/actions/firmware/action.yml)。有开放 PR 时由 PR 接手。同一集成文件树可以复用已成功的分支检查所覆盖的机型。详见[选择规则](smartreminder-migration.zh.md#github-actions)。成功或失败均将本轮已有证据作为独立 `device-lab-*` 附件保留 7 天。解压后打开 `boards/suite.html`、`streams/suite.html` 和 `radios/suite.html`。使用匹配基线的工作树执行 `python3 tools/device-lab/lab.py verify PATH/boards/suite.json`，并将路径换成 `PATH/streams/suite.json` 和 `PATH/radios/suite.json` 分别离线检查完整性。严格本地复核还需要原构建产物。
 
-CI 只负责确定性检查。当前 Agent 跟进最新任务，修复后重跑本地检查和已获授权的 PR 检查。视觉判断和真机实测另记。固件检查命令不接触真机。
+CI 只负责确定性检查。当前 Agent 跟进最新任务，修复后只重跑受影响的本地检查和已获授权的 PR 检查。视觉判断和真机实测另记。固件检查命令不接触真机。
 
 同一命令还会模拟两款设备的电量计，检查 Passport 的横竖屏和微雪的充电、非充电状态，覆盖 0%、67% 和 100%。每张画面还必须能拒绝错误的百分比。检查结果在证据目录的 `power.log` 和 `power/simulation.json`。完整的逐值检查见 [USB 指南](device-lab-usb.zh.md)。
 

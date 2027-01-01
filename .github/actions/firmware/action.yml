@@ -1,5 +1,9 @@
-name: Verify both SmartReminder devices
+name: Verify affected SmartReminder devices
 description: Build, exercise and verify the two ESP32 applications with an isolated host
+inputs:
+  board:
+    description: 'Both models or a proven board-specific scope'
+    default: both
 runs:
   using: composite
   steps:
@@ -9,10 +13,12 @@ runs:
     - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
       with:
         python-version: '3.12'
-    - name: Build, drive AI Passport and Waveshare, and verify evidence
+    - name: Exercise affected simulators and verify evidence
       id: check
       shell: bash
-      run: bash host/tools/verify.sh firmware
+      env:
+        BOARD: ${{ inputs.board }}
+      run: bash host/tools/verify.sh firmware "$BOARD"
     - name: Retain this run's simulator evidence, including failures
       id: evidence
       if: always() && steps.check.outputs.evidence != ''

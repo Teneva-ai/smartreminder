@@ -101,10 +101,12 @@ if __name__ == '__main__':
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--all-levels', action='store_true')
+    parser.add_argument('--board', choices=('both', 'passport', 'wave'), default='both')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     output = args.output or CACHE / 'drills' / run_name('power', 'stream')
     output.mkdir(mode=0o700, parents=True)
     print('Simulated gauges only', output, flush=True)
-    runs = [run(board, output, args.all_levels) for board in ('passport', 'wave')]
+    boards = ('passport', 'wave') if args.board == 'both' else (args.board,)
+    runs = [run(board, output, args.all_levels) for board in boards]
     save_json(output / 'simulation.json', dict(evidence='simulator', hardware='not run', runs=runs))

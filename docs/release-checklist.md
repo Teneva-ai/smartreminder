@@ -2,16 +2,28 @@
 
 [简体中文](release-checklist.zh.md) · [Build, migration and publishing](smartreminder-migration.md)
 
-Record the source and target versions, actual hardware, results and issues in the PR. Keep it open until all checks pass. Repeat relevant checks whenever the candidate changes.
+## Select checks once for the change
 
-## Review the shipped behavior
+1. Run `bash host/tools/verify.sh plan` from a full checkout. Review the actual diff against the last accepted baseline. Include changes since the last release when preparing a release. Trace shared dependencies, configuration, generated files, installation, compatibility and recovery to all consumers. Use the [PR template](../.github/pull_request_template.md) to record the scope.
+2. For each applicable area, record **passed now**, **reused**, **not applicable**, **failed** or **unverified**. Cite a PR, CI run or acceptance record, its commit, relevant versions, model, environment and result. Explain why the inputs and conditions still match. Keep simulation, visual review and real devices separate. A skipped job, a partial report or an unrelated success cannot fill a gap.
+3. Run only affected checks and checks missing valid evidence. Repeat failed checks and those affected by a fix. Expand to both models for shared paths and to full verification if the impact cannot be bounded. A new commit or release stage alone does not invalidate results. Block merge and publication on failed or unverified required checks.
 
-- [ ] Compare the previous release with the actual candidate, including defaults, renamed actions, recovery and preview features. Check both models even when only one changed.
-- [ ] Align the [English](../README.md) and [Chinese](../README.zh.md) READMEs, both board manuals, [English](../host/help.en.md) and [Chinese](../host/help.zh.md) offline guides, release notes and upgrade prompts. Check protocol and migration notes. Match all three version numbers and keep topics 01–10 in the same order.
-- [ ] Read the short English and Chinese summaries for this release. Confirm the signed preview, What’s new and About show the same public text with zero, one and multiple paired devices. Keep device identifiers, model-specific release notes and flashing actions in Check device firmware.
-- [ ] Verify the installed bell Help and setup question mark offline in both languages. Search, clear a failed search, switch topics and copy text. Check installed CLI help including `help 06 --lang en` and `help 06 --lang zh`.
+| Change | Checks to select |
+| --- | --- |
+| Internal guidance or process | Review the text or test the affected automation. Retain product acceptance. |
+| Agent or host | Exercise affected adapters, consumers and delivery or reply paths. Include all consumers of changed shared events. |
+| Model-specific firmware | Run the [lab](device-lab.md#firmware-check) for that model. Test shared protocols, UI, drivers or builds on both models. |
+| Shipped files | Validate the candidate. Compare installations when installer, packaging layout or recovery changes. |
+| Real upgrades | Follow the conditions below. Carry forward unaffected results without reinstalling or reflashing. |
 
-| Topic | Verify on the candidate |
+## Review affected behavior
+
+- [ ] Compare changed behavior with the previous release, including defaults, renamed controls, recovery and any differences between bundled binaries and preview features.
+- [ ] Align the affected [English](../README.md) and [Chinese](../README.zh.md) READMEs, board manuals, [English](../host/help.en.md) and [Chinese](../host/help.zh.md) offline guides, release notes, upgrade prompts, protocol and migration notes. Keep three versions and topics 01–10 aligned. Update search, CLI ranges, packaging and tests when topics change.
+- [ ] For each new version check the same bilingual public summary in the signed preview, What’s new and About with zero, one and multiple paired devices. Keep model details and flashing instructions in Check device firmware.
+- [ ] When help, packaging or access changes, check both installed languages offline. Open bell Help and the setup question mark. Search, clear a failed search, change topics, copy text and try CLI `help 06 --lang en` and `help 06 --lang zh`.
+
+| Topic | Select affected scenarios |
 | --- | --- |
 | 01 · First use | No account or board, skip and resume setup, missing bell, service offline |
 | 02 · Pairing | New and existing boards, multiple boards, cable changes, correct confirmation key, six-digit comparison, A → B → A, four-slot limit and Forget Mac |
@@ -24,12 +36,13 @@ Record the source and target versions, actual hardware, results and issues in th
 | 09 · Networking | Browser verification, email code on the initiating Mac, cancellation and retry, existing key sign-in, join approval, encrypted USB save and import, wrong passphrase, replace, erase, grants, offline behavior and sign-out |
 | 10 · CLI | Language overrides, topic selection, status, test and uninstall |
 
-## Validate the package and upgrade paths
+## Installation and hardware when affected
 
-- [ ] Run all four verification commands in the publishing guide. Confirm Git tracks all help and manuals. Check the final archive and installed copies against the exact commit. Automation checks structure and integrity. Review the meaning of each instruction on the actual devices.
-- [ ] Verify the same candidate via checkout, extracted tar and pinned download. Check missing dependencies, a fresh home without agents, interrupted downloads and recovery without Git.
-- [ ] Check the embedded tsnet version and system dependencies on both Mac architectures. Verify local mode without Tailscale and confirm the Hub menu identifies a missing helper, rejected session and unreachable hub.teneva.ai.
-- [ ] Upgrade a released service through the normal updater on a real Mac. Verify preview, cancellation, install, restart, handoff, post-update notice, running version, settings, pairings and notifications.
-- [ ] Upgrade one physical board of **each** type through the candidate bell’s top-level Check device firmware command. Verify ID, versions, preview, reboot, pairing, reconnection, test notification and old and new features. Use Add device for first setup. Direct flashing and simulated upgrades do not satisfy these checks.
-- [ ] Check interrupted downloads, both Cloudflare hostnames and archive fallback after both chunk paths fail. Reject corrupt archives.
-- [ ] Keep historical update files, sign only the reviewed commit and verify both public distribution paths after publication.
+- [ ] For installer, archive layout or recovery changes, compare checkout, extracted tar and pinned downloads. Cover missing dependencies, a fresh home without agents, interruption and repair without Git. For download changes check resumable chunks, both Cloudflare hosts, archive fallback and rejection of corrupt archives.
+- [ ] For networking changes, check embedded tsnet on both Mac architectures, local mode without Tailscale and Hub errors for a missing helper, rejected session or unreachable hub.teneva.ai.
+- [ ] For changed installation, update, migration, startup handoff or retention paths, upgrade a released service through the normal updater on a real Mac. Check preview, cancellation, installation, restart, handoff, notice, version, settings, pairings and notifications.
+- [ ] For changed firmware images or device upgrade paths, connect one affected model at a time. Use the bell’s Check device firmware. Check model, ID suffix, versions, preview, reboot, pairing, Bluetooth reconnection, targeted notification and affected controls. Use Add device for first setup. A shared updater affects both models. For service interaction changes alone, exercise the interaction without reflashing. Simulations and direct writes cannot stand in for required physical upgrades.
+
+## Every publication
+
+- [ ] Build fresh assets from the accepted main commit. Confirm Git tracks both guides and check archive membership, versions and digests. Retain historical files, sign only that revision and verify the actual public downloads and signed feed after publishing. See the [publishing guide](smartreminder-migration.md).
