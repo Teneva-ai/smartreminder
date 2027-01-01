@@ -10,16 +10,68 @@ on:
         required: false
         type: string
       acceptance:
-        description: 'Bilingual docs, real Mac update and both service-driven firmware upgrades passed and are recorded in the PR'
+        description: 'Affected checks passed and prior results for unchanged areas are documented in the PR'
         required: true
+        default: false
+        type: boolean
+      full:
+        description: 'Run all suites even when checks can be reused'
         default: false
         type: boolean
 
 permissions:
   contents: read
 
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  plan:
+    name: Determine affected checks
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.plan.outputs.scope }}
+      ci: ${{ steps.ci.outcome }}
+      native: ${{ steps.native.outcome }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/ci/plan.py --github
+      - name: Validate the scope rules and runners
+        id: ci
+        if: fromJSON(steps.plan.outputs.scope).ci
+        run: bash host/tools/verify.sh ci
+      - name: Run changed standalone C++ tests
+        id: native
+        if: fromJSON(steps.plan.outputs.scope).native
+        env:
+          SCOPE: ${{ fromJSON(steps.plan.outputs.scope).native }}
+        run: bash host/tools/verify.sh native "$SCOPE"
+      # Reuse only after this entire workflow and its gate succeed. No PR bytes are downloaded.
+      - name: Record the actual integration tree
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: impact-${{ github.event.pull_request.number }}-${{ steps.plan.outputs.tree }}
+          path: ${{ runner.temp }}/impact.md
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
   mac:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.scope).mac
     name: macOS service, menu and upgrade paths
     runs-on: macos-latest
     timeout-minutes: 35
@@ -31,9 +83,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - run: bash host/tools/verify.sh mac
+      - env:
+          SCOPE: ${{ fromJSON(needs.plan.outputs.scope).mac }}
+        run: bash host/tools/verify.sh mac "$SCOPE"
 
   linux:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.scope).linux
     name: Linux host (${{ matrix.runner }}, Node ${{ matrix.node }})
     strategy:
       fail-fast: false
@@ -51,8 +107,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ matrix.node }}
-      - run: bash host/tools/verify.sh linux
+      - env:
+          SCOPE: ${{ fromJSON(needs.plan.outputs.scope).linux }}
+        run: bash host/tools/verify.sh linux "$SCOPE"
       - name: Install and exercise a real systemd user service
+        if: contains(fromJSON(needs.plan.outputs.scope).linux, 'install')
         run: |
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           sudo systemctl start "user@$(id -u).service"
@@ -72,7 +131,7 @@ jobs:
           test ! -L "$host"
           test ! -e "$HOME/.config/systemd/user/smartreminder.service"
       - name: Test the headless installer without systemd on Debian and RHEL-compatible Linux
-        if: matrix.runner == 'ubuntu-24.04'
+        if: matrix.runner == 'ubuntu-24.04' && contains(fromJSON(needs.plan.outputs.scope).linux, 'install')
         run: |
           for image in debian:12 rockylinux:9; do
             docker run --rm -v "$PWD:/src:ro" -w /src -v "$(command -v node):/usr/local/bin/node:ro" \
@@ -80,7 +139,9 @@ jobs:
           done
 
   firmware:
-    name: Both ESP32 builds, controls and fonts
+    needs: plan
+    if: fromJSON(needs.plan.outputs.scope).firmware
+    name: ESP32 builds, controls and fonts (${{ fromJSON(needs.plan.outputs.scope).firmware || 'unaffected' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -88,8 +149,30 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/firmware
+        with:
+          board: ${{ fromJSON(needs.plan.outputs.scope).firmware }}
+
+  lab:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.scope).lab
+    name: Lab unit and browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: bash host/tools/verify.sh lab
 
   package:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.scope).package
     name: Validate and package both languages
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -107,7 +190,8 @@ jobs:
 
   installs:
     name: Compare source and release installs on macOS
-    needs: package
+    needs: [plan, package]
+    if: fromJSON(needs.plan.outputs.scope).installs
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -123,10 +207,42 @@ jobs:
           path: ${{ runner.temp }}/candidate
       - run: bash host/tools/verify.sh installs "$RUNNER_TEMP/candidate"
 
+  gate:
+    name: Regression gate
+    needs: [plan, mac, linux, firmware, lab, package, installs]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Reject missing, failed, cancelled or unexpectedly skipped checks
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          jobs = json.loads(os.environ['JOBS'])
+          if jobs['plan']['result'] != 'success':
+              raise SystemExit('No valid impact plan')
+          outputs = jobs.pop('plan')['outputs']
+          plan = json.loads(outputs['scope'])
+          for step in ('ci', 'native'):
+              jobs[step] = {'result': outputs[step]}
+          if set(plan) != set(jobs):
+              raise SystemExit('The plan and workflow disagree about the suites')
+          for name, job in jobs.items():
+              selected = plan[name]
+              expected = 'success' if selected else 'skipped'
+              if not isinstance(selected, (str, bool)) or job['result'] != expected:
+                  raise SystemExit(f"{name} expected {expected}, got {job['result']}")
+              print(name, expected)
+          PY
+
   draft:
     name: Stage a verified draft on main
-    if: github.event_name == 'workflow_dispatch' && inputs.draft_version != ''
-    needs: [mac, linux, firmware, package, installs]
+    needs: [gate, package]
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && inputs.draft_version != '' &&
+      needs.gate.result == 'success' && needs.package.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: smartreminder-draft

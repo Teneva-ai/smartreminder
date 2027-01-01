@@ -4,13 +4,13 @@
 
 适用于从 AgentReminder 0.5.44 和 0.5.45 接收更新的首个 SmartReminder 版本。首版为 0.6.0，构建号 47。联机更新为 0.6.1，构建号 48。旧固件升级向导随 0.6.2（49）发布。[0.6.3（50）](release-0.6.3.md) 开始使用签名更新服务。
 
-每次准备发布先按[帮助与功能核对清单](release-checklist.zh.md)检查中英文帮助、实际菜单与固件操作。打包脚本会校验帮助中的三个版本和主题编号。安装器在签名前把两份帮助复制到应用资源中，同时为命令行安装副本。
+按[合并与发布核对清单](release-checklist.zh.md)检查受影响的中英文帮助、实际菜单与固件操作。打包脚本会校验帮助中的三个版本和主题编号。安装器在签名前把两份帮助复制到应用资源中，同时为命令行安装副本。
 
 [SmartReminder 0.6.20](release-0.6.20.md)（构建号 67）从 0.6.19（66）原地升级，保留已有 Hook 命令和设置。使用 Codex 同步时重开 ChatGPT。通过「设备 → 检查设备固件」逐台确认 AI Passport 0.3.67 和微雪 0.3.50。
 
 [SmartReminder 0.6.19](release-0.6.19.md)（构建号 66）可从 0.6.18（构建号 65）原地升级。保留设置、定义未变的 Hook 授权、配对和通知，原有通知可在桌面收件箱查看。使用 Codex 同步时重开 ChatGPT。AI Passport 0.3.64 和微雪 0.3.48 保持不变。
 
-[SmartReminder 0.6.18](release-0.6.18.md)（构建号 65）配套 Passport 0.3.64 和微雪 0.3.48。升级后重开 ChatGPT。旧固件保留原有二选一操作，其他问题请在原会话回答。仅新注册联机账户需验证邮箱。升级后保留当前账户和密钥。请先更新服务并逐台通过铃铛更新固件，再添加电脑。旧配对会作为第一台电脑保留，已保存的网络不变。多电脑记录和加密联机密钥仅由新固件识别。旧固件仍使用单机记录，回退后请核对当前电脑。真实服务升级和两款设备升级仍需在合并前验收。
+[SmartReminder 0.6.18](release-0.6.18.md)（构建号 65）配套 Passport 0.3.64 和微雪 0.3.48。升级后重开 ChatGPT。旧固件保留原有二选一操作，其他问题请在原会话回答。仅新注册联机账户需验证邮箱。升级后保留当前账户和密钥。请先更新服务并逐台通过铃铛更新固件，再添加电脑。旧配对会作为第一台电脑保留，已保存的网络不变。多电脑记录和加密联机密钥仅由新固件识别。旧固件仍使用单机记录，回退后请核对当前电脑。该次迁移同时影响服务和两款设备的升级路径。
 
 ## 应用与命令名称
 
@@ -18,13 +18,24 @@
 
 新 Hook 使用 `host/smartreminder.js`，原路径 `host/agentreminder.js` 在同一进程转入新入口。仍有效的 Codex 命令逐字保留。两个归档名对应完全相同的内容，旧客户端仍可使用原校验文件。默认命令在 `~/.local/bin/smartreminder`。安装时保留其他同名命令和终端启动文件，卸载时只移除本应用创建的链接。
 
-## GitHub Actions 与 0.6.20
+## GitHub Actions
 
-PR 和 main 的推送自动运行 Mac 服务、双语菜单、模拟升级、两款固件编译及打包检查。运行结果中的 candidate 保留 7 天。使用本地命令 `bash host/tools/verify.sh mac`、`bash host/tools/verify.sh firmware` 和 `bash host/tools/verify.sh package` 可复现检查。打包输出目录须为空。然后运行 `bash host/tools/verify.sh installs dist/candidate`。macOS 安装任务直接使用 Ubuntu 生成的候选包，用独立目录对照源码、解压包和指定提交下载安装。实际编译和签名，模拟网络与启动。核对版本、默认值、执行权限、帮助、固件与修复路径。更新站保留按提交号和按哈希访问的固件，以便没有 Git 信息的安装也能修复。
+**Verify and prepare release** 比对完整 Git 文件树。在完整仓库中可查看工作区（含未跟踪文件）或两次提交间的范围。本地命令预览范围，CI 还会核对历史运行结果。
 
-向其他分支推送固件或设备实验室改动也会运行[双机检查](device-lab.zh.md#firmware-check)。使用 Node.js 22 和 Python 3.12，固件命令自动安装 PlatformIO 6.2.0 和模拟器依赖。任务分别构建 Passport 和微雪的常规固件、隔离 USB 镜像和[带虚拟 BLE 的 USB 镜像](device-lab-radio.zh.md)，在 ESP-EMU 中运行全部六份镜像，复核三套证据并运行原生检查。独立附件 `device-lab-*` 保留 7 天。模拟结果不能替代真机升级验收。
+```sh
+bash host/tools/verify.sh plan --base origin/main
+bash host/tools/verify.sh plan --base v0.6.19 --head v0.6.20 --json
+```
 
-上个公开版 [SmartReminder 0.6.19](release-0.6.19.md)（构建号 66）对应 Passport 0.3.64 和微雪 0.3.48。先记录真实服务升级及两种设备通过铃铛更新的结果。合并后，在 main 手动运行 Verify and prepare release，填写版本号并确认实机和文档验收，才会创建草稿并核对五个附件。已有标签不会覆盖。不要把签名私钥或 Cloudflare 凭据上传到 GitHub。按下文保留完整历史目录、在本地签名并部署，确认更新站可用后由发布者公开 GitHub 草稿。Verify public release 自动核对公开下载、签名和两代修复文件，也可运行 `node host/tools/verify-published.mjs v0.6.20`。以下 0.6.3 说明保留为迁移示例。
+- **分支与 PR**。已有开放 PR 时由 PR 接手[固件预检](device-lab.zh.md#firmware-check)。PR 可复用同仓库、匹配文件树上已通过预检的机型。预检后只补充不影响任何检查的说明也可沿用。若该 PR 上次通过的提交与记录的集成文件树一致，则从它开始计算实际差异，否则采用成功的 main 祖先提交。中间失败或取消的改动仍在范围内。
+- **主线**。合并文件树与已通过 PR 的实际集成文件树一致时复用其结果。压缩或变基合并还须有相符的已合并 PR 记录。其他推送从成功的 main 祖先提交计算差异。计划链接到依据，PR 的计划附件保留 30 天。只读取运行元数据。发布文件必须从可信的 main 生成。
+- **Regression gate** 要求计划和所有选中任务成功，只有未选中的任务可以跳过。缺少基线或影响不明时扩大范围。基础设施故障排除后只重试失败的任务。可在手动运行时选 `full` 全量检查。真机结果和复用依据另记入 PR。
+
+按计划传入逗号分隔的检查名，例如 `bash host/tools/verify.sh mac 'menu,setup'` 或在 Linux 上运行 `bash host/tools/verify.sh linux 'event-model.test.js'`。省略范围时运行该平台完整套件。单改独立 C++ 测试可用 `bash host/tools/verify.sh native voice_pcm`，无须重建固件。准备 Xcode 工具、Node.js 22 和 Python 3.12。用 `bash host/tools/verify.sh ci` 检查选择规则及执行脚本，`lab` 检查实验室单元和浏览器逻辑，`firmware passport`、`firmware wave` 或 `firmware` 验证受影响机型。固件命令包含实验室测试、PlatformIO 6.2.0 安装、每款机型三种模拟配置、严格证据校验及原生检查。独立的 `device-lab-*` 附件保留 7 天。
+
+仅改帮助版本行或固件校验清单时由打包检查覆盖。选中打包时使用空目录运行 `bash host/tools/verify.sh package dist/candidate`。候选附件保留 7 天，含说明、安装归档及兼容别名、两款固件 ZIP 和 SHA256SUMS。需要比对安装时在 Mac 上继续运行 `bash host/tools/verify.sh installs dist/candidate`。CI 用 Ubuntu 生成的同一份包，在独立目录对照源码、解压包和指定提交下载安装。实际编译和签名，模拟网络与启动。核对版本、默认值、权限、帮助、固件与修复路径。更新站保留按提交号和按哈希访问的固件，支持无 Git 修复。
+
+合并后等该提交的 main 检查通过，再在 main 手动运行 **Verify and prepare release**，填写不带 v 的版本号并确认已记录验收。常规草稿沿用该提交的检查结果，从 main 重新构建并校验发布包。记录丢失时可选全量检查。版本号留空只验证。写入任务核对最新 main、版本和新标签名，创建草稿并核对五个附件的摘要。已有标签不会覆盖。不要把签名私钥或 Cloudflare 凭据上传到 GitHub。保留完整历史目录，在本地签名并部署，确认更新站可用后由发布者公开同一提交的草稿。**Verify public release** 自动核对公开下载、签名和两代修复文件。失败时排查后可重试或运行 `node host/tools/verify-published.mjs v0.6.20`。以下 0.6.3 说明保留为迁移示例。
 
 ## 发布顺序
 

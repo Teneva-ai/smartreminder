@@ -13,18 +13,7 @@ Thanks for your interest in contributing to **SmartReminder** (by Teneva). Contr
 
 Requires macOS 13+, Node.js 18+, and Xcode Command Line Tools. For the [firmware check](docs/device-lab.md#firmware-check) use Python 3.11 or 3.12, Node.js 20+ and a C++17 compiler. The check installs PlatformIO and the simulator locally.
 
-Run the same checks that GitHub Actions runs before opening a pull request:
-
-```bash
-# macOS host tests, Swift menu bar checks, and migration checks
-bash host/tools/verify.sh mac
-
-# Packaging and bilingual doc link checks
-bash host/tools/verify.sh package
-
-# Both boards with virtual BLE and USB streaming, evidence, native tests and fonts
-bash host/tools/verify.sh firmware
-```
+Run `bash host/tools/verify.sh plan` in a full clone. Review shared dependencies and run only the affected [checks](docs/smartreminder-migration.md#github-actions). For example, use `bash host/tools/verify.sh firmware wave` for Waveshare-only input code. Shared firmware needs both boards. Link valid previous results for unchanged areas in the [release checklist](docs/release-checklist.md).
 
 ## Pull request guidelines
 

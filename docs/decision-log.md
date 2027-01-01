@@ -1,5 +1,9 @@
 # Decision Log
 
+## 2027-01-01 · Reuse acceptance for unchanged behavior
+
+Base regression scope on the difference from a successful baseline and all affected consumers. Trace reuse to CI runs or recorded acceptance. Include both models for shared firmware paths and expand coverage when the impact is unclear. A matching PR integration tree can cover a merge. A release draft still needs fresh assets built from accepted main, explicit acceptance and digest checks. Keep real upgrades for changed images or upgrade paths and verify public delivery on every release. See the [checklist](release-checklist.md).
+
 ## 2027-01-01 · Keep hardware acceptance quiet
 
 Clearing isolated test storage selects the factory volume even when the original device was muted. Suppress playback in the staged stream worker before it can initialize the speaker. Reject older audible stream images. Keep profile changes out of the physical volume and language menus and retain their full simulator coverage. Check the original volume on authenticated USB after recovery where available. The shipping hello does not report language. For real Codex requests require an observed contact before the corresponding read or decision within the injected tap. A manual press can otherwise race an automated check.

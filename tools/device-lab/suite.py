@@ -199,7 +199,7 @@ def finish_trial(path, record):
 
 
 def verify(path, *, require_boards=False, require_streams=False, require_radios=False,
-           require_serial=False, require_serial_ble=False):
+           require_serial=False, require_serial_ble=False, only=None):
     """Re-read the original PNGs. Checks integrity relative to a trusted suite, not authorship."""
     source = Path(path)
     try:
@@ -214,10 +214,14 @@ def verify(path, *, require_boards=False, require_streams=False, require_radios=
         if require_serial_ble and not native:
             raise ValueError('Expected a physical CoreBluetooth run')
         strict = 'boards' if require_boards else 'streams' if require_streams else 'radios' if require_radios else None
-        if strict and (selection != strict or report['status'] != 'pass'
+        if only is not None and (only not in TARGETS or not strict or require_serial or require_serial_ble):
+            raise ValueError('--only requires a strict simulator suite and a supported board')
+        if strict and (selection != (only or strict) or report['status'] != 'pass'
                        or report.get('evidence') != 'simulator' or report.get('hardware') != 'not run'):
             raise ValueError(f'Firmware verification requires a passing test {strict} suite')
         profiles = [(r['board'], r['backend']) for r in report['runs']]
+        if only and profiles != [pair for pair in GROUPS[strict] if pair[0] == only]:
+            raise ValueError(f'Unexpected profiles for {only} in {strict}')
         if selection in GROUPS and profiles != GROUPS[selection]:
             raise ValueError('Missing or unexpected profiles for this suite')
         if strict or require_serial or require_serial_ble:

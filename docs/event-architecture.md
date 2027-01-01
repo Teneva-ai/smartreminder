@@ -229,7 +229,7 @@ Intersect the source's capabilities, the individual request's actions, user pref
 
 **Rollback.** Block rollout on any misroute, duplicate decision, unintended grant, exposure of sensitive fields or lost feature. Disable the new route per source. Existing owners finish pending work or hand it back. The launch path must detect missing components before execution and invoke the old command. Before downgrade, restore only unmodified entries managed by this installation. Preserve later user edits. Recheck trust, startup, pairing, notifications and one real interaction after rollback. Metrics may include only source and event categories, duration, counts and result codes. Exclude text, paths, thread IDs, tokens and audio.
 
-Local checks cover part of this matrix. Future merges or releases still require the [full checklist](release-checklist.md), including bilingual help, a normal upgrade on a real Mac and service-driven firmware upgrades from the bell on both physical models, one at a time.
+Use the [release checklist](release-checklist.md) for affected integrations, shared dependencies and any required physical checks. Reuse valid results for the rest.
 
 <a id="checks"></a>
 ## 6. Local compatibility and timing checks · 2026-12-28

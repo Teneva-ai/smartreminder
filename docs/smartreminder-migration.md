@@ -8,7 +8,7 @@
 
 [SmartReminder 0.6.10](release-0.6.10.md) (build 57) bundles AI Passport 0.3.55 and Waveshare 0.3.41. A Mac update preserves the installation, settings and pairing state. Firmware always needs a separate confirmation.
 
-[SmartReminder 0.6.18](release-0.6.18.md) (build 65) includes Passport 0.3.64 and Waveshare 0.3.48. Reopen ChatGPT after upgrading from [0.6.17](release-0.6.17.md) (build 64, Passport 0.3.59 and Waveshare 0.3.45). Older boards keep the existing binary controls. Answer other questions in the original chat. Only new Hub accounts need email verification. Upgrades preserve the current account and key. Update the service and each board through the bell before adding another Mac. The original pairing becomes the first slot and existing networks remain. Older firmware sees only its legacy record and cannot use the new table or Hub copy. Verify the selected Mac after a downgrade. Real service and both board upgrade checks remain necessary before merging.
+[SmartReminder 0.6.18](release-0.6.18.md) (build 65) includes Passport 0.3.64 and Waveshare 0.3.48. Reopen ChatGPT after upgrading from [0.6.17](release-0.6.17.md) (build 64, Passport 0.3.59 and Waveshare 0.3.45). Older boards keep the existing binary controls. Answer other questions in the original chat. Only new Hub accounts need email verification. Upgrades preserve the current account and key. Update the service and each board through the bell before adding another Mac. The original pairing becomes the first slot and existing networks remain. Older firmware sees only its legacy record and cannot use the new table or Hub copy. Verify the selected Mac after a downgrade. That migration affected both the service and both board upgrade paths.
 
 ## Application and command names
 
@@ -18,18 +18,20 @@ New hooks call `host/smartreminder.js`. The old `host/agentreminder.js` forwards
 
 ## GitHub Actions
 
-Pull requests and pushes to main run **Verify and prepare release**. Its read-only jobs check the macOS service, both languages of the AppKit menu, isolated migration, both PlatformIO targets, native tests, fonts, board manifests and the release package. A candidate artifact containing notes, the installer archive and its compatibility alias, two firmware ZIPs and SHA256SUMS is available for seven days. Keep untrusted PR artifacts out of the publishing directory.
-
-Firmware and lab pushes to other branches also run the [dual-board check](device-lab.md#firmware-check). For Passport and Waveshare, the firmware job builds ordinary applications, isolated USB images and [USB images with virtual BLE](device-lab-radio.md). It runs all six in ESP-EMU, verifies three suites and runs native checks. Its separate `device-lab-*` artifact lasts seven days. This simulation does not satisfy the physical upgrade checklist.
-
-Reproduce the checks from a full clone. Use a Mac with Xcode tools, Node.js 22 and Python 3.12. The firmware check installs PlatformIO 6.2.0 and its simulator dependencies locally. Choose an empty candidate directory.
+**Verify and prepare release** compares complete Git trees. Use a full clone to inspect the working tree (including untracked files) or a pair of commits. The local plan previews scope. CI also checks successful runs.
 
 ```sh
-bash host/tools/verify.sh mac
-bash host/tools/verify.sh firmware
-bash host/tools/verify.sh package dist/candidate
-bash host/tools/verify.sh installs dist/candidate
+bash host/tools/verify.sh plan --base origin/main
+bash host/tools/verify.sh plan --base v0.6.19 --head v0.6.20 --json
 ```
+
+- **Branch and PR.** [Firmware preflight](device-lab.md#firmware-check) yields to an open PR. A PR can credit a successful same-repository preflight for the covered models on a matching tree, including after a prose-only edit with no affected checks. It compares the integration tree with a successful previous revision of that PR when the recorded tree matches, otherwise with a successful main ancestor. Include all changes since that baseline, even across failed or cancelled runs.
+- **Main.** A merge can reuse a successful PR when the tested integration tree matches the actual merge. Squashes and rebases also require a matching merged PR record. Other pushes compare against a successful main ancestor. The plan links its sources. The PR plan artifact records the integration tree for 30 days. Only run metadata is read. Never take release files from a PR.
+- **Regression gate.** Require a successful plan and every selected job. Only intentionally unselected jobs may be skipped. Unknown impact or a missing baseline expands coverage. After an infrastructure failure, retry only failed jobs. Use the manual `full` input for an explicit full check. Record affected physical checks and reused evidence in the PR.
+
+Use the plan’s comma-separated selections, for example `bash host/tools/verify.sh mac 'menu,setup'` or on Linux `bash host/tools/verify.sh linux 'event-model.test.js'`. Omit the selection for the complete platform suite. A standalone C++ test edit can use `bash host/tools/verify.sh native voice_pcm` without rebuilding firmware. Use Xcode tools, Node.js 22 and Python 3.12. Run `bash host/tools/verify.sh ci` for the selection rules and runners, `lab` for lab unit and browser checks, or `firmware passport`, `firmware wave` or `firmware` for the affected simulator targets. Firmware includes lab tests, PlatformIO 6.2.0 setup, three profiles per model, strict evidence and native checks. The separate `device-lab-*` artifact lasts seven days.
+
+Package checks cover changes to version-only help headers and checksum files. Run `bash host/tools/verify.sh package dist/candidate` with an empty output directory when selected. The seven-day candidate contains notes, the installer archive, a compatibility alias, two firmware ZIPs and SHA256SUMS. When installation checks apply, follow with `bash host/tools/verify.sh installs dist/candidate` on macOS.
 
 The macOS install job consumes the Ubuntu candidate artifact and compares checkout, extracted tar and commit-pinned download installations. It uses separate homes, real compilation and signing, fixture downloads and simulated launch. Check versions, defaults, privileges, CLI help, menu resources, firmware and recovery. Each package is checked against the tracked digest. Keep firmware objects by hash alongside the existing revision paths for installations without Git metadata.
 
@@ -37,12 +39,12 @@ Update the host version, build, board versions, bilingual summaries, guides and 
 
 ## Stage and publish
 
-1. Complete the [checklist](release-checklist.md), including real upgrades and evidence in the PR. Merge only after acceptance. Legacy menus can discover a new main revision immediately. Keep the gap before publishing short.
-2. On main, run **Verify and prepare release** manually. Enter the exact version without the v prefix and confirm recorded acceptance. An empty version runs verification only. The write job requires successful checks, a matching current main SHA and a new tag name. It stages a draft, then compares all five GitHub asset digests. Inspect any failed draft before retrying. No branch push publishes an update.
+1. Complete the [checklist](release-checklist.md), including required real upgrades and links to valid prior results in the PR. Merge only after acceptance. Legacy menus can discover a new main revision immediately. Keep the gap before publishing short.
+2. Wait for the successful main run at this exact commit. Run **Verify and prepare release** manually on main with the version without the v prefix and confirm recorded acceptance. The usual draft rebuilds and validates the assets on main, reusing the accepted checks. If evidence is lost, select full verification. An empty version runs verification only. The write job requires successful checks, a matching current main SHA and a new tag name. It stages a draft, then compares all five GitHub asset digests. Inspect any failed draft before retrying. No branch push publishes an update.
 3. On a trusted release Mac, check out the reviewed commit. Run `python3 host/tools/release-package.py` and compare the resulting archive with the draft. Ship `SmartReminder-X.Y.Z-<digest-prefix>.tar` and the two SmartReminder firmware ZIPs. Keep the byte-identical `AgentReminder-X.Y.Z-<digest-prefix>.tar` alias and its original entry in `release-package.sha256` for older GitHub clients. Verify both tar names in SHA256SUMS. Restore the complete previous dist/update-site from a trusted archive before rebuilding. Keep previous chunks and repair files for in-flight installs. Check that no credentials or private builds are present.
 4. Run `node host/tools/update-site.mjs <full-commit-sha>`. It checks tar members against Git and reads the publisher’s local Ed25519 key at `~/.config/teneva/smartreminder-update.pem`. Keep the key and Cloudflare credentials outside GitHub. Back up the key offline. Rotate through a client release trusted by the existing key first.
 5. With release authorization, deploy the whole directory using `wrangler pages deploy dist/update-site --project-name smartreminder-updates --branch main`. Verify the live signed feed and installation paths, then publish the checked GitHub draft at the same commit. Roll back Pages if validation fails. Installed clients reject downgrades.
-6. **Verify public release** checks a published stable release anonymously. Rerun manually from main or run `node host/tools/verify-published.mjs v0.6.20` for the active tag. It verifies the public checksums, tar, both ZIP downloads, signed metadata, exact commit, installer, ordered chunks and current and legacy repair files. Recheck the real menu after rollout.
+6. **Verify public release** checks a published stable release anonymously. If it fails, diagnose the failure and retry from main or run `node host/tools/verify-published.mjs v0.6.20` for the active tag. It verifies the public checksums, tar, both ZIP downloads, signed metadata, exact commit, installer, ordered chunks and current and legacy repair files. Recheck the real menu after rollout.
 
 ## Compatibility contract
 

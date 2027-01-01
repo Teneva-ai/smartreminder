@@ -27,7 +27,7 @@
 ## Verification discipline
 
 - Validate in proportion to risk.
-- Run targeted checks first, then broader checks when practical.
+- Run affected checks only. Reuse traceable results for unchanged areas. Expand coverage when dependencies, evidence or risk warrant it.
 - Never claim a check passed unless it was run successfully.
 - Report skipped checks, environmental limitations, and residual risks.
 
